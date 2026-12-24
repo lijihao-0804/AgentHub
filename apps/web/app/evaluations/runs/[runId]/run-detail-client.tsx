@@ -30,6 +30,7 @@ import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
 import RunStatistics from "@/components/evaluation/run-statistics";
 import RunCaseEvidence from "@/components/evaluation/run-case-evidence";
 import BlindReview from "./blind-review";
+import ExternalRunResults from "./external-results";
 
 const POLL_INTERVAL_MS = 2500;
 
@@ -51,7 +52,7 @@ export default function RunDetailClient({ runId, blindOnly = false }: { runId: s
 }
 
 function RunDetailSession({ runId }: { runId: string }) {
-  const { t, statusLabel, purposeLabel, formatDateTime, formatNumber, locale, errorText } = useI18n();
+  const { t, purposeLabel, formatDateTime, formatNumber, locale, errorText } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canRun = permissions?.includes("evaluation_run") === true;
   const canManage = permissions?.includes("evaluation_manage") === true;
@@ -100,7 +101,7 @@ function RunDetailSession({ runId }: { runId: string }) {
       const nextRun = await getExperimentRun({ workspaceId, accessToken }, runId);
       if (activeSessionRef.current !== requestSessionId) return;
       setRun(nextRun);
-      if (CANCELLABLE_RUN_STATUSES.has(nextRun.status)) {
+      if (!nextRun.external_execution && CANCELLABLE_RUN_STATUSES.has(nextRun.status)) {
         const nextProgress = await getExperimentRunProgress({ workspaceId, accessToken }, runId);
         if (activeSessionRef.current !== requestSessionId) return;
         setProgress(nextProgress);
@@ -121,7 +122,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   }, [connected, loaded, load]);
 
   useEffect(() => {
-    if (!connected || !run) return;
+    if (!connected || !run || run.external_execution) return;
     const requestSessionId = sessionId;
     setExperimentError(null);
     getExperiment({ workspaceId, accessToken }, run.experiment_id)
@@ -136,7 +137,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   const active = run !== null && !TERMINAL_RUN_STATUSES.has(run.status);
 
   useEffect(() => {
-    if (!connected || !run || !TERMINAL_RUN_STATUSES.has(run.status)) return;
+    if (!connected || !run || run.external_execution || !TERMINAL_RUN_STATUSES.has(run.status)) return;
     const requestSessionId = sessionId;
     listEvidenceAssessments({ workspaceId, accessToken }, run.id)
       .then((rows) => {
@@ -148,7 +149,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   }, [connected, run, workspaceId, accessToken, sessionId]);
 
   async function requestRescore() {
-    if (!canManage || !run || rescoring || rescoreResult?.state === "PENDING") return;
+    if (!canManage || !run || run.external_execution || rescoring || rescoreResult?.state === "PENDING") return;
     setRescoreError(null);
     const requestSessionId = sessionId;
     setRescoring(true);
@@ -173,7 +174,7 @@ function RunDetailSession({ runId }: { runId: string }) {
         const nextRun = await getExperimentRun(inputRef.current, runId);
         if (stopped || activeSessionRef.current !== requestSessionId) return;
         setRun(nextRun);
-        if (CANCELLABLE_RUN_STATUSES.has(nextRun.status)) {
+        if (!nextRun.external_execution && CANCELLABLE_RUN_STATUSES.has(nextRun.status)) {
           const nextProgress = await getExperimentRunProgress(inputRef.current, runId);
           if (stopped || activeSessionRef.current !== requestSessionId) return;
           setProgress(nextProgress);
@@ -204,7 +205,8 @@ function RunDetailSession({ runId }: { runId: string }) {
     try {
       const nextRun = await cancelExperimentRun({ workspaceId, accessToken }, runId);
       if (activeSessionRef.current !== requestSessionId) return;
-      setRun(nextRun);
+      // A cancellation acknowledgement can omit the read-only execution projection.
+      setRun(run?.external_execution ? { ...nextRun, external_execution: run.external_execution } : nextRun);
     } catch (caught) {
       const apiError = toApiError(caught, "");
       if (activeSessionRef.current === requestSessionId) setCancelError(apiError);
@@ -228,7 +230,13 @@ function RunDetailSession({ runId }: { runId: string }) {
 
   const terminal = run !== null && TERMINAL_RUN_STATUSES.has(run.status);
   const cancelRequested = run?.status === "CANCEL_REQUESTED";
-  const reviewAvailable = canManage && run?.split === "DEV";
+  const reviewAvailable = canManage && run?.split === "DEV" && !run.external_execution;
+  const failureMessage = !run?.external_execution ? run?.safe_failure_message :
+    run.failure_code === "EXTERNAL_OVER_BUDGET"
+      ? locale === "zh-CN"
+        ? "已知成本超过预算，运行已封账。未上报的试次仍计入全计划分母。"
+        : "Known costs exceeded the budget. The run is closed. Unreported trials still count toward the planned total."
+      : null;
   if (reviewAvailable && reviewOpen) {
     return (
       <div className="page operations-page evaluation-data-page">
@@ -306,9 +314,9 @@ function RunDetailSession({ runId }: { runId: string }) {
                   <dd>{run.completed_at ? formatDateTime(run.completed_at) : "—"}</dd>
                 </div>
               </dl>
-              {(run.safe_failure_message || run.failure_code) && (
+              {(failureMessage || run.failure_code) && (
                 <p className="state-hint">
-                  {run.safe_failure_message || errorText(run.failure_code ?? "", t("errors.requestFailed"))}
+                  {failureMessage || errorText(run.failure_code ?? "", t("errors.requestFailed"))}
                 </p>
               )}
               <TechnicalDetails value={{
@@ -335,7 +343,16 @@ function RunDetailSession({ runId }: { runId: string }) {
             </Panel>
           </div>
 
-          {progress && (
+          {run.external_execution && (
+            <ExternalRunResults
+              key={run.external_execution.plan_hash}
+              runId={run.id}
+              execution={run.external_execution}
+              status={run.status}
+            />
+          )}
+
+          {!run.external_execution && progress && (
             <Panel title={t("evaluation.run.progress.title")}>
               <div
                 className="progress-track"
@@ -359,7 +376,7 @@ function RunDetailSession({ runId }: { runId: string }) {
             </Panel>
           )}
 
-          {experimentError && (
+          {!run.external_execution && experimentError && (
             <ErrorState
               code={experimentError.code}
               message={experimentError.message || t("errors.loadEvaluation")}
@@ -376,7 +393,7 @@ function RunDetailSession({ runId }: { runId: string }) {
               }}
             />
           )}
-          {terminal && assessment && (
+          {!run.external_execution && terminal && assessment && (
             <Panel
               title={locale === "zh-CN" ? "证据核验" : "Evidence"}
               actions={
@@ -424,21 +441,25 @@ function RunDetailSession({ runId }: { runId: string }) {
               <InlineError error={rescoreError} fallback={t("errors.requestFailed")} />
             </Panel>
           )}
-          <RunEvidenceTrail runId={run.id} assessment={assessment} terminal={terminal} />
-          <RunStatistics runId={run.id} refreshKey={run.status} />
-          <RunCaseEvidence
-            key={`${sessionId}:${run.id}:cases`}
-            runId={run.id}
-            variants={experiment?.variants ?? []}
-            refreshKey={run.status}
-          />
-          <RunWorkflow
-            key={`${sessionId}:${run.id}`}
-            input={{ workspaceId, accessToken, sessionId }}
-            run={run}
-            variants={experiment?.variants ?? []}
-            terminal={terminal}
-          />
+          {!run.external_execution && (
+            <>
+              <RunEvidenceTrail runId={run.id} assessment={assessment} terminal={terminal} />
+              <RunStatistics runId={run.id} refreshKey={run.status} />
+              <RunCaseEvidence
+                key={`${sessionId}:${run.id}:cases`}
+                runId={run.id}
+                variants={experiment?.variants ?? []}
+                refreshKey={run.status}
+              />
+              <RunWorkflow
+                key={`${sessionId}:${run.id}`}
+                input={{ workspaceId, accessToken, sessionId }}
+                run={run}
+                variants={experiment?.variants ?? []}
+                terminal={terminal}
+              />
+            </>
+          )}
         </>
       )}
     </div>

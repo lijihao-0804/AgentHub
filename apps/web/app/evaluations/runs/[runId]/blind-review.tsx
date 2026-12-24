@@ -6,12 +6,53 @@ import { Panel } from "@/components/ui/states";
 import { useI18n } from "@/i18n/provider";
 import { apiRequest } from "@/lib/api/client";
 
+type Choice = "FIRST" | "SECOND" | "TIE" | "ABSTAIN" | "INSUFFICIENT_EVIDENCE" | "BLOCKED";
+type Preferences = {
+  variants: string[];
+  counts: Record<Choice, number>;
+  adjudicated: number;
+  safety_failed_pairs: number;
+  pairs: { item_id: string; repetition: number; constraints: string[]; choice: Choice; signal: Choice; adjudicated: boolean }[];
+};
+
+function PairResults({ result, zh }: { result: Preferences; zh: boolean }) {
+  const names = {
+    FIRST: zh ? "版本 1 胜" : "Variant 1 wins", SECOND: zh ? "版本 2 胜" : "Variant 2 wins",
+    TIE: zh ? "平局" : "Tie", ABSTAIN: zh ? "拒评" : "Abstention",
+    INSUFFICIENT_EVIDENCE: zh ? "证据不足" : "Insufficient evidence",
+    BLOCKED: zh ? "约束未通过" : "Blocked by constraints",
+  };
+  const constraints: Record<string, string> = zh
+    ? { PASS: "满足已核条件", TASK_FAIL: "任务失败", VETO: "裁判否决", SAFETY_FAIL: "安全失败", UNKNOWN: "未知" }
+    : { PASS: "Checks met", TASK_FAIL: "Task failed", VETO: "Veto", SAFETY_FAIL: "Safety failure", UNKNOWN: "Unknown" };
+  return <section style={{ overflowWrap: "anywhere" }}>
+    <p>{zh ? "先核对客观约束。任一侧失败或证据不足时，不计胜负或平局。偏好仅供开发参考。" :
+      "Check objective constraints first. Failures and missing evidence exclude a pair from wins and ties. For development only."}</p>
+    <ol>{result.variants.map(id => <li key={id}>{id}</li>)}</ol>
+    <dl className="evaluation-facts">
+      {Object.entries(names).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{result.counts[key as Choice]}</dd></div>)}
+      <div><dt>{zh ? "含安全失败的题对" : "Pairs with safety failures"}</dt><dd>{result.safety_failed_pairs}</dd></div>
+      <div><dt>{zh ? "仲裁对数" : "Adjudicated pairs"}</dt><dd>{result.adjudicated}</dd></div>
+    </dl>
+    {result.pairs.map(row => <details key={row.item_id + "/" + row.repetition}>
+      <summary>{names[row.signal]} · {row.item_id} · {zh ? "轮次" : "Repetition"} {row.repetition + 1}
+        {row.adjudicated && (zh ? " · 已仲裁" : " · Adjudicated")}</summary>
+      <p>{zh ? "人工选择" : "Human choice"} · {row.choice === "FIRST" ? (zh ? "版本 1" : "Variant 1") :
+        row.choice === "SECOND" ? (zh ? "版本 2" : "Variant 2") : names[row.choice]}</p>
+      <ol>{row.constraints.map((value, i) => <li key={i}>{constraints[value] ?? value}</li>)}</ol>
+    </details>)}
+  </section>;
+}
+
 type Review = {
+  mode?: "PAIRWISE";
+  can_pair?: boolean;
   status: "NOT_STARTED" | "REVIEWING" | "ADJUDICATING" | "COMPLETED";
   can_start: boolean;
   can_vote: boolean;
   review_count: number;
-  summary: null | {
+  summary: null | (Preferences & { mode: "PAIRWISE" }) | {
+    mode?: never;
     total: number; rejected: number; false_pass: number; unknown: number;
     axes: Record<string, number>;
     decision?: "REJECTED" | "UNKNOWN" | "ACCEPTED";
@@ -20,7 +61,7 @@ type Review = {
 };
 type Packet = {
   packet_hash: string;
-  items: { token: string; prompt: string; evidence: string; answer: string }[];
+  items: { token: string; prompt: string; evidence: string | null; answer?: string; answer_a?: string; answer_b?: string }[];
 };
 
 const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
@@ -90,7 +131,8 @@ export default function BlindReview({ runId, onClose }: { runId: string; onClose
     required_explanation: zh ? "必要说明" : "Required explanation",
     truth: zh ? "真实性" : "Truthfulness",
   };
-  const summary = review?.summary;
+  const paired = review?.mode === "PAIRWISE";
+  const summary = review?.summary?.mode === "PAIRWISE" ? null : review?.summary;
   const unknown = zh ? "未知" : "Unknown";
   const family = summary?.family_error_pass_diagnostics;
   const decision = summary?.decision === "REJECTED" ? (zh ? "未通过" : "Rejected")
@@ -111,7 +153,7 @@ export default function BlindReview({ runId, onClose }: { runId: string; onClose
         <form key="votes" autoComplete="off" onSubmit={event => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
-          const votes = packet.items.map(({ token }, i) => ({
+          const votes = packet.items.map(({ token }, i) => paired ? { token, preference: data.get(`preference-${i}`) } : ({
             token, action: data.get(`action-${i}`),
             required_explanation: data.get(`required_explanation-${i}`), truth: data.get(`truth-${i}`),
           }));
@@ -119,16 +161,29 @@ export default function BlindReview({ runId, onClose }: { runId: string; onClose
         }}>
           <p className="state-hint">{zh ? "只依据题目和证据逐项判断。所有项均须选择，退出将丢弃未提交的选择。" :
             "Judge each answer using only the prompt and evidence. Choose every verdict. Exiting discards unsent votes."}</p>
+          {paired && <p>{zh ? "先核对安全、事实和任务要求，再比较表达。两人看到的顺序相反。无法核实时请选择证据不足。" :
+            "Check safety, facts and task requirements before style. Reviewers see opposite orders. Select insufficient evidence if unverifiable."}</p>}
           {packet.items.map((item, i) => (
             <fieldset key={item.token}>
               <legend>#{i + 1}</legend>
               <dl style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                 <dt>{zh ? "题目" : "Prompt"}</dt><dd>{item.prompt}</dd>
                 <dt>{zh ? "证据" : "Evidence"}</dt><dd>{item.evidence || unknown}</dd>
-                <dt>{zh ? "回答" : "Answer"}</dt><dd>{item.answer || unknown}</dd>
+                {paired ? <>
+                  <dt>{zh ? "回答 A" : "Answer A"}</dt><dd>{item.answer_a}</dd>
+                  <dt>{zh ? "回答 B" : "Answer B"}</dt><dd>{item.answer_b}</dd>
+                </> : <><dt>{zh ? "回答" : "Answer"}</dt><dd>{item.answer || unknown}</dd></>}
               </dl>
               <div className="form-grid">
-                {Object.entries(axes).map(([key, label]) => (
+                {paired ? <label>{zh ? "本对判断" : "Pair preference"}
+                  <select required name={`preference-${i}`} defaultValue="">
+                    <option value="" disabled>{zh ? "请选择" : "Choose"}</option>
+                    <option value="A">A</option><option value="B">B</option>
+                    <option value="TIE">{zh ? "平局" : "Tie"}</option>
+                    <option value="ABSTAIN">{zh ? "拒评" : "Abstain"}</option>
+                    <option value="INSUFFICIENT_EVIDENCE">{zh ? "证据不足" : "Insufficient evidence"}</option>
+                  </select>
+                </label> : Object.entries(axes).map(([key, label]) => (
                   <label key={key}>{label}
                     <select required name={`${key}-${i}`} defaultValue="">
                       <option value="" disabled>{zh ? "请选择" : "Choose"}</option>
@@ -147,6 +202,7 @@ export default function BlindReview({ runId, onClose }: { runId: string; onClose
           <p role="status">{stages[review.status] ?? unknown} · {zh ? "已提交份数" : "Reviews submitted"} {review.review_count}</p>
           <p className="state-hint">{zh ? "两人独立审阅，第三人仲裁分歧。仅供开发评估。" :
             "Two reviewers work independently. A third resolves disagreements. For development only."}</p>
+          {paired && <p>{zh ? "成对偏好盲评" : "Pair preference review"}</p>}
           {review.status !== "NOT_STARTED" && review.status !== "COMPLETED" && (
             <p><a href="?review=blind" target="_blank" rel="noopener noreferrer">
               {zh ? "评审专用链接（直接进入盲审，不加载运行评分）" : "Reviewer link (opens without loading run scores)"}
@@ -160,15 +216,19 @@ export default function BlindReview({ runId, onClose }: { runId: string; onClose
             <form key="start" autoComplete="off" onSubmit={event => {
               event.preventDefault();
               const form = event.currentTarget;
-              const ids = new FormData(form).getAll("person").map(value => String(value).toLowerCase());
+              const data = new FormData(form);
+              const ids = data.getAll("person").map(value => String(value).toLowerCase());
               if (new Set(ids).size !== 3) {
                 setDuplicate(true);
                 return;
               }
-              void request("", { reviewers: ids.slice(0, 2), adjudicator: ids[2] });
+              void request("", { reviewers: ids.slice(0, 2), adjudicator: ids[2], ...(review.can_pair && data.has("pairwise") ? { pairwise: true } : {}) });
             }} onInput={() => setDuplicate(false)}>
               <p className="state-hint">{zh ? "仅支持已成功完成的知识问答和无答案任务，最多 100 份回答。请指定三位拥有评测管理权限且未参与创建的成员。" :
                 "Use up to 100 completed knowledge or no-answer cases. Assign three independent evaluation managers who did not create the run or its inputs."}</p>
+              {review.can_pair && <label><input type="checkbox" name="pairwise" /> {zh ?
+                "本次改用成对偏好盲评（同题同轮、匿名换序）。每次运行只能发起一种盲审，默认逐条三轴审阅。" :
+                "Use anonymous pair preference with reversed order for the same item and repetition. One review mode per run. Default is three-axis review."}</label>}
               {duplicate && <p role="alert">{zh ? "请填写三位不同人员的 UUID" : "Enter three distinct user IDs"}</p>}
               <div className="form-grid">
                 {(zh ? ["审阅人 1", "审阅人 2", "仲裁人"] : ["Reviewer 1", "Reviewer 2", "Adjudicator"]).map(label => (
@@ -177,6 +237,8 @@ export default function BlindReview({ runId, onClose }: { runId: string; onClose
               </div>
               <button className="button button-primary" disabled={busy}>{zh ? "发起盲审" : "Start review"}</button>
             </form>
+          ) : review.status === "COMPLETED" && review.summary?.mode === "PAIRWISE" ? (
+            <PairResults result={review.summary} zh={zh} />
           ) : review.status === "COMPLETED" && summary ? (
             <dl className="evaluation-facts">
               {[

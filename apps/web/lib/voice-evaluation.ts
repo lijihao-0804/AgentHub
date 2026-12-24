@@ -119,7 +119,19 @@ export type VoiceBenchmark = VoiceGroup & {
   tts: VoiceFidelity;
 };
 
+type Continuity = {
+  covered_turns: number;
+  sessions: number;
+  multi_turn: number;
+  with_non_success: number;
+  practice: number;
+  practice_to_review: number;
+  repeat_checked: number;
+  repeat_detected: number;
+};
+
 export type VoiceReport = {
+  continuity?: Continuity;
   generated_at: string;
   hours: number;
   limited: boolean;
@@ -200,8 +212,13 @@ function validBenchmark(row: VoiceBenchmark) {
 }
 
 // Check only the optional extensions. The server owns filtering, denominators and review decisions.
-function checkExtensions({ profiles, cohorts, benchmarks }: VoiceReport) {
-  if ((profiles !== undefined && !(Array.isArray(profiles) && profiles.every(isVoiceHash)))
+function checkExtensions({ profiles, cohorts, benchmarks, continuity: c, total }: VoiceReport) {
+  if ((c !== undefined && (!c || ![c.covered_turns, c.sessions, c.multi_turn, c.with_non_success,
+      c.practice, c.practice_to_review, c.repeat_checked, c.repeat_detected].every(count)
+      || c.covered_turns > total || c.sessions + c.multi_turn > c.covered_turns
+      || Math.max(c.multi_turn, c.with_non_success, c.practice, c.repeat_checked) > c.sessions
+      || c.practice_to_review > Math.min(c.multi_turn, c.practice) || c.repeat_detected > c.repeat_checked))
+    || (profiles !== undefined && !(Array.isArray(profiles) && profiles.every(isVoiceHash)))
     || (cohorts !== undefined && !(Array.isArray(cohorts) && cohorts.length <= 12 && cohorts.every(validCohort)))
     || (benchmarks !== undefined && !(Array.isArray(benchmarks) && benchmarks.every(validBenchmark)))) {
     throw new Error("Invalid voice report");

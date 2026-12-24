@@ -33,6 +33,9 @@ import {
   publishOnlinePolicy,
 } from "@/lib/api/evaluation";
 
+import OnlineInbox from "./online-inbox";
+import { canUseInbox } from "./online-inbox-api";
+
 type Data = {
   policies: ExecutionPolicyVersionOption[];
   profiles: EvaluationProfileVersionOption[];
@@ -420,6 +423,8 @@ export default function EvaluationPlatformPage() {
           )}
         </>
       )}
+
+      {canUseInbox(permissions) && <OnlineInbox key={`${workspaceId}:${sessionId}`} />}
 
       <Panel title={copy.scoringRuns}>
         <form onSubmit={loadScoringRuns} className="inline-form">

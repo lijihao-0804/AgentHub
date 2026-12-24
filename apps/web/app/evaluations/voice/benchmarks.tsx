@@ -97,7 +97,7 @@ function ListeningReport({ report: b, expanded }: { report: VoiceBenchmark; expa
           <p className={css.note}>{zh ? "行表示真实意图，列表示预测结果。对角线为路由正确的样本数。"
             : "Rows show true intents. Columns show predictions. Diagonal counts are correct routes."}</p>
         </div>
-        <Fidelity asr={b.asr} tts={b.tts} />
+        <Fidelity asr={b.asr} tts={b.tts} total={b.total} />
       </div>
       <details className={css.source}>
         <summary>{zh ? "查看实验来源与封存标识" : "Experiment source and seal"}</summary>
@@ -109,11 +109,11 @@ function ListeningReport({ report: b, expanded }: { report: VoiceBenchmark; expa
   );
 }
 
-function Fidelity({ asr, tts }: { asr: VoiceFidelity; tts: VoiceFidelity }) {
+function Fidelity({ asr, tts, total }: Pick<VoiceBenchmark, "asr" | "tts" | "total">) {
   const { locale, formatNumber: n } = useI18n();
   const zh = locale === "zh-CN";
   const rows = [
-    [zh ? "有证据的样本对" : "Observed pairs", (v: VoiceFidelity) => n(v.pairs)],
+    [zh ? "有证据的样本对 / 全部" : "Observed pairs / total", (v: VoiceFidelity) => n(v.pairs) + " / " + n(total)],
     [zh ? "错字 / 参考字数" : "Errors / reference chars", (v: VoiceFidelity) =>
       v.pairs ? `${n(v.errors)} / ${n(v.chars)}` : "—"],
     [zh ? "术语命中 / 术语总数" : "Term hits / terms", (v: VoiceFidelity) =>
@@ -134,8 +134,9 @@ function Fidelity({ asr, tts }: { asr: VoiceFidelity; tts: VoiceFidelity }) {
           <th scope="row">{title}</th><td>{value(asr)}</td><td>{value(tts)}</td>
         </tr>)}</tbody>
       </table>
-      {(!asr.pairs || !tts.pairs) && <p className={css.note}>{zh
-        ? "缺少可比样本对的项目显示为 —。" : "A dash indicates missing paired evidence."}</p>}
+      <p className={css.note}>{zh
+        ? "数字和否定变化按各环节有证据的样本对计数。缺少配对时显示 —。两列可能覆盖不同题目，无法据此比较同题文字与语音的任务成功率。"
+        : "Number and negation changes count observed pairs per stage. A dash means no paired evidence. The columns may cover different items and cannot establish a paired text vs voice success delta."}</p>
     </div>
   );
 }

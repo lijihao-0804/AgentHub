@@ -13,6 +13,12 @@ const frontendChecks = [
   ['wiki-workbench', 'test_wiki_workbench.cjs'],
   ['agent-wiki-binding', 'test_agent_wiki_binding.cjs'],
   ['runtime-api-integration', '../apps/web/api-integration.test.cjs'],
+  ['external-results', 'test_external_run_results.cjs'],
+  ['online-inbox', '../apps/web/app/evaluations/platform/online-inbox.test.cjs'],
+  ['blind-review', '../apps/web/blind-review.test.cjs'],
+  ['dataset-publish', '../apps/web/dataset-publish.test.cjs'],
+  ['evaluation-diagnostics', 'test_evaluation_diagnostics.cjs'],
+  ['voice-evaluation', 'test_voice_web_v2.cjs'],
 ].map(([name, file]) => ({ name, command: process.execPath, args: [path.join(__dirname, file)] }));
 
 function runChecks(checks) {

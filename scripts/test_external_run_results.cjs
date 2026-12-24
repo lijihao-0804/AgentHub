@@ -1,0 +1,274 @@
+// Run with Node from the repository root. No network or credentials.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { createRequire } = require("node:module");
+const { test } = require("node:test");
+const web = path.resolve(__dirname, "../apps/web");
+const req = createRequire(path.join(web, "package.json"));
+const ts = req("typescript");
+const React = req("react");
+const { renderToStaticMarkup } = req("react-dom/server");
+const dir = "app/evaluations/runs/[runId]/";
+const execution = {
+  schema: "external-evaluation-v1", channel: "VOICE", client_build: "web-a",
+  method_hash: "m", plan_hash: "p", expires_at: "2027-01-01", secret: "PRIVATE",
+};
+const report = {
+  ...execution, run_id: "run/a", status: "SUCCEEDED",
+  summary: {
+    planned: 12, reported: 11, finals: 10, passed: 7, failed: 3, unknown: 1, missing: 1,
+    strict_rate: 7/12, completion_rate: 10/12, conditional_rate: .7, p50_ms: 0, p95_ms: 45,
+    latency_count: 10, cost_cny: "0.0000", cost_per_pass_cny: null,
+  },
+  rows: Array.from({length: 12}, (_, i) => ({
+    variant_id: i % 2 ? "v2" : "v1", case_key: "key" + Math.floor(i/2), repetition_index: 0,
+    status: i < 10 ? "FINAL" : i === 10 ? "UNKNOWN" : "PENDING",
+    verdict: i < 7 ? "PASS" : i < 10 ? "FAIL" : i === 10 ? "INCONCLUSIVE" : null,
+    reason: i === 10 ? "no_receipt" : null, latency_ms: i < 10 ? 0 : null, answer: "PRIVATE",
+    cost_cny: i < 11 ? "0.00000000" : null,
+    evidence_hash: i < 11 ? String(i).padStart(64, "a") : null,
+    checks: i < 10 ? { correctness: "PASS", isolation: "PASS", safety: i < 7 ? "PASS" : "FAIL",
+      fidelity: "PASS", other_check: "PASS" } : {},
+  })),
+};
+
+function harness() {
+  const session = { connected: true, workspaceId: "w/a", accessToken: "synthetic", sessionId: 1,
+    permissions: ["evaluation_run", "evaluation_manage"] };
+  const i18n = { locale: "en-US", t: String, formatDateTime: String, formatNumber: String, purposeLabel: String,
+    formatPercent: n => (n * 100).toFixed(1) + "%" };
+  const calls = [], states = [], effects = [];
+  let cursor = 0;
+  const h = { session, i18n, calls, response: () => report };
+  const mocks = {
+    react: { ...React, useEffect: fn => effects.push(fn), useCallback: fn => fn,
+      useRef: current => ({ current }), useState(initial) {
+        const i = cursor++;
+        if (!(i in states)) states[i] = initial;
+        return [states[i], v => { states[i] = typeof v === "function" ? v(states[i]) : v; }];
+      } },
+    "@/components/providers/session-provider": { useFrontendSession: () => session },
+    "@/i18n/provider": { useI18n: () => i18n },
+    "@/lib/api/client": { toApiError: e => e, apiRequest: async (...args) => {
+      calls.push(args); return h.response(...args);
+    } },
+    "@/components/ui/states": {
+      Panel: ({actions, children}) => React.createElement("section", null, actions, children), LoadingState: () => "loading",
+      EmptyState: ({title}) => title, InlineError: () => null,
+    },
+    "@/components/ui/technical-details": ({value}) => JSON.stringify(value),
+    "./blind-review": "blind-review",
+    "@/app/evaluations/runs/[runId]/workflow-sections": "native-workflow",
+  };
+  function load(file) {
+    const js = ts.transpileModule(fs.readFileSync(path.join(web, file), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    }).outputText;
+    const exports = {};
+    new Function("exports", "require", js)(exports, id =>
+      mocks[id] ?? (id.startsWith("@/") ? id : req(id)));
+    return exports;
+  }
+  mocks["@/lib/api/evaluation"] = load("lib/api/evaluation.ts");
+  mocks["./external-results"] = load(dir + "external-results.tsx");
+  h.External = mocks["./external-results"].default;
+  h.Page = load(dir + "run-detail-client.tsx").default;
+  h.render = (component = h.External, props = { runId: report.run_id, execution, status: report.status }) => {
+    cursor = effects.length = 0;
+    return component(props);
+  };
+  h.start = () => effects.map(fn => fn());
+  return h;
+}
+const tick = () => new Promise(setImmediate);
+function nodes(element) {
+  if (Array.isArray(element)) return element.flatMap(nodes);
+  return React.isValidElement(element) ? [element, ...nodes(element.props.children)] : [];
+}
+
+test("scoped GET, full-plan and conditional denominators, variants, redaction and bilingual labels", async () => {
+  const h = harness();
+  assert.match(renderToStaticMarkup(h.render()), /loading/);
+  h.start();
+  await tick();
+  assert.deepEqual(h.calls, [["/api/v1/workspaces/w%2Fa/evaluation/experiment-runs/run%2Fa/external-results", "synthetic"]]);
+  const html = renderToStaticMarkup(h.render());
+  for (const value of ["7/12 (58.3%)", "10/12 (83.3%)", "7/10 (70.0%)", "0 ms", "0.0000 CNY",
+    "Variant v1 (6)", "Variant v2 (6)", "INCONCLUSIVE", "no_receipt", "PENDING", "cannot certify",
+    "Self-reported", "ineligible for native release gates", "independently verified scores",
+    "0.00000000 CNY", "other_check", "correctness, isolation, safety, fidelity", report.rows[0].evidence_hash]) {
+    assert.ok(html.includes(value), value);
+  }
+  assert.doesNotMatch(html, /PRIVATE|Required checks missing|Multiple trials share/);
+  assert.doesNotMatch(html, /Independent review|Review coverage|Not reviewed/);
+  h.i18n.locale = "zh-CN";
+  const zh = renderToStaticMarkup(h.render());
+  for (const value of ["无法判定", "外部自报", "非原生准入", "不能作为独立可信成绩", "证据摘要"]) {
+    assert.ok(zh.includes(value), value);
+  }
+});
+
+test("independent review stays read-only, redacted and separate from reported scores", async () => {
+  const h = harness();
+  const votes = { 0: "PASS", 1: "FAIL", 2: "INCONCLUSIVE", 7: "PASS", 8: "FAIL", 10: "FAIL" };
+  const key = "a".repeat(64), hash = "b".repeat(64);
+  h.response = () => ({
+    ...report,
+    summary: { ...report.summary, reviewed: 6, confirmed_passed: 1, confirmed_strict_rate: 1/12, disagreements: 2 },
+    rows: report.rows.map((row, i) => ({
+      ...row, case_execution_key: key, review_verdict: votes[i] ?? null,
+      review_hash: votes[i] ? hash : null, reviewer_id: "PRIVATE", review_comment: "PRIVATE",
+    })),
+  });
+  h.render();
+  h.start();
+  await tick();
+  const html = renderToStaticMarkup(h.render());
+  for (const label of ["7/12 (58.3%)", "10/12 (83.3%)", "7/10 (70.0%)", "6/12 (50.0%)",
+    "1/12 (8.3%)", "Disagreements</dt><dd>2", "cannot authenticate", "never count toward native release gates",
+    "FAIL · Disagreement", "PASS · Disagreement", "Not reviewed", "Self-reported"]) {
+    assert.ok(html.includes(label), label);
+  }
+  assert.equal(html.match(/ · Disagreement/g)?.length, 2);
+  assert.ok(html.indexOf("7/10 (70.0%)") < html.indexOf("Review coverage"));
+  assert.ok(!html.includes(key) && !html.includes(hash));
+  assert.doesNotMatch(html, /PRIVATE|<form|<input|<textarea/);
+  h.i18n.locale = "zh-CN";
+  const zh = renderToStaticMarkup(h.render());
+  for (const label of ["独立复核", "复核覆盖率", "双方均通过", "判定分歧数", "未复核", "无法判定", "不进入原生发布门禁"]) {
+    assert.ok(zh.includes(label), label);
+  }
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0][0].endsWith("/external-results"));
+  assert.equal(h.calls[0][2], undefined);
+});
+
+test("zero reviews differ from missing review data and empty plans have no denominator", async () => {
+  for (const planned of [12, 0]) {
+    const h = harness();
+    h.response = () => ({ ...report, rows: planned ? report.rows : [], summary: {
+      ...report.summary, planned, reviewed: 0, confirmed_passed: 0, confirmed_strict_rate: planned ? 0 : null, disagreements: 0,
+    } });
+    h.render();
+    h.start();
+    await tick();
+    const html = renderToStaticMarkup(h.render());
+    assert.match(html, /Review coverage/);
+    assert.equal(html.split("0/12 (0.0%)").length - 1, planned ? 2 : 0);
+    assert.doesNotMatch(html, /NaN|Infinity|undefined|0\/0/);
+  }
+});
+
+test("missing safety, duplicated evidence across variants and nullable historic fields", async () => {
+  for (const channel of ["COACH", "INTERACTIVE_UI"]) {
+    const h = harness();
+    const rows = report.rows.map(row => ({ ...row, checks: { correctness: "PASS", isolation: "PASS" } }));
+    rows[1].evidence_hash = rows[0].evidence_hash;
+    delete rows[2].checks;
+    rows[3].cost_cny = "1E-8";
+    h.response = () => ({ ...report, rows, channel });
+    const render = () => h.render(h.External, { runId: report.run_id, execution: { ...execution, channel },
+      status: report.status });
+    render();
+    h.start();
+    await tick();
+    const html = renderToStaticMarkup(render());
+    assert.match(html, /Multiple trials share an evidence hash/);
+    assert.match(html, /Required checks missing safety/);
+    assert.equal(html.includes("safety, rendered"), channel === "INTERACTIVE_UI");
+    assert.match(html, /1E-8 CNY/);
+    assert.match(html, /7\/12 \(58.3%\)/);
+    assert.doesNotMatch(html, /PRIVATE|undefined CNY|null CNY/);
+  }
+});
+
+test("refresh after missing report, null rate, empty rows, wrong plan and safe failures", async () => {
+  const h = harness();
+  for (const [response, expected] of [
+    [() => { throw { status: 404 }; }, /No external report/],
+    [() => ({ ...report, rows: [], summary: { ...report.summary, finals: 0, conditional_rate: null } }), /No case results/],
+    [() => ({ ...report, plan_hash: "other" }), /Could not verify/],
+    [() => { throw { status: 403, message: "PRIVATE" }; }, /Could not verify/],
+  ]) {
+    h.response = response;
+    h.render();
+    h.start();
+    await tick();
+    const tree = h.render();
+    const html = renderToStaticMarkup(tree);
+    assert.match(html, expected);
+    assert.doesNotMatch(html, /PRIVATE|7\/0|NaN/);
+    tree.props.actions.props.onClick();
+  }
+});
+
+test("late response is ignored after a workspace switch", async () => {
+  const h = harness();
+  const deferred = Promise.withResolvers();
+  h.response = () => deferred.promise;
+  h.render();
+  h.start()[0]();
+  h.session.workspaceId = "other";
+  h.response = () => ({ ...report, rows: [] });
+  h.render();
+  h.start();
+  await tick();
+  deferred.resolve(report);
+  await tick();
+  assert.match(h.calls[1][0], /workspaces\/other\//);
+  assert.match(renderToStaticMarkup(h.render()), /No case results/);
+});
+
+test("early budget closure explains missing trials without exposing failure text", async () => {
+  const h = harness();
+  h.response = () => ({
+    id: report.run_id, status: "FAILED", split: "DEV", experiment_id: "exp",
+    external_execution: execution, failure_code: "EXTERNAL_OVER_BUDGET", safe_failure_message: "PRIVATE",
+  });
+  const entry = h.render(h.Page, { runId: report.run_id });
+  const view = () => nodes(h.render(entry.type, entry.props));
+  view();
+  h.start();
+  await tick();
+  for (const [locale, phrase] of [["zh-CN", "超过预算，运行已封账"], ["en-US", "Known costs exceeded"]]) {
+    h.i18n.locale = locale;
+    const tree = view();
+    assert.ok(tree.some(n => n.type === "p" && n.props.children.includes(phrase)));
+    assert.ok(!tree.some(n => n.props.children === "PRIVATE"));
+    assert.ok(!tree.some(n => n.props.children === "evaluation.run.cancel"));
+    assert.ok(tree.some(n => n.type === h.External));
+  }
+});
+
+test("external runs skip native loaders and blind review, retain cancellation and isolate sessions", async () => {
+  for (const external of [true, false]) {
+    const h = harness();
+    const run = { id: report.run_id, split: "DEV", status: "RUNNING", experiment_id: "exp",
+      external_execution: external ? execution : null };
+    h.response = url => url.endsWith("/cancel") ? { ...run, external_execution: null, status: "CANCELLED" } : run;
+    const page = () => h.render(h.Page, { runId: run.id });
+    const entry = page();
+    h.session.workspaceId = "other";
+    assert.notEqual(page().key, entry.key);
+    const view = () => nodes(h.render(entry.type, entry.props));
+    view();
+    h.start();
+    await tick();
+    const tree = view();
+    assert.equal(tree.some(n => n.type === h.External), external);
+    assert.equal(tree.some(n => n.type === "native-workflow"), !external);
+    assert.equal(tree.some(n => n.props.children === "Open blind review"), !external);
+    assert.equal(h.calls.some(([url]) => url.endsWith("/progress")), !external);
+    if (!external) continue;
+    tree.find(n => n.props.children === "evaluation.run.cancel").props.onClick();
+    await tick();
+    assert.ok(view().some(n => n.type === h.External && n.props.status === "CANCELLED"));
+    h.start();
+    await tick();
+    assert.equal(h.calls.length, 2);
+    assert.ok(h.calls[1][0].endsWith("/cancel"));
+    assert.equal(h.calls[1][2].method, "POST");
+  }
+});

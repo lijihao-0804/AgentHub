@@ -33,7 +33,7 @@ export default function DatasetVersionDetailClient({
   datasetId: string;
   versionId: string;
 }) {
-  const { t, formatDateTime } = useI18n();
+  const { t, formatDateTime, locale } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } =
     useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
@@ -43,6 +43,7 @@ export default function DatasetVersionDetailClient({
   const [loaded, setLoaded] = useState(false);
 
   const [showPublishConfirm, setShowPublishConfirm] = useState(false);
+  const [strict, setStrict] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<ApiError | null>(null);
   const [publishedNotice, setPublishedNotice] = useState(false);
@@ -55,10 +56,11 @@ export default function DatasetVersionDetailClient({
     setLoading(false);
     setLoaded(false);
     setShowPublishConfirm(false);
+    setStrict(false);
     setPublishing(false);
     setPublishError(null);
     setPublishedNotice(false);
-  }, [sessionId]);
+  }, [sessionId, datasetId, versionId]);
 
   const input = { workspaceId, accessToken };
 
@@ -89,7 +91,7 @@ export default function DatasetVersionDetailClient({
     const requestSessionId = sessionId;
     setPublishing(true);
     try {
-      const next = await publishDatasetVersion(input, datasetId, versionId);
+      const next = await publishDatasetVersion(input, datasetId, versionId, strict);
       if (activeSessionRef.current !== requestSessionId) return;
       setVersion((current) => (current ? { ...current, ...next } : current));
       setShowPublishConfirm(false);
@@ -155,17 +157,38 @@ export default function DatasetVersionDetailClient({
                 </button>
               </div>
             )}
-            {canManage && showPublishConfirm && (
-              <InlineConfirm
-                title={t("evaluation.datasets.version.publishConfirmTitle")}
-                text={t("evaluation.datasets.version.publishConfirmText")}
-                confirmLabel={t("evaluation.datasets.version.publish")}
-                pendingLabel={t("evaluation.datasets.version.publishing")}
-                cancelLabel={t("evaluation.datasets.version.cancel")}
-                onConfirm={() => void publish()}
-                onCancel={() => setShowPublishConfirm(false)}
-                pending={publishing}
-              />
+            {canManage && !isPublished && showPublishConfirm && (
+              <div className="eval-form">
+                <label className="rule-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={strict}
+                    disabled={publishing}
+                    aria-describedby="strict-family-hint"
+                    onChange={(event) => setStrict(event.currentTarget.checked)}
+                  />
+                  {locale === "zh-CN" ? "严格家族检查" : "Strict family checks"}
+                </label>
+                <p id="strict-family-hint" className="state-hint">
+                  {locale === "zh-CN"
+                    ? "每条用例都须填写 family_id 和 source_group_id。同一家族、同一来源组或规范化后相同的提问不能跨集合。"
+                    : "Every case must include family_id and source_group_id. Families, source groups and normalized prompts cannot span splits."}
+                </p>
+                <InlineConfirm
+                  title={t("evaluation.datasets.version.publishConfirmTitle")}
+                  text={t("evaluation.datasets.version.publishConfirmText")}
+                  confirmLabel={t("evaluation.datasets.version.publish")}
+                  pendingLabel={t("evaluation.datasets.version.publishing")}
+                  cancelLabel={t("evaluation.datasets.version.cancel")}
+                  onConfirm={() => void publish()}
+                  onCancel={() => {
+                    setShowPublishConfirm(false);
+                    setStrict(false);
+                    setPublishError(null);
+                  }}
+                  pending={publishing}
+                />
+              </div>
             )}
             <InlineError error={publishError} fallback={t("errors.requestFailed")} />
             {publishedNotice && <p className="inline-notice">{t("evaluation.datasets.version.publishedNotice")}</p>}

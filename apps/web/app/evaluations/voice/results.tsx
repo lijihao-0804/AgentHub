@@ -41,6 +41,7 @@ export default function Results({ data, onFilter }: { data: VoiceReport; onFilte
           {t(`evaluation.voice.${s}`)} <b>{formatNumber(data.statuses[s] ?? 0)}</b>
         </span>)}
       </div>
+      {data.continuity && <Continuity data={data} />}
       <Panel title={t("evaluation.voice.latency")} actions={
         <span className={css.key}><i />P50 <i />P95</span>
       }>
@@ -65,6 +66,9 @@ export default function Results({ data, onFilter }: { data: VoiceReport; onFilte
           ))}
         </div>
         <p className={css.note}>{t("evaluation.voice.timingNote")}</p>
+        {data.continuity && <p className={css.note}>{locale === "zh-CN"
+          ? "服务端接续跨度包含开场白。静音指标保留历史口径，主动打断样本见上方会话面板。"
+          : "Server handoff includes the opening. The original silence series retains its historical scope. See the session panel for confirmed playback cancellations."}</p>}
       </Panel>
       <Cohorts rows={data.cohorts ?? []} onFilter={onFilter} />
       <div className={css.groups}>
@@ -102,6 +106,63 @@ export default function Results({ data, onFilter }: { data: VoiceReport; onFilte
         {data.turns.slice(0, 50).map(turn => <Turn key={turn.turn_id} turn={turn} />)}
       </Panel>
     </div>
+  );
+}
+
+function Continuity({ data }: { data: VoiceReport }) {
+  const { locale, formatNumber: n } = useI18n();
+  const zh = locale === "zh-CN";
+  const { continuity: c, metrics: m } = data;
+  if (!c) return null;
+  const ms = voiceFormat(locale).ms;
+  const missing = [
+    ["session_task_success_rate", "任务完成率缺少独立结果", "Task success needs independent outcomes"],
+    ["first_useful_ms", "首条有效信息缺少播放标注", "Useful speech needs playback annotations"],
+    ["playout_gap_ms", "接续空窗缺少客户端分段时间", "Playback gaps need client segment boundaries"],
+    ["text_voice_delta", "同题差异缺少配对文字成绩", "Voice deltas need paired text scores"],
+  ] as const;
+  return (
+    <Panel title={zh ? "会话连续性" : "Session continuity"} actions={<span className={css.note}>
+      {zh ? "可分组轮次" : "Groupable turns"} {n(c.covered_turns)} / {n(data.total)}
+    </span>}>
+      <div className={css.summary}>
+        <strong>{zh ? "会话" : "Sessions"} {n(c.sessions)}</strong>
+        <span>{zh ? "多轮" : "Multi-turn"} {n(c.multi_turn)}</span>
+        <span>{zh ? "含失败、取消或未知" : "With failures, cancellations or unknowns"} {n(c.with_non_success)}</span>
+        <span>{zh ? "练习后复盘 / 有练习记录" : "Practice then review / marked"} {n(c.practice_to_review)} / {n(c.practice)}</span>
+        <span>{zh ? "重复追问 / 有判定" : "Repeated probe / assessed"} {n(c.repeat_detected)} / {n(c.repeat_checked)}</span>
+      </div>
+      <p className={css.note}>{zh
+        ? "仅统计筛选窗口内同一会话、线程、版本和配置的片段。复盘须晚于练习，复盘或轮次成功均不能证明任务完成。"
+        : "Filtered fragments are split by conversation, thread, version and profile. A later review or a successful turn cannot establish task success."}</p>
+      {[
+        ["cancelled_first_sound", zh ? "主动取消轮次的客户端首声" : "Client first sound on explicit cancellations"],
+        ["interruption", zh ? "已播放轮次的打断至本地静音" : "Mute after playback cancellation"],
+      ].map(([key, label]) => {
+        const median = m["voice_" + key + "_p50_ms"];
+        const tail = m["voice_" + key + "_p95_ms"];
+        return <div key={key} className={css.metric}>
+          <span>{label} · P50 / P95</span>
+          <strong>{ms(measured(median))} / {ms(measured(tail))}</strong>
+          <span>{coverage(tail)}</span>
+        </div>;
+      })}
+      {!m.voice_interruption_p95_ms?.sample_count && <p className={css.note}>
+        {Number(m.voice_interruption_p95_ms?.details?.eligible) > 0
+          ? (zh ? "缺少客户端静音回报。" : "Missing client mute reports.")
+          : (zh ? "没有同时记录客户端首声和主动取消的轮次。" : "No explicit cancellations with client playback evidence.")}
+      </p>}
+      <div className={css.practice}>
+        <strong>{zh ? "暂不可评估 · 覆盖" : "Unavailable · coverage"}</strong>
+        {missing.map(([key, cn, en]) => {
+          const metric = m["voice_" + key];
+          return <p key={key} className={css.note}>
+            {zh ? cn : en} · {metric?.status === "NOT_APPLICABLE"
+              ? (zh ? "无适用样本" : "No eligible observations") : coverage(metric)}
+          </p>;
+        })}
+      </div>
+    </Panel>
   );
 }
 

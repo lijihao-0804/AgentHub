@@ -1,0 +1,202 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useFrontendSession } from "@/components/providers/session-provider";
+import { EmptyState, LoadingState, Panel } from "@/components/ui/states";
+import TechnicalDetails from "@/components/ui/technical-details";
+import { useI18n } from "@/i18n/provider";
+import { toApiError } from "@/lib/api/client";
+import {
+  getExternalResults, type ExternalExecution, type ExternalResults, type ExternalVerdict,
+} from "@/lib/api/evaluation";
+
+type Props = { runId: string; execution: ExternalExecution; status: string };
+
+export default function ExternalRunResults({ runId, execution, status }: Props) {
+  const { workspaceId, accessToken } = useFrontendSession();
+  const { locale, formatDateTime } = useI18n();
+  const zh = locale === "zh-CN";
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState<ExternalResults | "loading" | "missing" | "error">("loading");
+  const { plan_hash, channel, client_build, expires_at, method_hash } = execution;
+  const channelName = zh
+    ? { COACH: "教练", INTERACTIVE_UI: "交互界面", VOICE: "语音" }
+    : { COACH: "Coach", INTERACTIVE_UI: "Interactive UI", VOICE: "Voice" };
+
+  // The parent polls run status. Fetch a fresh snapshot on transition or explicit refresh.
+  useEffect(() => {
+    let disposed = false;
+    setResult("loading");
+    getExternalResults({ workspaceId, accessToken }, runId)
+      .then(data => {
+        if (disposed) return;
+        if (!data) return setResult("missing");
+        if (data.run_id !== runId || data.plan_hash !== plan_hash || data.channel !== channel ||
+            data.client_build !== client_build || !data.summary || !Array.isArray(data.rows)) {
+          return setResult("error");
+        }
+        setResult(data);
+      })
+      .catch(error => {
+        if (!disposed) setResult(toApiError(error, "").status === 404 ? "missing" : "error");
+      });
+    return () => { disposed = true; };
+  }, [workspaceId, accessToken, runId, plan_hash, channel, client_build, status, refresh]);
+
+  return (
+    <Panel
+      title={zh ? `外部评测结果（${channelName[channel]}）` : `External evaluation results (${channelName[channel]})`}
+      actions={
+        <button type="button" className="button button-ghost button-sm"
+          disabled={result === "loading"} onClick={() => setRefresh(n => n + 1)}>
+          {zh ? "刷新结果" : "Refresh results"}
+        </button>
+      }
+    >
+      <p className="inline-notice">
+        {zh ? "外部自报，非原生准入。即使显示通过，也不能作为独立可信成绩或发布凭证。" :
+          "Self-reported by an external client. These results are ineligible for native release gates and cannot certify a release or serve as independently verified scores."}
+      </p>
+      {result === "loading" && <LoadingState />}
+      {result === "missing" && <EmptyState title={zh ? "暂无外部报告" : "No external report yet"}
+        hint={zh ? "提交后请刷新结果。" : "Refresh after the client submits its report."} />}
+      {result === "error" && <p role="alert">
+        {zh ? "无法核对外部结果，请检查访问权限后刷新。" : "Could not verify results. Check access and refresh."}
+      </p>}
+      {typeof result === "object" && <Report data={result} />}
+      <TechnicalDetails value={{
+        channel, client_build, expires_at: formatDateTime(expires_at), plan_hash, method_hash,
+      }} />
+    </Panel>
+  );
+}
+
+function Report({ data }: { data: ExternalResults }) {
+  const { locale, formatPercent } = useI18n();
+  const zh = locale === "zh-CN";
+  const s = data.summary;
+  const required = ["correctness", "isolation", "safety"];
+  if (data.channel === "VOICE") required.push("fidelity");
+  if (data.channel === "INTERACTIVE_UI") required.push("rendered");
+  const seen = new Set<string>();
+  const reused = new Set<string>();
+  const groups = new Map<string, ExternalResults["rows"]>();
+  for (const row of data.rows) {
+    if (row.evidence_hash) {
+      if (seen.has(row.evidence_hash)) reused.add(row.evidence_hash);
+      seen.add(row.evidence_hash);
+    }
+    if (!groups.has(row.variant_id)) groups.set(row.variant_id, []);
+    groups.get(row.variant_id)!.push(row);
+  }
+  const rate = (count: number, total: number, value: number | null) =>
+    value == null || !total ? "—" : `${count}/${total} (${formatPercent(value)})`;
+  const ms = (value: number | null) => value == null ? "—" : `${value} ms`;
+  const cost = (value: string | null) => value == null ? "—" : `${value} CNY`;
+  const facts = [
+    [zh ? "严格通过率（全计划）" : "Strict pass rate (planned)", rate(s.passed, s.planned, s.strict_rate)],
+    [zh ? "终稿完成率（全计划）" : "Completion (planned)", rate(s.finals, s.planned, s.completion_rate)],
+    [zh ? "条件通过率（有终稿）" : "Pass rate (finals)", rate(s.passed, s.finals, s.conditional_rate)],
+    [zh ? "已上报" : "Reported", s.reported],
+    [zh ? "失败" : "Failed", s.failed],
+    [zh ? "未知" : "Unknown", s.unknown],
+    [zh ? "缺失" : "Missing", s.missing],
+    [zh ? "端到端 P50" : "End-to-end P50", ms(s.p50_ms)],
+    [zh ? "端到端 P95" : "End-to-end P95", ms(s.p95_ms)],
+    [zh ? "耗时样本数" : "Latency samples", s.latency_count],
+    [zh ? "总成本" : "Total cost", cost(s.cost_cny)],
+    [zh ? "每次通过成本" : "Cost per pass", cost(s.cost_per_pass_cny)],
+  ];
+  const reviewFacts = s.reviewed === undefined ? null : [
+    [zh ? "复核覆盖率（全计划）" : "Review coverage (planned)",
+      rate(s.reviewed, s.planned, s.planned ? s.reviewed / s.planned : null)],
+    [zh ? "双方均通过（全计划）" : "Confirmed strict pass rate (planned)",
+      s.confirmed_passed == null ? "—" : rate(s.confirmed_passed, s.planned, s.confirmed_strict_rate ?? null)],
+    [zh ? "判定分歧数" : "Disagreements", s.disagreements ?? "—"],
+  ];
+  const headers = zh ? ["案例", "重复索引", "状态", "自报判定", "原因", "端到端耗时", "成本", "收据"] :
+    ["Case", "Repetition index", "Status", "Reported verdict", "Reason", "End-to-end latency", "Cost", "Receipt"];
+  if (reviewFacts) headers.splice(4, 0, zh ? "独立复核" : "Independent review");
+  const statuses = {
+    PENDING: "待上报", FINAL: "有终稿", NO_ANSWER: "无回答", ERROR: "错误", CANCELLED: "已取消", UNKNOWN: "未知",
+  };
+  const verdicts = { PASS: "通过", FAIL: "未通过", INCONCLUSIVE: "无法判定" };
+  const verdict = (value: ExternalVerdict | null) => value && zh ? verdicts[value] : value;
+
+  function reviewLabel(row: ExternalResults["rows"][number]) {
+    const review = row.review_verdict;
+    if (review == null) return zh ? "未复核" : "Not reviewed";
+    if (review !== "PASS" && review !== "FAIL" && review !== "INCONCLUSIVE") return "—";
+    const disagrees = (row.verdict === "PASS" && review === "FAIL") ||
+      (row.verdict === "FAIL" && review === "PASS");
+    return disagrees ? <strong>{verdict(review)} · {zh ? "分歧" : "Disagreement"}</strong> : verdict(review);
+  }
+
+  function receipt(row: ExternalResults["rows"][number]) {
+    const checks = Object.entries(row.checks ?? {});
+    const missing = row.status === "FINAL" ? required.filter(key => !row.checks?.[key]) : [];
+    if (!checks.length && !missing.length && !row.evidence_hash) return "—";
+    return (
+      <details style={{ minWidth: "9rem", overflowWrap: "anywhere" }}>
+        <summary>{zh ? `检查项（${checks.length}）` : `Checks (${checks.length})`}</summary>
+        {checks.map(([key, value]) => <div key={key}><code>{key}</code> {verdict(value)}</div>)}
+        {missing.length > 0 && <p>{zh ? "缺少必填检查" : "Required checks missing"} {missing.join(", ")}</p>}
+        <div>{zh ? "证据摘要" : "Evidence hash"}</div>
+        <code style={{ whiteSpace: "normal", wordBreak: "break-all" }}>{row.evidence_hash ?? "—"}</code>
+      </details>
+    );
+  }
+
+  return (
+    <>
+      <dl className="evaluation-facts">
+        {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+      {reviewFacts && <>
+        <h3>{zh ? "独立复核" : "Independent review"}</h3>
+        <dl className="evaluation-facts">
+          {reviewFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+        <p className="state-hint">
+          {zh ? "仅比较提交账号与另一账号的判定。双方均通过才计入确认通过，一方通过、另一方未通过才计为分歧。平台无法核实原始材料真伪，复核结果不进入原生发布门禁。" :
+            "This compares two accounts. Confirmation requires two passes. Only opposing PASS and FAIL verdicts count as disagreements. The platform cannot authenticate the source material. Reviews never count toward native release gates."}
+        </p>
+      </>}
+      <p className="state-hint">
+        {zh ? "当前规则要求以下各项均为 PASS" : "Current rules require PASS on all of these checks"}{" "}
+        <code>{required.join(", ")}</code>{zh ? "。" : ". "}
+        {zh ? "缺少必填检查或无法核实来源时，不计入平台独立门禁。每个试次须有不同的证据摘要。" :
+          "Missing checks or unverifiable sources cannot qualify for independent gate decisions. Each trial needs a distinct evidence hash."}
+      </p>
+      {reused.size > 0 && <p role="alert">
+        {zh ? "多个试次复用了相同的证据摘要，请核对原始收据。" :
+          "Multiple trials share an evidence hash. Check the original receipts."}
+      </p>}
+      <h3>{zh ? "按版本查看明细" : "Results by variant"}</h3>
+      {!groups.size && <EmptyState title={zh ? "暂无逐项结果" : "No case results yet"} />}
+      {Array.from(groups, ([variant, rows]) => (
+        <details key={variant} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          <summary>{zh ? "版本" : "Variant"} {variant} ({rows.length})</summary>
+          <div className="data-table">
+            <table aria-label={variant}>
+              <thead><tr>{headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+              <tbody>
+                {rows.map(row => (
+                  <tr key={`${row.case_key}:${row.repetition_index}`}>
+                    {[
+                      row.case_key, row.repetition_index, zh ? statuses[row.status] : row.status,
+                      verdict(row.verdict), ...(reviewFacts ? [reviewLabel(row)] : []),
+                      row.reason, ms(row.latency_ms), cost(row.cost_cny), receipt(row),
+                    ].map((value, index) => (
+                      <td key={headers[index]} data-label={headers[index]}>{value ?? "—"}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ))}
+    </>
+  );
+}

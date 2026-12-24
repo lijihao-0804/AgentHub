@@ -187,7 +187,6 @@ export default function AddRunToDatasetPanel({
   const [category, setCategory] = useState<Category>("FAILURE");
   const [draft, setDraft] = useState<ExpectedDraft>(defaultExpected);
   const [caseKey, setCaseKey] = useState(`run-${shortId(runId)}`);
-  const [split, setSplit] = useState<"DEV" | "HOLDOUT">("DEV");
   const [tags, setTags] = useState("production-regression");
   const [loading, setLoading] = useState(false);
   const [versionsLoading, setVersionsLoading] = useState(false);
@@ -238,7 +237,6 @@ export default function AddRunToDatasetPanel({
     setCategory("FAILURE");
     setDraft(defaultExpected());
     setCaseKey(`run-${shortId(runId)}`);
-    setSplit("DEV");
     setTags("production-regression");
   }, [runId, sessionId]);
 
@@ -318,7 +316,7 @@ export default function AddRunToDatasetPanel({
           run_id: sourceRun?.id ?? runId,
           base_version_id: baseVersionId,
           case_key: caseKey.trim(),
-          split,
+          split: "DEV",
           category,
           expected,
           tags: parseTags(tags),
@@ -440,15 +438,7 @@ export default function AddRunToDatasetPanel({
                 </label>
                 <label>
                   {t("evaluation.addToEvaluation.split")}
-                  <Select
-                    value={split}
-                    onChange={(next) => setSplit(next as "DEV" | "HOLDOUT")}
-                    options={[
-                      { value: "DEV", label: t("evaluation.addToEvaluation.dev") },
-                      { value: "HOLDOUT", label: t("evaluation.addToEvaluation.holdout") },
-                    ]}
-                  />
-                  {split === "HOLDOUT" && <span className="state-hint">{t("evaluation.addToEvaluation.holdoutWarning")}</span>}
+                  <input readOnly value={t("evaluation.addToEvaluation.dev")} />
                 </label>
                 <label>
                   {t("evaluation.addToEvaluation.category")}

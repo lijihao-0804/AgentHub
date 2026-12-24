@@ -153,8 +153,10 @@ export function publishDatasetVersion(
   input: AuthInput,
   datasetId: string,
   versionId: string,
+  strict = false,
 ): Promise<EvaluationDatasetVersion> {
-  return post(input, `/datasets/${encodeURIComponent(datasetId)}/versions/${encodeURIComponent(versionId)}/publish`);
+  const path = `/datasets/${encodeURIComponent(datasetId)}/versions/${encodeURIComponent(versionId)}/publish`;
+  return post(input, strict ? `${path}?strict=true` : path);
 }
 
 // ---------- Pricing snapshots ----------
@@ -344,7 +346,64 @@ export function finalizeExperiment(input: AuthInput, experimentId: string): Prom
 
 // ---------- Experiment runs ----------
 
+export type ExternalExecution = {
+  schema: "external-evaluation-v1";
+  channel: "COACH" | "INTERACTIVE_UI" | "VOICE";
+  client_build: string;
+  method_hash: string;
+  plan_hash: string;
+  expires_at: string;
+};
+
+export type ExternalVerdict = "PASS" | "FAIL" | "INCONCLUSIVE";
+
+export type ExternalResults = {
+  run_id: string;
+  status: string;
+  plan_hash: string;
+  channel: string;
+  client_build: string;
+  expires_at: string;
+  summary: {
+    planned: number;
+    reported: number;
+    finals: number;
+    passed: number;
+    failed: number;
+    unknown: number;
+    missing: number;
+    strict_rate: number;
+    reviewed?: number;
+    confirmed_passed?: number;
+    confirmed_strict_rate?: number | null;
+    disagreements?: number;
+    completion_rate: number;
+    conditional_rate: number | null;
+    p50_ms: number | null;
+    p95_ms: number | null;
+    latency_count: number;
+    cost_cny: string | null;
+    cost_per_pass_cny: string | null;
+  };
+  rows: {
+    case_key: string;
+    variant_id: string;
+    repetition_index: number;
+    status: "PENDING" | "FINAL" | "NO_ANSWER" | "ERROR" | "CANCELLED" | "UNKNOWN";
+    verdict: ExternalVerdict | null;
+    case_execution_key?: string;
+    review_verdict?: ExternalVerdict | null;
+    review_hash?: string | null;
+    reason: string | null;
+    latency_ms: number | null;
+    cost_cny: string | null;
+    evidence_hash: string | null;
+    checks: Record<string, ExternalVerdict>;
+  }[];
+};
+
 export type EvaluationExperimentRun = {
+  external_execution?: ExternalExecution | null;
   id: string;
   workspace_id: string;
   experiment_id: string;
@@ -379,6 +438,10 @@ export type EvaluationExperimentRunProgress = {
 
 export function getExperimentRun(input: AuthInput, runId: string): Promise<EvaluationExperimentRun> {
   return get(input, `/experiment-runs/${encodeURIComponent(runId)}`);
+}
+
+export function getExternalResults(input: AuthInput, runId: string): Promise<ExternalResults> {
+  return get(input, `/experiment-runs/${encodeURIComponent(runId)}/external-results`);
 }
 
 export function cancelExperimentRun(input: AuthInput, runId: string): Promise<EvaluationExperimentRun> {

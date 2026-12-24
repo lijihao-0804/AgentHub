@@ -142,8 +142,8 @@ function copyFor(locale: Locale): Copy {
       taskFailures: "任务未成功 trial",
       unknownTrials: "未知结果 trial",
       countsUnavailable: "后端计数不一致，因此不展示推测的分子或分母。",
-      successRate: "success_rate",
-      passHatK: "pass_hat_k",
+      successRate: "已知结果成功率 · success_rate",
+      passHatK: "完整样本连续成功率 · pass_hat_k",
       completeCaseRate: "complete_case_rate",
       successCoverage: "success_coverage_rate",
       successRateHint: "已获得 task_success 结果的 trial 中，成功 trial 的比例",
@@ -205,8 +205,8 @@ function copyFor(locale: Locale): Copy {
     taskFailures: "Unsuccessful task trials",
     unknownTrials: "Unknown-outcome trials",
     countsUnavailable: "Backend counts are inconsistent, so no inferred numerator or denominator is shown.",
-    successRate: "success_rate",
-    passHatK: "pass_hat_k",
+    successRate: "Known trials · success_rate",
+    passHatK: "Complete cases · pass_hat_k",
     completeCaseRate: "complete_case_rate",
     successCoverage: "success_coverage_rate",
     successRateHint: "Successful trials among trials with a known task_success result",
@@ -552,14 +552,12 @@ export function RunStatistics({
 
                     <div className="kpi-grid">
                       <MetricCard
-                        label={text.successRate}
-                        value={rateValue(variant.success_rate, formatPercent, text.notAvailable)}
-                        hint={
-                          successReason ??
-                          `${formatCount(variant.success_count)} / ${formatCount(
-                            variant.known_trial_count,
-                          )}. ${text.successRateHint}`
-                        }
+                        label={locale === "zh-CN" ? "全计划连续成功率" : "All planned cases · pass^k"}
+                        value={rateValue(variant.pass_hat_k_all_cases, formatPercent, text.notAvailable)}
+                        hint={variant.pass_hat_k_all_cases == null ? text.nullRate :
+                          locale === "zh-CN"
+                            ? `全部 ${formatCount(variant.case_count)} 题中，K 轮均成功的比例。缺失轮次不算成功。`
+                            : `All K trials passed out of ${formatCount(variant.case_count)} planned cases. Missing trials do not count as passes.`}
                       />
                       <MetricCard
                         label={text.passHatK}
@@ -567,6 +565,21 @@ export function RunStatistics({
                         hint={
                           passReason ??
                           `${text.completeCases} (${formatCount(variant.complete_case_count)}). ${text.passHatKHint}`
+                        }
+                      />
+                      <MetricCard
+                        label={locale === "zh-CN" ? "成功轮次 / 全计划轮次" : "Successful / planned trials"}
+                        value={outcomes ? `${formatCount(outcomes.successCount)} / ${formatCount(outcomes.trialCount)}` : text.notAvailable}
+                        hint={outcomes ? `${text.unknownTrials} · ${formatCount(outcomes.unknownTrialCount)}` : text.countsUnavailable}
+                      />
+                      <MetricCard
+                        label={text.successRate}
+                        value={rateValue(variant.success_rate, formatPercent, text.notAvailable)}
+                        hint={
+                          successReason ??
+                          `${formatCount(variant.success_count)} / ${formatCount(
+                            variant.known_trial_count,
+                          )}. ${text.successRateHint}`
                         }
                       />
                       <MetricCard

@@ -1,10 +1,97 @@
 import type {
+  EvaluationCaseEvidenceStep,
+  EvaluationCaseResult,
+  PairedSuccessReport,
   EvaluationFailureTaxonomyVariant,
   EvaluationStatisticsInterval,
   EvaluationStatisticsVariant,
 } from "./api/evaluation";
 
 export type EvaluationResultLocale = "en-US" | "zh-CN";
+
+export type PairedCase = PairedSuccessReport["cases"][number];
+export type PairFilter = "all" | "regression" | "improvement" | "incomplete";
+
+export function matchesPair(row: PairedCase, filter: PairFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "incomplete") return row.matched_repetitions < row.planned_repetitions;
+  if (!row.matched_repetitions || row.delta == null) return false;
+  return filter === "regression" ? row.delta < 0 : row.delta > 0;
+}
+
+// The wire response carries the comparison identities even on matched_repetitions_v1.
+type PairIdentity = { run_id: string; baseline_variant_id: string; candidate_variant_id: string };
+
+export function pairIdentity(report: PairedSuccessReport & Partial<PairIdentity>, runId: string): PairIdentity | null {
+  const { run_id, baseline_variant_id, candidate_variant_id } = report;
+  if (run_id !== runId || typeof baseline_variant_id !== "string" || !baseline_variant_id ||
+      typeof candidate_variant_id !== "string" || !candidate_variant_id ||
+      baseline_variant_id === candidate_variant_id) return null;
+  return { run_id, baseline_variant_id, candidate_variant_id };
+}
+
+type Trial = Pick<EvaluationCaseResult,
+  "id" | "cost_amount" | "cost_currency" | "status" | "experiment_variant_id" | "repetition_index" |
+  "case_execution_key" | "agent_run_id" | "failure_code" | "observed_agent_status" | "observed_agent_failure_code"
+> & {
+  safe_failure_message: null;
+  score: number | null;
+};
+export type TrialPair = { baseline?: Trial; candidate?: Trial };
+
+export async function indexPairedTrials(
+  identity: PairIdentity,
+  workspaceId: string,
+  page: (offset: number) => Promise<{ total: number; items: EvaluationCaseResult[] }>,
+  active: () => boolean,
+) {
+  const index = new Map<string, Map<number, TrialPair>>();
+  const seen = new Set<string>();
+  let total: number | undefined;
+  do {
+    const batch = await page(seen.size);
+    if (!active()) return null;
+    total ??= batch.total;
+    if (!Number.isSafeInteger(total) || batch.total !== total || seen.size + batch.items.length > total ||
+        (!batch.items.length && seen.size < total)) throw new Error("Invalid case page");
+    for (const row of batch.items) {
+      if (row.workspace_id !== workspaceId || row.experiment_run_id !== identity.run_id ||
+          !row.id || seen.has(row.id)) throw new Error("Invalid case identity");
+      seen.add(row.id);
+      const side = row.experiment_variant_id === identity.baseline_variant_id ? "baseline" :
+        row.experiment_variant_id === identity.candidate_variant_id ? "candidate" : null;
+      if (!side || !row.case_key) continue;
+      const trials = index.get(row.case_key) ?? new Map<number, TrialPair>();
+      const n = row.repetition_index;
+      const pair = trials.get(n) ?? {};
+      if (!Number.isSafeInteger(n) || n < 0 || pair[side]) throw new Error("Ambiguous trial");
+      const { id, cost_amount, cost_currency, status, task_success } = row;
+      const score = task_success?.status === "AVAILABLE" && Number.isFinite(task_success.value)
+        ? task_success.value : null;
+      pair[side] = {
+        id, cost_amount, cost_currency, status, score, repetition_index: n,
+        experiment_variant_id: row.experiment_variant_id, case_execution_key: row.case_execution_key,
+        agent_run_id: row.agent_run_id, failure_code: row.failure_code,
+        observed_agent_status: row.observed_agent_status, observed_agent_failure_code: row.observed_agent_failure_code,
+        safe_failure_message: null,
+      };
+      trials.set(n, pair);
+      index.set(row.case_key, trials);
+    }
+  } while (seen.size < total);
+  return index;
+}
+
+// Preserve projection order. Multiple calls can share an ordinal, and run IDs differ by design.
+export function firstVisibleDifference(left: EvaluationCaseEvidenceStep[], right: EvaluationCaseEvidenceStep[]) {
+  const fields = ["step_type", "tool_name", "policy_decision", "arguments_hash", "status", "error_code"] as const;
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const field = fields.find(key => left[i][key] !== right[i][key]);
+    if (field) return { position: i + 1, field };
+  }
+  return left.length === right.length ? null :
+    { position: Math.min(left.length, right.length) + 1, field: "coverage" as const };
+}
 
 export type OrderedStatisticsVariant = {
   id: string;
