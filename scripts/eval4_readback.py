@@ -16,12 +16,22 @@ INTERVAL_V1 = "sqlite-interval-v1"
 CONTINUOUS_V2 = "sqlite-continuous-v2"
 
 
+@dataclass(eq=False, slots=True)
+class _Witness:
+    """Shared by one source's live receipts. Never exported or reconstructed."""
+
+    source: object
+    version: str
+    terminal_turn: int | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class _Receipt:
     ticket: object
     row_hash: str
     observed_changes: int
     version: str
+    witness: _Witness
 
 
 class EpisodeReadback:
@@ -36,6 +46,7 @@ class EpisodeReadback:
         # Both multi-turn adapters explicitly opt in before the first callback.
         self._audit = SQLiteAudit(db, repeat_updates=repeat_updates or {}, continuous=continuous)
         self._source = object()
+        self._witness = _Witness(self._source, self.version)
         self._ticket = None
         self._sent = False
         self._turn = 0
@@ -45,6 +56,8 @@ class EpisodeReadback:
         return CONTINUOUS_V2 if self._audit.continuous else INTERVAL_V1
 
     def _check(self, db, principal):
+        if self._witness.terminal_turn is not None:
+            raise ValueError("Readback source already sealed")
         if db is not self._db or self._principal != _scope(principal):
             raise ValueError("Readback environment changed")
 
@@ -55,9 +68,27 @@ class EpisodeReadback:
         return self._audit.external_event(change)
 
     def finish_episode(self, goals):
+        witness = self._witness
+        if (
+            witness.terminal_turn is not None
+            or witness.source is not self._source
+            or witness.version != self.version
+            or goals is not getattr(self._decide, "_dialog_goals", None)
+            or self._ticket is not None
+        ):
+            raise ValueError("Invalid or duplicate readback seal")
+        if self.version == INTERVAL_V1:
+            if goals is not None:
+                raise ValueError("Continuous goal source required")
+            witness.terminal_turn = self._turn
+            return
         self._audit.check_terminal(projected=goals is not None)
         if goals is not None:
             goals.seal(self)
+        witness.terminal_turn = self._turn
+        seal = getattr(self._decide, "seal_readback", None)
+        if callable(seal):
+            seal(self._episode, self._source, self.version, self._turn)
 
     def begin(self, db, principal, turn):
         self._check(db, principal)
@@ -101,7 +132,7 @@ class EpisodeReadback:
             if readonly:
                 row["receipt"] = False
         digest = canonical_json_hash([self.version, writes, row])
-        receipt = _Receipt(self._ticket, digest, writes, self.version)
+        receipt = _Receipt(self._ticket, digest, writes, self.version, self._witness)
         self._ticket = None
         return receipt
 
@@ -143,6 +174,8 @@ def check_receipt(receipt, ticket, row):
         or ticket is None
         or receipt.ticket is not ticket
         or getattr(receipt, "version", None) not in (INTERVAL_V1, CONTINUOUS_V2)
+        or type(getattr(receipt, "witness", None)) is not _Witness
+        or receipt.witness.version != receipt.version
         or type(receipt.observed_changes) is not int
         or receipt.observed_changes < 0
         or receipt.row_hash != canonical_json_hash([receipt.version, receipt.observed_changes, row])

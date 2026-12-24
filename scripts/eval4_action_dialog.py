@@ -12,6 +12,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation.tool_outcomes import episode_completions, summarize_tool_outcomes
 from scripts.eval4_dialog import DecisionGateway
 from scripts.eval4_gateway import IncompleteAttempt
+from scripts.eval4_readback import CONTINUOUS_V2, check_receipt
 
 POLICY = (
     "你为业务人员选择本轮的单个操作。policy 和 tools 是当前规则，facts 是当前系统读数。"
@@ -144,6 +145,10 @@ class ActionDialog:
         self._ticket = None
         self._registered: set[object] = set()
         self._commits: list[int] = []
+        self._readback_version = None
+        self._witnesses = {}
+        self._receipt_hashes: list[str] = []
+        self._terminal_turns = {}
 
     def expect_readback(self, episode, turn, source, ticket):
         """Precommit a source and a single-use ticket before showing the request."""
@@ -155,6 +160,7 @@ class ActionDialog:
             or type(source) is not object
             or type(ticket) is not object
             or ticket in self._registered
+            or episode in self._terminal_turns
             or turn != len(self._episodes.get(episode, ())) + 1
             or len(self._observations) != len(self._commits)
             or (episode not in self._sources and source in self._sources.values())
@@ -166,6 +172,28 @@ class ActionDialog:
         self._sources[episode] = source
         self._registered.add(ticket)
         self._ticket = (episode, ticket)
+
+    def seal_readback(self, episode, source, version, turn):
+        """Accept only the live origin that passed its terminal check, in either order."""
+        witness = self._witnesses.get(episode)
+        if (
+            witness is None
+            or self._sources.get(episode) is not source
+            or witness.source is not source
+            or version != CONTINUOUS_V2
+            or version != witness.version
+            or version != self._readback_version
+            or type(turn) is not int
+            or turn != 5
+            or turn != witness.terminal_turn
+            or turn != len(self._episodes.get(episode, ()))
+            or episode in self._terminal_turns
+            or self._open is not None
+            or self._ticket is not None
+            or len(self._observations) != len(self._commits)
+        ):
+            raise ValueError("Invalid or duplicate readback seal")
+        self._terminal_turns[episode] = turn
 
     async def __call__(self, episode, policy, request, facts, tools):
         if (self._require_source or self._sources) and (
@@ -265,9 +293,18 @@ class ActionDialog:
             raise ValueError("Decision receipt mismatch")
         digest = self._bind(index, self._readbacks[-1] if index else None, row)
         if self._ticket is not None:
-            from scripts.eval4_readback import check_receipt
-
             changes = check_receipt(receipt, self._ticket[1], row)
+            witness = receipt.witness
+            if (
+                witness.source is not self._sources[episode]
+                or witness.terminal_turn is not None
+                or self._witnesses.get(episode, witness) is not witness
+                or self._readback_version not in (None, receipt.version)
+            ):
+                raise ValueError("Mixed readback version or origin")
+            self._witnesses[episode] = witness
+            self._readback_version = receipt.version
+            self._receipt_hashes.append(receipt.row_hash)
             self._ticket = None
             self._commits.append(changes)
         elif receipt is not None or self._require_source or self._sources:
@@ -291,6 +328,19 @@ class ActionDialog:
         bound = len(self._commits) == len(rows) and len(self._sources) == len(self._episodes)
         if (self._require_source or self._sources) and not bound:
             raise ValueError("Missing bound observation")
+        if bound and (
+            self._witnesses.keys() != self._episodes.keys()
+            or self._receipt_hashes
+            != [
+                canonical_json_hash([self._readback_version, count, row])
+                for count, row in zip(self._commits, rows, strict=True)
+            ]
+            or any(
+                w.version != self._readback_version or w.source is not self._sources[ep]
+                for ep, w in self._witnesses.items()
+            )
+        ):
+            raise ValueError("Decision receipt mismatch in readback origins")
         previous = None
         for index, row in enumerate(rows):
             previous = self._bind(index, previous, row)
@@ -301,10 +351,27 @@ class ActionDialog:
             "readback_hash": previous,
             "source_bound": bound,
             "commit_trace_hash": canonical_json_hash([previous, self._commits]) if bound else None,
+            "readback_version": self._readback_version,
+            "continuous_trace_hash": None,
             "failures": dict(self._failures),
             "policy_hash": canonical_json_hash(self._system),
             "interaction_hash": canonical_json_hash(self._observations),
         }
+        if self._readback_version == CONTINUOUS_V2:
+            if not bound or self._terminal_turns.keys() != self._episodes.keys():
+                raise ValueError("Missing terminal readback seal")
+            # Canonical episode order, independent of ExitStack callback order.
+            # This certifies the checks ran, not that the business goal passed.
+            seals = [(ep, self._terminal_turns[ep]) for ep in self._episodes]
+            result["continuous_trace_hash"] = canonical_json_hash(
+                [
+                    "action-terminal-v2",
+                    CONTINUOUS_V2,
+                    result["commit_trace_hash"],
+                    self._receipt_hashes,
+                    seals,
+                ]
+            )
         if self._dialog_goals is not None:
             result["final_state"] = self._dialog_goals.summarize(rows, self._commits, result)
         return result
@@ -391,6 +458,8 @@ def compare_dialogs(
     ):
         raise ValueError("Unmatched experiment conditions")
     before, after = control.finish(rows), contrast.finish(changed)
+    if before["readback_version"] != after["readback_version"]:
+        raise ValueError("Mixed paired readback versions")
     for i, (left, right) in enumerate(zip(rows, changed, strict=True)):
         if left["episode"] != right["episode"] or control._stimuli[i][0] != contrast._stimuli[i][0]:
             raise ValueError("Changed episode, request, tool catalog or policy")

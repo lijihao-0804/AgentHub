@@ -52,6 +52,7 @@ async def test_judge_accepts_repeated_views_and_never_uses_them_as_proof_of_succ
     result = await development()
     assert result == await development()
     assert result["turns"] == 40
+    assert len(result["continuous_fixture_hash"]) == 64
     assert result["repeated_views"] > 0
     assert result["status"] == "NO_CONFLICT_OBSERVED"
     assert "success" not in json.dumps(result).lower()

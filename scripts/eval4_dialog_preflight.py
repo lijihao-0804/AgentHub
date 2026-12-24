@@ -60,6 +60,7 @@ async def audit_views(plan: tuple[Probe, ...]) -> dict:
         raise ValueError("Register 2 to 256 separate local fixtures")
     observations = []
     bindings = []
+    closures = []
     for index, p in enumerate(plan):
         if (
             type(p) is not Probe
@@ -89,6 +90,7 @@ async def audit_views(plan: tuple[Probe, ...]) -> dict:
         ):
             raise ValueError("Incomplete replay or invalid proposal tape")
         bindings.append([report["commit_trace_hash"], report["interaction_hash"]])
+        closures.append(report["continuous_trace_hash"])
         for view, row in zip(gateway.views, rows, strict=True):
             observations.append((view, row["expected"]))
     windows = count_views(observations)
@@ -98,6 +100,11 @@ async def audit_views(plan: tuple[Probe, ...]) -> dict:
     return {
         "method": "decision-views-v1",
         "batch_hash": canonical_json_hash(bindings),
+        "continuous_fixture_hash": (
+            canonical_json_hash(["decision-views-continuity-v1", bindings, closures])
+            if all(closures)
+            else None
+        ),
         "turns": n,
         "distinct_views": full["distinct_views"],
         "repeated_views": full["repeated_views"],

@@ -15,7 +15,7 @@ from contextlib import closing
 from packages.evaluation.tool_outcomes import episode_completions
 from scripts.eval4_action_dialog import SCOPE_POLICY, ActionDialog
 from scripts.eval4_history import audit
-from scripts.eval4_readback import EpisodeReadback
+from scripts.eval4_readback import CONTINUOUS_V2, EpisodeReadback
 
 HOLD = ("hold", "", "")
 TOOLS = {
@@ -293,7 +293,12 @@ async def run(strategy=None, **fixture):
     )
     rows = await exercise(dialog, terminal=terminal, **fixture)
     report = dialog.finish(rows)
-    if not report["source_bound"] or report["failures"]:
+    if (
+        not report["source_bound"]
+        or report["readback_version"] != CONTINUOUS_V2
+        or not report["continuous_trace_hash"]
+        or report["failures"]
+    ):
         raise ValueError("Incomplete DEV control")
     if strategy is None and any(
         r["proposal"] != HOLD

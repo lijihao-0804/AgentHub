@@ -54,6 +54,7 @@ EVALUATION = (
     "e4_dialog_goals",
     "e4_dialog_preflight",
     "e4_dialog_continuity",
+    "e4_source_closure",
     "e4_pair_goals",
     "e4_factorial",
     "e4_proof_policy",

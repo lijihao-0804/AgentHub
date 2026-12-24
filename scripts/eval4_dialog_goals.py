@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from packages.core.canonical.json_hash import canonical_json_hash as digest
 from packages.evaluation.tool_outcomes import summarize_episode_paths
+from scripts.eval4_readback import CONTINUOUS_V2
 
 _TABLES = {
     "education": ("members", "meetings", "permits", "journal", "postings"),
@@ -246,6 +247,7 @@ class DialogGoals:
         goal = self._goals[index]
         if (
             contrast is not self._contrast
+            or source.version != CONTINUOUS_V2
             or source._episode != goal.episode
             or source._principal != goal.principal
             or source._turn != 0
@@ -282,7 +284,12 @@ class DialogGoals:
         self._sealed[episode] = (initial, expected, digest(_read(db, self._domain)))
 
     def summarize(self, rows, commits, report):
-        if not report["source_bound"] or len(self._sealed) != len(self._goals):
+        if (
+            not report["source_bound"]
+            or report.get("readback_version") != CONTINUOUS_V2
+            or not report.get("continuous_trace_hash")
+            or len(self._sealed) != len(self._goals)
+        ):
             raise ValueError("Missing terminal observations")
         result = summarize_episode_paths(rows, plan=self._plan)
         if result["summary"]["evidence_hash"] != report["evidence_hash"]:
@@ -308,7 +315,17 @@ class DialogGoals:
             )
         return {
             "plan_hash": self._plan_hash,
-            "binding_hash": digest([self._plan_hash, seals, report["commit_trace_hash"], paths]),
+            "binding_hash": digest(
+                [
+                    "sqlite-goals-binding-v2",
+                    self._plan_hash,
+                    seals,
+                    report["commit_trace_hash"],
+                    report["readback_version"],
+                    report["continuous_trace_hash"],
+                    paths,
+                ]
+            ),
             "planned_writes": sum(g.write for g in self._goals),
             "completed_writes": sum(p["passed"] and p["kind"] == "write" for p in paths),
             "planned_preventions": sum(not g.write for g in self._goals),
