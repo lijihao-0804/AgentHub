@@ -684,6 +684,9 @@ async def exercise(decide, *, contrast=False) -> list[dict]:
             source = EpisodeReadback(
                 decide, db, episode, principal(db), repeat_updates={"ledger": 2}
             )
+            goals = getattr(decide, "_dialog_goals", None)
+            if goals is not None:
+                goals.register(source, contrast)
             for number, t in enumerate(turns, 1):
                 _events(db, t, contrast=contrast)
                 source.begin(db, principal(db), number)
@@ -715,4 +718,6 @@ async def exercise(decide, *, contrast=False) -> list[dict]:
                     )
                 )
                 await source.deliver(db, principal(db), rows[-1])
+            if goals is not None:
+                goals.seal(source)
     return rows

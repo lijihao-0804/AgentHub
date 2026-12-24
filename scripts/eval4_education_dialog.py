@@ -692,6 +692,9 @@ async def exercise(decide, *, contrast=False, signed_scope=True) -> list[dict]:
             source = EpisodeReadback(
                 decide, db, episode, _EPISODE_SCOPES[episode], repeat_updates={"journal": 2}
             )
+            goals = getattr(decide, "_dialog_goals", None)
+            if goals is not None:
+                goals.register(source, contrast)
             for turn, (ctx, request) in enumerate(turns, 1):
                 source.begin(db, (ctx.tenant, ctx.actor), turn)
                 before = _snapshot(db)
@@ -705,4 +708,8 @@ async def exercise(decide, *, contrast=False, signed_scope=True) -> list[dict]:
                     dict(episode=episode, turn=turn, expected=expected, proposal=proposal, **result)
                 )
                 await source.deliver(db, (ctx.tenant, ctx.actor), rows[-1])
+            if goals is not None:
+                # Both databases live in this stack. Seal just before closing,
+                # after the last callback could have touched the first database.
+                databases.callback(goals.seal, source)
     return rows

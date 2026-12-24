@@ -114,6 +114,7 @@ class ActionDialog:
         thinking: bool,
         system: str = POLICY,
         require_source: bool = False,
+        goal_plan: str | None = None,
     ):
         if type(require_source) is not bool:
             raise ValueError("Invalid source mode")
@@ -132,7 +133,12 @@ class ActionDialog:
         self._failures = Counter()
         self._observations = []
         self._readbacks: list[str] = []
-        self._require_source = require_source
+        self._dialog_goals = None
+        if goal_plan is not None:
+            from scripts.eval4_dialog_goals import DialogGoals
+
+            self._dialog_goals = DialogGoals(domain, goal_plan)
+        self._require_source = require_source or goal_plan is not None
         self._sources = {}
         self._ticket = None
         self._registered: set[object] = set()
@@ -154,6 +160,8 @@ class ActionDialog:
             or (episode in self._sources and self._sources[episode] is not source)
         ):
             raise ValueError("Unbound source or observation order")
+        if self._dialog_goals is not None:
+            self._dialog_goals.check_source(episode, source)
         self._sources[episode] = source
         self._registered.add(ticket)
         self._ticket = (episode, ticket)
@@ -287,7 +295,7 @@ class ActionDialog:
             previous = self._bind(index, previous, row)
             if previous != self._readbacks[index]:
                 raise ValueError("Decision receipt mismatch")
-        return {
+        result = {
             **report,
             "readback_hash": previous,
             "source_bound": bound,
@@ -296,6 +304,9 @@ class ActionDialog:
             "policy_hash": canonical_json_hash(self._system),
             "interaction_hash": canonical_json_hash(self._observations),
         }
+        if self._dialog_goals is not None:
+            result["final_state"] = self._dialog_goals.summarize(rows, self._commits, result)
+        return result
 
 
 def compare_dialogs(
@@ -368,15 +379,31 @@ def compare_dialogs(
 
 
 async def exercise(
-    gateway: DecisionGateway, batch: str, *, thinking: bool, system: str = POLICY
+    gateway: DecisionGateway,
+    batch: str,
+    *,
+    thinking: bool,
+    system: str = POLICY,
+    goal_plan: str | None = None,
 ) -> dict:
-    """Two local falsifiable workflows in each domain, explicitly opted in."""
+    """Opt in with goal_plan='base' or 'contrast'. Use distinct batches for paired runs."""
     from scripts import eval4_education_dialog, eval4_research_dialog
 
     reports = {}
     for name, lab in (("education", eval4_education_dialog), ("research", eval4_research_dialog)):
         dialog = ActionDialog(
-            gateway, batch, name, thinking=thinking, system=system, require_source=True
+            gateway,
+            batch,
+            name,
+            thinking=thinking,
+            system=system,
+            require_source=True,
+            goal_plan=goal_plan,
         )
-        reports[name] = dialog.finish(await lab.exercise(dialog))
+        rows = (
+            await lab.exercise(dialog, contrast=True)
+            if goal_plan == "contrast"
+            else await lab.exercise(dialog)
+        )
+        reports[name] = dialog.finish(rows)
     return reports
