@@ -1,5 +1,7 @@
 # 外部评测 CLI
 
+InterviewForge 的正式三通道接入见[生产链路评测 V3](interviewforge-evaluation-v3.md)。以下命令仅用于合成演练。
+
 仅用于已确认的合成实验和合成收据。每次用 `--synthetic` 明确确认。不要使用正式题、真实用户数据或发布门禁实验。**外部自报，非原生准入。** 即使显示 PASS，也不能作为独立可信成绩或发布凭证。摘要不能证明来源，缺少必填检查或来源无法核验时不计入平台独立门禁。
 
 从仓库根目录运行。在线命令从进程环境读取 `AGENTHUB_API_ORIGIN` 和 `AGENTHUB_ACCESS_TOKEN`。通过受信环境注入短期令牌，不放进参数或文件。地址仅允许受信 HTTPS 源或数字回环（如 `http://127.0.0.1:8000`、`http://[::1]:8000`），不带路径、用户信息或查询串。禁用代理、跳转和自动重试。注册、上报和关单需同一创建人具备 evaluation_manage 和 evaluation_run，查询需 evaluation_read。独立复核使用另一账号。
