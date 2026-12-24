@@ -17,15 +17,22 @@ function compile(name, requireModule) {
   return exports;
 }
 
-const modules = new Map([
-  ["node:assert/strict", require("node:assert/strict")],
-  ["node:test", require("node:test")],
-  ["./evaluation-results.ts", compile("evaluation-results.ts")],
-  ["./voice-evaluation.ts", compile("voice-evaluation.ts")],
-]);
-for (const name of ["evaluation-results", "paired-diagnostics", "voice-evaluation"]) {
-  compile(name + ".test.mts", spec => {
-    if (!modules.has(spec)) throw new Error("Unexpected test dependency " + spec);
-    return modules.get(spec);
-  });
+function runTests(testNames, helpers = testNames) {
+  const modules = new Map([
+    ["node:assert/strict", require("node:assert/strict")],
+    ["node:test", require("node:test")],
+  ]);
+  for (const name of helpers) modules.set(`./${name}.ts`, compile(name + ".ts"));
+  for (const name of testNames) {
+    compile(name + ".test.mts", spec => {
+      if (!modules.has(spec)) throw new Error("Unexpected test dependency " + spec);
+      return modules.get(spec);
+    });
+  }
+}
+
+module.exports = { runTests };
+if (require.main === module) {
+  runTests(["evaluation-results", "paired-diagnostics", "voice-evaluation"], ["evaluation-results", "voice-evaluation"]);
+  require("../apps/web/execution-coverage.test.cjs");
 }

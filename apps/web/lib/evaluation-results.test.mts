@@ -1,10 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
 
 import {
   evidenceLevelGuidance,
@@ -67,99 +62,6 @@ test("metric display keeps explicit zero distinct from missing or inapplicable o
   for (const value of [0, "0", 1, "0.5000"]) {
     assert.equal(metricDisplayValue({ status: "AVAILABLE", value }), String(value));
   }
-});
-
-// Keep the actual client paths, response projection and React tables. No HTTP or workspace session.
-test("persisted metrics and same-run comparisons render the API projection without pooling counts", async () => {
-  const require = createRequire(import.meta.url);
-  let locale = "zh-CN";
-  const mocks: Record<string, unknown> = {
-    "@/lib/evaluation-results": { executionCoverage, executionMetricInfo, metricDisplayValue },
-    "@/i18n/provider": { useI18n: () => ({
-      locale, t: String, formatNumber: String, formatPercent: String,
-    }) },
-    "@/components/ui/status-badge": { default: ({ status }: { status: string }) => status },
-    "@/components/ui/technical-details": { default: () => null },
-    "@/components/ui/states": { EmptyState: () => null },
-  };
-  function load<T>(path: string): T {
-    const code = ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), {
-      fileName: path, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-        jsx: ts.JsxEmit.ReactJSX, esModuleInterop: false },
-    }).outputText;
-    const mod = {} as T;
-    new Function("exports", "require", code)(mod, (id: string) =>
-      mocks[id] ?? (id.startsWith("react") ? require(id) : {}));
-    return mod;
-  }
-
-  // Item rates 1/1 and 1/4 give a persisted macro mean of 0.625, not a pooled 2/5.
-  const recall = { name: "verified_execution_recall", evaluator_version: "execution-outcome-v1",
-    value: 0.625, numerator: 1.25, denominator: 2, sample_count: 2, status: "AVAILABLE" };
-  const coverage = (available: number, missing: number, not_applicable: number) =>
-    ({ execution_coverage: { planned: 2, available, missing, not_applicable } });
-  const met = { ...recall, name: "execution_contract_met", value: 0, numerator: 0, details: coverage(2, 0, 0) };
-  const partial = { ...recall, value: 1, numerator: 1, denominator: 1, sample_count: 1, details: coverage(1, 1, 0) };
-  const subsequent = { ...recall, name: "matched_subsequent_success_rate", status: "NOT_APPLICABLE", details: coverage(0, 0, 2),
-    value: null, numerator: null, denominator: null, sample_count: 0 };
-  const legacy = { ...recall, name: "executed_tool_recall", evaluator_version: "trajectory-v1",
-    value: 1, numerator: 2 };
-  const base = "/api/v1/workspaces/w%2F1/evaluation/experiment-runs/";
-  const replies = new Map<string, unknown>([
-    [base + "old/metrics", { run_id: "old", overall: { [legacy.name]: legacy }, variants: {} }],
-    [base + "r/metrics", { run_id: "r", overall: { [recall.name]: recall, categories: { TOOL: { [met.name]: met } } },
-      variants: { a: { [subsequent.name]: subsequent, categories: { INTERACTIVE: { [recall.name]: partial } } } } }],
-    [base + "r/comparisons", [{ baseline_variant_id: "a", candidate_variant_id: "b", metrics: {
-      [subsequent.name]: { baseline: subsequent, candidate: { ...subsequent, status: "NOT_AVAILABLE", details: coverage(0, 2, 0) },
-        status: "NOT_COMPARABLE", applicable_pairs: 0, paired_win: 0, paired_tie: 0, paired_loss: 0,
-        absolute_delta: null, relative_delta: null },
-    } }]],
-  ]);
-  mocks["@/lib/api/client"] = { apiRequest(url: string, _auth: string, options?: unknown) {
-    assert.equal(options, undefined);
-    assert.ok(replies.has(url), url);
-    const response = replies.get(url);
-    replies.delete(url);
-    return Promise.resolve(response);
-  } };
-  const api = load<typeof import("./api/evaluation")>("./api/evaluation.ts");
-  mocks["@/lib/api/evaluation"] = api;
-  const { MetricsView, ComparisonView } = load<typeof import("../app/evaluations/runs/[runId]/workflow-sections")>(
-    "../app/evaluations/runs/[runId]/workflow-sections.tsx");
-  const input = { workspaceId: "w/1", accessToken: "" };
-  const variantLabel = String;
-  const render = async (id: string) => renderToStaticMarkup(createElement(MetricsView, {
-    payload: await api.getExperimentRunMetrics(input, id), variantLabel,
-  }));
-  const old = await render("old");
-  assert.match(old, /executed_tool_recall.*1<span.*2\/2/);
-  assert.doesNotMatch(old, /宏平均|verified_execution_recall|execution_contract_met|matched_subsequent_success_rate/);
-  const html = await render("r");
-  assert.match(html, /目标执行成功覆盖率.*可用重复结果.*等权.*0[.]625.*按题等权宏平均/);
-  assert.match(html, /TOOL.*执行契约正向满足率.*>0<div.*失败后同目标成功匹配率.*NOT_APPLICABLE.*>—<.*INTERACTIVE.*目标执行成功覆盖率/);
-  assert.match(html, /可评 2\/2 次，缺证 0 次，不适用 0 次.*可评 0\/2 次，缺证 0 次，不适用 2 次/);
-  assert.match(html, /INTERACTIVE.*>1<div.*证据不全.*可评 1\/2 次，缺证 1 次，不适用 0 次/);
-  assert.equal(html.match(/可评 /g)?.length, 3);
-  assert.doesNotMatch(html, /1[.]25\/2|0\/0|2\/5|>0[.]4<|100%|causal_recovery_rate|有效恢复/);
-  const [comparison] = await api.listExperimentComparisons(input, "r");
-  const paired = renderToStaticMarkup(createElement(ComparisonView, { comparison, variantLabel }));
-  assert.match(paired, /失败后同目标成功匹配率.*同次运行的变体对比.*>—<.*NOT_COMPARABLE/);
-  assert.doesNotMatch(paired, /winsTiesLosses|跨实验/);
-  assert.match(paired, /可评 0\/2 次，缺证 0 次，不适用 2 次.*可评 0\/2 次，缺证 2 次，不适用 0 次/);
-  locale = "en-US";
-  const english = renderToStaticMarkup(createElement(ComparisonView, { comparison, variantLabel }));
-  assert.match(english, /Matched subsequent success rate.*same turn.*logical action ID.*does not prove a causal retry/);
-  assert.match(english, /positive coverage only.*final state.*extra actions.*safety/);
-  assert.match(english, /Assessable 0\/2 attempts, missing evidence 0, not applicable 2.*Incomplete evidence.*missing evidence 2/);
-  const unavailable = renderToStaticMarkup(createElement(MetricsView, { variantLabel, payload: {
-    run_id: "r", variants: {}, overall: { [met.name]: { ...partial, name: met.name, details: coverage(0, 2, 0) },
-      [recall.name]: { ...recall, details: coverage(2, 1, 0) } },
-    snapshot_id: "", evaluator_manifest_hash: "", case_result_set_hash: "", metrics_hash: "",
-  }}));
-  assert.match(unavailable, /Positive execution contract fulfillment rate.*>—<.*Assessable 0\/2 attempts/);
-  assert.equal(unavailable.match(/Assessable/g)?.length, 1);
-  assert.doesNotMatch(unavailable, /100%|>1</);
-  assert.equal(replies.size, 0);
 });
 
 function variant(
