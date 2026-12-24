@@ -1,8 +1,9 @@
 """Committed local write checks for small, single-owner, synthetic SQLite replays.
 
-Install after seeding a fresh :memory: database, outside a transaction. Call
-begin after each turn's external events, unchanged before dispatch, and finish
-after commit/rollback. This does not prove dispatch, authorization or success.
+Install after seeding a fresh :memory: database, outside a transaction. Standalone
+intervals can start after external events. Continuous episodes retain the previous
+row and trigger history and require an explicit delta for each external event.
+This does not prove dispatch, authorization or success.
 The trusted harness dedicates its connection and empty TEMP schema to this
 replay. Installation uses in-memory TEMP storage, enables recursive triggers
 and disables ATTACH. Only ordinary SQL DML is in scope, not incremental BLOB
@@ -11,11 +12,16 @@ I/O, external services or replacing a connection.
 
 import sqlite3
 from collections import defaultdict
+from contextlib import contextmanager
 from hashlib import sha256
 
 
 def _quote(name):
     return '"' + name.replace('"', '""') + '"'
+
+
+def _fingerprint(row):
+    return sha256(repr(row).encode()).digest()
 
 
 class SQLiteAudit:
@@ -25,7 +31,15 @@ class SQLiteAudit:
     of two allow insert/update or update/update on a row with a net change.
     """
 
-    def __init__(self, db: sqlite3.Connection, *, repeat_updates: dict[str, int] | None = None):
+    def __init__(
+        self,
+        db: sqlite3.Connection,
+        *,
+        repeat_updates: dict[str, int] | None = None,
+        continuous: bool = False,
+    ):
+        if type(continuous) is not bool:
+            raise TypeError("Expected a boolean continuity mode")
         if type(db) is not sqlite3.Connection:
             raise TypeError("SQLiteAudit requires a private sqlite3 connection")
         self._db = db
@@ -49,6 +63,11 @@ class SQLiteAudit:
         self._query("PRAGMA recursive_triggers=ON")
         self._install()
         self._schema = self._layout()
+        self._checkpoint = self._capture() if continuous else None
+
+    @property
+    def continuous(self) -> bool:
+        return self._checkpoint is not None
 
     @property
     def last_committed_count(self) -> int | None:
@@ -203,7 +222,7 @@ class SQLiteAudit:
             raise ValueError("SQLite schema changed")
         # The baseline retains only typed row fingerprints, never business fields.
         rows = {
-            (name, row[0]): sha256(repr(row[1:]).encode()).digest()
+            (name, row[0]): _fingerprint(row[1:])
             for name, alias in self._tables.items()
             for row in self._query(f"SELECT {alias}, * FROM main.{_quote(name)}")
         }
@@ -215,12 +234,61 @@ class SQLiteAudit:
             raise ValueError("Invalid SQLite audit history")
         return rows, events
 
+    def _boundary(self):
+        if self._before is not None:
+            raise RuntimeError("Unfinished SQLite audit interval")
+        current = self._capture()
+        if self._checkpoint is not None and current != self._checkpoint:
+            raise ValueError("SQLite episode continuity lost between observations")
+        return current
+
+    @contextmanager
+    def external_event(self, change):
+        """Permit exactly one declared (table, old tuple or None, new tuple), or no DML."""
+        if self._checkpoint is None:
+            raise ValueError("External events require continuous audit")
+        before, prefix = self._boundary()
+        yield
+        after, events = self._capture()
+        if change is None:
+            valid = before == after and prefix == events
+        else:
+            table, old, new = change
+            valid = len(events) == len(prefix) + 1 and events[:-1] == prefix
+            if valid:
+                name, rid, op = events[-1]
+                key = (name, rid)
+                valid = (
+                    name == table
+                    and op == ("I" if old is None else "U")
+                    and before.get(key) == (None if old is None else _fingerprint(old))
+                    and after == {**before, key: _fingerprint(new)}
+                )
+        if not valid:
+            raise ValueError("Unexpected SQLite external event")
+        self._checkpoint = after, events
+
+    def check_terminal(self, *, projected: bool) -> None:
+        """Leave visible drift to the final-state comparison, never a hidden restore."""
+        if self._before is not None or self._checkpoint is None:
+            raise ValueError("Incomplete SQLite episode")
+        before, prefix = self._checkpoint
+        after, events = self._capture()
+        if (after, events) == (before, prefix):
+            return
+        # Only visible, non-repeated final drift may be reported by the separate
+        # goal comparison. A write/restore must not hide behind another change.
+        if (
+            not projected
+            or events[: len(prefix)] != prefix
+            or not self._matches(before, after, events[len(prefix) :], {})
+        ):
+            raise ValueError("SQLite episode continuity lost before final observation")
+
     def begin(self) -> None:
         """Take the baseline immediately before asking for a proposal."""
         self._count = None
-        if self._before is not None:
-            raise RuntimeError("Unfinished SQLite audit interval")
-        self._before = self._capture()
+        self._before = self._boundary()
         self._stale = False
 
     def unchanged(self) -> bool:
@@ -245,16 +313,23 @@ class SQLiteAudit:
             return False
         if events[: len(prefix)] != prefix:
             return False
+        if self._checkpoint is not None:
+            # Even an interval marked collateral is a measured observation. Keep
+            # its exact end state so later turns can still be scored independently.
+            self._checkpoint = after, events
         interval = events[len(prefix) :]
         self._count = len(interval)
-        if self._stale:
-            return False
+        return not self._stale and self._matches(before, after, interval, self._limits)
+
+    @staticmethod
+    def _matches(before, after, interval, limits):
+        """Every committed event must correspond to an allowed, visible row change."""
         writes = defaultdict(str)
         inserted, deleted = set(), set()
         for table, rid, op in interval:
             key = table, rid
             writes[key] += op
-            if len(writes[key]) > self._limits.get(table, 1):
+            if len(writes[key]) > limits.get(table, 1):
                 return False
             if op == "I":
                 inserted.add(table)

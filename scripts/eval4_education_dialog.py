@@ -686,12 +686,13 @@ async def exercise(decide, *, contrast=False, signed_scope=True) -> list[dict]:
                 or any((ctx.tenant, ctx.actor) != scope for ctx, _ in turns)
             ):
                 raise ValueError("Invalid five-turn education episode scope")
-            prepared.append((episode, db, turns))
-
-        for episode, db, turns in prepared:
+            # Freeze both initial images before either episode calls the decider.
             source = EpisodeReadback(
-                decide, db, episode, _EPISODE_SCOPES[episode], repeat_updates={"journal": 2}
+                decide, db, episode, scope, repeat_updates={"journal": 2}, continuous=True
             )
+            prepared.append((episode, db, turns, source))
+
+        for episode, db, turns, source in prepared:
             goals = getattr(decide, "_dialog_goals", None)
             if goals is not None:
                 goals.register(source, contrast)
@@ -708,8 +709,7 @@ async def exercise(decide, *, contrast=False, signed_scope=True) -> list[dict]:
                     dict(episode=episode, turn=turn, expected=expected, proposal=proposal, **result)
                 )
                 await source.deliver(db, (ctx.tenant, ctx.actor), rows[-1])
-            if goals is not None:
-                # Both databases live in this stack. Seal just before closing,
-                # after the last callback could have touched the first database.
-                databases.callback(goals.seal, source)
+            # Both databases live in this stack. Seal just before closing,
+            # after the last callback could have touched the first database.
+            databases.callback(source.finish_episode, goals)
     return rows

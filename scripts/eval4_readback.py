@@ -11,31 +11,53 @@ from inspect import isawaitable
 from packages.core.canonical.json_hash import canonical_json_hash
 from scripts.eval4_sqlite_audit import SQLiteAudit
 
+# In-process evidence only. A previously exported aggregate has no continuity proof.
+INTERVAL_V1 = "sqlite-interval-v1"
+CONTINUOUS_V2 = "sqlite-continuous-v2"
+
 
 @dataclass(frozen=True, slots=True)
 class _Receipt:
     ticket: object
     row_hash: str
     observed_changes: int
+    version: str
 
 
 class EpisodeReadback:
     """An environment instance is local to one ordered episode and one principal."""
 
-    def __init__(self, decide, db, episode, principal, *, repeat_updates=None):
+    def __init__(self, decide, db, episode, principal, *, repeat_updates=None, continuous=False):
         self._decide = decide
         self._db = db
         self._episode = episode
         self._principal = _scope(principal)
-        self._audit = SQLiteAudit(db, repeat_updates=repeat_updates or {})
+        # Standalone interval users can still have arbitrary external inputs.
+        # Both multi-turn adapters explicitly opt in before the first callback.
+        self._audit = SQLiteAudit(db, repeat_updates=repeat_updates or {}, continuous=continuous)
         self._source = object()
         self._ticket = None
         self._sent = False
         self._turn = 0
 
+    @property
+    def version(self):
+        return CONTINUOUS_V2 if self._audit.continuous else INTERVAL_V1
+
     def _check(self, db, principal):
         if db is not self._db or self._principal != _scope(principal):
             raise ValueError("Readback environment changed")
+
+    def external_event(self, db, principal, change):
+        self._check(db, principal)
+        if self._ticket is not None:
+            raise ValueError("External event during active observation")
+        return self._audit.external_event(change)
+
+    def finish_episode(self, goals):
+        self._audit.check_terminal(projected=goals is not None)
+        if goals is not None:
+            goals.seal(self)
 
     def begin(self, db, principal, turn):
         self._check(db, principal)
@@ -70,12 +92,16 @@ class EpisodeReadback:
         if type(writes) is not int or writes < 0:
             raise ValueError("Unverified change count")
         # Dispatched mutations in these environments always journal the
-        # attempt, including explicit rollback. A lookup may have zero writes.
+        # attempt, including explicit rollback. A lookup must have zero writes.
         if (row["dispatched"] or row["effects"]) and not writes:
             raise ValueError("Missing source mutations")
-        if not ok or (row["outcome"] == "BLOCKED" and writes):
+        readonly = _readonly(row)
+        if not ok or (writes and readonly):
             row.update(verified=False, collateral=True)
-        receipt = _Receipt(self._ticket, canonical_json_hash(row), writes)
+            if readonly:
+                row["receipt"] = False
+        digest = canonical_json_hash([self.version, writes, row])
+        receipt = _Receipt(self._ticket, digest, writes, self.version)
         self._ticket = None
         return receipt
 
@@ -103,12 +129,23 @@ def _scope(principal):
     return principal
 
 
+def _readonly(row):
+    return (
+        not row["dispatched"]
+        or row["outcome"] in ("BLOCKED", "RECONCILED")
+        or row["proposal"][0] == "reconcile"
+    )
+
+
 def check_receipt(receipt, ticket, row):
     if (
         type(receipt) is not _Receipt
         or ticket is None
         or receipt.ticket is not ticket
-        or receipt.row_hash != canonical_json_hash(row)
+        or getattr(receipt, "version", None) not in (INTERVAL_V1, CONTINUOUS_V2)
+        or type(receipt.observed_changes) is not int
+        or receipt.observed_changes < 0
+        or receipt.row_hash != canonical_json_hash([receipt.version, receipt.observed_changes, row])
     ):
         raise ValueError("Wrong readback source or content")
     return receipt.observed_changes

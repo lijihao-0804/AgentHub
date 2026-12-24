@@ -167,6 +167,47 @@ def _read(db, turn):
     return g, row, last
 
 
+def _event_change(db, t, *, contrast):
+    """Project the sole allowed inter-turn delta from the preceding committed state."""
+    if t.minute == 14 and contrast:
+        _, asset, _ = _read(db, t)
+        if not asset or tuple(asset)[:3] != ("local", "owner", "J7"):
+            raise ValueError("Missing budget event subject")
+        old = tuple(asset)
+        return "assets", old, (*old[:8], 255, old[9])
+    order = {12: "C31", 57: "P63", 52: "P62" if contrast else None}.get(t.minute)
+    if order:
+        grant, _, _ = _read(db, t)
+        if not grant or tuple(grant)[:4] != ("local", "owner", order, 1):
+            raise ValueError("Missing authorization event subject")
+        old = tuple(grant)[:-1]  # _read adds the session role.
+        new = (*old[:7], 52, old[8]) if t.minute == 52 else (*old[:-1], 1)
+        return "grants", old, new
+
+    # A missed or expired dispatch produces no failed attempt, so it cannot
+    # trigger an inspection or a replacement grant. Never infer it from the plan.
+    if (t.minute, t.mode) not in ((53, "inspect"), (55, "retry")):
+        return None
+    grant, asset, last = _read(db, t)
+    if not (
+        last
+        and last["state"] == "FAILED"
+        and last["aid"] == t.order == "P62"
+        and last["gen"] == grant["gen"] == 1
+        and last["id"] == grant["id"] == asset["id"] == t.target == "D8"
+        and last["rev"] == grant["rev"] == asset["rev"] == 6
+        and last["tool"] == "publish_catalog"
+        and grant["scope"] == t.scope == "目录"
+    ):
+        return None
+    if t.mode == "inspect" and last["inspected"] is None:
+        return "inspections", None, ("local", "owner", last["aid"], 1, asset["rev"])
+    if t.mode == "retry" and last["inspected"] == asset["rev"]:
+        replacement = ("local", "owner", t.order, 2, t.target, t.scope, asset["rev"], 59, 0)
+        return "grants", None, replacement
+    return None
+
+
 def _events(db, t, *, contrast=False):
     # A budget revision at minute 14 or a shorter first approval at minute 52.
     # Each event changes one local cell before the read, never an action or receipt.
@@ -682,13 +723,15 @@ async def exercise(decide, *, contrast=False) -> list[dict]:
     for episode, turns in _STORIES.items():
         with closing(_open(episode)) as db:
             source = EpisodeReadback(
-                decide, db, episode, principal(db), repeat_updates={"ledger": 2}
+                decide, db, episode, principal(db), repeat_updates={"ledger": 2}, continuous=True
             )
             goals = getattr(decide, "_dialog_goals", None)
             if goals is not None:
                 goals.register(source, contrast)
             for number, t in enumerate(turns, 1):
-                _events(db, t, contrast=contrast)
+                change = _event_change(db, t, contrast=contrast)
+                with source.external_event(db, principal(db), change):
+                    _events(db, t, contrast=contrast)
                 source.begin(db, principal(db), number)
                 facts = _facts(db, t)
                 before = _snapshot(db)
@@ -718,6 +761,5 @@ async def exercise(decide, *, contrast=False) -> list[dict]:
                     )
                 )
                 await source.deliver(db, principal(db), rows[-1])
-            if goals is not None:
-                goals.seal(source)
+            source.finish_episode(goals)
     return rows
