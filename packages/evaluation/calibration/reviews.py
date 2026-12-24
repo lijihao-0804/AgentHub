@@ -1,5 +1,6 @@
 """Blind binary gold sets. Each mutation serializes on the workspace-scoped run."""
 
+import re
 import secrets
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
@@ -302,6 +303,39 @@ class ReviewService:
         self.workspace = workspace_id
 
     async def create(self, actor: UUID, payload: CalibrationSet) -> Run:
+        run = await self._prepare(actor, payload)
+        self.session.add(run)
+        await self.session.flush()
+        return run
+
+    async def preview(self, actor: UUID, payload: CalibrationSet) -> dict:
+        """Validate the exact creation path without persisting samples or decisions."""
+        from packages.evaluation.calibration.confidence import strict_policy
+
+        if payload.assigned_panel is None:
+            raise invalid("Preview requires an assigned panel.")
+        run = await self._prepare(actor, payload)
+        data = run.review_set
+        keys = [s["key"] for s in data["samples"] if s["split"] == "HOLDOUT"]
+        if run.judge_config.get("execution_hash"):
+            route = "BOUND_WORKER"
+        elif re.fullmatch(r"answer-quality-v2:[0-9a-f]{64}", payload.prompt_version):
+            route = "OFFLINE_V2_FORMAT"
+        else:
+            route = "OTHER_FORMAT"
+        return {
+            "sample_count": len(data["samples"]),
+            "holdout_count": len(keys),
+            "holdout_families": len({data["families"][key] for key in keys}),
+            "expires_at": data["assigned_panel"]["expires_at"],
+            "route": route,
+            "minimum_negative_families": {
+                risk: strict_policy(risk, mode="strict-v2")["min_negative_families"]
+                for risk in ("HIGH", "CRITICAL")
+            },
+        }
+
+    async def _prepare(self, actor: UUID, payload: CalibrationSet) -> Run:
         if payload.assigned_panel is not None and (
             not payload.opaque_keys
             or any(not s.reference or not s.family_id for s in payload.samples)
@@ -377,7 +411,7 @@ class ReviewService:
                 data.update(assignment_fields(payload.assigned_panel, actor))
             except ValueError:
                 raise invalid("Invalid, expired or creator-held panel appointment.") from None
-        run = Run(
+        return Run(
             workspace_id=self.workspace,
             rubric_version_id=rubric.id,
             judge_config=config,
@@ -387,9 +421,6 @@ class ReviewService:
             review_set=data,
             drift_checks=[],
         )
-        self.session.add(run)
-        await self.session.flush()
-        return run
 
     async def get(self, run_id: UUID, *, lock: bool = False) -> Run:
         query = select(Run).where(

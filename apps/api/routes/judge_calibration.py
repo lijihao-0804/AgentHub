@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,8 +11,9 @@ from starlette.concurrency import run_in_threadpool
 
 from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_agent_run_workspace_context
-from packages.control_plane.panel_access import can_assign_evaluation_panel
+from packages.control_plane.panel_access import can_assign_evaluation_panel, lock_panel_manager
 from packages.control_plane.rbac import EVALUATION_MANAGE
+from packages.core.canonical.json_parse import load_unique_json
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.calibration.ballots import Ballot, packet, submit
@@ -33,7 +34,22 @@ from packages.evaluation.calibration.reviews import (
 )
 from packages.evaluation.calibration.service import CalibrationService
 
-router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/evaluation", tags=["evaluation"])
+
+async def _unambiguous_input(request: Request) -> None:
+    """Pydantic sees only the last duplicate. Check the cached body before any write."""
+    if request.method != "POST":
+        return
+    try:
+        load_unique_json((await request.body()).decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        raise invalid("Expected a single calibration document with unique fields.") from None
+
+
+router = APIRouter(
+    prefix="/api/v1/workspaces/{workspace_id}/evaluation",
+    tags=["evaluation"],
+    dependencies=[Depends(_unambiguous_input)],
+)
 Session = Annotated[AsyncSession, Depends(get_db_session)]
 
 
@@ -78,16 +94,39 @@ async def create_rubric(
         raise conflict("Rubric version already exists.") from None
 
 
-@router.post("/calibration-runs", status_code=201)
-async def create(
+async def _check_actor(session: AsyncSession, workspace_id: UUID, actor: UUID) -> None:
+    if not await lock_panel_manager(session, workspace_id, actor):
+        raise AgentHubError(
+            "FORBIDDEN", "Workspace evaluation management permission required.", 403
+        )
+
+
+async def _check_assignment(
     workspace_id: UUID, payload: CalibrationSet, actor: Actor, session: Session
-) -> dict:
+) -> None:
+    await _check_actor(session, workspace_id, actor)
     if panel := payload.assigned_panel:
         nominees = {seat.actor_id for seat in [*panel.reviewers, panel.adjudicator]}
         if actor in nominees or not await can_assign_evaluation_panel(
             session, workspace_id, nominees
         ):
             raise invalid("The assigned panel is not eligible for this workspace.")
+
+
+@router.post("/calibration-runs/preview")
+async def preview(
+    workspace_id: UUID, payload: CalibrationSet, actor: Actor, session: Session, response: Response
+) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    await _check_assignment(workspace_id, payload, actor, session)
+    return await ReviewService(session, workspace_id).preview(actor, payload)
+
+
+@router.post("/calibration-runs", status_code=201)
+async def create(
+    workspace_id: UUID, payload: CalibrationSet, actor: Actor, session: Session
+) -> dict:
+    await _check_assignment(workspace_id, payload, actor, session)
     result = summary(await ReviewService(session, workspace_id).create(actor, payload))
     await session.commit()
     return result
@@ -181,6 +220,7 @@ async def blind_packet(
     workspace_id: UUID, run_id: UUID, actor: Actor, session: Session, response: Response
 ) -> dict:
     response.headers["Cache-Control"] = "no-store"
+    await _check_actor(session, workspace_id, actor)
     run = await ReviewService(session, workspace_id).get(run_id)
     return packet(run, actor)
 
@@ -189,6 +229,7 @@ async def blind_packet(
 async def cast_ballot(
     workspace_id: UUID, run_id: UUID, payload: Ballot, actor: Actor, session: Session
 ) -> dict:
+    await _check_actor(session, workspace_id, actor)
     await submit(ReviewService(session, workspace_id), run_id, actor, payload)
     await session.commit()
     return {"accepted": True}
