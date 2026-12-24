@@ -86,6 +86,7 @@ EVALUATION = (
     "e4_assigned_panel",
     "e4_expert_reliability",
     "e4_panel_report",
+    "e4_review_design",
     "e4_preferences",
     "e4_studentbench",
 )
