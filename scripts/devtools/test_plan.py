@@ -41,6 +41,8 @@ EVALUATION = (
     "e4_cross_domain",
     "e4_development",
     "e4_external_channels",
+    "e4_expert_pairs",
+    "e4_mqm",
     "e4_gateway",
     "e4_interview_sequence",
     "e4_judge_comparison",

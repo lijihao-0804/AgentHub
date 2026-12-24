@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from apps.api.knowledge_dependencies import get_agent_run_workspace_context
 from packages.control_plane.rbac import EVALUATION_MANAGE
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.calibration.ballots import Ballot, packet, submit
 from packages.evaluation.calibration.confidence import review_advisory
 from packages.evaluation.calibration.reviews import (
     CalibrationSet,
@@ -144,6 +145,24 @@ async def detail(
             holdout_keys=[s["key"] for s in data["samples"] if s["split"] == "HOLDOUT"],
         )
     return result
+
+
+@router.get("/calibration-runs/{run_id}/blind-packet")
+async def blind_packet(
+    workspace_id: UUID, run_id: UUID, actor: Actor, session: Session, response: Response
+) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    run = await ReviewService(session, workspace_id).get(run_id)
+    return packet(run, actor)
+
+
+@router.post("/calibration-runs/{run_id}/blind-packet", status_code=201)
+async def cast_ballot(
+    workspace_id: UUID, run_id: UUID, payload: Ballot, actor: Actor, session: Session
+) -> dict:
+    await submit(ReviewService(session, workspace_id), run_id, actor, payload)
+    await session.commit()
+    return {"accepted": True}
 
 
 @router.post("/calibration-runs/{run_id}/reviews", status_code=201)

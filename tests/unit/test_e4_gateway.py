@@ -11,17 +11,16 @@ from unittest.mock import patch
 
 import httpx
 
-from scripts.eval4_gateway import EvaluationGateway, EvaluationLedger
+from scripts.eval4_gateway import EvaluationGateway, EvaluationLedger, IncompleteAttempt
 
 HOST = "ws-unit42.cn-beijing.maas.aliyuncs.com"
 KEY = "synthetic-only-fixture"
 
 
-class GatewayTests(unittest.IsolatedAsyncioTestCase):
+class _GatewayFixture(unittest.IsolatedAsyncioTestCase):
+    path: Path
+
     def setUp(self):
-        temp = TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.path = Path(temp.name)
         self.calls = []
         self.response = {
             "choices": [{"message": {"content": "synthetic reply"}, "finish_reason": "stop"}],
@@ -57,6 +56,60 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     def rows(self):
         with closing(sqlite3.connect(self.path / "eval4.sqlite3")) as db:
             return db.execute("SELECT status,reserved_fen,cost_cny FROM attempts").fetchall()
+
+
+class MemoryGatewayTests(_GatewayFixture):
+    def setUp(self):
+        super().setUp()
+        self.path = Path(".")
+        # Keep this test's database alive across gateway close/reopen.
+        connect = sqlite3.connect
+        uri = f"file:eval4-{id(self)}?mode=memory&cache=shared"
+        keeper = connect(uri, uri=True)
+        self.addCleanup(keeper.close)
+
+        def open_memory(path):
+            self.assertEqual(path, self.path / "eval4.sqlite3")
+            return connect(uri, uri=True)
+
+        self.enterContext(patch("scripts.eval4_gateway.sqlite3.connect", open_memory))
+
+    async def test_only_explicit_stop_settles(self):
+        choice = self.response["choices"][0]
+        reasons = (
+            {},
+            {"finish_reason": None},
+            {"finish_reason": "length"},
+            {"finish_reason": "STOP"},
+            {"finish_reason": ""},
+        )
+        async with self.gateway() as g:
+            for i, fields in enumerate(reasons):
+                with self.subTest(fields=fields):
+                    self.response["choices"] = [{"message": choice["message"], **fields}]
+                    with self.assertRaises(IncompleteAttempt):
+                        await g.ask(str(i), "s", "u")
+        self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)] * len(reasons))
+        self.response["choices"] = [choice]
+        async with self.gateway() as g:
+            for i in range(len(reasons)):
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    await g.ask(str(i), "s", "u")
+            await g.ask("complete", "s", "u")
+        self.assertEqual(len(self.calls), len(reasons) + 1)
+        self.assertCountEqual(
+            self.rows(),
+            [("RESERVED_OR_UNKNOWN", 5, None)] * len(reasons)
+            + [("SETTLED_ESTIMATE", 5, "0.000136")],
+        )
+
+
+class GatewayTests(_GatewayFixture):
+    def setUp(self):
+        super().setUp()
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)
 
     async def test_native_request_and_privacy(self):
         async with self.gateway() as g:
@@ -158,6 +211,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 results = await asyncio.gather(*jobs, return_exceptions=True)
         self.assertIsInstance(results[0], asyncio.CancelledError)
         self.assertEqual(sum(isinstance(r, dict) for r in results), 3)
+        async with self.gateway() as reopened:
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                await reopened.ask("0", "s", "u")
         self.assertEqual(len(self.calls), 4)
         self.assertEqual(self.rows().count(("RESERVED_OR_UNKNOWN", 5, None)), 1)
 

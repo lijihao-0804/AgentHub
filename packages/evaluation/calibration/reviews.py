@@ -1,5 +1,6 @@
 """Blind binary gold sets. Each mutation serializes on the workspace-scoped run."""
 
+import secrets
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -59,6 +60,7 @@ class Sample(Input):
 
 
 class CalibrationSet(Input):
+    opaque_keys: bool = Field(default=False, strict=True)
     profile_id: UUID
     model_profile_id: UUID | None = None
     scorer_id: Key
@@ -89,14 +91,16 @@ def conflict(message: str) -> AgentHubError:
 
 
 def _validate_families(samples: list[Sample]) -> None:
-    if all(s.family_id is None for s in samples):
-        return
+    require_ids = any(s.family_id is not None for s in samples)
     families: dict[str, str] = {}
     prompts: dict[str, str] = {}
     for sample in samples:
-        if sample.family_id is None:
+        if require_ids and sample.family_id is None:
             raise invalid("Provide family_id for every sample or none.")
-        if families.setdefault(sample.family_id, sample.split) != sample.split:
+        if (
+            sample.family_id is not None
+            and families.setdefault(sample.family_id, sample.split) != sample.split
+        ):
             raise invalid("A family cannot span DEV and HOLDOUT.")
         if prompts.setdefault(normalized_identity(sample.prompt), sample.split) != sample.split:
             raise invalid("A normalized prompt cannot span DEV and HOLDOUT.")
@@ -301,6 +305,8 @@ class ReviewService:
             )
         samples = sorted(payload.samples, key=lambda s: s.key)
         _validate_families(samples)
+        if payload.opaque_keys and any(s.family_id is None for s in samples):
+            raise invalid("Blind expert batches require source families.")
         if len({s.key for s in samples}) != len(samples) or len(
             {(s.prompt, s.answer) for s in samples}
         ) != len(samples):
@@ -309,6 +315,12 @@ class ReviewService:
             raise invalid("At least two holdout samples are required.")
         if rubric.reference_required and any(not s.reference for s in samples):
             raise invalid("This rubric requires references.")
+        if payload.opaque_keys:
+            # Discard source identifiers and order even for old detail clients.
+            samples = sorted(
+                (s.model_copy(update={"key": secrets.token_hex(16)}) for s in samples),
+                key=lambda s: s.key,
+            )
         items = [s.model_dump() for s in samples]
         dataset_hash = canonical_json_hash(items)
         data = {
@@ -327,7 +339,7 @@ class ReviewService:
         if "family_id" in items[0]:
             data["families"] = {item["key"]: item.pop("family_id") for item in items}
         config = payload.model_dump(
-            mode="json", exclude={"samples", "rubric_version_id"}, exclude_none=True
+            mode="json", exclude={"samples", "rubric_version_id", "opaque_keys"}, exclude_none=True
         )
         config.update(domain=profile.domain, scorer_version="v1")
         if payload.model_profile_id:

@@ -94,6 +94,35 @@ async def test_blind_report_bounds(db_factory, monkeypatch, n, errors, upper, st
             },
         )
         url = root + "runs/" + run["id"]
+        if n == 20:
+            opaque = await post(
+                root + "runs",
+                {
+                    "profile_id": profile_id,
+                    "scorer_id": "judge",
+                    "model": "fake",
+                    "prompt_version": "p1",
+                    "language": "en",
+                    "rubric_version_id": rubric["id"],
+                    "opaque_keys": True,
+                    "samples": [
+                        {
+                            "key": f"expected-{v}-{k}",
+                            "family_id": f"group-{k}",
+                            "prompt": k,
+                            "answer": "sample",
+                            "split": "HOLDOUT",
+                            "prediction": v,
+                        }
+                        for k, v in gold.items()
+                    ],
+                },
+            )
+            opaque_url = root + "runs/" + opaque["id"]
+            masked = (await client.get(opaque_url)).raise_for_status().json()
+            assert "expected-" not in str(masked)
+            assert len({s["key"] for s in masked["samples"]}) == len(gold)
+            assert all(len(s["key"]) == 32 for s in masked["samples"])
         extended = url + "/diagnostics?include_overlap=true"
         for _ in range(2):
             assert set((await client.get(extended)).raise_for_status().json()) == {

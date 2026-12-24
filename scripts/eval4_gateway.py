@@ -260,7 +260,7 @@ class EvaluationGateway:
             or usage.output_tokens > max_tokens
             or not response.content.strip()
             or response.tool_calls
-            or response.finish_reason not in (None, "stop")
+            or response.finish_reason != "stop"
         ):
             raise IncompleteAttempt("Incomplete evaluation response")
         cost = self._ledger.settle(

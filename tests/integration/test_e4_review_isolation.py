@@ -284,3 +284,150 @@ async def test_frozen_report_survives_reads_rewrites_and_drift(review, db_factor
     assert changed["report_hash"] == done["report_hash"]
     assert changed.get("review_overlap") == done.get("review_overlap")
     assert await _frozen(db_factory, r) == frozen
+
+
+_PACKET = "/blind-packet"
+
+
+async def _packet(r, actor, stage, keys=()):
+    import re
+
+    data = await r.request(actor, _PACKET)
+    assert set(data) == {"stage", "packet_id", "rubric", "samples"}
+    assert data["stage"] == stage
+    assert re.fullmatch(r"[0-9a-f]{64}", data["packet_id"])
+    assert data["rubric"] == {
+        "name": "arithmetic",
+        "version": "1",
+        "dimensions": {"value": "exact"},
+        "reference_required": False,
+    }
+    # Map by synthetic content, never by position or by a server-supplied source key.
+    expected = {s["prompt"]: s for s in r.samples if s["key"] in keys}
+    slots = {}
+    for item in data["samples"]:
+        assert set(item) == {"slot", "prompt", "answer", "reference"}
+        source = expected.pop(item["prompt"])
+        assert item["answer"] == source["answer"]
+        assert item["reference"] == source.get("reference")
+        assert re.fullmatch(r"[0-9a-f]{64}", item["slot"])
+        slots[source["key"]] = item["slot"]
+    assert not expected and len(set(slots.values())) == len(keys)
+    return data["packet_id"], slots
+
+
+def _submission(packet, labels):
+    digest, slots = packet
+    return {"packet_id": digest, "labels": {slots[k]: v for k, v in labels.items()}}
+
+
+async def _accept_packet(r, actor, body):
+    assert await r.request(actor, _PACKET, body=body, status=201) == {"accepted": True}
+
+
+async def test_blind_packet_identity_scope_and_exact_coverage(review):
+    r = review
+    a = await _packet(r, r.a, "REVIEW", FIRST)
+    b = await _packet(r, r.b, "REVIEW", FIRST)
+    assert a[0] != b[0] and set(a[1].values()).isdisjoint(b[1].values())
+    valid = _submission(a, FIRST)
+    for actor, workspace, code in (
+        (r.viewer, r.workspace, 403),
+        (r.org_only, r.workspace, 404),
+        (r.owner, r.sibling, 404),
+    ):
+        for body in (None, valid):
+            await r.request(actor, _PACKET, workspace=workspace, body=body, status=code)
+    await _packet(r, r.owner, "WAIT")
+    await r.request(r.owner, _PACKET, body=valid, status=409)
+    for body in (
+        valid,
+        dict(valid, packet_id=b[0]),
+        dict(_submission(b, SECOND), packet_id=a[0]),
+        _submission(b, RULING),
+    ):
+        await r.request(r.b, _PACKET, body=body, status=409)
+    assert (await r.request(r.a))["review_count"] == 0
+    await _accept_packet(r, r.a, valid)
+    await _packet(r, r.a, "WAIT")
+    await r.request(r.a, _PACKET, body=valid, status=409)
+    assert (await r.request(r.b))["review_count"] == 1
+
+
+async def test_blind_packet_dispute_and_stale_review_after_stage_change(review, db_factory):
+    r = review
+    a, b, third = [await _packet(r, actor, "REVIEW", FIRST) for actor in (r.a, r.b, r.judge)]
+    await _accept_packet(r, r.a, _submission(a, FIRST))
+    # A second open tab is still eligible while the stage and question set are unchanged.
+    assert await _packet(r, r.b, "REVIEW", FIRST) == b
+    await _accept_packet(r, r.b, _submission(b, SECOND))
+    for actor in (r.a, r.b, r.owner):
+        await _packet(r, actor, "WAIT")
+    ruling = await _packet(r, r.judge, "RESOLVE", RULING)
+    assert ruling[0] != third[0] and ruling[1]["tile-20"] != third[1]["tile-20"]
+    for body in (
+        _submission(third, FIRST),
+        dict(_submission(ruling, RULING), packet_id=third[0]),
+        dict(_submission(third, RULING), packet_id=ruling[0]),
+        _submission(ruling, {}),
+    ):
+        await r.request(r.judge, _PACKET, body=body, status=409)
+    final = _submission(ruling, RULING)
+    await r.request(r.owner, _PACKET, body=final, status=409)
+    await _accept_packet(r, r.judge, final)
+    for actor in (r.owner, r.a, r.b, r.judge):
+        await _packet(r, actor, "DONE")
+    await r.request(r.judge, _PACKET, body=final, status=409)
+    await _frozen(db_factory, r)
+
+
+async def test_blind_packet_concurrent_agreement_requires_fresh_empty_resolution(review):
+    import asyncio
+
+    r = review
+    a, b, third = [await _packet(r, actor, "REVIEW", FIRST) for actor in (r.a, r.b, r.judge)]
+    await asyncio.gather(
+        _accept_packet(r, r.a, _submission(a, SECOND)),
+        _accept_packet(r, r.b, _submission(b, SECOND)),
+    )
+    assert (await r.request(r.judge))["review_count"] == 2
+    await r.request(r.judge, _PACKET, body=_submission(third, {}), status=409)
+    empty = await _packet(r, r.judge, "RESOLVE")
+    assert empty[0] != third[0]
+    await _accept_packet(r, r.judge, _submission(empty, {}))
+    await _packet(r, r.a, "DONE")
+    assert (await r.request(r.owner))["metrics"]["reviewer_agreement"] == 1
+
+
+async def test_blind_packet_resolves_existing_keyed_ballots(review, db_factory):
+    r = review
+    await _dispute(r)
+    await _packet(r, r.b, "WAIT")
+    ruling = await _packet(r, r.judge, "RESOLVE", RULING)
+    await _accept_packet(r, r.judge, _submission(ruling, RULING))
+    await _frozen(db_factory, r)
+    await _packet(r, r.judge, "DONE")
+
+
+async def test_blind_packet_identical_content_is_bound_to_run(review, db_factory):
+    from dataclasses import replace
+
+    r = review
+    async with db_factory() as session:
+        row = await session.get(JudgeCalibrationRun, r.run)
+        payload = {
+            k: row.judge_config[k]
+            for k in ("profile_id", "scorer_id", "model", "prompt_version", "language")
+        }
+        payload.update(rubric_version_id=str(row.rubric_version_id), samples=r.samples)
+    created = await r.request(r.owner, "/", body=payload, status=201)
+    other = replace(r, run=UUID(created["id"]))
+    assert other.run != r.run
+    first = await _packet(r, r.a, "REVIEW", FIRST)
+    second = await _packet(other, r.a, "REVIEW", FIRST)
+    assert first[0] != second[0] and set(first[1].values()).isdisjoint(second[1].values())
+    old = _submission(first, FIRST)
+    for body in (old, dict(old, packet_id=second[0])):
+        await other.request(r.a, _PACKET, body=body, status=409)
+    await _accept_packet(other, r.a, _submission(second, FIRST))
+    assert (await r.request(r.a))["review_count"] == 0
