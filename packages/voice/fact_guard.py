@@ -10,6 +10,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from .contracts import MAX_SPEECH_CHARS
+from .grounding import _LANGUAGES, _scope_pattern, has_local_definition
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,10 @@ def _rule(topic: str, claim: str, correction: str, cards: str = "", exclude: str
 
 # Match spaces between English words, but tolerate ASR spaces at Han boundaries.
 _HAN_GAP = re.compile(r"(?<=[一-鿿]) | (?=[一-鿿])")
-_OTHER_VM = r"\b(?:go|golang|python|rust|javascript|csharp|clang|c)\b|\.net|自定义|custom"
+_OTHER_VM = (
+    _scope_pattern("|".join(terms for name, terms in _LANGUAGES.items() if name != "java"))
+    + r"|\bclang\b"
+)
 _INC = r"(?:[a-z_]\w*\+\+|\+\+[a-z_]\w*|自增|递增|复合|读改写)(?:操作)?"
 _MAX = r"(?:最大线程数|最大线程数量|maximumpoolsize)"
 _RULES = (
@@ -161,7 +165,7 @@ def check_answer(question: str, answer: str, evidence: list[dict]) -> str | None
     if not question or not answer or len(question) > 300 or len(answer) > MAX_SPEECH_CHARS:
         return None
     topic, text = _normalize(question), _normalize(answer)
-    if not topic or not text:
+    if not topic or not text or has_local_definition(topic):
         return None
     ids = {
         card["id"]

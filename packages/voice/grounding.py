@@ -9,7 +9,7 @@ import unicodedata
 
 from . import interview_cards, public_cards
 
-__all__ = ["lookup_verified", "select_evidence"]
+__all__ = ["has_local_definition", "lookup_verified", "select_evidence"]
 
 _FIELDS = {"id", "source", "fact"}
 _CATALOG = {c.id: (c.source, c.fact) for c in (*interview_cards._CARDS, *public_cards._CARDS)}
@@ -28,6 +28,36 @@ _AMBIGUOUS = re.compile(
     r"|not asking)\b",
     re.ASCII,
 )
+
+# A local implementation can share a name with a standard one. A hypothetical
+# input or a request about what the standard specifies is not a redefinition.
+_LOCAL_RULE = re.compile(
+    r"(?:本题|题设|题目|题中|此处|这里|我们|本系统|本项目)(?:中|里)?(?:另行|特别|明确|自行)?"
+    r"(?:规定|约定|定义为|定义成|重新定义)|(?:按|根据)(?:本题|题设|题目|我们)的?(?:规则|定义|约定)"
+    r"|(?:在本题中|在这里|本题中).{1,24}(?:指的是|定义为|定义成)"
+    r"|\bwe (?:define|stipulate)\b",
+    re.ASCII,
+)
+_CUSTOM_SUBJECT = re.compile(
+    r"自定义|自研|自制|自行实现|(?:我(?:们)?|自己)(?:自己|自行|亲自)?"
+    r"(?:用\s*[a-z][a-z0-9+#.]*\s*)?(?:写|编写|开发|设计|实现|改写)(?:了|的)"
+    r"|\b(?:custom(?:-built)?|homegrown)\b",
+    re.ASCII,
+)
+_BUILTIN_REFERENCE = re.compile(
+    r"(?:使用|调用|采用|用|请问|只问|问的是|换成)[^,。;?!]{0,20}(?:自带|内置|原生|标准库)"
+    r"|\b(?:uses?|using|calls?) (?:the )?(?:built-in|standard library)\b",
+    re.ASCII,
+)
+
+
+def has_local_definition(text: str) -> bool:
+    """Shared scope gate for normalized question text, independent of card IDs."""
+    if _LOCAL_RULE.search(text):
+        return True
+    subject = _CUSTOM_SUBJECT.search(text)
+    return subject is not None and not _BUILTIN_REFERENCE.search(text, subject.end())
+
 
 # Language scope belongs to the subject of the card. A Python-hosted
 # explanation of a network protocol, for example, is not a Python API.
@@ -48,16 +78,17 @@ _DATABASES = {
 }
 
 
-def _scopes(text: str, groups: dict[str, str]) -> set[str]:
+def _scope_pattern(terms: str) -> str:
     # ASCII boundaries allow Chinese speech immediately before and after a name.
-    return {
-        name
-        for name, terms in groups.items()
-        if re.search(rf"(?<![a-z_])(?:{terms})(?![a-z_])", text)
-    }
+    return rf"(?<![a-z_])(?:{terms})(?![a-z_])"
+
+
+def _scopes(text: str, groups: dict[str, str]) -> set[str]:
+    return {name for name, terms in groups.items() if re.search(_scope_pattern(terms), text)}
 
 
 _SPELLED = re.compile(r"(?<![a-z])(?:[a-z]\s+)+[a-z](?![a-z])")
+_VERSION_GAP = r"\s*(?:[-‐‑–]\s*)?(?:版本\s*)?v?\s*"
 
 
 def _version_matches(key: str, text: str) -> bool:
@@ -65,11 +96,11 @@ def _version_matches(key: str, text: str) -> bool:
     # counts, HTTP status codes, etc.) do not identify a product release.
     if key == "java.hashmap":
         versions = re.findall(
-            r"\b(?:openjdk|jdk|java)\s*v?\s*(\d+|[零一二三四五六七八九十]+)", text, re.ASCII
+            rf"\b(?:openjdk|jdk|java){_VERSION_GAP}(\d+|[零一二三四五六七八九十]+)", text, re.ASCII
         )
         return all(v in {"21", "二十一"} for v in versions)
     if key == "interview.implicit_commit":
-        versions = re.findall(r"mysql\s*(?:版本|v)?\s*(\d+(?:\.\d+)?)", text)
+        versions = re.findall(rf"mysql{_VERSION_GAP}(\d+(?:\.\d+)?)", text)
         return all(v == "8.4" for v in versions)
     if key == "interview.mcp_errors":
         dates = re.findall(r"20(\d\d)\s*[年./-]\s*(\d{1,2})(?:\s*[月./-]\s*(\d{1,2}))?", text)
@@ -77,9 +108,9 @@ def _version_matches(key: str, text: str) -> bool:
     if key == "interview.chunked_prefill":
         return not re.search(r"\bv\s*(?!1\b)\d+", text, re.ASCII)
     if key == "interview.key_expiry":
-        return not re.search(r"redis\s*v?\s*[0-5](?!\d)", text)
+        return not re.search(rf"redis{_VERSION_GAP}[0-5](?!\d)", text)
     if key == "interview.python_csv":
-        return not re.search(r"python\s*v?\s*[12](?!\d)", text)
+        return not re.search(rf"python{_VERSION_GAP}[12](?!\d)", text)
     if key in {"net.http2", "net.websocket"}:
         majors = re.findall(r"http\s*/?\s*([123一二三])(?!\d)", text)
         if key == "net.websocket":
@@ -198,7 +229,7 @@ _PUBLIC_TERMS = {
 def _independent_hits(text: str) -> dict[str, dict[str, str]]:
     # Only split two complete clauses. Never remove a language qualifier
     # or infer the topic of a pronoun from the excluded side.
-    parts = re.split("[,;]", text.strip().rstrip("。?"))
+    parts = re.split("[,;]", text.strip().rstrip("。?.!"))
     if len(parts) != 2:
         return {}
     first, second = (part.strip() for part in parts)
@@ -266,6 +297,7 @@ def _select(question: str, cards: list[dict[str, str]] | None) -> list[dict[str,
         len(text) > 1024
         or any(unicodedata.category(ch).startswith("C") for ch in text)
         or _UNSAFE.search(re.sub(r"\s+", "", text))
+        or has_local_definition(text)
     ):
         return []
 

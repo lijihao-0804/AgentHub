@@ -50,7 +50,7 @@ _CLAIM = re.compile(
     rf"(?P<op>{'|'.join(map(re.escape, _BINARY))}) *(?P<b>{_NUMBER})"
     rf"(?: *(?:是否|会不会)? *(?P<rel>{'|'.join(_RELATION)}) *(?P<c>{_NUMBER})"
     r"| *(?:等于|是|结果是|的结果是)?(?:多少|几|什么))?"
-    r"(?:吗|呢|对吗)?[?？。]?"
+    r" *(?:吗|呢|对吗)?[?？。]?"
 )
 
 
@@ -122,7 +122,11 @@ def calculation_evidence(question: str) -> str | None:
         return None
     a, op, b, rel, c = match.groups()
     # Refuse dates, ranges, version numbers, IDs and isolated ratios.
-    if op in ("-", "/") and not rel and re.fullmatch(r"[\d./ -]+[?？。]?", question):
+    if (
+        op in ("-", "/")
+        and not rel
+        and re.fullmatch(r"(?:请问 *)?[\d./ -]+(?:吗|呢|对吗)?[?？。]?", question)
+    ):
         return None
     try:
         result = _BINARY[op](_quantity(a), _quantity(b))
