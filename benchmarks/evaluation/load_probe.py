@@ -48,8 +48,17 @@ async def measure_phase(
     deadline, records = started + duration, []
 
     async def worker():
-        while perf_counter() < deadline:
+        next_allowed = started
+        while True:
             attempt_started = perf_counter()
+            if attempt_started >= deadline:
+                return
+            if attempt_started < next_allowed:
+                # An event-loop timer can fire slightly early. The wake-up
+                # itself is not permission to spend the next request slot.
+                await asyncio.sleep(min(deadline, next_allowed) - attempt_started)
+                continue
+            next_allowed = attempt_started + 1 / per_worker_rate
             try:
                 outcome = await asyncio.wait_for(operation(), request_timeout)
             except TimeoutError:
@@ -57,12 +66,6 @@ async def measure_phase(
             except Exception as exc:
                 outcome = {"status": "UNKNOWN", "failure_code": type(exc).__name__}
             records.append({**outcome, "latency_ms": (perf_counter() - attempt_started) * 1000})
-            pause = min(
-                deadline - perf_counter(),
-                max(0, 1 / per_worker_rate - (perf_counter() - attempt_started)),
-            )
-            if pause > 0:
-                await asyncio.sleep(pause)
 
     await asyncio.gather(*(worker() for _ in range(concurrency)))
     elapsed, cpu_end = perf_counter() - started, os.times()
