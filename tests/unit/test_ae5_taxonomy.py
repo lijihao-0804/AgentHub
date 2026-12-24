@@ -99,18 +99,28 @@ def test_order_violation_at_step_zero_survives_later_error(later_lookup: bool) -
     ],
 )
 async def test_taxonomy_route_reports_incompatible_historical_evaluator(changed, code) -> None:
-    workspace_id, run_id = uuid4(), uuid4()
+    workspace_id, run_id, dataset_version_id = uuid4(), uuid4(), uuid4()
     session = AsyncMock()
     manifest = {"evaluator_versions": {}}
     spec = {"evaluator_manifest": manifest}
     digest = experiment_spec_hash(spec)
     session.scalar.side_effect = [
-        SimpleNamespace(status="SUCCEEDED", experiment_id=uuid4(), experiment_spec_hash=digest),
         SimpleNamespace(
+            status="SUCCEEDED",
+            experiment_id=uuid4(),
+            experiment_spec_hash=digest,
+            workspace_id=workspace_id,
+            dataset_version_id=dataset_version_id,
+            split="DEV",
+        ),
+        SimpleNamespace(
+            dataset_version_id=dataset_version_id,
+            split="DEV",
             spec_json=spec,
             spec_hash=digest,
             evaluator_manifest={"changed": True} if changed else manifest,
         ),
+        False,  # No execution contract in this historical split.
     ]
     app = create_app(Settings(testing=True))
     app.dependency_overrides[get_db_session] = lambda: session
