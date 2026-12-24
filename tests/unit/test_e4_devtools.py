@@ -43,6 +43,13 @@ def test_offline_plan_is_explicit_and_unit_only(monkeypatch, args, label):
             "tests/unit/test_e4_review_matrix.py",
             "tests/unit/test_e4_cross_domain.py",
             "tests/unit/test_e4_closed_report.py",
+            "tests/unit/test_e4_dialog_continuity.py",
+            "tests/unit/test_e4_pair_goals.py",
+            "tests/unit/test_e4_factorial.py",
+            "tests/unit/test_e4_proof_policy.py",
+            "tests/unit/test_e4_history.py",
+            "tests/unit/test_e4_history_lab.py",
+            "tests/unit/test_e4_panel_capacity.py",
             "tests/unit/test_e4_code_receipt.py",
         } <= set(targets)
         assert not any(
