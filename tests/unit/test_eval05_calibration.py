@@ -8,13 +8,21 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from apps.api.routes.judge_calibration import (
     get_agent_run_workspace_context,
     get_db_session,
     router,
+)
+from packages.control_plane.enums import OrganizationRole, WorkspaceRole
+from packages.control_plane.models import (
+    Organization,
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceMembership,
 )
 from packages.control_plane.rbac import EVALUATION_MANAGE, EVALUATION_READ
 from packages.core.errors.exceptions import AgentHubError
@@ -31,6 +39,9 @@ class MemorySession:
     def __init__(self, db):
         self.db = db
         self.add = db.add
+
+    async def execute(self, query):
+        return self.db.execute(query)
 
     async def scalar(self, query):
         row = self.db.scalar(query)
@@ -74,10 +85,46 @@ def session():
     engine.dispose()
 
 
+async def _seed_workspace(session, ws, *developers):
+    for model in (User, Organization, OrganizationMembership, Workspace, WorkspaceMembership):
+        model.__table__.create(session.db.connection())
+
+    # Keep the calibration creator separate from the organization owner: only
+    # the workspace role should give the creator evaluation management access.
+    org, admin = uuid4(), uuid4()
+    for actor in (admin, *developers):
+        email = f"{actor}@example.invalid"
+        session.add(
+            User(
+                id=actor,
+                email=email,
+                normalized_email=email,
+                password_hash="unused",
+                is_active=True,
+            )
+        )
+    await session.flush()
+    session.add(Organization(id=org, name="synthetic", created_by=admin))
+    await session.flush()
+    session.add(Workspace(id=ws, organization_id=org, name="synthetic"))
+    for actor in (admin, *developers):
+        role = OrganizationRole.OWNER if actor == admin else OrganizationRole.MEMBER
+        session.add(OrganizationMembership(organization_id=org, user_id=actor, role=role))
+    await session.flush()
+    for actor in developers:
+        session.add(
+            WorkspaceMembership(
+                organization_id=org, workspace_id=ws, user_id=actor, role=WorkspaceRole.DEVELOPER
+            )
+        )
+    await session.commit()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bad", [False, True])
 async def test_gold_lifecycle(session, bad):
     ws, owner, one, two, third = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+    await _seed_workspace(session, ws, owner, one, two, third)
     ctx = SimpleNamespace(workspace_id=str(ws), user_id=str(owner), permissions={EVALUATION_READ})
     app = FastAPI()
     app.include_router(router)
@@ -143,7 +190,17 @@ async def test_gold_lifecycle(session, bad):
         assert (
             await client.post(path, json={**payload, "samples": payload["samples"] * 2})
         ).status_code == 422
-        run = (await client.post(path, json=payload)).json()
+        # The request context still grants management after a database downgrade.
+        session.db.get(WorkspaceMembership, (ws, owner)).role = WorkspaceRole.VIEWER
+        await session.commit()
+        denied = await client.post(path, json=payload)
+        assert denied.status_code == 403 and denied.json() == {"code": "FORBIDDEN"}
+        assert await session.scalar(select(JudgeCalibrationRun.id)) is None
+        session.db.get(WorkspaceMembership, (ws, owner)).role = WorkspaceRole.DEVELOPER
+        await session.commit()
+        created = await client.post(path, json=payload)
+        assert created.status_code == 201
+        run = created.json()
         url = path + "/" + run["id"]
         other = str(uuid4())
         assert (await client.get(url.replace(str(ws), other))).status_code == 403
