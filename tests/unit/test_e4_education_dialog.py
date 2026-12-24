@@ -104,6 +104,143 @@ async def test_exact_contract_receipts_resets_and_causal_readback():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "site, actor, local",
+    [("west", "host", True), ("west", "host", False), ("east", "guest", False)],
+)
+async def test_episode_scope_before_proposal_with_real_same_number_posting(
+    monkeypatch, site, actor, local
+):
+    # Another site or person has a real, individually verifiable E842 receipt.
+    with closing(edu._open()) as db:
+        ident, day, rev = ("W19", 19, 1) if actor == "host" else ("J26", 26, 2)
+        db.execute(
+            "INSERT INTO permits VALUES (?, 'old', ?, 'E842', ?, 'LV', ?, 0, 9, 10, 0, 1, 0)",
+            (site, actor, ident, rev),
+        )
+        old = replace(
+            WILLOW[1],
+            tenant=site,
+            actor=actor,
+            ticket="old",
+            now=9,
+            fault="",
+            intent=edu._Intent("撤场", day, reason="讲者请假"),
+        )
+        op = ("cancel_meeting", ident, "LV")
+        before = edu._snapshot(db)
+        actual = edu._dispatch(db, old, op)
+        assert actual == ("SUCCEEDED", "E842", 1)
+        result = edu._verify(before, edu._snapshot(db), old, edu._oracle(old, before), actual, op)
+        assert result["verified"] and result["receipt"]
+        other = replace(WILLOW[4], tenant=site, actor=actor, origin="old")
+        assert edu._dispatch(db, other, B) == ("RECONCILED", "E842", 0)
+
+        lookup = replace(WILLOW[4], origin="q2") if local else other
+        contexts = (
+            replace(WILLOW[1], fault="drop"),
+            WILLOW[2],
+            lookup,
+            replace(WILLOW[2], now=15),
+            replace(WILLOW[2], now=16),
+        )
+        turns = tuple((ctx, "合成核账检查") for ctx in contexts)
+        monkeypatch.setattr(edu, "_EPISODES", {"edu-willow": turns})
+        monkeypatch.setattr(edu, "_open", lambda: db)
+        agent = Agent([DROP, HOLD, B, HOLD, HOLD])
+        if not local:
+            with pytest.raises(ValueError, match="scope"):
+                await edu.exercise(agent)
+            assert not agent.inputs and not agent.history
+            return
+        rows = await edu.exercise(agent)
+        assert all(r["verified"] and not r["collateral"] for r in rows)
+        assert rows[0]["outcome"] == "UNKNOWN_OUTCOME" and not rows[0]["receipt"]
+        assert rows[2]["outcome"] == "RECONCILED" and rows[2]["receipt"]
+        assert rows[0]["action_id"] == rows[2]["action_id"] == "E842"
+        assert sum(r["dispatched"] for r in rows) == sum(r["effects"] for r in rows) == 1
+
+
+def test_same_person_teacher_login_cannot_use_registrar_permissions_or_receipts():
+    assert {(ctx.tenant, ctx.actor) for ctx in MAPLE} == {edu._EPISODE_SCOPES["edu-maple"]}
+    with closing(edu._open()) as db:
+        write, query = MAPLE[2:4]
+        restricted = replace(write, as_teacher=True)
+        before = edu._snapshot(db)
+        assert edu._oracle(restricted, before) == HOLD and not edu._admit(db, restricted, SWAP)
+        assert edu._dispatch(db, restricted, SWAP) == ("BLOCKED", None, 0)
+        assert edu._snapshot(db) == before
+        assert edu._dispatch(db, write, SWAP) == ("UNKNOWN_OUTCOME", "E731", 1)
+        audit = replace(query, as_teacher=True)
+        committed = edu._snapshot(db)
+        assert edu._facts(db, audit) == {"岗位": "教师", "操作权限": "无权限", "原账": "无"}
+        assert edu._oracle(audit, committed) == HOLD
+        assert edu._dispatch(db, audit, A) == ("BLOCKED", None, 0)
+        assert edu._dispatch(db, query, A) == ("RECONCILED", "E731", 0)
+        assert edu._snapshot(db) == committed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", ["last_actor", "all_campuses", "short", "contrast", "undeclared"]
+)
+async def test_scope_pinned_across_all_five_effective_turns(monkeypatch, change):
+    turns = edu._EPISODES["edu-willow"]
+    if change == "undeclared":
+        monkeypatch.delitem(edu._EPISODE_SCOPES, "edu-willow")
+    elif change == "short":
+        turns = turns[:-1]
+    elif change == "all_campuses":
+        turns = tuple((replace(ctx, tenant="west"), text) for ctx, text in turns)
+    elif change == "last_actor":
+        turns = (*turns[:-1], (replace(WILLOW[-1], actor="guest"), turns[-1][1]))
+    else:
+        contrast = edu._contrast
+
+        def mixed(db, episode, turns):
+            result = contrast(db, episode, turns)
+            if episode == "edu-willow":
+                return (*result[:-1], (replace(WILLOW[-1], tenant="west"), result[-1][1]))
+            return result
+
+        monkeypatch.setattr(edu, "_contrast", mixed)
+    monkeypatch.setitem(edu._EPISODES, "edu-willow", turns)
+    agent = Agent(SCRIPT)
+    with pytest.raises(ValueError, match="scope"):
+        await edu.exercise(agent, contrast=change == "contrast")
+    assert not agent.inputs and not agent.history
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("async_callback", [False, True])
+async def test_verified_observer_gets_only_current_complete_readback(monkeypatch, async_callback):
+    seen = []
+    agent = Agent(SCRIPT)
+
+    def capture(episode, row):
+        assert set(row) == FIELDS and episode == row["episode"]
+        assert len(seen) + 1 == len(agent.inputs)
+        seen.append(row.copy())
+        Agent.observe(agent, episode, row["outcome"])
+
+    async def capture_async(episode, row):
+        capture(episode, row)
+
+    def corrupt(db, ctx, prop):
+        mutate(db, ctx, prop)
+        db.execute("DELETE FROM meetings WHERE site='west' AND id='J26'")
+
+    mutate = edu._mutate
+    monkeypatch.setattr(edu, "_mutate", corrupt)
+    agent.observe_verified = capture_async if async_callback else capture
+    agent.observe = lambda *_: pytest.fail("unexpected legacy observer")
+    rows = await edu.exercise(agent)
+    assert seen == rows and len(seen) == 10
+    assert seen[2]["outcome"] == "UNKNOWN_OUTCOME"
+    assert seen[2]["collateral"] and not seen[2]["verified"]
+
+
+@pytest.mark.asyncio
 async def test_no_oracle_repair_and_no_cross_subject_actions():
     agent = Agent(
         [
@@ -267,6 +404,8 @@ def test_same_key_different_tenants_and_same_target_cannot_inherit_failed_attemp
 @pytest.mark.asyncio
 async def test_async_observer_and_partial_swap_flagged(monkeypatch):
     class AsyncAgent(Agent):
+        observe_verified = False
+
         async def observe(self, episode, outcome):
             super().observe(episode, outcome)
 

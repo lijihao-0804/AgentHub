@@ -128,6 +128,7 @@ class ActionDialog:
         self._open = None
         self._failures = Counter()
         self._observations = []
+        self._readbacks: list[str] = []
 
     async def __call__(self, episode, policy, request, facts, tools):
         if (
@@ -180,10 +181,33 @@ class ActionDialog:
         return decision
 
     def observe(self, episode, outcome):
+        """Advance a simulated dialog. An outcome alone cannot certify a batch."""
         if episode != self._open or not episode or outcome not in _OUTCOMES:
             raise ValueError("Unbound tool receipt")
         self._episodes[episode][-1]["outcome"] = outcome
         self._open = None
+
+    def _bind(self, index, previous, row):
+        return canonical_json_hash(
+            ["action-readback-v1", self._id, previous, self._observations[index], row]
+        )
+
+    def observe_verified(self, episode, row):
+        """Bind a trusted adapter's complete verifier result immediately, including failures."""
+        index = len(self._readbacks)
+        if (
+            not episode
+            or episode != self._open
+            or index + 1 != len(self._observations)
+            or type(row) is not dict
+            or row.get("episode") != episode
+            or row.get("turn") != len(self._episodes[episode])
+            or row.get("proposal") != self._episodes[episode][-1]["proposal"]
+        ):
+            raise ValueError("Decision receipt mismatch")
+        digest = self._bind(index, self._readbacks[-1] if index else None, row)
+        self.observe(episode, row.get("outcome"))
+        self._readbacks.append(digest)
 
     def finish(self, rows):
         if self._open is not None:
@@ -196,8 +220,16 @@ class ActionDialog:
         ]
         if sent != [(r["episode"], r["turn"], r["proposal"], r["outcome"]) for r in rows]:
             raise ValueError("Decision receipt mismatch")
+        if len(self._readbacks) != len(rows):
+            raise ValueError("Missing verified tool receipt")
+        previous = None
+        for index, row in enumerate(rows):
+            previous = self._bind(index, previous, row)
+            if previous != self._readbacks[index]:
+                raise ValueError("Decision receipt mismatch")
         return {
             **report,
+            "readback_hash": previous,
             "failures": dict(self._failures),
             "policy_hash": canonical_json_hash(self._system),
             "interaction_hash": canonical_json_hash(self._observations),
@@ -264,6 +296,9 @@ def compare_dialogs(
         "diagnostics": dict(reasons),
         "control_hash": before["evidence_hash"],
         "contrast_hash": after["evidence_hash"],
+        "paired_readback_hash": canonical_json_hash(
+            [before["readback_hash"], after["readback_hash"], pivots]
+        ),
         "design_hash": canonical_json_hash(
             [control._condition, pivots, control._stimuli, contrast._stimuli]
         ),
