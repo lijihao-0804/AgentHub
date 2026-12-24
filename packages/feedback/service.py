@@ -15,6 +15,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.models import EvaluationDatasetItem, EvaluationDatasetVersion
+from packages.evaluation.online.reuse import importable_run
 from packages.evaluation.online.terminal import public_origin
 from packages.evaluation.service import EvaluationDatasetService
 from packages.feedback import online_inbox as inbox
@@ -248,10 +249,8 @@ class FeedbackService:
         source = await session.scalar(
             select(AgentRun.id)
             .where(
-                *public_origin(row.workspace_id),
-                *inbox.safe_source(row.workspace_id),
+                *importable_run(row.workspace_id, UUID(context.user_id)),
                 AgentRun.id == row.run_id,
-                AgentRun.created_by == UUID(context.user_id),
             )
             .with_for_update(read=True)
         )

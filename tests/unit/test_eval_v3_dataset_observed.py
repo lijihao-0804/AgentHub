@@ -29,7 +29,9 @@ def _case(i: int, kind: str = "manual", **metadata: Any) -> dict[str, Any]:
 
 
 def _context() -> SimpleNamespace:
-    return SimpleNamespace(workspace_id=str(uuid4()), permissions={"evaluation_manage"})
+    return SimpleNamespace(
+        workspace_id=str(uuid4()), user_id=str(uuid4()), permissions={"evaluation_manage"}
+    )
 
 
 @pytest.mark.asyncio

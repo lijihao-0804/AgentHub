@@ -9,6 +9,8 @@ from packages.agent_runtime.models import AgentRun
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.online.models import EvaluationOnlinePolicy as Policy
 from packages.evaluation.online.models import EvaluationOnlineSample as Sample
+from packages.evaluation.online.reuse import positive_score as _positive
+from packages.evaluation.online.reuse import safe_source
 from packages.evaluation.online.terminal import _active_policies, _eligible_runs
 from packages.feedback.models import RunFeedback
 from packages.threads.kinds import GENERAL
@@ -37,38 +39,6 @@ def actor(context, workspace_id: UUID) -> UUID:
 
 def _hex(column):
     return func.replace(cast(column, String), "-", "")
-
-
-def _positive(sample, name):
-    # Do not cast arbitrary historical JSON to a number.
-    return cast(sample.scores[name]["value"].as_string(), String).in_(("1", "1.0"))
-
-
-def safe_source(workspace_id):
-    # A second policy may have omitted the detector. Veto across policies,
-    # including after a late score, and screen the input used by DEV import.
-    other = aliased(Sample)
-    sensitive = (
-        r"(?i)(sk-[a-z0-9_-]{12,}|bearer\s+[a-z0-9._~+/=-]{8,}|"
-        r"eyj[a-z0-9_-]+\.[a-z0-9._-]+\.[a-z0-9_-]+|"
-        r"(password|passwd|api[-_ ]?key|secret|token|密码|密钥)\s*[:=]|"
-        r"-----begin [a-z ]*private key|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})"
-    )
-    return (
-        # This workflow has no independent permission to reuse personal
-        # memory or re-authorize the sources of a frozen Wiki publication.
-        cast(AgentRun.effective_wiki_publications, String) == "[]",
-        cast(AgentRun.effective_memory_snapshot, String) == "{}",
-        ~select(other.id)
-        .where(
-            other.workspace_id == workspace_id,
-            other.source_run_id == AgentRun.id,
-            _positive(other, "possible_secret"),
-        )
-        .exists(),
-        ~AgentRun.input_text.regexp_match(sensitive),
-        ~func.coalesce(AgentRun.final_output, "").regexp_match(sensitive),
-    )
 
 
 def _samples(workspace_id, user_id):

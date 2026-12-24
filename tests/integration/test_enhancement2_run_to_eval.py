@@ -330,3 +330,80 @@ async def test_unknown_category_still_uses_existing_dataset_validation(
                 tags=[],
             )
         assert invalid.value.code == "EVALUATION_DATASET_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_direct_import_cannot_bypass_feedback_privacy_filters(db_factory):
+    from datetime import UTC, datetime
+
+    from packages.threads.coach_models import CoachBinding
+    from packages.threads.models import AgentThread
+
+    async with db_factory() as session:
+        base = await _seed(session, label=f"private-import-{uuid4().hex}")
+        context = _manager_context(base)
+        service = EvaluationDatasetService()
+        dataset = await service.create_dataset(session, context=context, name=f"ds-{uuid4().hex}")
+        draft = await service.create_version(
+            session, context=context, dataset_id=dataset.id, items=[_base_item("base", 0)]
+        )
+        source = await _create_run(session, base)
+        params = dict(
+            dataset_id=dataset.id,
+            base_version_id=draft.id,
+            run_id=source.id,
+            case_key="ineligible",
+            category="FAILURE",
+            expected={"status": "SUCCEEDED", "failure_code": None},
+            tags=[],
+        )
+
+        async def denied(actor):
+            with pytest.raises(AgentHubError) as failure:
+                await service.create_version_from_run(session, context=actor, **params)
+            assert failure.value.code == "AGENT_RUN_NOT_FOUND"
+
+        org = context.organization
+        principal = org.principal.model_copy(update={"user_id": str(uuid4())})
+        await denied(
+            context.model_copy(
+                update={"organization": org.model_copy(update={"principal": principal})}
+            )
+        )
+        source.input_text = "contact: private@example.test"
+        await session.flush()
+        await denied(context)
+        source.input_text = "safe"
+        source.is_evaluation = True
+        await session.flush()
+        await denied(context)
+        source.is_evaluation = False
+        source.effective_memory_snapshot = {"private": True}
+        await session.flush()
+        await denied(context)
+        source.effective_memory_snapshot = {}
+        thread = AgentThread(
+            workspace_id=source.workspace_id,
+            agent_id=base["version"].agent_id,
+            title="private",
+            created_by=source.created_by,
+        )
+        session.add(thread)
+        await session.flush()
+        source.thread_id = thread.id
+        binding = CoachBinding(
+            workspace_id=source.workspace_id,
+            conversation_id=uuid4(),
+            subject_id=uuid4(),
+            agent_id=thread.agent_id,
+            actor_id=source.created_by,
+            thread_id=thread.id,
+        )
+        session.add(binding)
+        await session.flush()
+        await denied(context)
+        binding.revoked_at = datetime.now(UTC)
+        await session.flush()
+        await denied(context)
+        versions = await service.list_versions(session, context=context, dataset_id=dataset.id)
+        assert [version.id for version in versions] == [draft.id]

@@ -243,11 +243,13 @@ class EvaluationDatasetService:
         if dataset is None:
             self._not_found()
 
+        from packages.evaluation.online.reuse import importable_run
+
         run = await session.scalar(
-            select(AgentRun).where(
-                AgentRun.workspace_id == workspace_id,
-                AgentRun.id == run_id,
-            )
+            select(AgentRun)
+            .where(*importable_run(workspace_id, self._user_id(context)), AgentRun.id == run_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
         )
         if run is None:
             raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
