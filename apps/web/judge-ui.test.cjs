@@ -12,11 +12,11 @@ const base = { workspace_id, enabled: true, model: "alpha", provider_credential_
 const price = { workspace_id, id: priceId, provider: "vendor", model: "alpha", name: "Dev" };
 const compiled = new Map();
 
-async function form(locale = "en-US", report) {
+async function form(locale = "en-US", report, labeling = false, platformRows) {
   const session = { connected: true, workspaceId: workspace_id, sessionId: 1,
     permissions: ["evaluation_manage", "workspace_read"] };
-  const requests = [], posts = [], hooks = [];
-  let i, tree, effects;
+  const requests = [], posts = [];
+  let i, tree, effects, hooks = [], mountedKey;
   // Run effects after render, preserving dependency identities across interactions.
   function memo(fn, deps) {
     const n = i++;
@@ -26,15 +26,16 @@ async function form(locale = "en-US", report) {
   const mocks = {
     react: { ...React,
       useState(value) {
-        const n = i++;
-        if (!(n in hooks)) hooks[n] = value;
-        return [hooks[n], next => { hooks[n] = typeof next === "function" ? next(hooks[n]) : next; }];
+        const n = i++, state = hooks;
+        if (!(n in state)) state[n] = value;
+        return [state[n], next => { state[n] = typeof next === "function" ? next(state[n]) : next; }];
       },
       useRef(value) { return hooks[i++] ??= { current: value }; },
       useCallback: memo,
       useEffect(fn, deps) { if (memo(fn, deps) === fn) effects.push(fn); },
     },
     "next/navigation": { useRouter: () => ({ push() {} }) },
+    "./online-inbox-api": { canUseInbox: () => false },
     "@/components/providers/session-provider": { useFrontendSession: () => session },
     "@/i18n/provider": { useI18n: () => ({ locale, t: String, purposeLabel: String, formatDateTime: String }) },
     "@/lib/api/client": { toApiError: e => e, async apiRequest(url, _, opts) {
@@ -44,6 +45,7 @@ async function form(locale = "en-US", report) {
         return { id: "created" };
       }
       requests.push(url);
+      if (platformRows && url.endsWith("/calibration-runs")) return platformRows(url);
       if (url.endsWith("/calibration-runs/run%2F1/diagnostics") ||
           url.endsWith("/calibration-runs/run%2F1/diagnostics?include_overlap=true")) return report;
       if (url.endsWith("/model-profiles")) return [
@@ -79,10 +81,15 @@ async function form(locale = "en-US", report) {
   }
   for (const file of ["lib/api/tenancy", "lib/api/models", "lib/api/evaluation", "hooks/use-workspace-data"])
     mocks["@/" + file] = load(file + ".ts");
-  const Page = load(report ? "components/evaluation/calibration-diagnostics.tsx" : "app/evaluations/experiments/page.tsx").default;
+  const Page = load(platformRows ? "app/evaluations/platform/page.tsx" :
+    report ? "components/evaluation/calibration-diagnostics.tsx" : "app/evaluations/experiments/page.tsx").default;
   async function render() {
     for (let pass = 0; pass < 2; pass++) {
-      i = 0; effects = []; tree = Page({ runId: "run/1" });
+      i = 0; effects = []; tree = Page({ runId: "run/1", labeling });
+      if (platformRows) {
+        if (tree.key !== mountedKey) { mountedKey = tree.key; hooks = []; }
+        tree = tree.type(tree.props);
+      }
       for (const effect of effects) effect();
       await new Promise(resolve => setImmediate(resolve));
     }
@@ -101,11 +108,16 @@ async function form(locale = "en-US", report) {
   const toggle = async () => { find(n => n.type === "button").onClick(); await render(); };
   const text = () => require("react-dom/server").renderToStaticMarkup(tree).replace(/<[^>]+>/g, "");
   await render();
+  if (platformRows) return { session, requests, render,
+    entries: () => [...nodes(tree)].filter(n => typeof n.props.labeling === "boolean")
+      .map(n => [n.props.runId, n.props.labeling]),
+  };
   if (report) return { requests, text, posts,
     legacy: () => mocks["@/lib/api/evaluation"].getCalibrationDiagnostics(session, "run/1"),
     markup: () => require("react-dom/server").renderToStaticMarkup(tree),
-    async expand() {
-    find(n => n.type === "details").onToggle({ currentTarget: { open: true } });
+    ballotMounted: () => !!find(n => n.props.runId === "run/1"),
+    async expand(open = true) {
+    find(n => n.type === "details").onToggle({ currentTarget: { open } });
     await render();
   } };
   await toggle();
@@ -340,4 +352,297 @@ test("multi-turn checks are opt-in and do not enable an LLM judge", async () => 
   await current.submit();
   assert.equal(current.posts[0].interactive_version, "interactive-v2.2");
   assert.deepEqual(judgeFields(current.posts[0]), {});
+});
+
+// Synthetic browser events, real ballot component, API adapter and React HTML.
+// Inject the wire and clock per page. No global fetch, storage or credentials.
+const ballotUrl = diagnosticsUrl.replace(/diagnostics$/, "blind-packet");
+const id = ch => ch.repeat(64);
+function packet(stage = "REVIEW", n = 2) {
+  return { stage, packet_id: id("a"),
+    rubric: { name: "Clarity", version: "v1", dimensions: { Sound: "Check logic" }, reference_required: false },
+    samples: Array.from({ length: n }, (_, i) => ({
+      slot: id(String(i)), prompt: "Question " + i, answer: "<b>sample</b>", reference: i ? null : "Example",
+    })),
+  };
+}
+
+function ballotPage(locale = "en-US") {
+  const session = { workspaceId: workspace_id, userId: "alice", accessToken: "synthetic",
+    sessionId: 1, connected: true, permissions: ["evaluation_manage"] };
+  const wire = [], replies = [], events = new EventTarget();
+  let hooks = [], cursor, tree, mounted, cleanup, timeout, now = 1;
+  const react = { ...React,
+    useState(initial) {
+      const slot = cursor++, state = hooks;
+      if (!(slot in state)) state[slot] = initial;
+      return [state[slot], value => { state[slot] = typeof value === "function" ? value(state[slot]) : value; }];
+    },
+    useRef(initial) { return hooks[cursor++] ??= { current: initial }; },
+    useEffect(effect) { cleanup ??= effect(); },
+  };
+  const mocks = { react, "react/jsx-runtime": require("react/jsx-runtime"),
+    "@/components/providers/session-provider": { useFrontendSession: () => session },
+    "@/i18n/provider": { useI18n: () => ({ locale }) }, "@/lib/api/client": { apiBaseUrl: "" },
+  };
+  function load(file) {
+    const code = ts.transpileModule(readFileSync(path.join(__dirname, file), "utf8"), {
+      fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    const exports = {};
+    new Function("exports", "require", "window", "document", "fetch", "setTimeout", "clearTimeout", "Date", code)(
+      exports, name => mocks[name], events, events, async (url, options) => {
+        wire.push({ url, ...options });
+        return replies.shift();
+      }, fn => { timeout = fn; return 1; }, () => { timeout = undefined; }, { now: () => now });
+    return exports;
+  }
+  mocks["@/lib/api/evaluation"] = load("lib/api/evaluation.ts");
+  const Page = load("components/evaluation/calibration-ballot.tsx").default;
+  function render() {
+    const next = Page({ runId: "run/1" });
+    if (mounted !== next?.key) {
+      cleanup?.();
+      cleanup = undefined;
+      mounted = next?.key;
+      hooks = [];
+    }
+    cursor = 0;
+    tree = next && next.type(next.props);
+  }
+  function* buttons(node) {
+    if (Array.isArray(node)) { for (const item of node) yield* buttons(item); }
+    if (!React.isValidElement(node)) return;
+    if (node.type === "button") yield node.props;
+    yield* buttons(node.props.children);
+  }
+  const button = label => [...buttons(tree)].find(b => b.children === label);
+  render();
+  return { wire, session, button, render,
+    html: () => require("react-dom/server").renderToStaticMarkup(tree),
+    reply(value, status = 200) { replies.push({ status, json: async () => value }); },
+    defer() { const pending = Promise.withResolvers(); replies.push(pending.promise); return pending.resolve; },
+    leave() { events.dispatchEvent(new Event("pagehide")); render(); },
+    expire() { timeout(); render(); },
+    sleep() { now += 15 * 60_000; },
+    async click(label) {
+      const b = button(label);
+      assert.ok(b && !b.disabled, label);
+      await b.onClick();
+      render();
+    },
+  };
+}
+
+test("platform gates labeling and reports, dropping stale workspace lists even with the same session generation", async () => {
+  const rows = [
+    { id: "active", status: "LABELING", report_hash: null },
+    { id: "draft", status: "DRAFT", report_hash: null },
+    { id: "final", status: "CALIBRATED", report_hash: "hash" },
+    { id: "rejected", status: "REJECTED", report_hash: "hash2" },
+  ];
+  const old = Promise.withResolvers();
+  let current = rows;
+  const p = await form("en-US", null, false, url => url.includes("/workspaces/B/") ? old.promise : current);
+  assert.deepEqual(p.entries(), [["active", true], ["final", false], ["rejected", false]]);
+  p.session.permissions = ["workspace_read"];
+  await p.render();
+  assert.deepEqual(p.entries(), []);
+  p.session.permissions = ["evaluation_manage"];
+  p.session.workspaceId = "B";
+  await p.render();
+  assert.deepEqual(p.entries(), []);
+  current = [rows[2]];
+  p.session.workspaceId = workspace_id;
+  await p.render();
+  old.resolve(rows);
+  await p.render();
+  assert.deepEqual(p.entries(), [["final", false]]);
+  p.session.connected = false;
+  await p.render();
+  assert.deepEqual(p.entries(), []);
+  assert.ok(p.requests.every(url => !/blind-packet|diagnostics/.test(url)));
+});
+
+test("labeling disclosure unmounts the ballot on collapse without requesting diagnostics", async () => {
+  const f = await form("en-US", {}, true);
+  assert.equal(f.ballotMounted(), false);
+  await f.expand();
+  assert.equal(f.ballotMounted(), true);
+  await f.expand(false);
+  assert.equal(f.ballotMounted(), false);
+  await f.expand();
+  assert.equal(f.ballotMounted(), true);
+  assert.deepEqual(f.requests, []);
+});
+
+test("blind ballot loads only on request, escapes text, revises votes and confirms once", async () => {
+  const p = ballotPage();
+  assert.deepEqual(p.wire, []);
+  p.reply(packet());
+  await p.click("Load blind ballot");
+  assert.equal(p.wire[0].url, ballotUrl);
+  assert.equal(p.wire[0].cache, "no-store");
+  assert.equal(p.wire[0].redirect, "error");
+  assert.match(p.html(), /Check logic.*Question 0.*&lt;b&gt;sample&lt;\/b&gt;.*Example/);
+  assert.doesNotMatch(p.html(), /[a-f0-9]{64}/);
+  await p.click("Pass");
+  assert.ok(p.button("Review submission").disabled);
+  await p.click("Next");
+  assert.doesNotMatch(p.html(), /Example/);
+  await p.click("Pass");
+  await p.click("Review submission");
+  await p.click("Go back");
+  await p.click("Previous");
+  await p.click("Reject");
+  await p.click("Review submission");
+  assert.equal(p.wire.length, 1);
+  const resolve = p.defer();
+  const send = p.button("Confirm submission").onClick;
+  const pending = send();
+  await send();
+  assert.equal(p.wire.length, 2);
+  assert.equal(p.wire[1].url, ballotUrl);
+  assert.equal(p.wire[1].method, "POST");
+  assert.deepEqual(JSON.parse(p.wire[1].body), { packet_id: id("a"), labels: { [id("0")]: "REJECT", [id("1")]: "PASS" } });
+  resolve({ status: 201, json: async () => ({ accepted: true }) });
+  await pending;
+  p.render();
+  assert.match(p.html(), /Submitted/);
+  assert.doesNotMatch(p.html(), /Question|Clarity|Confirm submission/);
+});
+
+test("仲裁仅提交分歧，零分歧仍须确认，等待和结束均不可提交", async () => {
+  const p = ballotPage("zh-CN");
+  for (const stage of ["WAIT", "DONE"]) {
+    p.reply(packet(stage, 0));
+    await p.click(stage === "WAIT" ? "领取盲评题组" : "重新加载题组");
+    assert.doesNotMatch(p.html(), /Question|Clarity|提交/);
+  }
+  assert.equal(p.wire.length, 2);
+  for (const n of [0, 1]) {
+    const q = ballotPage("zh-CN");
+    q.reply(packet("RESOLVE", n));
+    await q.click("领取盲评题组");
+    assert.match(q.html(), /分歧仲裁/);
+    if (n) await q.click("通过");
+    await q.click("核对提交");
+    assert.equal(q.wire.length, 1);
+    q.reply({ accepted: true }, 201);
+    await q.click("确认提交");
+    assert.deepEqual(JSON.parse(q.wire[1].body).labels, n ? { [id("0")]: "PASS" } : {});
+    assert.match(q.html(), /已提交/);
+  }
+});
+
+test("expired, mismatched and uncertain votes clear without retry or automatic stage change", async () => {
+  const p = ballotPage();
+  for (const status of [409, 401, 403, 500, 200, 201]) {
+    p.reply(packet("REVIEW", 1));
+    await p.click(status === 409 ? "Load blind ballot" : "Reload ballot");
+    await p.click("Pass");
+    await p.click("Review submission");
+    const before = p.wire.length;
+    p.reply({ accepted: false, error: "PRIVATE" }, status);
+    await p.click("Confirm submission");
+    assert.equal(p.wire.length, before + 1);
+    if (status === 409) assert.match(p.html(), /no longer valid/);
+    assert.doesNotMatch(p.html(), /Question|Clarity|PRIVATE|Confirm submission/);
+  }
+  p.reply(packet("RESOLVE", 1));
+  await p.click("Reload ballot");
+  assert.ok(p.button("Review submission").disabled);
+  await p.click("Close and clear");
+  assert.doesNotMatch(p.html(), /Question/);
+});
+
+test("ballot rejects duplicate slots, clears on expiry, exit and changes of scope, ignores late GET", async () => {
+  const p = ballotPage();
+  const bad = packet();
+  bad.samples[1].slot = bad.samples[0].slot;
+  p.reply(bad);
+  await p.click("Load blind ballot");
+  assert.doesNotMatch(p.html(), /Question/);
+  p.reply(packet());
+  await p.click("Reload ballot");
+  p.expire();
+  assert.doesNotMatch(p.html(), /Question/);
+  p.reply(packet());
+  await p.click("Reload ballot");
+  p.leave();
+  for (const change of [{ userId: "bob" }, { workspaceId: "other" }, { sessionId: 7 }]) {
+    p.reply(packet());
+    await p.click("Load blind ballot");
+    await p.click("Reject");
+    Object.assign(p.session, change);
+    p.render();
+    assert.doesNotMatch(p.html(), /Question|Clarity/);
+  }
+  const resolve = p.defer();
+  const pending = p.click("Load blind ballot");
+  p.render();
+  await p.click("Close and clear");
+  assert.ok(p.wire.at(-1).signal.aborted);
+  resolve({ status: 200, json: async () => packet() });
+  await pending;
+  assert.doesNotMatch(p.html(), /Question/);
+  p.session.permissions = [];
+  p.render();
+  assert.equal(p.html(), "");
+});
+
+test("late GET and POST cannot repopulate a timed-out ballot or cross a workspace switch", async () => {
+  for (const switchWorkspace of [true, false]) for (const submitting of [true, false]) {
+    const p = ballotPage();
+    if (submitting) {
+      p.reply(packet("REVIEW", 1));
+      await p.click("Load blind ballot");
+      await p.click("Reject");
+      await p.click("Review submission");
+    }
+    const resolve = p.defer();
+    const pending = p.click(submitting ? "Confirm submission" : "Load blind ballot");
+    p.render();
+    if (switchWorkspace) {
+      p.session.workspaceId = "B";
+      p.render();
+      p.session.workspaceId = workspace_id;
+      p.render();
+    } else p.expire();
+    assert.equal(p.wire.at(-1).signal.aborted, true);
+    assert.doesNotMatch(p.html(), /Question|Clarity|Submitted/);
+    p.reply(packet("RESOLVE", 0));
+    await p.click(switchWorkspace ? "Load blind ballot" : "Reload ballot");
+    resolve({ status: submitting ? 201 : 200, json: async () => submitting ? { accepted: true } : packet() });
+    await pending;
+    assert.match(p.html(), /Both reviewers agree/);
+    assert.doesNotMatch(p.html(), /Question|Submitted/);
+    assert.equal(p.wire.filter(r => r.method === "POST").length, Number(submitting));
+  }
+});
+
+test("wall-clock expiry takes precedence over a delayed timer after sleep", async () => {
+  for (const action of ["load", "confirm", "receipt"]) {
+    const p = ballotPage();
+    if (action !== "load") {
+      p.reply(packet("REVIEW", 1));
+      await p.click("Load blind ballot");
+      await p.click("Pass");
+      await p.click("Review submission");
+    }
+    if (action === "confirm") {
+      p.sleep();
+      await p.click("Confirm submission");
+      assert.equal(p.wire.length, 1);
+    } else {
+      const resolve = p.defer();
+      const pending = p.click(action === "load" ? "Load blind ballot" : "Confirm submission");
+      p.sleep();
+      resolve({ status: action === "load" ? 200 : 201, json: async () => action === "load" ? packet() : { accepted: true } });
+      await pending;
+    }
+    assert.match(p.html(), /timed out/);
+    assert.doesNotMatch(p.html(), /Submitted|Clarity|Question/);
+  }
 });

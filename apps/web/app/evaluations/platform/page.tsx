@@ -45,6 +45,12 @@ type Data = {
 };
 
 export default function EvaluationPlatformPage() {
+  const { workspaceId, userId, sessionId, connected } = useFrontendSession();
+  // Discard the previous workspace's rows synchronously, including on A → B → A.
+  return <PlatformContent key={JSON.stringify([workspaceId, userId, sessionId, connected])} />;
+}
+
+function PlatformContent() {
   const { locale, t } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
@@ -411,8 +417,12 @@ export default function EvaluationPlatformPage() {
                     <div className="clean-row-main">
                       <span className="clean-row-title">{copy.calibrationRecord} {index + 1}</span>
                       <TechnicalDetails value={{ calibration_run_id: row.id }} />
-                      {canManage && row.report_hash && (
-                        <CalibrationDiagnostics key={`${workspaceId}:${sessionId}:${row.report_hash}`} runId={row.id} />
+                      {canManage && (row.report_hash || row.status === "LABELING") && (
+                        <CalibrationDiagnostics
+                          key={`${workspaceId}:${sessionId}:${row.report_hash ?? row.status}`}
+                          runId={row.id}
+                          labeling={row.status === "LABELING"}
+                        />
                       )}
                     </div>
                     <StatusBadge status={row.status} />

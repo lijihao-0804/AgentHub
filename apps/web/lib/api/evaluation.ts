@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiBaseUrl, apiRequest } from "@/lib/api/client";
 
 /**
  * Typed client for the M7 Evaluation Platform API. Shapes mirror
@@ -1178,6 +1178,67 @@ export type ReviewSlice = {
     model_vs_gold: ReviewPair;
   };
 };
+
+export type BlindVote = "PASS" | "REJECT";
+export type BlindPacket = {
+  stage: "REVIEW" | "RESOLVE" | "WAIT" | "DONE";
+  packet_id: string;
+  rubric: { name: string; version: string; dimensions: Record<string, string>; reference_required: boolean };
+  samples: { slot: string; prompt: string; answer: string; reference: string | null }[];
+};
+
+const digest = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+const nonempty = (value: unknown) => typeof value === "string" && !!value.trim();
+
+function validatePacket(packet: BlindPacket) {
+  const { stage, packet_id, rubric, samples } = packet;
+  if (!["REVIEW", "RESOLVE", "WAIT", "DONE"].includes(stage) || !digest(packet_id) ||
+      !nonempty(rubric.name) || !nonempty(rubric.version) || typeof rubric.reference_required !== "boolean" ||
+      !rubric.dimensions || typeof rubric.dimensions !== "object" || Array.isArray(rubric.dimensions) ||
+      !Object.keys(rubric.dimensions).length || !Object.values(rubric.dimensions).every(nonempty) ||
+      !Array.isArray(samples) || samples.length > 500 || (stage === "REVIEW" && !samples.length) ||
+      ((stage === "WAIT" || stage === "DONE") && samples.length) ||
+      !samples.every(s => digest(s.slot) && nonempty(s.prompt) && nonempty(s.answer) &&
+        (nonempty(s.reference) || (!rubric.reference_required && s.reference === null))) ||
+      new Set(samples.map(s => s.slot)).size !== samples.length) {
+    throw new Error("Invalid blind packet");
+  }
+  return packet;
+}
+
+// A vote is bound to one identity. The shared transport retries 401 after refresh.
+// Never replay even once, follow redirects, or cache a packet.
+async function blindRequest(auth: AuthInput, runId: string, signal: AbortSignal, body?: object) {
+  const path = `${evalBase(auth.workspaceId)}/calibration-runs/${encodeURIComponent(runId)}/blind-packet`;
+  const response = await fetch(apiBaseUrl + path, {
+    signal, credentials: "include", cache: "no-store", redirect: "error",
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: `Bearer ${auth.accessToken}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (response.status === 409) throw new Error("BLIND_PACKET_CONFLICT");
+  if (response.status !== (body ? 201 : 200)) throw new Error("Blind request failed");
+  return response.json();
+}
+
+export async function getBlindPacket(auth: AuthInput, runId: string, signal: AbortSignal) {
+  return validatePacket(await blindRequest(auth, runId, signal));
+}
+
+export async function submitBlindPacket(
+  auth: AuthInput, runId: string, signal: AbortSignal, packet: BlindPacket, labels: Record<string, BlindVote>,
+) {
+  if ((packet.stage !== "REVIEW" && packet.stage !== "RESOLVE") ||
+      packet.samples.length !== Object.keys(labels).length ||
+      !packet.samples.every(s => labels[s.slot] === "PASS" || labels[s.slot] === "REJECT")) {
+    throw new Error("Incomplete blind vote");
+  }
+  const receipt = await blindRequest(auth, runId, signal, { packet_id: packet.packet_id, labels });
+  if (receipt?.accepted !== true) throw new Error("Unconfirmed blind vote");
+}
 
 export async function getCalibrationDiagnostics(
   input: AuthInput, runId: string, { includeOverlap = false }: { includeOverlap?: boolean } = {},

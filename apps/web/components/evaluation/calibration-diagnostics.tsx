@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import CalibrationBallot from "@/components/evaluation/calibration-ballot";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
 import { useI18n } from "@/i18n/provider";
@@ -11,12 +12,12 @@ const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const count = (value: number) => validCount(value) ? value : "—";
 const evidenceCodes = ["INSUFFICIENT_SAMPLE", "OBSERVED_RATE_ABOVE_LIMIT", "WITHIN_LIMIT_IF_IID"];
 
-export default function CalibrationDiagnostics({ runId }: { runId: string }) {
+export default function CalibrationDiagnostics({ runId, labeling = false }: { runId: string; labeling?: boolean }) {
   const { locale, t } = useI18n();
   const zh = locale === "zh-CN";
   const [open, setOpen] = useState(false);
   const { data, loading, error, reload } = useWorkspaceData(
-    auth => getCalibrationDiagnostics(auth, runId, { includeOverlap: true }), open ? `calibration:${runId}` : "",
+    auth => getCalibrationDiagnostics(auth, runId, { includeOverlap: true }), open && !labeling ? `calibration:${runId}` : "",
   );
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 4 });
   const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 4 });
@@ -42,6 +43,13 @@ export default function CalibrationDiagnostics({ runId }: { runId: string }) {
       <td>{overlap?.HOLDOUT ? read(overlap.HOLDOUT) : "—"}</td>
     </tr>;
   }
+
+  if (labeling) return (
+    <details className="technical-details" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>{zh ? "双人盲评与仲裁" : "Blind review and adjudication"}</summary>
+      {open && <CalibrationBallot runId={runId} />}
+    </details>
+  );
 
   return (
     <details className="technical-details" onToggle={event => setOpen(event.currentTarget.open)}>
