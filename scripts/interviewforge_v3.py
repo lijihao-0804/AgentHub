@@ -23,7 +23,7 @@ class _Strict(BaseModel):
 
 
 class Slot(_Strict):
-    """The order is the sealed paper order. For speech bind the actual WAV file."""
+    """The order is the sealed paper order. Speech binds PCM and any authorized brief."""
 
     request_id: UUID4
     input_hash: Digest

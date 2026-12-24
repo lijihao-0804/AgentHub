@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
+from packages.core.canonical.json_hash import canonical_json_hash
 from scripts.interviewforge_v3 import Observation, Slot
 from scripts.interviewforge_v3_receipts import _file_hash, _local_stat
 
@@ -24,6 +25,21 @@ def _require(ok):
 
 def _sha(content):
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def voice_input_hash(pcm_digest: str, brief_digest: str | None = None) -> str:
+    """A shared start cue must not erase which synthetic project was actually requested."""
+    for digest in (pcm_digest,) if brief_digest is None else (pcm_digest, brief_digest):
+        _require(
+            type(digest) is str
+            and len(digest) == 64
+            and all(ch in "0123456789abcdef" for ch in digest)
+        )
+    if brief_digest is None:
+        return pcm_digest
+    return canonical_json_hash(
+        {"schema": "ifv3-brief-v1", "pcm": pcm_digest, "brief": brief_digest}
+    )
 
 
 def _unique(pairs):
@@ -86,9 +102,10 @@ def read_observation(
     if kind == "voice":
         ws, playback = e["ws"], e["playback"]
         # Voice slots hash decoded mono PCM16, not transport headers or browser resampling.
-        _require(
-            identity.get("voice_singleton") is True and e["source_pcm_sha256"] == slot.input_hash
-        )
+        if "brief_sha256" in e or "brief_consent" in e:
+            _require(e.get("brief_consent") is True and e.get("brief_sha256") is not None)
+        _require(identity.get("voice_singleton") is True)
+        _require(voice_input_hash(e["source_pcm_sha256"], e.get("brief_sha256")) == slot.input_hash)
         _require(all(ws[k] == 1 for k in ("commit", "sockets", "ready", "done")))
         _require(ws["up_bytes"] > 0 and ws["down_bytes"] > 0)
         first = playback.get("first_sound_ms")

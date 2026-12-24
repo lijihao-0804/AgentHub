@@ -6,10 +6,10 @@ from uuid import uuid4
 
 import pytest
 
-from scripts.interviewforge_v3_capture import Slot, read_observation
+from scripts.interviewforge_v3_capture import Slot, read_observation, voice_input_hash
 
 
-def _write(root, channel):
+def _write(root, channel, brief=None):
     voice = channel == "VOICE"
     key, version, run = uuid4(), uuid4(), str(uuid4())
     folder = root / "station" / str(key)
@@ -42,6 +42,9 @@ def _write(root, channel):
             closed=True,
             peer_panel_denied=True,
         )
+        if brief:
+            row.update(brief_sha256=h(brief), brief_consent=True)
+            slot = slot.model_copy(update={"input_hash": voice_input_hash(h("pcm"), h(brief))})
         artifacts.update({"playback.webm": "captured", "playback.wav": "decoded"})
     else:
         ack.update(run_id=run)
@@ -95,3 +98,15 @@ def test_station_binds_nested_files_and_actual_output(tmp_path, channel):
     (folder / name).write_bytes(b"modified")
     with pytest.raises(ValueError):
         read_observation(*args, agent_version_id=version)
+
+
+def test_common_voice_cue_cannot_swap_a_candidate_or_omit_the_brief(tmp_path):
+    args, version, _ = _write(tmp_path, "VOICE", "new role")
+    assert read_observation(*args, agent_version_id=version).status == "FINAL"
+    root, slot, *tail = args
+    pcm = sha256(b"pcm").hexdigest()
+    for bad in (pcm, voice_input_hash(pcm, "0" * 64)):
+        with pytest.raises(ValueError):
+            read_observation(
+                root, slot.model_copy(update={"input_hash": bad}), *tail, agent_version_id=version
+            )
