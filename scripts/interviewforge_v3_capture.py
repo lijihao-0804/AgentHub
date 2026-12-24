@@ -7,7 +7,10 @@ arbitrary browser-uploaded directory. Only observations and digests progress to 
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import struct
+import wave
 from pathlib import Path
 from uuid import UUID
 
@@ -26,6 +29,38 @@ def _require(ok):
 
 def _sha(content):
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def _verify_playback(data: bytes, playback: dict) -> None:
+    """Mirror the station's post-gain WAV export, not the uploaded microphone stream."""
+    _require(int.from_bytes(data[4:8], "little") == len(data) - 8)
+    # wave rounds 9..16 bits up to two bytes. Check the actual fmt declaration,
+    # allowing padded ancillary chunks before it.
+    offset = 12
+    while data[offset : offset + 4] != b"fmt ":
+        _require(offset + 8 <= len(data))
+        size = int.from_bytes(data[offset + 4 : offset + 8], "little")
+        offset += 8 + size + (size % 2)
+    _require(data[offset + 20 : offset + 24] == struct.pack("<HH", 2, 16))
+    try:
+        with wave.open(io.BytesIO(data), "rb") as wav:
+            _require(
+                wav.getcomptype() == "NONE"
+                and wav.getnchannels() == 1
+                and wav.getsampwidth() == 2
+                and wav.getframerate() == 24_000
+            )
+            frames = wav.getnframes()
+            # wave rounds down a partial frame and can return short reads on truncation.
+            _require(0 < frames <= len(data) // 2)
+            pcm = wav.readframes(frames + 1)
+            _require(len(pcm) == frames * 2)
+    except (wave.Error, EOFError, struct.error, OSError, RuntimeError):
+        raise ValueError("Invalid station evidence.") from None
+    _require(any(abs(sample) > 150 for (sample,) in struct.iter_unpack("<h", pcm)))
+    if "recorded_ms" in playback:
+        duration = playback["recorded_ms"]
+        _require(type(duration) is int and duration == round(len(pcm) / 48))
 
 
 def voice_input_hash(pcm_digest: str, brief_digest: str | None = None) -> str:
@@ -133,12 +168,18 @@ def read_observation(
     receipt = prefix + "receipt.json"
     digest = _file_hash(root, receipt, cache)
 
-    def load(name):
+    def verified_bytes(name):
         path = root / (prefix + name)
-        _require(path.stat().st_size <= 8 * 1024**2)
-        data = path.read_bytes()
+        limit = 8 * 1024**2
+        _require(path.stat().st_size <= limit)
+        with path.open("rb") as stream:
+            data = stream.read(limit + 1)
+        _require(len(data) <= limit)
         _require(hashlib.sha256(data).hexdigest() == cache[prefix + name])
-        return json.loads(data.decode(), object_pairs_hook=_unique)
+        return data
+
+    def load(name):
+        return json.loads(verified_bytes(name).decode(), object_pairs_hook=_unique)
 
     _require(load("receipt.json") == entry)
     files = entry["files"]
@@ -178,6 +219,12 @@ def read_observation(
         reported = ws.get("reported_ms")
         _require(reported is None or type(reported) is int and 0 <= reported <= 120_000)
         _require(proof.get("metrics", {}).get("first_sound_ms") in (None, reported))
+        # Untyped offline observations predate the recorder. Every proof accepted
+        # by the VOICE join has kind=voice, even when duration metadata is absent.
+        if "playback.wav" in files and (
+            "kind" in proof or "recorded_ms" in playback or "request_id" in b
+        ):
+            _verify_playback(verified_bytes("playback.wav"), playback)
         played = {"playback.wav", "playback.webm"} <= files.keys() and first is not None
         return Observation(
             **common,
