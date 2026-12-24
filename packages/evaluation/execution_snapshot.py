@@ -1,5 +1,6 @@
 """Integrity checks for optional execution metrics. Never rescore stored observations."""
 
+from collections import Counter
 from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -101,9 +102,29 @@ def _matches_numbers(row):
     return True
 
 
+def _matches_coverage(row, planned):
+    inner = row.details.get("details")
+    counts = inner.get("execution_coverage") if isinstance(inner, Mapping) else None
+    if (
+        not isinstance(counts, Mapping)
+        or counts.keys() != {"planned", "available", "missing", "not_applicable"}
+        or not all(type(v) is int and v >= 0 for v in counts.values())
+        or counts["planned"] != planned
+        or counts["available"] + counts["missing"] + counts["not_applicable"] != planned
+        or type(row.sample_count) is not int
+        or not 0 <= row.sample_count <= counts["available"]
+    ):
+        return False
+    if counts["available"]:
+        return row.status == MetricStatus.AVAILABLE and row.sample_count > 0
+    if counts["missing"]:
+        return row.status == MetricStatus.NOT_AVAILABLE
+    return row.status == MetricStatus.NOT_APPLICABLE
+
+
 def verify_execution_rows(manifest, cases, records):
     """Every applicable scope has all three rows, including unavailable metrics."""
-    scopes = set()
+    scopes = Counter()
     for _, item, variant in cases:
         if _contract_item(item):
             scopes.update(
@@ -133,6 +154,7 @@ def verify_execution_rows(manifest, cases, records):
             or row.details.get("reason") != row.reason
             or (row.status == MetricStatus.AVAILABLE) != (row.value is not None)
             or not _matches_numbers(row)
+            or not _matches_coverage(row, scopes[key[:3]])
         ):
             _invalid_metrics()
         pending.remove(key)

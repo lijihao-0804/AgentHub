@@ -162,6 +162,9 @@ async def test_snapshot_read_never_rescores_or_backfills(enabled, monkeypatch):
         "details",
         "snapshot_manifest",
         "wrong_category",
+        "coverage_absent",
+        "coverage_rebased",
+        "coverage_bool",
         "extra_legacy",
     ],
 )
@@ -180,6 +183,14 @@ async def test_resealed_snapshot_must_match_plan(change):
             rows[0].direction = "LOWER_IS_BETTER"
         elif change == "details":
             rows[0].details["evaluator_version"] = "v1"
+        elif change == "coverage_absent":
+            del rows[0].details["details"]["execution_coverage"]
+        elif change == "coverage_rebased":
+            coverage = rows[0].details["details"]["execution_coverage"]
+            coverage["planned"] += 1
+            coverage["missing"] += 1
+        elif change == "coverage_bool":
+            rows[0].details["details"]["execution_coverage"]["planned"] = True
         elif change == "snapshot_manifest":
             f.snapshot.evaluator_manifest["evaluator_versions"].pop(MANIFEST_KEY)
             f.snapshot.evaluator_manifest_hash = digest(f.snapshot.evaluator_manifest)
@@ -271,6 +282,7 @@ async def test_snapshot_binds_numeric_projection_at_database_precision():
         f = _fixture()
         for row in f.records:
             if row.metric_name == METRIC_NAMES[0]:
+                n = row.details["details"]["execution_coverage"]["planned"]
                 row.status = "AVAILABLE"
                 row.value = row.numerator = Decimal("0.333333333333")
                 row.sample_count = 1
@@ -284,6 +296,14 @@ async def test_snapshot_binds_numeric_projection_at_database_precision():
                     1 / 3,
                     1,
                     evaluator_version=VERSION,
+                    details={
+                        "execution_coverage": {
+                            "planned": n,
+                            "available": 1,
+                            "missing": n - 1,
+                            "not_applicable": 0,
+                        }
+                    },
                 ).to_dict()
                 if changed:
                     row.details["value"] = 0.5

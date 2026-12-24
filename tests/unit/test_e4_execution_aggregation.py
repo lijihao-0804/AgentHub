@@ -129,6 +129,26 @@ def test_one_recovery_in_one_and_zero_in_nine_count_as_two_items():
                     )
 
 
+def test_macro_success_with_lost_repetition_carries_the_real_exposure_count():
+    svc = _service()
+    item = _item("partially visible")
+    rows = [_row(item, OK), _row(item, repeat=1), _row(_item("legacy", 0), OK)]
+    summary = svc._metrics_output(RUN, rows)
+    restored = _output_from_metric_rows(RUN, svc._metric_records(WORKSPACE, RUN, summary))
+    for output in (summary, restored):
+        for group in (output["overall"], output["variants"][str(BASE)]):
+            for scope in (group, group["categories"]["TOOL"]):
+                for name in METRIC_NAMES:
+                    metric = scope[name]
+                    assert metric["value"] == (None if name == RECOVERY else 1.0)
+                    assert metric["details"]["execution_coverage"] == {
+                        "planned": 2,
+                        "missing": 1,
+                        "available": int(name != RECOVERY),
+                        "not_applicable": int(name == RECOVERY),
+                    }
+
+
 def test_mixed_contract_availability_and_inapplicability():
     rows = [
         _row(_item("legacy", 0), FAIL, OK),
@@ -141,6 +161,12 @@ def test_mixed_contract_availability_and_inapplicability():
         metric = result[name]
         recovery = name == RECOVERY
         assert metric["details"] == {
+            "execution_coverage": {
+                "planned": 3,
+                "available": 1 if recovery else 2,
+                "missing": 1,
+                "not_applicable": int(recovery),
+            },
             "available_count": 1 if recovery else 2,
             "not_applicable_count": int(recovery),
             "not_available_count": 1,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import mean, pstdev
 from typing import Any
@@ -2176,6 +2177,20 @@ def _closed_item(item: EvaluationDatasetItem) -> bool:
 
 
 def _aggregate_items(name: str, values: Sequence[MetricValue], *, version: str) -> MetricValue:
+    if name in EXECUTION_METRICS:
+        # The macro mean votes by item. Carry a separate repetition denominator
+        # so an item with one readable trial out of three cannot look complete.
+        summary = aggregate_metric_values(name, values, version=version)
+        coverage = {
+            label: sum(v.details[key] for v in values)
+            for label, key in (
+                ("planned", "repetition_count"),
+                ("available", "known_repetition_count"),
+                ("missing", "not_available_repetition_count"),
+                ("not_applicable", "not_applicable_repetition_count"),
+            )
+        }
+        return replace(summary, details={**summary.details, "execution_coverage": coverage})
     closed = [v for v in values if v.details.get("scoring_strategy") == CLOSED_EVIDENCE_V1]
     if not closed:
         return aggregate_metric_values(name, values, version=version)
@@ -2269,9 +2284,11 @@ def _aggregate_repetitions(
 def _metric_from_row(row: EvaluationMetricResult) -> MetricValue:
     details = row.details
     inner = details.get("details") if isinstance(details, dict) else None
-    # Only unwrap the new closed-plan details. Preserve the historical read shape.
+    # Only unwrap these two opt-in shapes. Preserve historical readback.
     plan = inner.get("closed_evidence", inner) if isinstance(inner, dict) else None
-    if isinstance(plan, dict) and plan.get("scoring_strategy") == CLOSED_EVIDENCE_V1:
+    if row.metric_name in EXECUTION_METRICS or (
+        isinstance(plan, dict) and plan.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+    ):
         details = inner
     return MetricValue(
         row.metric_name,
