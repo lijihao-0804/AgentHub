@@ -120,13 +120,8 @@ def _disjoint(plan, previous):
     return len(indices[2]) - len(plan)
 
 
-def prepare_layout(plan, references, independent, *, previous):
-    """Return a deterministic permutation, plus preflight for the actual new order.
-
-    The caller must use the same order on the plan, corresponding references
-    and independent reviews. Explicitly report zero archival coverage. Exact
-    disjointness alone does not exclude semantic overlap.
-    """
+def check_independent(plan, references, independent, *, previous):
+    """Require disjoint case identities and complete, independently matched proofs."""
     if not isinstance(plan, list) or not 0 < len(plan) <= 512:
         raise ValueError("Invalid case count")
     audit = compare_references(plan, references, independent)
@@ -140,6 +135,19 @@ def prepare_layout(plan, references, independent, *, previous):
             map(frozenset, reviews[k]["evidence_sets"])
         ):
             raise ValueError("Unconfirmed alternatives in scoring reference")
+    return audit, prior_count
+
+
+def prepare_layout(plan, references, independent, *, previous):
+    """Return a deterministic permutation, plus preflight for the actual new order.
+
+    The caller must use the same order on the plan, corresponding references
+    and independent reviews. Explicitly report zero archival coverage. Exact
+    disjointness alone does not exclude semantic overlap.
+    """
+    _, prior_count = check_independent(plan, references, independent, previous=previous)
+    refs = {t["id"]: t for t in references}
+    reviews = {t["id"]: t for t in independent}
     indices = _layout(plan, refs)
     arranged = [plan[i] for i in indices]
     keys = [r["id"] for r in arranged]
