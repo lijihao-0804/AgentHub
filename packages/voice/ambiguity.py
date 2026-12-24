@@ -57,7 +57,7 @@ _CHANGE = re.compile(
     r"插入|删除|移除|加入|放入|取出|拿走|写入|读出|更新|交换|移动|替换|执行|"
     r"调用|提交|回滚|弹出|推入|压入|[出入][栈队]|增加|减少|修改|翻转|"
     r"[加减乘除](?=[上去以了零一二三四五六七八九十两\d])|"
-    r"(?<![a-z_])(?:push|pop|enqueue|dequeue|insert|delete|put|get)(?![a-z_])",
+    r"(?<![a-z0-9_])(?:push|pop|enqueue|dequeue|insert|delete|put|get)(?![a-z0-9_])",
     re.I | re.ASCII,
 )
 _EXPLAIN = re.compile(r"(?:再|然后|随后|接着)(?:讲|说|解释|介绍|说明|描述)")
@@ -74,6 +74,7 @@ _NUMERIC_TAIL = re.compile(
     r"[七7７](?:呢|啊|呀)?[。.!！?？]*$"
 )
 _SEEK = re.compile(r"请问|求出|求解|算出|算一下|怎么算|想知道|分别|到底|究竟")
+_NEGATED = re.compile(r"(?:不|未|没|并非)(?:可能|一定|应该|必然|可以|会|能|应|必|再)?$")
 _COMPUTE = re.compile(r"[\d零一二三四五六七八九十百千万两)](?:加|减|乘|除|取余|[+\-×÷*/])")
 _CONFIRM = re.compile(
     r"是不是|是否|对不对|确认|验证|已知结果|实测|测得|我们项目|"
@@ -99,11 +100,16 @@ def _ordered_changes(text: str) -> bool:
 
 def assess(text: str) -> Ambiguity:
     """Flag possible recognition conflicts independently of trace complexity."""
-    s = "".join(text.split())
-    ordered = _ordered_changes(s)
+    words = " ".join(text.split())
+    s = words.replace(" ", "")
+    # Compact Mandarin ASR spacing without joining a command to its operand.
+    ordered = _ordered_changes(re.sub(r"(?<![a-zA-Z0-9_]) | (?![a-zA-Z0-9_])", "", words))
     tail = _NUMERIC_TAIL.search(s)
     suspect = bool(
-        tail and not _CONFIRM.search(s) and (ordered or _SEEK.search(s) or _COMPUTE.search(s))
+        tail
+        and not _NEGATED.search(s, 0, tail.start())
+        and not _CONFIRM.search(s)
+        and (ordered or _SEEK.search(s) or _COMPUTE.search(s))
     )
     repair = bool(_RESTART.search(s))
     term = bool(_TERM_PAIR.search(s))

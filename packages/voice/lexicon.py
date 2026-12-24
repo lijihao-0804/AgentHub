@@ -17,6 +17,8 @@ _WORDS = (
     "WAL RDB AOF TTL LRU LFU MQ ACK QPS TPS RTT BFS DFS RAG LLM Redis Kafka"
 ).split()
 _SPELLINGS = {" ".join(word.lower()): word for word in _WORDS}
+# Leave "no" as a separate negator in "no S Q L". Fully spelled
+# "N O S Q L" remains available through _WORDS.
 _SPELLINGS.update(
     {
         "my s q l": "MySQL",
@@ -24,7 +26,6 @@ _SPELLINGS.update(
         "m y sql": "MySQL",
         "postgre sql": "PostgreSQL",
         "postgre s q l": "PostgreSQL",
-        "no s q l": "NoSQL",
         "http s": "HTTPS",
         "g rpc": "gRPC",
         "rabbit mq": "RabbitMQ",
@@ -48,8 +49,21 @@ _WIDTH = str.maketrans({n: n - 0xFEE0 for n in range(0xFF01, 0xFF5F)})
 def _spell(value: str) -> str:
     parts = []
     start = 0
-    for match in _SPELLING.finditer(value.translate(_WIDTH)):
-        parts.extend((value[start : match.start()], _SPELLINGS[" ".join(match[0].lower().split())]))
+    folded = value.translate(_WIDTH)
+    for match in _SPELLING.finditer(folded):
+        key = " ".join(match[0].lower().split())
+        replacement = _SPELLINGS[key]
+        # A standalone G following a quantity can be a unit. Keep it
+        # separate when the remaining letters already form an acronym.
+        offset = match.start()
+        if (
+            key.startswith("g ")
+            and replacement[1:] in _WORDS
+            and re.search(r"\d[ \t　]+$", folded[:offset])
+        ):
+            offset = match.end() - len(match[0].split(maxsplit=1)[1])
+            replacement = replacement[1:]
+        parts.extend((value[start:offset], replacement))
         start = match.end()
     return "".join(parts) + value[start:]
 
@@ -74,7 +88,8 @@ _COMPOUNDS = (
     (r"(?<=消息)对列|(?<=阻塞)对列|(?<=无界)对列|(?<=有界)对列|(?<=栈和)对列", "队列"),
     (r"(?<=三次)握首", "握手"),
     (r"(?<=四次)挥首", "挥手"),
-    (r"线程持(?=参数|的|拒绝|满了|队列|大小|配置|调优|核心|$)", "线程池"),
+    # "持的" can be a verb introducing the resource held by a thread.
+    (r"线程持(?=的?(?:参数|拒绝|满了|队列|大小|配置|调优|核心)|$)", "线程池"),
     (r"(互斥|悲观|乐观|分布式|读写)琐", r"\1锁"),
     (r"(?<=线程)安[权泉]", "安全"),
     (r"(?<=线程和)进城|进城(?=[和与]线程)", "进程"),
@@ -176,8 +191,7 @@ def interview_terms(value: str, role: str) -> str:
     return value
 
 
-def correct_terms(value: str) -> str:
-    """Correct known technical spellings without normalizing surrounding prose."""
+def _correct_prose(value: str) -> str:
     # The end of a claim often sounds like a request for a rebate. Require
     # both a logical assertion and a final example request, never a sales context.
     if re.search(r"一定|必然|肯定|是否成立|保证|总是|永远", value) and not re.search(
@@ -191,3 +205,50 @@ def correct_terms(value: str) -> str:
             value,
         )
     return re.sub(r"[^。！？!?；;，,\r\n]+", _clause, _spell(value))
+
+
+# Split before width folding. Doubled SQL delimiters form adjacent literals,
+# and escaped delimiters stay inside their literal. An apostrophe within an
+# English word cannot start a quoted span. Allow SQL's Unicode string prefix.
+_QUOTES = {
+    "「": "」",
+    "『": "』",
+    "“": "”",
+    "‘": "’",
+    '"': '"',
+    "'": "'",
+    "＂": "＂",
+    "＇": "＇",
+    "`": "`",
+}
+_LITERAL = re.compile(
+    "("
+    + "|".join(
+        (r"(?<![A-Za-z])[Nn]?" if left in "'＇" else "")
+        + re.escape(left)
+        + rf"(?:\\.|[^{re.escape(right)}\\])*"
+        + re.escape(right)
+        for left, right in _QUOTES.items()
+    )
+    + ")",
+    re.DOTALL,
+)
+_SCAN_QUOTES = str.maketrans({q: '"' for q in (*_QUOTES, *_QUOTES.values())})
+
+
+def speech_field_projection(value: str) -> str:
+    """For private-field checks only. Never emit this folded representation."""
+    return _spell(" ".join(value.translate(_WIDTH).translate(_SCAN_QUOTES).split()))
+
+
+def correct_terms(value: str, *, normalize_prose: bool = False) -> str:
+    """Leave quoted spans verbatim in both the transcript and model input."""
+    parts = _LITERAL.split(value)
+    for i in range(0, len(parts), 2):
+        prose = parts[i]
+        if normalize_prose:
+            # Only fold full-width ASCII. NFKC would change n² and ①.
+            prose = re.sub(r"\s+", " ", prose.translate(_WIDTH))
+        parts[i] = _correct_prose(prose)
+    result = "".join(parts)
+    return result.strip() if normalize_prose else result
