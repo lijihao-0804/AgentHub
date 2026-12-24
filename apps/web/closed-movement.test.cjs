@@ -58,6 +58,25 @@ test("absent movement, legacy reports and unsupported repeat counts render nothi
   }
 });
 
+test("gaps never change scores or promote the planned matrix to comparable", () => {
+  const g = group();
+  // Row counts [6,6,3,5], column counts [3,4,4,9]. Two incomplete tasks.
+  g.execution_gap = { method: "execution-gap-v1",
+    baseline: { missing: 2, passed: 27, all_passed: 5, ceiling_all: 6 },
+    candidate: { missing: 0, passed: 39, all_passed: 9, ceiling_all: 9 } };
+  const html = render(report(g));
+  assert.match(html, /基线有 2 次执行缺口，已确认 5 题三次全对，最多 6 题/);
+  assert.match(html, /候选有 0 次执行缺口，已确认 9 题三次全对，最多 9 题/);
+  assert.match(html, /18 \/ 20/);
+  assert.match(render(report(g), "en"), /2 gaps, 5 tasks passed all three, at most 6/);
+  for (const patch of [{ passed: 28 }, { ceiling_all: 4 }, { ceiling_all: 8 }, { missing: -1 },
+                       { missing: "private-value" }, { all_passed: 0 }]) {
+    const bad = { ...g, execution_gap: { ...g.execution_gap, baseline: { ...g.execution_gap.baseline, ...patch } } };
+    assert.doesNotMatch(render(report(bad)), /缺少执行结果|private-value/);
+  }
+  assert.doesNotMatch(render(report()), /缺少执行结果/);
+});
+
 test("only complete pairs contribute to the matrix and all-pass crossings", () => {
   const html = render(report());
   assert.match(html, /aria-label="结果变化"/);

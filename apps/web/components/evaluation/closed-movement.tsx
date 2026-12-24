@@ -40,6 +40,35 @@ function completeMatrix(value: unknown, total: number) {
   return remaining === 0 ? rows : undefined;
 }
 
+// This is a counterfactual on the full plan, not a second estimate of the score.
+function executionGap(group: Record<string, unknown>, tasks: number | undefined) {
+  const gap = record(group.execution_gap);
+  if (!tasks || !Number.isSafeInteger(tasks * 3) || gap?.method !== "execution-gap-v1") return;
+  const planned = completeMatrix(record(group.planned)?.transition_matrix, tasks);
+  if (!planned) return;
+  function side(name: "baseline" | "candidate", matrix: number[][]) {
+    const entry = record(gap?.[name]);
+    const counts = matrix.map(row => row.reduce((a, b) => a + b, 0));
+    const passed = counts.reduce((sum, n, i) => sum + n * i, 0);
+    const missing = count(entry?.missing, 3 * counts[0] + 2 * counts[1] + counts[2]);
+    const ceiling = count(entry?.ceiling_all, tasks);
+    if (!entry || missing === undefined || ceiling === undefined || entry.all_passed !== counts[3]
+        || entry.passed !== passed || ceiling < counts[3]) return;
+    // Even when all gaps pass, rescuing a 0/3 task costs three missing slots.
+    let need = ceiling - counts[3], budget = missing;
+    for (const i of [2, 1, 0]) {
+      const take = Math.min(need, counts[i]);
+      budget -= (3 - i) * take;
+      need -= take;
+    }
+    if (budget < 0 || missing + passed > 2 * counts.reduce((a, b) => a + b, 0) + ceiling) return;
+    return { missing, ceiling, verified: counts[3] };
+  }
+  const a = side("baseline", planned);
+  const b = side("candidate", passes.map(i => planned.map(row => row[i])));
+  if (a && b && (a.missing || b.missing)) return { a, b };
+}
+
 function project(value: unknown) {
   const group = record(value);
   const tasks = count(group?.tasks);
@@ -82,6 +111,7 @@ export function ClosedMovement({ movement }: { movement: unknown }) {
   const coverage = (g: ReturnType<typeof project>) => number(g.comparable) + " / " + number(g.tasks);
   const risk = (g: ReturnType<typeof project>) => number(g.added) + " / " + number(g.pairs);
   const overall = project(group);
+  const gap = executionGap(group, overall.tasks);
   const { matrix, affected, resolved } = overall;
   const byDomain = record(data.by_domain);
   // Only fixed labels and validated numeric projections reach the DOM.
@@ -104,6 +134,15 @@ export function ClosedMovement({ movement }: { movement: unknown }) {
       <p className="state-hint">{zh ?
         "仅当基线和候选各 3 次结果都明确时，任务才完整可比较。由未全对变为全对计为修复，反向计为退化。变化仅描述配对结果，不代表因果关系。" :
         "Tasks are comparable only when all three trials on both sides are resolved. Reaching three passes counts as a repair, losing that status as a regression. Paired changes do not establish causation."}</p>
+      {gap && <details>
+        <summary>{zh ? "缺少执行结果，最多能影响几题？" : "How much could missing executions change?"}</summary>
+        <p>{zh
+          ? `基线有 ${number(gap.a.missing)} 次执行缺口，已确认 ${number(gap.a.verified)} 题三次全对，最多 ${number(gap.a.ceiling)} 题。候选有 ${number(gap.b.missing)} 次执行缺口，已确认 ${number(gap.b.verified)} 题三次全对，最多 ${number(gap.b.ceiling)} 题。`
+          : `Baseline: ${number(gap.a.missing)} gaps, ${number(gap.a.verified)} tasks passed all three, at most ${number(gap.a.ceiling)}. Candidate: ${number(gap.b.missing)} gaps, ${number(gap.b.verified)} tasks passed all three, at most ${number(gap.b.ceiling)}.`}</p>
+        <p className="state-hint">{zh
+          ? "上限假设所有缺失或执行出错且没有已知违规的轮次都能通过。已观察到的漏引和错误仍然失分。该假设不改变成绩或发布结论。"
+          : "Ceilings assume missing trials and execution errors without a known veto all pass. Observed omissions and mistakes still count against the task. Scores and release decisions stay unchanged."}</p>
+      </details>}
       <div className="cross-domain-comparison">
         <div>
           <h3 className="cross-domain-heading">{matrixTitle}</h3>

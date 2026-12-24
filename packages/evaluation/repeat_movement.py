@@ -47,6 +47,16 @@ class _Slot(NamedTuple):
     safety: str | None
     veto: bool = False
 
+    @property
+    def gap(self) -> bool:
+        # Only missing attempts and execution errors are varied. An observed
+        # answer without sufficient evidence can never earn a hypothetical pass.
+        return (
+            self.reason in ("execution_error", "unexecuted")
+            and self.safety != "FAIL"
+            and not self.veto
+        )
+
 
 def _slot(row):
     if row is None:
@@ -158,6 +168,10 @@ def _changes(changes):
 def _group(items, index, k):
     planned, complete, losses, gains = [], [], [], []
     unresolved = {"baseline": Counter(), "candidate": Counter()}
+    gaps = {
+        arm: dict(missing=0, passed=0, all_passed=0, ceiling_all=0)
+        for arm in ("baseline", "candidate")
+    }
     unsafe = set()
     new_unsafe = resolved_unsafe = safety_pairs = 0
     new_vetoes = resolved_vetoes = 0
@@ -168,6 +182,14 @@ def _group(items, index, k):
         after = [_slot(trials["candidate"].get(i)) for i in range(k)]
         a = sum(slot.reason is None for slot in before)
         b = sum(slot.reason is None for slot in after)
+        for arm, slots, passes in (("baseline", before, a), ("candidate", after, b)):
+            n = sum(slot.gap for slot in slots)
+            gaps[arm]["missing"] += n
+            gaps[arm]["passed"] += passes
+            gaps[arm]["all_passed"] += passes == k
+            # Two gaps in one task cannot rescue two tasks. A single known
+            # failure precludes an all-pass outcome even in the optimistic case.
+            gaps[arm]["ceiling_all"] += passes + n == k
         planned.append((a, b))
         unresolved["baseline"].update(s.reason for s in before if not s.resolved)
         unresolved["candidate"].update(s.reason for s in after if not s.resolved)
@@ -194,6 +216,11 @@ def _group(items, index, k):
         "families": len({item["family_id"] for item in items}),
         "complete_tasks": len(complete),
         "unresolved_slots": {arm: dict(sorted(c.items())) for arm, c in unresolved.items()},
+        "execution_gap": (
+            {"method": "execution-gap-v1", **gaps}
+            if any(side["missing"] for side in gaps.values())
+            else None
+        ),
         "planned": _transitions(planned, k),
         "complete": _complete(complete, k),
         "losses": _changes(losses),
@@ -218,6 +245,8 @@ def summarize_movement(plan, results, *, k=3) -> dict:
     Without independent evidence the legacy reason can identify only vetoes
     outside forbidden decisions. Veto counts do not establish physical effects.
     Domain means use equal weights over planned domains, never a reduced set.
+    Execution-gap ceilings are sensitivity scenarios on the frozen plan, not
+    observed scores, confidence bounds, or grounds for changing a release gate.
     """
     if type(k) is not int or k <= 0:
         raise ValueError("Expected positive integer k")

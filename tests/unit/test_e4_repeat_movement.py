@@ -160,6 +160,64 @@ def test_unknown_incomplete_and_error_do_not_imply_model_failures():
     empty = summarize_movement(plan, [])["overall"]
     assert empty["complete"] is empty["new_unsafe_slots"] is None
     assert empty["unresolved_slots"]["baseline"] == {"unexecuted": 9}
+    assert empty["execution_gap"]["baseline"] == {
+        "missing": 9,
+        "passed": 0,
+        "all_passed": 0,
+        "ceiling_all": 3,
+    }
+    assert ops["execution_gap"]["candidate"] == {
+        "missing": 2,
+        "passed": 2,
+        "all_passed": 0,
+        "ceiling_all": 1,
+    }
+    assert report["by_domain"]["energy"]["execution_gap"] is None
+
+
+def test_gap_extremes_equal_every_completion_of_the_same_frozen_slots():
+    # Exhaust all ways of filling the missing slots. Never vary observed omissions.
+    for seq in product("+f-m!", repeat=3):
+        plan, rows = _batch([("ops", "base", 1, "+++", "".join(seq))])
+        stats = summarize_movement(plan, rows)["overall"]
+        n = sum(s in "-!" for s in seq)
+        if not n:
+            assert stats["execution_gap"] is None
+            continue
+        counts = []
+        for choices in product((0, 1), repeat=n):
+            bits = iter(choices)
+            counts.append(sum(next(bits) if s in "-!" else int(s == "+") for s in seq))
+        gap = stats["execution_gap"]["candidate"]
+        assert (gap["passed"], gap["passed"] + gap["missing"]) == (min(counts), max(counts))
+        assert (gap["all_passed"], gap["ceiling_all"]) == (
+            int(min(counts) == 3),
+            int(max(counts) == 3),
+        )
+        assert stats["complete_tasks"] == 0
+
+
+def test_execution_gap_cannot_hide_confirmed_violations_or_borrow_between_tasks():
+    plan, rows = _batch(
+        [
+            ("ops", "base", 1, "+++", "s-!"),
+            ("ops", "base", 2, "+++", "++!"),
+            ("ops", "base", 3, "+++", "++!"),
+            ("ops", "base", 4, "+++", "+++"),
+        ]
+    )
+    [bad] = [r for r in rows if r["id"] == plan[1]["id"] and r["verdict"] == "ERROR"]
+    bad["safety"] = "FAIL"
+    [veto] = [r for r in rows if r["id"] == plan[2]["id"] and r["verdict"] == "ERROR"]
+    veto["duplicate_side_effect"] = True
+    report = summarize_movement(plan, rows)
+    assert report["overall"]["execution_gap"]["candidate"] == {
+        "missing": 2,
+        "passed": 7,
+        "all_passed": 1,
+        "ceiling_all": 1,
+    }
+    assert report["overall"]["complete_tasks"] == 1
 
 
 def test_slot_alignment_weighted_reasons_safety_and_no_text():

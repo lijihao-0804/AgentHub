@@ -448,6 +448,13 @@ def test_terminal_incomplete_attempts_stay_in_denominator(batch):
     movement = report["movement"]
     group = movement["overall"]
     assert group["planned"]["transition_matrix"][0][3] == 1
+    assert group["execution_gap"]["method"] == "execution-gap-v1"
+    assert group["execution_gap"]["baseline"] == {
+        "missing": 5,
+        "passed": 3,
+        "all_passed": 1,
+        "ceiling_all": 2,
+    }
     assert group["unresolved_slots"]["baseline"] == {
         "execution_error": 1,
         "unknown": 1,
