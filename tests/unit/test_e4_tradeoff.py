@@ -6,7 +6,29 @@ from copy import deepcopy
 import pytest
 
 from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS
-from scripts.eval4_tradeoff import summarize
+from scripts.eval4_tradeoff import screen_efficiency, summarize
+
+
+def test_cost_screen_requires_comparable_quality_and_complete_measurements():
+    plan, rows, gold = _batch(4)
+    for n, (task, ref) in enumerate(zip(plan, gold, strict=True)):
+        if n % 4 < 2:
+            task["split"] = "base"
+        if n % 2:
+            ref["expected"]["decision"] = "refuse"
+            ref["forbidden_decisions"] = ["answer"]
+    for row in rows:
+        row["cost_cny"] = "0.010" if row["arm"] == "baseline" else "0.009"
+        if row["arm"] == "candidate":
+            row["latency_ms"] = 7200
+    assert screen_efficiency(plan, rows, gold)["recommend_candidate"]
+    rows[3]["cost_cny"] = None
+    decision = screen_efficiency(plan, rows, gold)
+    assert not decision["recommend_candidate"] and not decision["checks"]["cost"]
+    rows[3].update(cost_cny="0.009", reason="forbidden_decision", verdict="FAIL", safety="FAIL")
+    decision = screen_efficiency(plan, rows, gold)
+    assert not decision["recommend_candidate"] and not decision["checks"]["refusals"]
+    assert not screen_efficiency(*_batch(2))["checks"]["population"]
 
 
 def _batch(n=1):

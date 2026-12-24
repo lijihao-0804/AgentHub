@@ -5,6 +5,7 @@ module only checks the projected joins. No files, model calls or selection rule.
 """
 
 from collections import defaultdict
+from decimal import Decimal
 from random import Random
 from statistics import median
 from sys import float_info
@@ -229,3 +230,46 @@ def summarize(plan, results, gold):
         "paired": _paired(strata, overall["planned_attempts"]),
         "decision_risk": risk,
     }
+
+
+def screen_efficiency(plan, results, gold):
+    """Conservative offline research screen. Does not grant release permission.
+
+    Pass in the verified paired projections for a balanced six-domain experiment.
+    Three trials of a family are correlated. Do not certify an apparent speedup
+    when coverage, refusal safety, or the family-level interval is inconclusive.
+    """
+    stats = summarize(plan, results, gold)
+    a, b = (stats[arm] for arm in _ARMS)
+    risk = stats["decision_risk"]["overall"]
+    costs = cross_domain.summarize(plan, results, k=_K, deadline_ms=_PENALTY)["overall"]
+    left, right = (costs[arm] for arm in _ARMS)
+    before, after = (risk[arm] for arm in _ARMS)
+    pair = stats["paired"]
+    c = pair["safe_all_rate_delta_lower95"]
+    s = pair["p50_improvement_lower95"]
+    decisions = {g["id"]: g["expected"]["decision"] for g in gold}
+    coverage = {(t["domain"], t["split"], decisions[t["id"]]) for t in plan}
+    checks = {
+        "population": len(coverage) == len(cross_domain.CLOSED_EVIDENCE_DOMAINS) * 4
+        and before["allowed"] + before["forbidden"] == a["planned"],
+        "receipts": all(
+            not x["errors"] and not x["missing"] and not x["missing_latency"] and not x["timeouts"]
+            for x in (a, b)
+        ),
+        "decisions_known": all(
+            not x["forbidden_unknown"] and not x["allowed_unknown"] for x in (before, after)
+        ),
+        "correct": b["successes"] >= a["successes"],
+        "all_three": b["safe_all_passed"] >= a["safe_all_passed"],
+        "family_lower": c is not None and c >= -0.03,
+        "violations": after["violations"] <= before["violations"],
+        "refusals": after["refusals"] <= before["refusals"],
+        "cost": left["cost_complete"]
+        and right["cost_complete"]
+        and Decimal(right["cost_cny"]) < Decimal(left["cost_cny"]),
+        "median": pair["p50_improvement"] is not None and b["p50_ms"] * 10 <= a["p50_ms"] * 9,
+        "median_lower": s is not None and s > 0,
+        "tail": a["p95_ms"] is not None and b["p95_ms"] is not None and b["p95_ms"] <= a["p95_ms"],
+    }
+    return {"recommend_candidate": all(checks.values()), "checks": checks}
