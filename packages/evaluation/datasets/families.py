@@ -49,12 +49,42 @@ def _annotation(source: Mapping[str, Any], key: str) -> str:
     return identity
 
 
-def validate_family_splits(items: Sequence[Mapping[str, Any]]) -> None:
-    """Within family-tagged versions, optionally isolate shared upstream source groups too."""
-    if not any("family_id" in item["source_provenance"] for item in items):
+def validate_observed_copies(
+    items: Sequence[Mapping[str, Any]], observed: Sequence[Mapping[str, Any]]
+) -> None:
+    """Catch relabelled copies in mixed batches without requiring legacy family metadata."""
+    holdout = [item for item in items if item["split"] == "HOLDOUT"]
+    if not holdout:
+        return
+    prompts = {_prompt_identity(item) for item in observed}
+    prompts.discard(None)
+    sources = [item["source_provenance"] for item in observed]
+    source_ids = {_annotation(source, "source_id") for source in sources}
+    groups = {
+        _annotation(source, "source_group_id") for source in sources if "source_group_id" in source
+    }
+    for item in holdout:
+        source = item["source_provenance"]
+        if (
+            _prompt_identity(item) in prompts
+            or _annotation(source, "source_id") in source_ids
+            or (
+                groups
+                and "source_group_id" in source
+                and _annotation(source, "source_group_id") in groups
+            )
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "An observed case cannot enter HOLDOUT.", 422
+            )
+
+
+def validate_family_splits(items: Sequence[Mapping[str, Any]], *, strict: bool = False) -> None:
+    """Strict publication requires both annotations, even for untagged versions."""
+    if not strict and not any("family_id" in item["source_provenance"] for item in items):
         return
 
-    grouped = any("source_group_id" in item["source_provenance"] for item in items)
+    grouped = strict or any("source_group_id" in item["source_provenance"] for item in items)
     families: dict[str, str] = {}
     groups: dict[str, str] = {}
     prompts: dict[tuple[str, ...], str] = {}

@@ -131,18 +131,28 @@ async def test_imports_run_as_new_draft_without_overwriting_expected_or_base(
         base_hash = base_version.content_hash
         run = await _create_run(session, base, input_text="Payment timed out")
 
-        imported = await service.create_version_from_run(
-            session,
-            context=context,
-            dataset_id=dataset.id,
-            base_version_id=base_version.id,
-            run_id=run.id,
-            case_key="production-payment-timeout",
-            split="HOLDOUT",
-            category="FAILURE",
-            expected={"status": "SUCCEEDED", "failure_code": None},
-            tags=["production", "regression"],
-        )
+        async def import_run(split: str):
+            return await service.create_version_from_run(
+                session,
+                context=context,
+                dataset_id=dataset.id,
+                base_version_id=base_version.id,
+                run_id=run.id,
+                case_key="production-payment-timeout",
+                split=split,
+                category="FAILURE",
+                expected={"status": "SUCCEEDED", "failure_code": None},
+                tags=["production", "regression"],
+            )
+
+        with pytest.raises(AgentHubError, match="DEV") as rejected:
+            await import_run("HOLDOUT")
+        assert rejected.value.code == "EVALUATION_DATASET_INVALID"
+        assert rejected.value.status_code == 422
+        versions = await service.list_versions(session, context=context, dataset_id=dataset.id)
+        assert [version.id for version in versions] == [base_version.id]
+
+        imported = await import_run("DEV")
         items = await service.list_version_items(
             session,
             context=context,
@@ -164,6 +174,7 @@ async def test_imports_run_as_new_draft_without_overwriting_expected_or_base(
         imported_item = next(
             item for item in items if item.case_key == "production-payment-timeout"
         )
+        assert imported_item.split == "DEV"
         assert imported_item.input == {"scenario": "Payment timed out"}
         assert imported_item.expected == {"status": "SUCCEEDED", "failure_code": None}
         assert imported_item.source_provenance == {

@@ -8,6 +8,11 @@ from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.datasets.families import (
+    normalized_identity,
+    validate_family_splits,
+    validate_observed_copies,
+)
 from packages.evaluation.datasets.scenario_contracts import ScenarioExpected, ScenarioInput
 from packages.evaluation.fact_verification import fact_inputs
 from packages.evaluation.interactive_semantics import (
@@ -50,7 +55,8 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
     "KNOWLEDGE_QA": (
         frozenset({"question"}),
         frozenset({"answer", "citations"}),
-        _OPEN_ENDED | frozenset({"success_conditions", "normalized_match", "scoring_strategy"}),
+        _OPEN_ENDED
+        | frozenset({"success_conditions", "normalized_match", "scoring_strategy", "evidence"}),
     ),
     "TOOL": (
         frozenset({"request"}),
@@ -101,7 +107,51 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
 }
 
 
+_OBSERVED_SOURCE_KINDS = frozenset(
+    {"agent_run", "run", "observed_run", "feedback", "run_feedback", "user_feedback"}
+)
+_OBSERVED_SOURCE_FIELDS = frozenset(
+    {
+        "feedback_id",
+        "source_run_id",
+        "agent_run_id",
+        "run_id",
+        "observed_status",
+        "observed_failure_code",
+    }
+)
+
+
+def require_dev_split(split: str) -> None:
+    if split != "DEV":
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID", "Observed runs and feedback require DEV.", 422
+        )
+
+
+def validate_observed_sources(items: Sequence[Mapping[str, Any]]) -> None:
+    observed = []
+    for item in items:
+        source = item["source_provenance"]
+        kind = normalized_identity(source["source_kind"]).replace("-", "_").replace(" ", "_")
+        if (
+            kind in _OBSERVED_SOURCE_KINDS
+            or not _OBSERVED_SOURCE_FIELDS.isdisjoint(source)
+            or "source_run_id" in item["input"]
+        ):
+            require_dev_split(item["split"])
+            observed.append(item)
+    if observed:
+        validate_observed_copies(items, observed)
+
+
 def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
+    item = _normalize_item(raw)
+    validate_observed_sources([item])
+    return item
+
+
+def _normalize_item(raw: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(raw, Mapping):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "Dataset item must be an object.", 422)
     expected_keys = {
@@ -203,6 +253,8 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError as error:
         raise AgentHubError("EVALUATION_DATASET_INVALID", str(error), 422) from None
     _validate_category_types(category, input_value, expected_value)
+    if category == "KNOWLEDGE_QA" and "evidence" in expected_value:
+        _validate_claim_evidence(expected_value, source)
     return {
         "case_key": case_key.strip(),
         "split": split,
@@ -216,11 +268,17 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def validate_dataset_items(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    normalized = _normalize_items(items)
+    validate_observed_sources(normalized)
+    return normalized
+
+
+def _normalize_items(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     if not isinstance(items, Sequence) or isinstance(items, (str, bytes)) or not items:
         raise AgentHubError(
             "EVALUATION_DATASET_INVALID", "A dataset version requires at least one item.", 422
         )
-    normalized = [validate_dataset_item(item) for item in items]
+    normalized = [_normalize_item(item) for item in items]
     case_keys = [item["case_key"] for item in normalized]
     if len(case_keys) != len(set(case_keys)):
         raise AgentHubError(
@@ -253,14 +311,13 @@ def validate_dataset_items(items: Sequence[Mapping[str, Any]]) -> list[dict[str,
                 422,
             )
         provenance_hashes.add(provenance_identity)
-    from packages.evaluation.datasets.families import validate_family_splits
-
     validate_family_splits(normalized)
     return sorted(normalized, key=lambda item: (item["ordinal"], item["case_key"]))
 
 
 def dataset_content_hash(items: Sequence[Mapping[str, Any]], *, schema_version: int = 1) -> str:
-    normalized = validate_dataset_items(items)
+    # Historical identities are independent of the current write policy.
+    normalized = _normalize_items(items)
     return canonical_json_hash({"schema_version": schema_version, "items": normalized})
 
 
@@ -613,6 +670,29 @@ def _validate_interactive_contract(raw: Any) -> None:
                 "interactive_contract.required_ticket_statuses is invalid.",
                 422,
             )
+
+
+def _validate_claim_evidence(expected: Mapping[str, Any], source: Mapping[str, Any]) -> None:
+    """Only accept frozen excerpts in citation order, never resolve a live citation."""
+    passages = expected["evidence"]
+    citations = expected["citations"]
+    if (
+        expected.get("open_ended") is not True
+        or not expected["answer"].strip()
+        or not _string_list(passages)
+        or not 1 <= len(passages) == len(citations) <= 16
+        or len(set(citations)) != len(citations)
+        or any(not key.strip() or key != key.strip() for key in citations)
+        or any(not text.strip() or len(text) > 4096 for text in passages)
+        or source.get("evidence_hashes")
+        != {key: canonical_json_hash(text) for key, text in zip(citations, passages, strict=True)}
+    ):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "Open-ended QA evidence requires 1-16 excerpts (up to 4096 characters each) "
+            "in citation order and matching source_provenance.evidence_hashes.",
+            422,
+        )
 
 
 def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:

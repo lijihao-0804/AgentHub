@@ -20,6 +20,8 @@ from packages.evaluation.online.scoring import DEFAULTS, scorer_ids, valid_numbe
 from packages.evaluation.online.service import OnlineEvaluationService
 from packages.evaluation.policy.models import EvaluationRunBinding
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget
+from packages.threads.coach_models import CoachBinding
+from packages.threads.coach_requests import CoachRequest
 
 ONLINE_TASK = "agenthub.observe_terminal_run"
 WINDOW = 20
@@ -58,7 +60,9 @@ def observation(run, output_prefix: str | None) -> dict[str, Any]:
     output = output_prefix or ""
     truncated = len(output) > 16384
     return {
-        "run_failure": run.status == "FAILED" if run.status != "CANCELLED" else None,
+        "run_failure": run.status == "FAILED"
+        if run.status not in {"CANCELLED", "NEEDS_ATTENTION"}
+        else None,
         "empty_output": not output.strip() if successful and not truncated else None,
         "possible_secret": True
         if _SECRET.search(output)
@@ -109,12 +113,47 @@ def drift_alerts(current: Sample, history: list[Sample]) -> list[str]:
 
 
 def _eligible_runs(workspace_id: UUID):
+    return (*_candidates(workspace_id), *_outside_coach(workspace_id))
+
+
+def _candidates(workspace_id: UUID):
+    return (
+        *_production_origin(workspace_id),
+        AgentRun.thread_id.is_not(None),
+        AgentRun.completed_at.is_not(None),
+        AgentRun.status.in_(("SUCCEEDED", "FAILED", "CANCELLED", "NEEDS_ATTENTION")),
+    )
+
+
+def public_origin(workspace_id: UUID):
+    """Require ordinary traffic even for historical samples and redeliveries."""
+    return (*_production_origin(workspace_id), *_outside_coach(workspace_id))
+
+
+def _outside_coach(workspace_id: UUID):
+    return (
+        # Revocation retains the reservation. Neither active nor revoked
+        # Coach traffic is eligible, including partially restored records.
+        *(
+            ~select(source.thread_id)
+            .where(source.workspace_id == workspace_id, source.thread_id == AgentRun.thread_id)
+            .exists()
+            for source in (CoachBinding, CoachRequest)
+        ),
+        ~select(RunStep.agent_run_id)
+        .where(
+            RunStep.workspace_id == workspace_id,
+            RunStep.agent_run_id == AgentRun.id,
+            RunStep.coach_view.is_not(None),
+        )
+        .exists(),
+    )
+
+
+def _production_origin(workspace_id: UUID):
     return (
         AgentRun.workspace_id == workspace_id,
-        AgentRun.thread_id.is_not(None),
         AgentRun.is_evaluation.is_(False),
-        AgentRun.completed_at.is_not(None),
-        AgentRun.status.in_(("SUCCEEDED", "FAILED", "CANCELLED")),
         # Recheck exclusions on delivery, including replays and cancellation
         # requests whose caller context may differ from the original run.
         ~select(SupportPilotBudget.workspace_id)
@@ -221,14 +260,25 @@ async def observe(
                 AgentRun.started_at,
                 AgentRun.completed_at,
             ).where(
-                *_eligible_runs(workspace_id),
+                *_candidates(workspace_id),
                 AgentRun.id == run_id,
             )
         )
     ).one_or_none()
     if run is None:
         return
-    query = select(Policy).where(*_active_policies(workspace_id, run.completed_at))
+    # Gate policy selection before recording a sample or reading output.
+    query = select(Policy).where(
+        *_active_policies(workspace_id, run.completed_at),
+        select(AgentRun.id)
+        .where(
+            AgentRun.workspace_id == workspace_id,
+            AgentRun.id == run_id,
+            AgentRun.thread_id == run.thread_id,
+            *_outside_coach(workspace_id),
+        )
+        .exists(),
+    )
     if policy_id is not None:
         query = query.where(Policy.id == policy_id)
     policies = await session.scalars(query.order_by(Policy.id))
@@ -254,7 +304,7 @@ async def observe(
             output = (
                 await session.scalar(
                     select(func.left(AgentRun.final_output, 16385)).where(
-                        AgentRun.workspace_id == workspace_id, AgentRun.id == run_id
+                        *_eligible_runs(workspace_id), AgentRun.id == run_id
                     )
                 )
                 or ""
@@ -262,7 +312,9 @@ async def observe(
         history = list(
             await session.scalars(
                 select(Sample)
+                .join(AgentRun, AgentRun.id == Sample.source_run_id)
                 .where(
+                    *_eligible_runs(workspace_id),
                     Sample.workspace_id == workspace_id,
                     Sample.policy_id == policy.id,
                     Sample.included.is_(True),

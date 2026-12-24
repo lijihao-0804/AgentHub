@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StrictInt
 from pydantic import Field as _Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_agent_run_workspace_context
 from apps.api.schemas.evaluation import EvaluationReleaseGateDecisionResponse
+from apps.api.schemas.feedback import FeedbackResponse
 from packages.control_plane.rbac import EVALUATION_MANAGE, EVALUATION_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -37,6 +38,8 @@ from packages.evaluation.release_gate import (
 from packages.evaluation.scoring import PROFILE_TEMPLATES, EvaluationProfileService
 from packages.evaluation.scoring.dispatch import dispatch, get_run, progress
 from packages.evaluation.scoring.models import EvaluationProfileVersion
+from packages.feedback.online_inbox import list_inbox
+from packages.feedback.service import FeedbackService
 
 v2_router = APIRouter(
     prefix="/api/v1/workspaces/{workspace_id}/evaluation",
@@ -503,6 +506,40 @@ async def list_calibration_runs(
         }
         for row in rows
     ]
+
+
+class InboxFeedback(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rating: Annotated[StrictInt, _Field(ge=-1, le=1)]
+    category: Literal["FACTUAL", "RETRIEVAL", "TOOL", "LATENCY", "EXPRESSION", "OTHER"]
+    comment: str = _Field(default="", max_length=4000)
+    corrected_answer: str | None = _Field(default=None, max_length=16000)
+
+
+@v2_router.get("/online-inbox")
+async def online_inbox(
+    workspace_id: UUID,
+    group: Literal["risk", "ordinary", "all"] = "risk",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+):
+    return await list_inbox(session, context, workspace_id, group=group, limit=limit, offset=offset)
+
+
+@v2_router.post("/online-inbox/{sample_id}/feedback", response_model=FeedbackResponse)
+async def submit_inbox_feedback(
+    workspace_id: UUID,
+    sample_id: UUID,
+    payload: InboxFeedback,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+):
+    return await FeedbackService().from_sample(
+        session, context, workspace_id, sample_id, **payload.model_dump()
+    )
 
 
 @v2_router.get("/online-policies")

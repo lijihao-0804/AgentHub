@@ -25,7 +25,13 @@ from packages.control_plane.models import (
 from packages.control_plane.rbac import WORKSPACE_ADMIN
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.evaluation.datasets.validation import dataset_content_hash, validate_dataset_items
+from packages.evaluation.datasets.families import validate_family_splits
+from packages.evaluation.datasets.validation import (
+    dataset_content_hash,
+    require_dev_split,
+    validate_dataset_items,
+    validate_observed_sources,
+)
 from packages.evaluation.models import (
     EvaluationDataset,
     EvaluationDatasetItem,
@@ -208,7 +214,7 @@ class EvaluationDatasetService:
         base_version_id: UUID,
         run_id: UUID,
         case_key: str,
-        split: str,
+        split: str = "DEV",
         category: str,
         expected: Mapping[str, Any],
         tags: Sequence[str],
@@ -224,6 +230,7 @@ class EvaluationDatasetService:
         """
 
         self._require_permission(context, "evaluation_manage")
+        require_dev_split(split)
         workspace_id = self._workspace_id(context)
         dataset = await session.scalar(
             select(EvaluationDataset)
@@ -531,6 +538,7 @@ class EvaluationDatasetService:
         context: WorkspaceExecutionContext,
         dataset_id: UUID,
         version_id: UUID,
+        strict: bool = False,
     ) -> EvaluationDatasetVersion:
         self._require_permission(context, "evaluation_manage")
         workspace_id = self._workspace_id(context)
@@ -581,6 +589,10 @@ class EvaluationDatasetService:
                 "The dataset version content hash does not match its items.",
                 409,
             )
+        # Recheck drafts created before the import policy was introduced.
+        validate_observed_sources(items)
+        if strict:
+            validate_family_splits(items, strict=True)
         version.status = EvaluationDatasetVersionStatus.PUBLISHED
         version.published_at = datetime.now(UTC)
         await session.commit()

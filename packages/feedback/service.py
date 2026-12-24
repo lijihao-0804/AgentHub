@@ -15,7 +15,9 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.models import EvaluationDatasetItem, EvaluationDatasetVersion
+from packages.evaluation.online.terminal import public_origin
 from packages.evaluation.service import EvaluationDatasetService
+from packages.feedback import online_inbox as inbox
 from packages.feedback.models import RunFeedback
 from packages.threads.models import ThreadTurn
 
@@ -51,14 +53,34 @@ def audit(session, context, feedback, action):
 class FeedbackService:
     async def _run(self, session, context, run_id):
         workspace = require(context, "workspace_read")
-        run = await session.scalar(
-            select(AgentRun).where(AgentRun.workspace_id == workspace, AgentRun.id == run_id)
-        )
+        run = (
+            await session.execute(
+                select(
+                    AgentRun.id, AgentRun.workspace_id, AgentRun.status, AgentRun.agent_version_id
+                ).where(*public_origin(workspace), AgentRun.id == run_id)
+            )
+        ).one_or_none()
         if run is None:
             raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
         return run
 
-    async def submit(
+    async def from_sample(self, session, context, workspace_id, sample_id, **content):
+        source = await inbox.selected_sample(session, context, workspace_id, sample_id)
+        return await self._submit(
+            session,
+            context,
+            run_id=source.run_id,
+            turn_id=source.thread_turn_id,
+            client_key=inbox.PREFIX + sample_id.hex,
+            **content,
+        )
+
+    async def submit(self, session, context, *, client_key: str, **content):
+        if client_key.startswith(inbox.PREFIX):
+            raise AgentHubError("FEEDBACK_INVALID", "Reserved submission key.", 422)
+        return await self._submit(session, context, client_key=client_key, **content)
+
+    async def _submit(
         self,
         session: AsyncSession,
         context: WorkspaceExecutionContext,
@@ -87,7 +109,7 @@ class FeedbackService:
             )
         if turn_id is not None:
             turn = await session.scalar(
-                select(AgentRun)
+                select(AgentRun.id)
                 .join(
                     ThreadTurn,
                     (ThreadTurn.workspace_id == AgentRun.workspace_id)
@@ -97,7 +119,7 @@ class FeedbackService:
                     AgentRun.workspace_id == run.workspace_id,
                     AgentRun.id == run.id,
                     ThreadTurn.id == turn_id,
-                    ThreadTurn.thread_id == run.thread_id,
+                    ThreadTurn.thread_id == AgentRun.thread_id,
                 )
             )
             if turn is None:
@@ -163,7 +185,11 @@ class FeedbackService:
         return list(
             await session.scalars(
                 select(RunFeedback)
-                .where(RunFeedback.workspace_id == run.workspace_id, RunFeedback.run_id == run.id)
+                .where(
+                    RunFeedback.workspace_id == run.workspace_id,
+                    RunFeedback.run_id == run.id,
+                    inbox.visible_feedback(context, run.workspace_id),
+                )
                 .order_by(RunFeedback.created_at.desc(), RunFeedback.id)
                 .limit(100)
             )
@@ -173,8 +199,16 @@ class FeedbackService:
         workspace = require(context, "workspace_read", "evaluation_manage")
         row = await session.scalar(
             select(RunFeedback)
-            .where(RunFeedback.workspace_id == workspace, RunFeedback.id == feedback_id)
+            .where(
+                RunFeedback.workspace_id == workspace,
+                RunFeedback.id == feedback_id,
+                inbox.visible_feedback(context, workspace),
+                select(AgentRun.id)
+                .where(*public_origin(workspace), AgentRun.id == RunFeedback.run_id)
+                .exists(),
+            )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if row is None:
             raise AgentHubError("FEEDBACK_NOT_FOUND", "Feedback was not found.", 404)
@@ -209,6 +243,20 @@ class FeedbackService:
         self, session, context, feedback_id, *, dataset_id, base_version_id, expected_review_version
     ):
         row = await self._locked(session, context, feedback_id)
+        # Legacy feedback may be filed by a workspace peer. It cannot
+        # authorize copying another user's input into a dataset.
+        source = await session.scalar(
+            select(AgentRun.id)
+            .where(
+                *public_origin(row.workspace_id),
+                *inbox.safe_source(row.workspace_id),
+                AgentRun.id == row.run_id,
+                AgentRun.created_by == UUID(context.user_id),
+            )
+            .with_for_update(read=True)
+        )
+        if source is None:
+            raise AgentHubError("FEEDBACK_NOT_FOUND", "Feedback was not found.", 404)
         request_hash = canonical_json_hash(
             dict(
                 dataset_id=str(dataset_id),
