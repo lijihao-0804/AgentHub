@@ -17,6 +17,10 @@ PROVIDER = "packages/model_gateway/adapters/openai_compatible/providers/deepseek
     ("scope", "filename"),
     [
         ("coach", "test_presentation_body_recovery.py"),
+        ("coach", "test_ui_negotiation_v5.py"),
+        ("coach", "test_ui_column_literals_v5.py"),
+        ("coach", "test_caption_scope.py"),
+        ("coach", "test_interactive_intent_precision.py"),
         ("gateway", "test_litellm_stream_refusal.py"),
         ("gateway", "test_stream_accepted_latency.py"),
     ],
