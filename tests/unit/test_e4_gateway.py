@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import httpx
 
-from scripts.eval4_gateway import EvaluationGateway
+from scripts.eval4_gateway import EvaluationGateway, EvaluationLedger
 
 HOST = "ws-unit42.cn-beijing.maas.aliyuncs.com"
 KEY = "synthetic-only-fixture"
@@ -158,12 +158,84 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 "INSERT INTO attempts(request_hash,reserved_fen) VALUES (?,5)",
                 [(str(i),) for i in range(848)],
             )
+        with EvaluationLedger(self.path) as worker:
+            worker.reserve("last", input_bytes=6000, max_tokens=1024)
+            self.assertEqual(
+                worker.settle("last", input_tokens=6000, output_tokens=1024), "0.020192"
+            )
+            with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
+                worker.reserve("blocked", input_bytes=1, max_tokens=1)
         async with self.gateway() as g:
-            await g.ask("last", "s", "u")
             with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
                 await g.ask("blocked", "s", "u")
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.calls), 1)
         self.assertEqual(sum(row[1] for row in self.rows()), 4250)
+
+    async def test_worker_and_gateway_share_identity_and_reservations(self):
+        with EvaluationLedger(self.path) as worker, EvaluationLedger(self.path) as other:
+            worker.reserve("worker-private", input_bytes=10, max_tokens=8)
+            self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)])
+            with self.assertRaises(ValueError):
+                other.settle("worker-private", input_tokens=5, output_tokens=3)
+            async with self.gateway() as g:
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    await g.ask("worker-private", "s", "u")
+                await g.ask("gateway", "s", "u")
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                worker.reserve("gateway", input_bytes=1, max_tokens=1)
+            self.assertEqual(
+                worker.settle("worker-private", input_tokens=5, output_tokens=3), "0.000034"
+            )
+            with self.assertRaises(ValueError):
+                worker.settle("worker-private", input_tokens=9, output_tokens=8)
+        self.assertEqual(len(self.calls), 1)
+        self.assertCountEqual(
+            self.rows(), [("SETTLED_ESTIMATE", 5, "0.000034"), ("SETTLED_ESTIMATE", 5, "0.000136")]
+        )
+        self.assertNotIn(b"worker-private", (self.path / "eval4.sqlite3").read_bytes())
+
+    async def test_worker_unknown_survives_reopen(self):
+        ledger = EvaluationLedger(self.path)
+        with ledger:
+            ledger.reserve("cancel", input_bytes=10, max_tokens=8)
+        with self.assertRaises(RuntimeError):
+            ledger.reserve("closed", input_bytes=10, max_tokens=8)
+        with ledger:
+            with self.assertRaises(ValueError):
+                ledger.settle("cancel", input_tokens=1, output_tokens=1)
+            with self.assertRaises(ValueError):
+                ledger.reserve("cancel", input_bytes=1, max_tokens=1)
+        self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)])
+
+    async def test_worker_bounds_and_untrusted_usage(self):
+        with EvaluationLedger(self.path) as worker:
+            for n, limit in [(0, 1), (6001, 1), (True, 1), (1, False), (1, 1025), (1, 0), (1, 1.0)]:
+                with self.assertRaises(ValueError):
+                    worker.reserve("x", input_bytes=n, max_tokens=limit)
+            self.assertFalse(self.rows())
+            invalid = [(True, 1), (0, 1), (1, -1), (1, 0), (1, 9), (1, True), (1.0, 1), (None, 1)]
+            for i, (inputs, outputs) in enumerate(invalid):
+                worker.reserve(str(i), input_bytes=1, max_tokens=8)
+                with self.assertRaises(ValueError):
+                    worker.settle(str(i), input_tokens=inputs, output_tokens=outputs)
+                with self.assertRaises(ValueError):
+                    worker.settle(str(i), input_tokens=1, output_tokens=1)
+            worker.reserve("over", input_bytes=1, max_tokens=8)
+            with self.assertRaisesRegex(RuntimeError, "exceeds reservation"):
+                worker.settle("over", input_tokens=25000, output_tokens=1)
+        self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)] * (len(invalid) + 1))
+
+    async def test_worker_failed_settlement_retains_reservation(self):
+        with EvaluationLedger(self.path) as worker:
+            worker.reserve("failure", input_bytes=1, max_tokens=1)
+            with closing(sqlite3.connect(self.path / "eval4.sqlite3")) as db, db:
+                db.execute("""CREATE TRIGGER block_update BEFORE UPDATE ON attempts
+                              BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END""")
+            with self.assertRaises(sqlite3.IntegrityError):
+                worker.settle("failure", input_tokens=1, output_tokens=1)
+            with self.assertRaises(ValueError):
+                worker.settle("failure", input_tokens=1, output_tokens=1)
+        self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)])
 
     async def test_unconfirmed_usage(self):
         async with self.gateway() as g:

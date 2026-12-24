@@ -34,28 +34,35 @@ _RESERVE_FEN = 5
 _LIMIT_FEN = 4250
 
 
-class EvaluationGateway:
-    def __init__(self, host: str, key: str, ledger_dir: Path):
-        if type(host) is not str or not _HOST.fullmatch(host):
-            raise ValueError("Invalid Beijing workspace host")
-        if (
-            type(key) is not str
-            or not key
-            or not key.isascii()
-            or not key.isprintable()
-            or " " in key
-        ):
-            raise ValueError("Invalid provider credential")
-        self._base = f"https://{host}/compatible-mode/v1"
-        self._key = key
+def _request_hash(request_id: str) -> str:
+    if type(request_id) is not str or not request_id.strip():
+        raise ValueError("Invalid request ID")
+    return hashlib.sha256(request_id.encode()).hexdigest()
+
+
+def _validate_limits(input_bytes: int, max_tokens: int) -> None:
+    if type(input_bytes) is not int or not 1 <= input_bytes <= 6000:
+        raise ValueError("Evaluation input must be 1..6000 UTF-8 bytes")
+    if type(max_tokens) is not int or not 1 <= max_tokens <= 1024:
+        raise ValueError("Invalid output limit")
+
+
+class EvaluationLedger:
+    """Synchronous, single-event-loop worker ledger shared with EvaluationGateway.
+
+    Use one context across dispatch and settlement. Only the reserving instance
+    can settle its live calls. On cancellation, error or missing evidence, omit
+    settlement. Closing the context never releases or adopts reservations.
+    """
+
+    def __init__(self, ledger_dir: Path):
         self._dir = ledger_dir
         self._db: sqlite3.Connection | None = None
-        self._workspace = str(uuid4())
-        self._adapter = NativeProviderAdapter(egress_policy=ProviderEgressPolicy())
+        self._pending: dict[str, int] = {}
 
-    async def __aenter__(self):
+    def __enter__(self) -> "EvaluationLedger":
         if self._db is not None:
-            raise RuntimeError("Gateway already open")
+            raise RuntimeError("Ledger already open")
         self._dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         db = sqlite3.connect(self._dir / "eval4.sqlite3")
         try:
@@ -74,13 +81,22 @@ class EvaluationGateway:
         self._db = db
         return self
 
-    async def __aexit__(self, exc_type, exc, tb):
+    def __exit__(self, exc_type, exc, tb):
+        self._pending.clear()
         if self._db is not None:
             self._db.close()
             self._db = None
 
-    @staticmethod
-    def _reserve(db: sqlite3.Connection, digest: str) -> None:
+    def _connection(self) -> sqlite3.Connection:
+        if self._db is None:
+            raise RuntimeError("Ledger is closed")
+        return self._db
+
+    def reserve(self, request_id: str, *, input_bytes: int, max_tokens: int) -> None:
+        """Commit before one physical call. Count all admitted input including system."""
+        db = self._connection()
+        digest = _request_hash(request_id)
+        _validate_limits(input_bytes, max_tokens)
         # No await inside this transaction. Network waits never hold a DB lock.
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -96,6 +112,67 @@ class EvaluationGateway:
                 )
             except sqlite3.IntegrityError:
                 raise ValueError("Duplicate evaluation request") from None
+        self._pending[digest] = max_tokens
+
+    def settle(self, request_id: str, *, input_tokens: int, output_tokens: int) -> str:
+        """Record verified provider totals once and return estimated CNY at 2/8 per M.
+
+        Never supply locally estimated counts. Invalid evidence or a failed
+        write consumes the settlement opportunity and leaves the full reserve.
+        """
+        db = self._connection()
+        digest = _request_hash(request_id)
+        limit = self._pending.pop(digest, None)
+        if limit is None:
+            raise ValueError("No live reservation for this request")
+        if (
+            type(input_tokens) is not int
+            or input_tokens <= 0
+            or type(output_tokens) is not int
+            or not 0 < output_tokens <= limit
+        ):
+            raise ValueError("Invalid provider token usage")
+        micro_cny = 2 * input_tokens + 8 * output_tokens
+        if micro_cny > _RESERVE_FEN * 10_000:
+            raise RuntimeError("Estimate exceeds reservation")
+        cost = f"0.{micro_cny:06d}"
+        with db:
+            updated = db.execute(
+                """UPDATE attempts SET status='SETTLED_ESTIMATE', input_tokens=?,
+                   output_tokens=?, cost_cny=? WHERE request_hash=?
+                   AND status='RESERVED_OR_UNKNOWN' AND reserved_fen=?
+                   AND input_tokens IS NULL AND output_tokens IS NULL AND cost_cny IS NULL""",
+                (input_tokens, output_tokens, cost, digest, _RESERVE_FEN),
+            )
+            if updated.rowcount != 1:
+                raise RuntimeError("Reservation changed before settlement")
+        return cost
+
+
+class EvaluationGateway:
+    def __init__(self, host: str, key: str, ledger_dir: Path):
+        if type(host) is not str or not _HOST.fullmatch(host):
+            raise ValueError("Invalid Beijing workspace host")
+        if (
+            type(key) is not str
+            or not key
+            or not key.isascii()
+            or not key.isprintable()
+            or " " in key
+        ):
+            raise ValueError("Invalid provider credential")
+        self._base = f"https://{host}/compatible-mode/v1"
+        self._key = key
+        self._ledger = EvaluationLedger(ledger_dir)
+        self._workspace = str(uuid4())
+        self._adapter = NativeProviderAdapter(egress_policy=ProviderEgressPolicy())
+
+    async def __aenter__(self):
+        self._ledger.__enter__()
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self._ledger.__exit__(exc_type, exc, tb)
 
     async def ask(
         self,
@@ -106,18 +183,13 @@ class EvaluationGateway:
         max_tokens: int = 512,
         thinking: bool = False,
     ) -> dict:
-        db = self._db
-        if db is None:
-            raise RuntimeError("Gateway is closed")
-        if type(request_id) is not str or not request_id.strip():
-            raise ValueError("Invalid request ID")
-        if type(max_tokens) is not int or not 1 <= max_tokens <= 1024 or type(thinking) is not bool:
+        digest = _request_hash(request_id)
+        if type(thinking) is not bool:
             raise ValueError("Invalid generation options")
         if type(system) is not str or type(user) is not str or not user.strip():
             raise ValueError("Invalid input")
-        if len(system.encode()) + len(user.encode()) > 6000:
-            raise ValueError("Evaluation input exceeds 6000 UTF-8 bytes")
-        digest = hashlib.sha256(request_id.encode()).hexdigest()
+        input_bytes = len(system.encode()) + len(user.encode())
+        _validate_limits(input_bytes, max_tokens)
         ctx = WorkspaceExecutionContext(
             workspace_id=self._workspace,
             organization=OrganizationContext(
@@ -160,7 +232,7 @@ class EvaluationGateway:
         if admitted.messages != messages:
             raise ValueError("Evaluation input changed during admission")
         request = ModelRequest(messages=admitted.messages, retry_policy=RetryPolicy(max_attempts=1))
-        self._reserve(db, digest)
+        self._ledger.reserve(request_id, input_bytes=input_bytes, max_tokens=max_tokens)
         start = perf_counter_ns()
         try:
             response = await gateway.generate(ctx, profile_id, request)
@@ -177,20 +249,14 @@ class EvaluationGateway:
             or response.finish_reason not in (None, "stop")
         ):
             raise RuntimeError("Incomplete evaluation response")
-        cost = Decimal(2 * usage.input_tokens + 8 * usage.output_tokens).scaleb(-6)
-        if cost > Decimal("0.05"):
-            raise RuntimeError("Estimate exceeds reservation")
-        with db:
-            db.execute(
-                """UPDATE attempts SET status='SETTLED_ESTIMATE', input_tokens=?,
-                   output_tokens=?, cost_cny=? WHERE request_hash=?""",
-                (usage.input_tokens, usage.output_tokens, str(cost), digest),
-            )
+        cost = self._ledger.settle(
+            request_id, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens
+        )
         return {
             "text": response.content,
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             "latency_ms": latency,
             "first_text_ms": None,
-            "cost_cny": str(cost),
+            "cost_cny": cost,
         }
