@@ -2,15 +2,18 @@
 
 import asyncio
 import selectors
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import AsyncMock
+
+from billiard.exceptions import SoftTimeLimitExceeded
 
 from apps.worker.runtime import WorkerRuntime
 
 
 class _Poll(selectors.SelectSelector):
-    fault: OSError | None = None
+    fault: BaseException | None = None
 
     def select(self, timeout=None):
         if self.fault is not None:
@@ -126,3 +129,43 @@ class TestWorkerLoopOwnership(TestCase):
         with self.assertRaisesRegex(RuntimeError, "retire"):
             self.worker.run(AsyncMock(), settings=self.settings)
         self.assertEqual(len(asyncio.all_tasks(self.loop)), 1)
+
+    def test_soft_limit_in_poll_does_not_resume_work_on_the_next_job(self):
+        limit = SoftTimeLimitExceeded()
+        events = []
+
+        async def first(_factory):
+            events.append("started")
+            self.poll.fault = limit
+            await asyncio.sleep(0)
+            events.append("resumed")
+
+        with self.assertRaises(SoftTimeLimitExceeded) as caught:
+            self.worker.run(first, settings=self.settings)
+        self.assertIs(caught.exception, limit)
+        self.worker.shutdown()
+        with self.assertRaisesRegex(RuntimeError, "retire"):
+            self.worker.run(AsyncMock(), settings=self.settings)
+        self.assertEqual(events, ["started"])
+
+    def test_concurrent_callers_are_rejected_before_scheduling(self):
+        rejected = AsyncMock()
+
+        async def first(_factory):
+            with ThreadPoolExecutor(max_workers=1) as other:
+                for method, args, kwargs in [
+                    (self.worker.run, (rejected,), {"settings": self.settings}),
+                    (self.worker.initialize, (self.settings,), {}),
+                    (self.worker.shutdown, (), {}),
+                ]:
+                    with self.assertRaisesRegex(RuntimeError, "already in use"):
+                        other.submit(method, *args, **kwargs).result(timeout=5)
+            await asyncio.sleep(0)
+            return 1
+
+        self.assertEqual(self.worker.run(first, settings=self.settings), 1)
+        second = AsyncMock(return_value=2)
+        self.assertEqual(self.worker.run(second, settings=self.settings), 2)
+        rejected.assert_not_called()
+        self.assertEqual(self.worker.tasks_executed, 2)
+        self.assertFalse(asyncio.all_tasks(self.loop))

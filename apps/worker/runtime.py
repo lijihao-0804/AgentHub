@@ -13,9 +13,10 @@ This module owns one persistent event loop and one persistent ``AsyncEngine`` /
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Coroutine
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
+from threading import Lock
 from typing import Any
 
 from redis import asyncio as redis_asyncio
@@ -81,8 +82,9 @@ class WorkerRuntime:
     """Owns the single persistent event loop and database pool for a worker process."""
 
     def __init__(self) -> None:
+        self._owner = Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._interrupted: asyncio.Task[object] | None = None
+        self._interrupted: asyncio.Future[object] | asyncio.AbstractEventLoop | None = None
         self._engine: AsyncEngine | None = None
         self._roles: WorkerRoles | None = None
         self._session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -110,16 +112,29 @@ class WorkerRuntime:
     def tasks_executed(self) -> int:
         return self._tasks_executed
 
-    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
-        if self._interrupted is not None:
-            raise RuntimeError("Worker loop interrupted. Please retire this worker process")
-        # Reject recursive entry before making a loop or queuing a coroutine.
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        # get_running_loop only covers this thread. Take ownership *before*
+        # creating a coroutine, since create_task queues it even if running
+        # the loop from another thread would immediately raise.
         try:
             asyncio.get_running_loop()
         except RuntimeError:
             pass
         else:
             raise RuntimeError("Worker entry point requires a synchronous caller")
+        if not self._owner.acquire(blocking=False):
+            raise RuntimeError("Worker runtime already in use")
+        try:
+            if self._loop is not None and self._loop.is_running():
+                raise RuntimeError("Worker runtime already in use")
+            yield
+        finally:
+            self._owner.release()
+
+    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        if self._interrupted is not None:
+            raise RuntimeError("Worker loop interrupted. Please retire this worker process")
         if self._loop is None or self._loop.is_closed():
             configure_windows_asyncio_policy()
             self._loop = asyncio.new_event_loop()
@@ -162,21 +177,25 @@ class WorkerRuntime:
         return factory
 
     def _run_owned[T](self, loop: asyncio.AbstractEventLoop, coro: Coroutine[Any, Any, T]) -> T:
-        root = loop.create_task(coro)
+        root = None
         try:
+            root = loop.create_task(coro)
             return loop.run_until_complete(root)
-        except (OSError, RuntimeError, ValueError) as error:
-            # A task's own exception is safe to propagate. A failed poll can
-            # leave even a completed root's children queued on this loop.
-            if not root.done() or root.cancelled() or root.exception() is not error:
+        except BaseException as error:
+            # Also cover Celery soft time limits and process signals raised
+            # outside the coroutine. Propagate the original exception.
+            if root is None:
+                self._interrupted = loop
+            elif not root.done() or root.cancelled() or root.exception() is not error:
                 self._interrupted = root
             raise
 
     def initialize(self, settings: Settings | None = None) -> None:
         """Eagerly create the process-local event loop and database pool."""
         app_settings = settings or get_settings()
-        loop = self._ensure_loop()
-        self._run_owned(loop, self._ensure_database_async(app_settings))
+        with self._exclusive():
+            loop = self._ensure_loop()
+            self._run_owned(loop, self._ensure_database_async(app_settings))
 
     def run[T](
         self,
@@ -186,7 +205,6 @@ class WorkerRuntime:
     ) -> T:
         """Execute an async task coroutine on the persistent loop with the pooled DB."""
         app_settings = settings or get_settings()
-        loop = self._ensure_loop()
 
         @_quota_scope(app_settings)
         async def _runner() -> T:
@@ -198,10 +216,16 @@ class WorkerRuntime:
                 return await self._roles.run(coro_factory, factory)
             return await coro_factory(factory)
 
-        return self._run_owned(loop, _runner())
+        with self._exclusive():
+            loop = self._ensure_loop()
+            return self._run_owned(loop, _runner())
 
     def shutdown(self) -> None:
         """Dispose the pooled AsyncEngine and close the persistent event loop."""
+        with self._exclusive():
+            self._shutdown_owned()
+
+    def _shutdown_owned(self) -> None:
         if self._interrupted is not None:
             # Even running a pool closer could advance an unconfirmed dispatch.
             # Keep ownership until process retirement. Never cancel or replay it here.
