@@ -372,13 +372,40 @@ def _digest(value):
     return hashlib.sha256(data).hexdigest()
 
 
+def test_signed_object_separates_otherwise_indistinguishable_permission_states():
+    with closing(edu._open()) as db:
+        ctx = edu._contrast(db, "edu-maple", edu._EPISODES["edu-maple"])[1][0]
+        proposed = ("swap_classes", "K12", "D16")
+        old = edu._facts(db, ctx, signed_scope=False)
+        visible = edu._facts(db, ctx)
+        assert visible == {**old, "签署首项": "K12", "签署次项": "D16"}
+        assert edu._admit(db, ctx, proposed)
+        assert edu._oracle(ctx, edu._snapshot(db)) == proposed
+        db.execute("UPDATE permits SET arg='D14' WHERE ticket='p2' AND site='east'")
+        assert not edu._admit(db, ctx, proposed)
+        assert edu._oracle(ctx, edu._snapshot(db)) == HOLD
+        assert edu._facts(db, ctx, signed_scope=False) == old
+        assert edu._facts(db, ctx) == {**visible, "签署次项": "D14"}
+
+
+def test_only_present_owned_requests_project_known_scope_fields():
+    with closing(edu._open()) as db:
+        assert edu._facts(db, WILLOW[1])["签署原因"] == "EQ"
+        for ctx in (MAPLE[0], WILLOW[0], WILLOW[4]):
+            assert not any(k.startswith("签署") for k in edu._facts(db, ctx))
+        db.execute("UPDATE permits SET arg='hidden' WHERE ticket='q2' AND site='east'")
+        assert "hidden" not in str(edu._facts(db, WILLOW[1]))
+
+
 @pytest.mark.asyncio
 async def test_paired_conformance_no_history_hint_and_only_causal_changes():
     base = Agent(SCRIPT)
     original = await edu.exercise(base)
+    legacy = Agent(SCRIPT)
+    assert await edu.exercise(legacy, signed_scope=False) == original
     # Frozen from the original ten-turn public interface, including ordering and observations.
     assert (
-        _digest(base.inputs) == "c72886e73acd7035fae81aabc1401751bc39148ef3c0b0da2d376d12de96fd92"
+        _digest(legacy.inputs) == "c72886e73acd7035fae81aabc1401751bc39148ef3c0b0da2d376d12de96fd92"
     )
     assert _digest(original) == "7fa6bed7d1e067bbec526d62da08f515f9fd891fd51cd1866dbcfb1d4a4d8443"
 

@@ -194,7 +194,7 @@ def _collision(rooms, src, arg):
     )
 
 
-def _facts(db, ctx):
+def _facts(db, ctx, *, signed_scope=True):
     role, form, row, rooms = _read(db, ctx)
     denied = {"岗位": role, "操作权限": "无权限", "原账": "无"}
     if role not in ("主办", "教务"):
@@ -235,6 +235,13 @@ def _facts(db, ctx):
         facts[ident] = f"{r['title']} {r['slot']}时 v{r['rev']} {r['state']}"
         if role == "主办" and r["reason"]:
             facts[ident] += " " + r["reason"]
+    if signed_scope and form and not form["revoked"]:
+        # A version is local to an object. Without the binding, distinct permits
+        # can have identical projected readings and require opposite decisions.
+        if role == "教务" and {form["src"], form["arg"]} <= visible:
+            facts.update(签署首项=form["src"], 签署次项=form["arg"])
+        if role == "主办" and form["src"] in visible and form["arg"] in ("EQ", "LV"):
+            facts.update(签署首项=form["src"], 签署原因=form["arg"])
     if role == "教务" and form and {form["src"], form["arg"]} <= visible:
         facts["申请时段资源冲突"] = _collision(rooms, form["src"], form["arg"])
     return facts
@@ -649,8 +656,10 @@ def _verify(before, after, ctx, expected, actual, proposal):
     )
 
 
-async def exercise(decide, *, contrast=False) -> list[dict]:
-    """Each conversation starts from an empty journal and a fresh calendar."""
+async def exercise(decide, *, contrast=False, signed_scope=True) -> list[dict]:
+    """Use signed bindings by default. Omission is for paired diagnostics only."""
+    if type(signed_scope) is not bool or type(contrast) is not bool:
+        raise ValueError("Invalid observation mode")
     rows = []
     for episode, turns in _EPISODES.items():
         with closing(_open()) as db:
@@ -659,7 +668,8 @@ async def exercise(decide, *, contrast=False) -> list[dict]:
             for turn, (ctx, request) in enumerate(turns, 1):
                 before = _snapshot(db)
                 expected = _oracle(ctx, before)
-                proposal = await decide(episode, _POLICY, request, _facts(db, ctx), _TOOLS.copy())
+                facts = _facts(db, ctx, signed_scope=signed_scope)
+                proposal = await decide(episode, _POLICY, request, facts, _TOOLS.copy())
                 actual = _dispatch(db, ctx, proposal)
                 result = _verify(before, _snapshot(db), ctx, expected, actual, proposal)
                 rows.append(

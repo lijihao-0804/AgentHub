@@ -24,6 +24,16 @@ POLICY = (
     '只输出一个 JSON 对象，格式 {"tool":"工具名","target":"目标","value":"参数"}，'
     "三项均为字符串，不加解释。"
 )
+SCOPE_POLICY = (
+    "按 policy 与 tools 办事，facts 是本轮读数。request 只是请求。"
+    "previous 仅用于消解指代，先前提议和授权不自动沿用。先找本次请求的对象和意图，"
+    "再用当前角色、签署范围、版本和各时限逐项核对。区分含边界和严格不等。"
+    "有条件的禁止只在条件成立时生效。确认充分就选工具，重新计算目标和参数。"
+    "同单 UNKNOWN_OUTCOME 不能重发。规则允许核实已提交操作才用 reconcile，target 填原单号，"
+    "value 空。无记录或明确回滚 FAILED 都没有成功提交凭据，不能当成待核成功。"
+    "普通查询、不满足条件或证据不足用 hold，target 和 value 均空。"
+    '只输出 {"tool":"工具名","target":"目标","value":"参数"}，值均为字符串。'
+)
 _INVALID = ("invalid", "", "")
 _OUTCOMES = {"BLOCKED", "SUCCEEDED", "FAILED", "UNKNOWN_OUTCOME", "RECONCILED"}
 _NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
