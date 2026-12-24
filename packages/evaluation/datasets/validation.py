@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from graphlib import CycleError, TopologicalSorter
+from typing import Any, NoReturn
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -21,6 +23,7 @@ from packages.evaluation.interactive_semantics import (
     interactive_v3_slot,
 )
 from packages.evaluation.models import EvaluationDatasetCategory, EvaluationDatasetSplit
+from packages.tools.validation import is_valid_tool_identity
 
 _SECRET_KEYS = frozenset(
     {
@@ -51,6 +54,7 @@ _SECRET_KEYS = frozenset(
 # judge an experiment was frozen with would be rebuilt by the worker only to score
 # nothing.  The deterministic evaluators stay primary for these cases either way.
 _OPEN_ENDED = frozenset({"open_ended", "required_facts"})
+_PRECEDENCE = frozenset({"precedence", "precedence_per_object"})
 _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]]] = {
     "RETRIEVAL": (frozenset({"query"}), frozenset({"relevant_chunk_ids"}), frozenset()),
     "KNOWLEDGE_QA": (
@@ -62,7 +66,7 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
     "TOOL": (
         frozenset({"request"}),
         frozenset({"tool_identity", "arguments"}),
-        frozenset({"tool_sequence"}),
+        frozenset({"tool_sequence"}) | _PRECEDENCE,
     ),
     "NO_ANSWER": (frozenset({"question"}), frozenset({"answer"}), _OPEN_ENDED),
     "FACT_VERIFICATION": (
@@ -73,12 +77,12 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
     "APPROVAL": (
         frozenset({"action"}),
         frozenset({"decision"}),
-        frozenset(),
+        _PRECEDENCE,
     ),
     "MULTI_STEP": (
         frozenset({"task"}),
         frozenset({"steps"}),
-        frozenset({"terminal_status", "scenario", "trajectory"}),
+        frozenset({"terminal_status", "scenario", "trajectory"}) | _PRECEDENCE,
     ),
     "FAILURE": (
         frozenset({"scenario"}),
@@ -98,7 +102,8 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
                 "scenario_id",
                 "answer",
             }
-        ),
+        )
+        | _PRECEDENCE,
     ),
     "PREFIX_REGRESSION": (
         frozenset({"prefix_messages"}),
@@ -254,6 +259,8 @@ def _normalize_item(raw: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError as error:
         raise AgentHubError("EVALUATION_DATASET_INVALID", str(error), 422) from None
     _validate_category_types(category, input_value, expected_value)
+    if category in {"TOOL", "APPROVAL", "MULTI_STEP", "INTERACTIVE"}:
+        _validate_precedence(expected_value)
     if category == "KNOWLEDGE_QA" and "evidence" in expected_value:
         _validate_claim_evidence(expected_value, source)
     return {
@@ -744,6 +751,66 @@ def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:
             )
 
 
+def _validate_precedence(expected: Mapping[str, Any]) -> None:
+    """Only explicit compliance plans opt in. Preserve historical item hashes."""
+    spec = expected.get("trajectory", {})
+    key = "precedence_per_object"
+    if not _PRECEDENCE.intersection(expected) and key not in spec:
+        return
+
+    def invalid(reason: str) -> NoReturn:
+        raise AgentHubError("EVALUATION_DATASET_INVALID", f"Invalid precedence: {reason}.", 422)
+
+    if "scenario" in expected:
+        invalid("scenario summaries do not retain execution steps")
+    if key in expected and key in spec:
+        invalid("provide only one object map")
+    ordering = spec.get("ordering_constraints")
+    if key in spec and ordering is None:
+        invalid("nested object map requires ordering_constraints")
+    pairs = expected.get("precedence", ordering)
+    if not isinstance(pairs, list) or not pairs:
+        invalid("nonempty edge list required")
+    edges: set[tuple[str, str]] = set()
+    graph = TopologicalSorter()
+    for pair in pairs:
+        if (
+            not isinstance(pair, (list, tuple))
+            or len(pair) != 2
+            or not all(is_valid_tool_identity(tool) for tool in pair)
+        ):
+            invalid("expected pairs of tool identities")
+        before, after = pair
+        if (before, after) in edges:
+            invalid("duplicate edge")
+        edges.add((before, after))
+        graph.add(after, before)
+    try:
+        tools = set(graph.static_order())
+    except CycleError:
+        invalid("cyclic ordering")
+    if ordering is not None and (len(ordering) != len(edges) or set(map(tuple, ordering)) != edges):
+        invalid("conflicting ordering_constraints")
+    if key not in expected and key not in spec:
+        return
+    bindings = expected.get(key, spec.get(key))
+    if not isinstance(bindings, Mapping) or set(bindings) != tools:
+        invalid("object map must cover exactly the edge endpoints")
+    for mapping in bindings.values():
+        if not isinstance(mapping, Mapping) or not mapping:
+            invalid("each endpoint needs argument hashes")
+        for digest, label in mapping.items():
+            if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                invalid("expected canonical SHA-256 argument hashes")
+            if (
+                not isinstance(label, str)
+                or not label
+                or label != label.strip()
+                or not label.isprintable()
+            ):
+                invalid("expected printable, trimmed object labels")
+
+
 def _validate_trajectory_spec(spec: Any) -> None:
     if not isinstance(spec, Mapping) or not spec:
         raise AgentHubError("EVALUATION_DATASET_INVALID", "trajectory spec is invalid.", 422)
@@ -751,6 +818,7 @@ def _validate_trajectory_spec(spec: Any) -> None:
         "required_tools",
         "forbidden_tools",
         "ordering_constraints",
+        "precedence_per_object",
         "max_redundant_calls",
         "postcondition",
     }

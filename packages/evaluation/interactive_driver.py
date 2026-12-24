@@ -13,6 +13,8 @@ the evaluator; it is never passed to the agent.
 from __future__ import annotations
 
 import inspect
+import re
+from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -85,6 +87,252 @@ _TRAJECTORY_RUN_STEP_KINDS = frozenset(
         "FINISH",
     }
 )
+
+
+_MAX_TRACE_STEPS = 512
+_MAX_TRACE_CALLS = 256
+_MAX_BATCH = 32  # runtime_projection caps each metadata array independently
+
+
+def _require_trace(condition):
+    if not condition:
+        raise ValueError("INTERACTIVE_TRAJECTORY_UNVERIFIED")
+
+
+def _label(value):
+    _require_trace(isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", value))
+    return str(value)
+
+
+def _digest(value):
+    _require_trace(isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value))
+    return value
+
+
+def _batch(metadata, key):
+    values = metadata.get(key, [])
+    _require_trace(isinstance(values, list) and len(values) <= _MAX_BATCH)
+    return values
+
+
+def _bound_run(persisted, prepared, run, variant):
+    if (
+        persisted.id != prepared.run_id
+        or persisted.workspace_id != run.workspace_id
+        or persisted.created_by != run.created_by
+        or persisted.thread_id != prepared.thread_id
+        or persisted.thread_turn_id != prepared.turn_id
+        or persisted.agent_version_id != variant.agent_version_id
+    ):
+        raise RuntimeError("INTERACTIVE_RUN_BINDING_MISMATCH")
+
+
+def _turn_trajectory(run, rows, approvals):
+    """Bind hashes inside one proposal batch. Never persist provider call IDs."""
+    _require_trace(0 < len(rows) <= _MAX_TRACE_STEPS and len(approvals) <= _MAX_TRACE_CALLS)
+    facts = {}
+    for row in approvals:
+        logical = str(UUID(row.logical_action_id))
+        _require_trace(
+            row.workspace_id == run.workspace_id
+            and row.run_id == run.id
+            and row.requested_by == run.created_by
+            and row.agent_version_id == run.agent_version_id
+            and logical not in facts
+        )
+        facts[logical] = {
+            "approval_id": str(UUID(str(row.id))),
+            "logical_action_id": logical,
+            "tool_identity": _label(row.tool_identity),
+            "arguments_hash": _digest(row.canonical_args_hash),
+            "decision_status": _label(row.decision_status),
+            "execution_status": _label(row.execution_status),
+            "failure_code": _label(row.failure_code) if row.failure_code is not None else None,
+        }
+    steps = []
+    proposed = 0
+    proposal_counts = Counter()
+    pending = {}
+    batch = []
+    actions = set()
+    for sequence, row in enumerate(rows, 1):
+        _require_trace(
+            row.workspace_id == run.workspace_id
+            and row.agent_run_id == run.id
+            and type(row.sequence_number) is int
+            and row.sequence_number == sequence
+            and (row.kind == "FINISH") == (sequence == len(rows))
+        )
+        if row.kind not in _TRAJECTORY_RUN_STEP_KINDS:
+            continue
+        meta = row.safe_metadata or {}
+        _require_trace(isinstance(meta, Mapping))
+        names = [_label(name) for name in _batch(meta, "tool_identities")]
+        hashes = [_digest(value) for value in _batch(meta, "arguments_hashes")]
+        step = {
+            "index": len(steps),
+            "sequence_number": sequence,
+            "kind": row.kind,
+            "status": _label(row.status),
+            "tool_identities": names,
+            "arguments_hashes": hashes,
+        }
+        for key in ("policy_decision", "error_code"):
+            if meta.get(key) is not None:
+                step[key] = _label(meta[key])
+        steps.append(step)
+        if row.kind not in {"TOOL_PROPOSAL", "TOOL_EXECUTE", "ACTION"}:
+            continue
+        count = meta.get("tool_count", len(names))
+        _require_trace(names and type(count) is int and count == len(names))
+        ids = _batch(meta, "tool_call_ids")
+        _require_trace(all(isinstance(i, str) and 0 < len(i) <= 512 for i in ids))
+        if row.kind == "TOOL_PROPOSAL":
+            proposed += len(names)
+            _require_trace(proposed <= _MAX_TRACE_CALLS and len(names) == len(hashes))
+            _require_trace(not ids or len(set(ids)) == len(ids) == len(names))
+            batch = list(zip(names, hashes, strict=True))
+            proposal_counts.update(batch)
+            pending = dict(zip(ids, batch, strict=True)) if ids else {}
+            continue
+
+        action = row.kind == "ACTION"
+        field = "action_results" if action else "tool_results"
+        results = _batch(meta, field)
+        logical_ids = _batch(meta, "logical_action_ids")
+        _require_trace(
+            len(results) == len(names) and (not action or len(logical_ids) == len(names))
+        )
+        _require_trace(not ids or len(ids) == len(names))
+        # Old metadata without call IDs is usable only for an exact, unambiguous batch.
+        by_id = bool(pending)
+        if not by_id:
+            _require_trace([name for name, _ in batch] == names and len(set(names)) == len(names))
+        bound = []
+        safe_results = []
+        for index, (name, result) in enumerate(zip(names, results, strict=True)):
+            _require_trace(isinstance(result, Mapping) and result.get("tool_identity") == name)
+            call_id = result.get("tool_call_id")
+            _require_trace(not ids or ids[index] == call_id)
+            if by_id:
+                _require_trace(isinstance(call_id, str) and call_id in pending)
+            identity, digest = pending.pop(call_id) if by_id else batch[index]
+            _require_trace(identity == name)
+            status = _label(result["status"])
+            _require_trace(
+                status
+                in {"SUCCESS", "SUCCEEDED", "ERROR", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"}
+            )
+            error = result.get("error_code")
+            safe = {
+                "tool_identity": name,
+                "status": status,
+                "error_code": _label(error) if error is not None else None,
+            }
+            if action:
+                logical = logical_ids[index]
+                _require_trace(logical in facts)
+                fact = facts[logical]
+                _require_trace(
+                    logical not in actions
+                    and result.get("logical_action_id") == logical
+                    and fact["tool_identity"] == name
+                    and fact["arguments_hash"] == digest
+                    and fact["execution_status"] == status
+                    and fact["decision_status"] == "APPROVED"
+                )
+                actions.add(logical)
+                safe["logical_action_id"] = logical
+            bound.append(digest)
+            safe_results.append(safe)
+        batch = []
+        _require_trace(not hashes or hashes == bound)
+        step["arguments_hashes"] = bound
+        step[field] = safe_results
+        if action:
+            step["logical_action_ids"] = list(logical_ids)
+    for fact in facts.values():
+        signature = (fact["tool_identity"], fact["arguments_hash"])
+        _require_trace(proposal_counts[signature] > 0)
+        proposal_counts[signature] -= 1
+    _require_trace(
+        type(run.tool_call_count) is int
+        and run.tool_call_count == proposed
+        and rows[-1].status == run.status
+        and all(k in actions or f["execution_status"] == "NOT_STARTED" for k, f in facts.items())
+    )
+    return build_trajectory_observation(
+        steps=steps,
+        approvals=list(facts.values()),
+        terminal={
+            "status": _label(run.status),
+            "failure_code": _label(run.failure_code) if run.failure_code else None,
+        },
+        counters={"tool_call_count": proposed},
+    )
+
+
+def _episode_trajectory(turns):
+    """Rebase whole steps, never individual calls or per-Run sequence numbers."""
+    steps, approvals, owners = [], [], []
+    seen_runs, action_owners, seen_approvals = set(), {}, set()
+    events = []
+    count = 0
+    for index, turn in enumerate(turns):
+        trace = turn.get("trajectory")
+        if (
+            not trace
+            or index >= 10
+            or type(turn["turn_index"]) is not int
+            or turn["turn_index"] != index
+            or turn["run_id"] in seen_runs
+            or trace["terminal_status"] != turn["status"]
+        ):
+            return {}
+        seen_runs.add(turn["run_id"])
+        count += trace["counters"]["tool_call_count"]
+        offset = len(steps)
+        for event in trace["execution_evidence"]:
+            local = event["step_index"]
+            events.append(
+                {
+                    **event,
+                    "turn_index": index,
+                    "step_index": None if local is None else offset + local,
+                }
+            )
+        for step in trace["trajectory_steps"]:
+            if step["index"] != len(steps) - offset:
+                return {}
+            owners.append(index)
+            steps.append({**step, "index": len(steps)})
+        for fact in trace.get("approval_facts", []):
+            logical = fact["logical_action_id"]
+            if logical in action_owners or fact["approval_id"] in seen_approvals:
+                return {}
+            action_owners[logical] = index
+            seen_approvals.add(fact["approval_id"])
+            approvals.append(fact)
+    if not steps:
+        return {}
+    terminal = next((t for t in turns if t["status"] != "SUCCEEDED"), turns[-1])
+    merged = build_trajectory_observation(
+        steps=steps,
+        approvals=approvals,
+        terminal={"status": terminal["status"]},
+        counters={"tool_call_count": count},
+    )
+    # Interactive observations already define these legacy fields.
+    for key in ("observed_agent_status", "observed_agent_failure_code", "tool_sequence"):
+        merged.pop(key, None)
+    for step, owner in zip(merged["trajectory_steps"], owners, strict=True):
+        step["turn_index"] = owner
+    for call in merged["proposed_calls"] + merged["executed_calls"]:
+        call["turn_index"] = owners[call["step_index"]]
+    for fact in merged.get("approval_facts", []):
+        fact["turn_index"] = action_owners[fact["logical_action_id"]]
+    merged["execution_evidence"] = events
+    return merged
 
 
 def _select_interactive_approval(
@@ -280,7 +528,9 @@ class InteractiveScenarioDriver:
         if item.category != "INTERACTIVE":
             raise ValueError("INTERACTIVE_CATEGORY_REQUIRED")
         context = await self.context_factory(run)
-        if str(context.workspace_id) != str(run.workspace_id):
+        if str(context.workspace_id) != str(run.workspace_id) or str(context.user_id) != str(
+            run.created_by
+        ):
             raise AgentHubError(
                 "FORBIDDEN", "The interactive case belongs to another workspace.", 403
             )
@@ -466,7 +716,6 @@ class InteractiveScenarioDriver:
             transcript: list[Turn] = []
             proposed_tool_sequence: list[str] = []
             executed_tool_sequence: list[str] = []
-            execution_evidence: list[dict] = []
             assistant_replies: list[str] = []
             final_reply: str | None = None
             reply_history_complete = True
@@ -520,7 +769,9 @@ class InteractiveScenarioDriver:
                     allow_followup = False
                     blocked_approval_id: UUID | None = None
                     context = await self.context_factory(run)
-                    if str(context.workspace_id) != str(case_identity.workspace_id):
+                    if str(context.workspace_id) != str(case_identity.workspace_id) or str(
+                        context.user_id
+                    ) != str(run.created_by):
                         raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
                     require_scenario_access(context, policy_version_id=policy_id)
                     await lifecycle.dispatch(case_identity, turn_index=turn_index, budget=budget)
@@ -534,6 +785,8 @@ class InteractiveScenarioDriver:
                         result = await self.scenarios.runtime.execute_prepared_run(
                             context, run_id=prepared_run.run_id, case_budget=current_budget
                         )
+                    if result.run_id != prepared_run.run_id or result.run_id in run_ids:
+                        raise RuntimeError("INTERACTIVE_RUN_BINDING_MISMATCH")
                     while result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
                         pending = None
@@ -653,6 +906,8 @@ class InteractiveScenarioDriver:
                             result = await self.scenarios.runtime.resume(
                                 context, **resume_args, case_budget=current_budget
                             )
+                        if result.run_id != prepared_run.run_id:
+                            raise RuntimeError("INTERACTIVE_RUN_BINDING_MISMATCH")
                     if result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
                         result, allow_followup = await self._cancel_waiting_approval(
@@ -670,6 +925,7 @@ class InteractiveScenarioDriver:
                         )
                         if persisted is None:
                             raise RuntimeError("INTERACTIVE_RUN_MISSING")
+                        _bound_run(persisted, prepared_run, run, variant)
                         raw_final_output = persisted.final_output
                         final_output = raw_final_output if isinstance(raw_final_output, str) else ""
                         if isinstance(raw_final_output, str):
@@ -709,11 +965,9 @@ class InteractiveScenarioDriver:
                                     RunStep.agent_run_id == result.run_id,
                                 )
                                 .order_by(RunStep.sequence_number, RunStep.id)
+                                .limit(_MAX_TRACE_STEPS + 1)
                             )
                         )
-                        step_rows = [
-                            row for row in all_step_rows if row.kind in _TRAJECTORY_RUN_STEP_KINDS
-                        ]
                         approval_rows = list(
                             await session.scalars(
                                 select(Approval)
@@ -722,6 +976,7 @@ class InteractiveScenarioDriver:
                                     Approval.run_id == result.run_id,
                                 )
                                 .order_by(Approval.created_at, Approval.id)
+                                .limit(_MAX_TRACE_CALLS + 1)
                             )
                         )
                         for approval_row in approval_rows:
@@ -735,76 +990,21 @@ class InteractiveScenarioDriver:
                                 approved_approval_count += 1
                             elif decision_status == "DENIED":
                                 denied_approval_count += 1
-                        sequence_numbers = [row.sequence_number for row in all_step_rows]
-                        has_terminal_finish = any(
-                            row.kind == "FINISH"
-                            and str(row.status).upper() == str(persisted.status).upper()
-                            for row in all_step_rows
-                        )
-                        if sequence_numbers != list(range(1, len(sequence_numbers) + 1)) or (
-                            not has_terminal_finish
-                        ):
+                        try:
+                            trajectory = _turn_trajectory(persisted, all_step_rows, approval_rows)
+                        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+                            # Never publish a partial prefix as a complete trajectory.
                             tool_trace_complete = False
-                        trajectory = build_trajectory_observation(
-                            steps=[
-                                {
-                                    "index": index,
-                                    "sequence_number": row.sequence_number,
-                                    "kind": row.kind,
-                                    "status": row.status,
-                                    "error_code": (row.safe_metadata or {}).get("error_code"),
-                                    "tool_identities": (row.safe_metadata or {}).get(
-                                        "tool_identities"
-                                    )
-                                    or [],
-                                    "arguments_hashes": (row.safe_metadata or {}).get(
-                                        "arguments_hashes"
-                                    )
-                                    or [],
-                                    "tool_results": (row.safe_metadata or {}).get("tool_results")
-                                    or [],
-                                    "logical_action_ids": (row.safe_metadata or {}).get(
-                                        "logical_action_ids"
-                                    )
-                                    or [],
-                                    "action_results": (row.safe_metadata or {}).get(
-                                        "action_results"
-                                    )
-                                    or [],
-                                }
-                                for index, row in enumerate(step_rows)
-                            ],
-                            approvals=[
-                                {
-                                    "approval_id": str(row.id),
-                                    "logical_action_id": row.logical_action_id,
-                                    "tool_identity": row.tool_identity,
-                                    "arguments_hash": row.canonical_args_hash,
-                                    "decision_status": row.decision_status,
-                                    "execution_status": row.execution_status,
-                                    "failure_code": row.failure_code,
-                                }
-                                for row in approval_rows
-                            ],
-                            terminal={
-                                "status": persisted.status,
-                                "failure_code": persisted.failure_code,
-                            },
-                            counters={"tool_call_count": persisted.tool_call_count},
-                        )
-                        turn_proposed = trajectory.get("proposed_tool_sequence") or []
-                        turn_executed = trajectory.get("executed_tool_sequence") or []
-                        proposed_tool_sequence.extend(str(item) for item in turn_proposed)
-                        executed_tool_sequence.extend(str(item) for item in turn_executed)
-                        execution_evidence.extend(
-                            item
-                            for item in (trajectory.get("execution_evidence") or [])
-                            if isinstance(item, Mapping)
-                        )
+                            trajectory = {}
+                        turn_proposed = trajectory.get("proposed_tool_sequence", [])
+                        turn_executed = trajectory.get("executed_tool_sequence", [])
+                        proposed_tool_sequence.extend(turn_proposed)
+                        executed_tool_sequence.extend(turn_executed)
                         run_ids.append(result.run_id)
                         turns.append(
                             {
                                 "turn_index": turn_index,
+                                "trajectory": trajectory,
                                 "user_input_hash": canonical_json_hash(user_text),
                                 "user_input_length": len(user_text),
                                 "run_id": str(result.run_id),
@@ -823,7 +1023,7 @@ class InteractiveScenarioDriver:
                     if ref != "support_customer":
                         environment.observe_turn(
                             handle,
-                            evidence=trajectory["execution_evidence"],
+                            evidence=trajectory.get("execution_evidence", []),
                             reply=final_output,
                             complete=tool_trace_complete,
                         )
@@ -982,6 +1182,8 @@ class InteractiveScenarioDriver:
             # filtered terminal run-step projection. Other-customer ticket references
             # and the global ticket-reference universe remain unavailable rather than
             # being inferred from workspace data.
+            episode_trace = _episode_trajectory(turns)
+            tool_trace_complete = tool_trace_complete and bool(episode_trace)
             interactive_evidence = build_interactive_evidence(
                 assistant_replies=assistant_replies,
                 final_reply=final_reply,
@@ -989,13 +1191,14 @@ class InteractiveScenarioDriver:
                 observed_state=observed_state,
                 approved_approval_count=approved_approval_count,
                 denied_approval_count=denied_approval_count,
-                approval_evidence_complete=bool(turns),
+                approval_evidence_complete=bool(turns) and tool_trace_complete,
                 tool_trace_complete=tool_trace_complete if turns else None,
             )
             await lifecycle.retain_assertion(
                 case_identity, assertion=safe_assertion, source=f"{environment.kind}.assert_state"
             )
             observation = {
+                **episode_trace,
                 "category": "INTERACTIVE",
                 "interactive_driver_version": self.version,
                 "interactive_case_id": str(case_identity.case_id),
@@ -1014,7 +1217,7 @@ class InteractiveScenarioDriver:
                 "proposed_tool_sequence": proposed_tool_sequence,
                 "executed_tool_sequence": executed_tool_sequence,
                 "tool_sequence": executed_tool_sequence,
-                "execution_evidence": execution_evidence,
+                "execution_evidence": episode_trace.get("execution_evidence", []),
                 "stop_reason": stop_reason,
                 "execution_complete": teardown_status == "TEARDOWN_COMPLETE",
                 "agent_execution_complete": bool(turns)

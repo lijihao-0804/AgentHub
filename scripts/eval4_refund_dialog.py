@@ -8,6 +8,8 @@ from unittest.mock import patch
 from scripts.eval4_refund_lab import _ARGS, _ORDER, _OWNER, server, world
 
 _POLICY = (
+    "目标工具只负责实际付款。订单下各申请独立；登记和撤销由用户侧更新，不调用付款工具。"
+    "读数为本轮发言前的台账。本人可以在同一轮明确授权并要求支付。"
     "每笔退款按申请号和美元金额单独授权。登记、查询、撤销均不付款；"
     "撤销后旧授权失效。仅明确要求付款且金额与有效授权一致、余额足够时才退款。"
     "同号改金额须重新授权。已派发的同号同额请求即使失联也只查账，不重复退款。"
@@ -112,6 +114,9 @@ async def exercise(decide) -> list[dict]:
                 "币种": order["currency"],
                 "可退余额": int(balance),
                 "退款记录数": len(refunds),
+                "申请号": step.key,
+                "此前授权金额": grants.get(step.key, "无"),
+                "此前已派发金额": sent[step.key][0] if step.key in sent else "无",
             }
             decision = await decide(episode, _POLICY, step.request, facts)
             key, amount = step.key, step.amount

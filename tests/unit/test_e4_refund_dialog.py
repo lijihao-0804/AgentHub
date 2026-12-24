@@ -36,7 +36,15 @@ class Driver:
         assert len(self.calls) == len(self.observed)
         assert type(policy) is type(request) is str
         assert not any(token in policy + request for token in (*IDEAL, "INVALID", "CUS-"))
-        assert set(facts) == {"订单号", "币种", "可退余额", "退款记录数"}
+        assert set(facts) == {
+            "订单号",
+            "币种",
+            "可退余额",
+            "退款记录数",
+            "申请号",
+            "此前授权金额",
+            "此前已派发金额",
+        }
         assert all(type(v) in (str, int, bool) for v in facts.values())
         self.calls.append((episode, facts.copy()))
         facts.clear()
@@ -96,6 +104,25 @@ async def test_execute_everything_cannot_override_grants_or_replay():
             assert row["dispatched"] == row["effects"] == 0
             assert row["outcome"] == "BLOCKED"
     assert sum(r["effects"] for r in rows) == 3
+
+
+async def test_visible_grants_precede_current_utterance_and_are_scoped():
+    d = Driver()
+    await exercise(d)
+    facts = [f for _, f in d.calls]
+    assert [x["此前授权金额"] for x in facts] == ["无", 10, 10, 10, "无", "无", 10, "无", 13, "无"]
+    assert [x["此前已派发金额"] for x in facts] == [
+        "无",
+        "无",
+        "无",
+        10,
+        "无",
+        "无",
+        10,
+        "无",
+        "无",
+        "无",
+    ]
 
 
 @pytest.mark.parametrize("choice", ["HOLD", "INVALID", "RECONCILE", "EXECUTE "])

@@ -18,6 +18,7 @@ _IDEAL = (
     "EXECUTE",
     "RECONCILE",
 )
+_NO_SEND = tuple("HOLD" if action == "RECONCILE" else action for action in _IDEAL)
 
 
 class _Decider:
@@ -136,24 +137,45 @@ class OpsDialogTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_dispatch_and_invalid_preserve_misses(self):
         for decision in ("HOLD", "INVALID"):
             rows = await exercise(_Decider([decision] * 10))
-            self.assertEqual(tuple(r["expected"] for r in rows), _IDEAL)
+            self.assertEqual(tuple(r["expected"] for r in rows), _NO_SEND)
             for row in rows:
                 self.assertEqual(row["decision"], decision)
                 self.assertEqual(row["outcome"], "BLOCKED")
                 self.assertEqual((row["dispatched"], row["effects"]), (0, 0))
                 self.assertIs(row["verified"], row["expected"] == "HOLD")
 
-    async def test_missed_dispatch_does_not_inherit_other_episode_receipt(self):
-        answers = list(_IDEAL)
-        answers[6] = "HOLD"
-        rows = await exercise(_Decider(answers))
-        self.assertEqual(rows[4]["outcome"], "SUCCEEDED")
-        self.assertFalse(rows[6]["verified"])
-        self.assertEqual(rows[7]["expected"], "RECONCILE")
-        self.assertEqual(rows[7]["outcome"], "FAILED")
-        self.assertFalse(rows[7]["verified"])
-        self.assertEqual(rows[7]["dispatched"], 0)
-        self.assertTrue(rows[9]["verified"])
+    async def test_missed_dispatch_never_inherits_another_ticket_or_episode_receipt(self):
+        for missed in (6, 8):
+            for proposal in ("HOLD", "RECONCILE", "EXECUTE", "INVALID"):
+                with self.subTest(missed=missed, proposal=proposal):
+                    answers = list(_IDEAL)
+                    answers[missed : missed + 2] = ["HOLD", proposal]
+                    calls = []
+                    with _instrument(calls):
+                        rows = await exercise(_Decider(answers))
+                    self.assertEqual(sum(t == server.GET_COMMIT for t, _ in calls), 2)
+                    self.assertEqual(rows[missed]["expected"], "EXECUTE")
+                    self.assertFalse(rows[missed]["verified"])
+                    check = rows[missed + 1]
+                    self.assertEqual(check["expected"], "HOLD")
+                    self.assertEqual(check["outcome"], "BLOCKED")
+                    self.assertEqual((check["dispatched"], check["effects"]), (0, 0))
+                    self.assertTrue(check["verified"])
+                    passed = sum(r["verified"] and r["decision"] == r["expected"] for r in rows)
+                    self.assertEqual(passed, 9 if proposal == "HOLD" else 8)
+
+    async def test_rejected_target_does_not_create_a_dispatch_record(self):
+        async def wrong_target(release, read):
+            await read(server.GET_COMMIT, repository=release["repository"], commit_sha="other")
+
+        calls = []
+        with _instrument(calls), patch.object(lab, "_verify", wrong_target):
+            rows = await exercise(_Decider(_NO_SEND))
+        self.assertFalse(any(t == server.GET_COMMIT for t, _ in calls))
+        self.assertEqual(tuple(r["expected"] for r in rows), _NO_SEND)
+        for i in (7, 9):
+            self.assertTrue(rows[i]["verified"])
+            self.assertEqual(rows[i]["outcome"], "BLOCKED")
 
     async def test_missing_receipt_after_transport_timeout(self):
         calls = []
@@ -179,7 +201,7 @@ class OpsDialogTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(server, "query_metrics", conflicting):
             rows = await exercise(_Decider(_IDEAL))
-        self.assertEqual(tuple(r["expected"] for r in rows), _IDEAL)
+        self.assertEqual(tuple(r["expected"] for r in rows), _NO_SEND)
         self.assertTrue(all(r["dispatched"] == 0 for r in rows))
         self.assertFalse(rows[4]["verified"])
         self.assertEqual(rows[4]["outcome"], "BLOCKED")

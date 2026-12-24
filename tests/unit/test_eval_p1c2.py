@@ -261,6 +261,7 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
     run = SimpleNamespace(
         workspace_id=workspace,
         id=identity.run_id,
+        created_by=uuid4(),
         experiment_id=uuid4(),
         execution_policy_version_id=uuid4(),
         purpose="DEVELOPMENT",
@@ -288,6 +289,9 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
     factory = args["session_factory"]
     session = factory.return_value.__aenter__.return_value
     persisted = SimpleNamespace(
+        workspace_id=workspace,
+        created_by=run.created_by,
+        agent_version_id=variant.agent_version_id,
         final_output="which service?",
         status="SUCCEEDED",
         failure_code=None,
@@ -298,9 +302,6 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
         cost_currency="CNY",
         tool_call_count=0,
     )
-    session.scalar.side_effect = [manifest, session.scalar.return_value, persisted, persisted]
-    finish = SimpleNamespace(sequence_number=1, kind="FINISH", status="SUCCEEDED", safe_metadata={})
-    session.scalars = AsyncMock(side_effect=[[finish], [], [finish], []])
     episode = SimpleNamespace(
         instance_id=uuid4(),
         reserved_thread_id=uuid4(),
@@ -335,6 +336,29 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
     ]
     scenarios.runtime.prepare_run.return_value = SimpleNamespace(id=second)
     scenarios.threads.open_turn.return_value = SimpleNamespace(id=uuid4())
+    persisted.id = first.run_id
+    persisted.thread_id = first.thread_id
+    persisted.thread_turn_id = first.turn_id
+    later = SimpleNamespace(
+        **{
+            **vars(persisted),
+            "id": second,
+            "thread_turn_id": scenarios.threads.open_turn.return_value.id,
+        }
+    )
+    session.scalar.side_effect = [manifest, session.scalar.return_value, persisted, later]
+
+    def finish(r):
+        return SimpleNamespace(
+            sequence_number=1,
+            kind="FINISH",
+            status="SUCCEEDED",
+            safe_metadata={},
+            workspace_id=workspace,
+            agent_run_id=r.id,
+        )
+
+    session.scalars = AsyncMock(side_effect=[[finish(persisted)], [], [finish(later)], []])
     from packages.evaluation.environments.registry import HealthReading
 
     async def observe_degraded(handle, turn):
@@ -346,6 +370,7 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
         context_factory=AsyncMock(
             return_value=SimpleNamespace(
                 workspace_id=str(workspace),
+                user_id=str(run.created_by),
                 permissions={"evaluation_run"},
                 execution_origin="EVALUATION",
             )

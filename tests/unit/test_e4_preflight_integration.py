@@ -27,6 +27,7 @@ def native_case(monkeypatch):
     workspace = identity.workspace_id
     run = SimpleNamespace(
         id=identity.run_id,
+        created_by=uuid4(),
         workspace_id=workspace,
         experiment_id=uuid4(),
         execution_policy_version_id=None,
@@ -39,7 +40,9 @@ def native_case(monkeypatch):
         effective_knowledge_snapshots=[],
         effective_wiki_publications=[],
     )
-    context = SimpleNamespace(workspace_id=str(workspace), permissions={"evaluation_run"})
+    context = SimpleNamespace(
+        workspace_id=str(workspace), user_id=str(run.created_by), permissions={"evaluation_run"}
+    )
     session = MagicMock()
     session.__aenter__.return_value = session
     runtime = SimpleNamespace(

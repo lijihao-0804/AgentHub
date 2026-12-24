@@ -196,6 +196,17 @@ def evaluate_trajectory(
     if observation.get("trajectory_version") != TRAJECTORY_VERSION:
         return {}
 
+    # Only an explicit object map promotes structured ordering_constraints to
+    # execution checks. Never modify the frozen item or reinterpret old plans.
+    spec = expected.get("trajectory")
+    key = "precedence_per_object"
+    if isinstance(spec, Mapping) and (key in expected or key in spec):
+        expected = {
+            **expected,
+            "precedence": expected.get("precedence", spec.get("ordering_constraints")),
+            key: expected.get(key, spec.get(key)),
+        }
+
     proposed = _mapping_calls(observation.get("proposed_calls"))
     executed = _mapping_calls(observation.get("executed_calls"))
     if not proposed:

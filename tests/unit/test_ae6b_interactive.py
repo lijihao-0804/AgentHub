@@ -177,6 +177,7 @@ async def test_prepare_rejects_historical_manifest_before_environment_allocation
     run = SimpleNamespace(
         id=run_id,
         workspace_id=workspace_id,
+        created_by=uuid4(),
         experiment_id=uuid4(),
     )
     variant = SimpleNamespace(id=variant_id)
@@ -199,6 +200,7 @@ async def test_prepare_rejects_historical_manifest_before_environment_allocation
     async def context_factory(_run):
         return SimpleNamespace(
             workspace_id=str(workspace_id),
+            user_id=str(_run.created_by),
             permissions={"evaluation_run"},
         )
 

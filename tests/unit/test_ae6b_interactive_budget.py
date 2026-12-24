@@ -35,7 +35,9 @@ def _case():
     )
     return (
         identity,
-        SimpleNamespace(id=run_id, workspace_id=workspace_id, experiment_id=uuid4()),
+        SimpleNamespace(
+            id=run_id, workspace_id=workspace_id, experiment_id=uuid4(), created_by=uuid4()
+        ),
         SimpleNamespace(id=variant_id),
         SimpleNamespace(
             id=item_id,
@@ -53,7 +55,9 @@ def _case():
 def _driver(identity):
     async def context_factory(run):
         return SimpleNamespace(
-            workspace_id=str(identity.workspace_id), permissions={"evaluation_run"}
+            workspace_id=str(identity.workspace_id),
+            user_id=str(run.created_by),
+            permissions={"evaluation_run"},
         )
 
     def environment_factory(*args):
