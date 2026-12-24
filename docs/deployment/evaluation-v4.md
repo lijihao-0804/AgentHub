@@ -237,3 +237,9 @@ if method_hash != preflight["method"]:
 创建、派发和结算按上面的正式流程进行。事后用 `await project_results(session, context=context, run_id=run_id, plan=ordered_plan, references=ordered_gold, **options)` 读回同一顺序与方法。保留执行缺口、失败与未知结果，禁止用补跑填满已曝光的试卷。[二十题单次对照](../reviews/evaluation-v4-stability.md)只提供新方向，不满足原生八域三次验收。
 
 持久工作进程若报告 `Worker loop interrupted. Please retire this worker process`，先停止该进程接单，保存受影响任务的编号和结算线索，退役并替换该进程。逐项核对原始派发与实际效果。未确认结果只查原单，不能直接重投。父实验失败时保留该终态和曝光记录。
+
+### 题量不等时如何分散中断影响
+
+两种八域策略均可在封卷前选择比例排程。在上述 `prepare_layout` 调用中增加 `layout=PROPORTIONAL_LAYOUT`，常量从 `scripts.eval4_casebook` 导入。其余步骤不变。此选项只改变准备阶段的题目排列，不改变每题的先发方。默认沿用原排程。归档 `preflight["layout"]`、最终顺序和方法摘要。不得在派发后重新排序。
+
+`preflight["scheduled_prefix"]` 同时给出原排程和新排程的统计。把 `max_domain_gap_numerator` 除以 `denominator`，得到遍历所有计划派发位置和领域时，已排调用数与按领域占比计算的目标数之间的最大绝对差。单位为调用次数。选定排程前应同时评估各领域覆盖、先发平衡与批次约束。这个指标无法约束网络重排、实际完成时间或错误率。回读仍须按真实执行顺序核对。
