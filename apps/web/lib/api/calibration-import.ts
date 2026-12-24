@@ -2,13 +2,13 @@ import { apiBaseUrl } from "@/lib/api/client";
 
 export const maxImportBytes = 8 * 1024 * 1024;
 type Auth = { workspaceId: string; accessToken: string; userId: string; connected: boolean; permissions: string[] | null };
-type Batch = { body: string; samples: number; holdout: number; expires: number };
+type Batch = { body: string; samples: number; holdout: number; expires: number; hasOrigin: boolean };
 export type ImportPreview = {
   sample_count: number;
   holdout_count: number;
   holdout_families: number;
   expires_at: string;
-  route: "BOUND_WORKER" | "OFFLINE_V2_FORMAT" | "OTHER_FORMAT";
+  route: "BOUND_WORKER" | "SIGNED_OFFLINE_V2" | "OFFLINE_V2_FORMAT" | "OTHER_FORMAT";
   minimum_negative_families: { HIGH: 59; CRITICAL: 149 };
 };
 
@@ -58,10 +58,17 @@ export async function readBatch(file: File, userId: string, signal?: AbortSignal
   const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const data: unknown = JSON.parse(source);
   if (!fields(data, ["profile_id", "model_profile_id", "scorer_id", "rubric_version_id", "model",
-    "prompt_version", "language", "opaque_keys", "assigned_panel", "samples"]) ||
+    "prompt_version", "language", "opaque_keys", "assigned_panel", "samples", "prediction_origin"]) ||
     data.opaque_keys !== true || !uuid(data.profile_id) || !uuid(data.rubric_version_id) ||
     (data.model_profile_id != null && !uuid(data.model_profile_id)) ||
     !["scorer_id", "model", "prompt_version", "language"].every(k => text(data[k]))) throw new Error("format");
+
+  // This is a shape check only. The workspace verifies the submitted batch.
+  const hasOrigin = Object.hasOwn(data, "prediction_origin");
+  const origin = data.prediction_origin;
+  if (hasOrigin && (!fields(origin, ["version", "judge_identity_hash", "evidence_hash", "signature"]) ||
+    origin.version !== "panel-origin-v1" || !digest(origin.judge_identity_hash) || !digest(origin.evidence_hash) ||
+    typeof origin.signature !== "string" || !/^[a-f0-9]{128}$/.test(origin.signature))) throw new Error("format");
 
   const panel = data.assigned_panel;
   if (!fields(panel, ["reviewers", "adjudicator", "expires_at"]) || !Array.isArray(panel.reviewers) ||
@@ -90,7 +97,7 @@ export async function readBatch(file: File, userId: string, signal?: AbortSignal
   // Never reuse file text as a request body, even when the key counts agree.
   const body = JSON.stringify(data);
   if (memberCount(source) !== memberCount(body)) throw new Error("duplicate");
-  return { body, samples: rows.length, holdout, expires: deadline(panel.expires_at) };
+  return { body, samples: rows.length, holdout, expires: deadline(panel.expires_at), hasOrigin };
 }
 
 // The shared API client replays 401s. Neither of these identity-bound requests may be replayed.
@@ -110,7 +117,8 @@ export async function previewBatch(auth: Auth, batch: Batch, signal: AbortSignal
   if (result?.sample_count !== batch.samples || result.holdout_count !== batch.holdout ||
     !Number.isSafeInteger(result.holdout_families) || result.holdout_families < 1 ||
     result.holdout_families > batch.holdout || deadline(result.expires_at) !== batch.expires ||
-    !["BOUND_WORKER", "OFFLINE_V2_FORMAT", "OTHER_FORMAT"].includes(result.route) ||
+    !["BOUND_WORKER", "SIGNED_OFFLINE_V2", "OFFLINE_V2_FORMAT", "OTHER_FORMAT"].includes(result.route) ||
+    (result.route === "SIGNED_OFFLINE_V2") !== batch.hasOrigin ||
     result.minimum_negative_families?.HIGH !== 59 || result.minimum_negative_families?.CRITICAL !== 149)
     throw new Error("invalid preview");
   // Only project the documented aggregate fields into component state.

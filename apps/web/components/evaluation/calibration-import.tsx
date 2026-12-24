@@ -140,14 +140,26 @@ function ImportDrawer({ onCreated }: Props) {
     size: zh ? "请选择非空且不超过 8 MiB 的 JSON 文件。" : "Choose a nonempty JSON file up to 8 MiB.",
     duplicate: zh ? "文件未发送。JSON 中有重复字段，请去重后重新选择。" :
       "File not sent. Remove duplicate JSON fields and select the file again.",
-    invalid: zh ? "文件未发送。请核对 JSON 格式、三名独立评者、截止时间和样本字段。" :
-      "File not sent. Check the JSON format, three independent reviewers, deadline and sample fields.",
-    failed: zh ? "预检未确认。请核对权限、量表、评审席位及题族后重新选文件。" :
-      "Preview unconfirmed. Check access, rubric, reviewers and families before selecting again.",
+    invalid: zh ? "文件未发送。请核对 JSON 格式、预测来源、三名独立评者、截止时间和样本字段。" :
+      "File not sent. Check JSON format, prediction origin, three independent reviewers, deadline and sample fields.",
+    failed: zh ? "预检未确认。请核对预测来源、权限、量表、评审席位及题族后重新选文件。" :
+      "Preview unconfirmed. Check prediction origin, access, rubric, reviewers and families before selecting again.",
     expired: zh ? "预检已失效，请重新选择文件。" : "Preview expired. Select the file again.",
     unknown: zh ? "创建结果未确认，未自动重试。请先刷新校准记录核对，避免重复创建。" :
       "Creation unconfirmed. No automatic retry. Refresh calibration records before any new submission.",
     created: zh ? "已创建指定小组校准批次。" : "Assigned calibration batch created.",
+  };
+  const routeNotice: Record<ImportPreview["route"], string> = {
+    SIGNED_OFFLINE_V2: zh
+      ? "当前工作区已核验预测来源，仅确认受信签发方提交了本批预测。仍须核实评者身份、独立性和业务资质，并核对裁判绑定与严格发布证据。到期须新建批次。"
+      : "Prediction origin verified in this workspace. This confirms only that a trusted issuer submitted this batch. Verify reviewer identities, independence and domain qualifications separately. Check judge binding and strict release evidence. Create a new batch at expiry.",
+    OFFLINE_V2_FORMAT: zh
+      ? "离线 v2 格式的预测来源未经认证，仅宜演练，不能用作指定小组严格发布的证据。到期须新建批次。"
+      : "Offline v2 format with unverified prediction origin. For rehearsal only. Ineligible as evidence for strict assigned-panel release. Create a new batch at expiry.",
+    BOUND_WORKER: zh ? "已绑定复查执行器，调度状态未知。当前不能作为必需 v2 裁判的发布证据。" :
+      "Recheck worker bound. Scheduling unknown. Currently ineligible as release evidence for a required v2 judge.",
+    OTHER_FORMAT: zh ? "其他格式。当前不能作为必需 v2 裁判的发布证据。" :
+      "Other format. Currently ineligible as release evidence for a required v2 judge.",
   };
   return (
     <details ref={drawer} className="technical-details" onToggle={e => {
@@ -159,8 +171,8 @@ function ImportDrawer({ onCreated }: Props) {
           "仅使用已授权、去标识的材料。请在平台外核实两名初审和一名仲裁均为独立的真实业务专家。平台不核验专家资质。" :
           "Use authorized, de-identified material only. Independently verify two reviewers and an adjudicator as distinct domain experts. The platform does not verify qualifications."}</p>
         <div className="state-hint">{zh ?
-          "文件须包含 assigned_panel 和 opaque_keys=true。共 2–500 题，至少 2 题留出，每题需有题族和参考答案。" :
-          "Include assigned_panel and opaque_keys=true. Provide 2–500 items with at least two in HOLDOUT and a family and reference for every item."}</div>
+          "文件须包含 assigned_panel 和 opaque_keys=true。共 2–500 题，至少 2 题留出，每题需有题族和参考答案。可附签发方提供的 prediction_origin，预检时由当前工作区核验。" :
+          "Include assigned_panel and opaque_keys=true. Provide 2–500 items with at least two in HOLDOUT and a family and reference for every item. Optionally include the issuer’s prediction_origin for verification in this workspace during preview."}</div>
         <div className="ballot-actions">
           <input ref={picker} type="file" hidden accept=".json,application/json" disabled={busy}
             onChange={e => select(e.currentTarget.files?.[0])} />
@@ -197,13 +209,7 @@ function ImportDrawer({ onCreated }: Props) {
               : preview.holdout_families < preview.minimum_negative_families.CRITICAL &&
                 <strong>{zh ? "本批题族数不足以满足 CRITICAL 门槛。" : " Too few families for CRITICAL."}</strong>}
           </div>
-          <div>{preview.route === "OFFLINE_V2_FORMAT"
-            ? (zh ? "离线 v2 格式仍须核对实际裁判绑定和严格证据，到期须新建批次。" :
-              "Offline v2 format still requires judge binding and strict evidence checks. Create a new batch at expiry.")
-            : (zh ? (preview.route === "BOUND_WORKER" ? "已绑定复查执行器，调度状态未知。" : "其他格式。") +
-              "当前不能作为必需 v2 裁判的发布证据。" :
-              (preview.route === "BOUND_WORKER" ? "Recheck worker bound. Scheduling unknown. " : "Other format. ") +
-              "Currently ineligible as release evidence for a required v2 judge.")}</div>
+          <div>{routeNotice[preview.route]}</div>
           <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.currentTarget.checked)} />{" "}
             {zh ? "我已核对预检结果，确认以同一份材料在当前工作区创建批次。" :
               "I reviewed the preview and confirm creation with this exact file in the current workspace."}</label>

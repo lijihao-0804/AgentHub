@@ -23,6 +23,10 @@ const info = { route: "OFFLINE_V2_FORMAT", sample_count: 2, holdout_count: 2, ho
   expires_at: expires, minimum_negative_families: { HIGH: 59, CRITICAL: 149 } };
 const response = (result, status = 200) => ({ status, json: async () => result });
 const fileOf = b => new Blob([JSON.stringify(b)]);
+// Synthetic shape only. No keys or real signed material.
+const origin = { version: "panel-origin-v1", judge_identity_hash: "0a".repeat(32),
+  evidence_hash: "b3".repeat(32), signature: "4c".repeat(64) };
+const signedInfo = { ...info, route: "SIGNED_OFFLINE_V2" };
 const compiled = new Map();
 function mount(locale = "en-US") {
   const session = { workspaceId: "w/1", userId: randomUUID(), sessionId: 1,
@@ -151,6 +155,125 @@ test("selection is local, preview and create share only the reserialized validat
     assert.equal(r.body, JSON.stringify(data));
     assert.equal(r.cache, "no-store");
     assert.equal(r.redirect, "error");
+  }
+});
+
+test("the workspace verifies origin before confirmation and both requests retain the same complete batch", async () => {
+  for (const zh of [true, false]) {
+    const p = mount(zh ? "zh-CN" : "en-US");
+    const data = { ...batch(), prediction_origin: origin };
+    const submit = zh ? "创建校准批次" : "Create calibration batch";
+    p.choose(fileOf(data));
+    p.check();
+    assert.equal(p.wire.length, 0);
+    assert.doesNotMatch(p.html(), /已核验预测来源|Prediction origin verified/);
+    p.replies.push(response({ ...signedInfo, prediction_origin: origin, private: "PRIVATE" }));
+    await p.click(zh ? "预检文件" : "Preview batch");
+    assert.match(p.html(), zh ? /当前工作区已核验预测来源.*仅确认受信签发方提交.*仍须核实评者身份、独立性和业务资质/ :
+      /Prediction origin verified in this workspace.*only that a trusted issuer submitted.*reviewer identities, independence and domain qualifications separately/);
+    assert.match(p.html(), zh ? /预检不判定校准或发布通过/ : /Preview cannot approve calibration or release/);
+    assert.doesNotMatch(p.html(), /PRIVATE|REJECT|[a-f0-9]{64}|signature|panel-origin-v1|仅宜演练|rehearsal only/);
+    assert.equal(p.button(submit).disabled, true);
+    await p.button(submit).onClick();
+    assert.equal(p.wire.length, 1);
+    p.check();
+    p.replies.push(response({ id: randomUUID(), prediction_origin: origin }, 201));
+    await p.click(submit);
+    assert.deepEqual(p.wire.map(r => r.url), [endpoint + "/preview", endpoint]);
+    assert.equal(p.wire[0].body, JSON.stringify(data));
+    assert.equal(p.wire[1].body, p.wire[0].body);
+    assert.equal(p.refreshed(), 1);
+    assert.doesNotMatch(p.html(), /PRIVATE|[a-f0-9]{64}|signature|panel-origin-v1/);
+  }
+});
+
+test("malformed or duplicated origin fields fail locally, without stripping them for a retry", async () => {
+  const invalid = [null, false, "PRIVATE", [], {}, { ...origin, extra: "PRIVATE" },
+    { ...origin, version: "panel-origin-v2" }, { ...origin, version: ["panel-origin-v1"] }];
+  for (const field of Object.keys(origin)) {
+    const without = { ...origin };
+    delete without[field];
+    invalid.push(without);
+    if (field === "version") continue;
+    const v = origin[field];
+    for (const bad of [v.toUpperCase(), v.slice(1), v + "0", "g" + v.slice(1), v + "\n", [v], 1, null]) {
+      invalid.push({ ...origin, [field]: bad });
+    }
+  }
+  const valid = JSON.stringify({ ...batch(), prediction_origin: origin });
+  const cases = invalid.map(prediction_origin => fileOf({ ...batch(), prediction_origin }));
+  cases.push(new Blob(['{"prediction_\\u006frigin":{"extra":"PRIVATE"},' + valid.slice(1)]),
+    new Blob([valid.replace('"signature":', '"sign\\u0061ture":"PRIVATE","signature":')]));
+  const p = mount();
+  for (const file of cases) {
+    p.choose(file); p.check(); await p.click("Preview batch");
+    assert.equal(p.wire.length, 0);
+    assert.match(p.html(), /File not sent/);
+    assert.doesNotMatch(p.html(), /PRIVATE|[a-f0-9]{64}|Create calibration batch/);
+  }
+});
+
+test("a mismatched origin route or server rejection cannot promote, downgrade or retry a batch", async () => {
+  for (const reply of [response(info), response({ ...info, route: "BOUND_WORKER" }),
+    response({ ...info, route: "OTHER_FORMAT" }), response({ ...info, route: "PRIVATE" }),
+    response({ detail: "PRIVATE" }, 422), response({ detail: "PRIVATE" }, 403)]) {
+    const p = mount();
+    const data = { ...batch(), prediction_origin: origin };
+    p.choose(fileOf(data)); p.check(); p.replies.push(reply);
+    await p.click("Preview batch");
+    assert.equal(p.wire.length, 1);
+    assert.equal(p.wire[0].body, JSON.stringify(data));
+    assert.match(p.html(), /Preview unconfirmed/);
+    assert.doesNotMatch(p.html(), /Create calibration batch|Prediction origin verified|PRIVATE|[a-f0-9]{64}/);
+  }
+  const p = mount();
+  await p.preview("SIGNED_OFFLINE_V2");
+  assert.match(p.html(), /Preview unconfirmed/);
+  assert.equal(p.button("Create calibration batch"), undefined);
+  assert.equal(Object.hasOwn(JSON.parse(p.wire[0].body), "prediction_origin"), false);
+});
+
+test("origin verification stays bound to one file and workspace, including on creation failure", async () => {
+  for (const change of ["workspace", "file", "failure"]) {
+    const p = mount();
+    p.choose(fileOf({ ...batch(), prediction_origin: origin })); p.check();
+    p.replies.push(response(signedInfo));
+    await p.click("Preview batch");
+    p.check();
+    const submit = p.button("Create calibration batch").onClick;
+    if (change === "workspace") {
+      p.session.workspaceId = "other"; p.render();
+      await submit();
+      assert.equal(p.wire.length, 1);
+    } else if (change === "file") {
+      await p.preview();
+      await submit();
+      assert.equal(p.wire.length, 2);
+      assert.equal(p.wire[1].url, endpoint + "/preview");
+      assert.equal(Object.hasOwn(JSON.parse(p.wire[1].body), "prediction_origin"), false);
+      assert.match(p.html(), /rehearsal only/);
+      assert.equal(p.button("Create calibration batch").disabled, true);
+    } else {
+      p.replies.push(response({ detail: "PRIVATE", prediction_origin: origin }, 409));
+      await p.click("Create calibration batch");
+      await submit();
+      assert.match(p.html(), /Creation unconfirmed/);
+      assert.equal(p.wire.length, 2);
+      assert.equal(p.wire[0].body, p.wire[1].body);
+    }
+    assert.doesNotMatch(p.html(), /Prediction origin verified|PRIVATE|[a-f0-9]{64}/);
+    assert.equal(p.refreshed(), 0);
+  }
+});
+
+test("unsigned offline v2 stays available for rehearsal without a strict release claim", async () => {
+  for (const locale of ["zh-CN", "en-US"]) {
+    const p = mount(locale);
+    await p.preview();
+    assert.match(p.html(), locale === "zh-CN" ? /预测来源未经认证.*仅宜演练.*不能用作指定小组严格发布/ :
+      /unverified prediction origin.*rehearsal only.*Ineligible as evidence for strict assigned-panel release/);
+    assert.doesNotMatch(p.html(), /已核验预测来源|Prediction origin verified/);
+    assert.equal(p.wire.length, 1);
   }
 });
 
