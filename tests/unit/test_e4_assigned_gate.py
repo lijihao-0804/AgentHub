@@ -1,18 +1,24 @@
 """Exercise admission rather than trusting a creator's panel declaration."""
 
+import json
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.calibration.ballots import Ballot, packet, submit
 from packages.evaluation.calibration.reviews import CalibrationSet, ReviewService, report_hash
 from packages.evaluation.calibration.service import CalibrationService
+from packages.evaluation.judge import STRICT_ANSWER_QUALITY_RUBRIC, AnswerQualityJudge
 from packages.evaluation.scoring.judge_v2 import calibration_prompt_version
 from packages.evaluation.scoring.service import EvaluationProfileService
+from scripts.eval4_panel_predictions import issue_panel_predictions
+from tests.unit.test_e4_panel_predictions import _reply
 from tests.unit.test_eval05_calibration import session as memory_session
 from tests.unit.test_eval08_judge_v2 import setup as synthetic_judge
 
@@ -28,9 +34,16 @@ def _seat(actor):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("opposed", [False, True])
-async def test_assigned_experts_cannot_bypass_dual_review_or_forge_receipts(session, opposed):
+@pytest.mark.parametrize(("opposed", "signed"), [(False, True), (True, True), (False, False)])
+async def test_assigned_experts_cannot_bypass_dual_review_or_forge_receipts(
+    session, opposed, signed, monkeypatch
+):
     _, judge, scoring = synthetic_judge()
+    judge = AnswerQualityJudge(
+        replace(judge.profile, rubric=STRICT_ANSWER_QUALITY_RUBRIC), judge.client
+    )
+    for scorer in scoring["scorers"]:
+        scorer["judge_identity_hash"] = judge.profile.identity_hash
     actor, a, b, c = [uuid4() for _ in range(4)]
     workspace = uuid4()
     first = await EvaluationProfileService(session).create_draft(
@@ -39,8 +52,9 @@ async def test_assigned_experts_cannot_bypass_dual_review_or_forge_receipts(sess
     rubric = await CalibrationService(session).create_rubric(
         workspace_id=workspace,
         created_by=actor,
-        name="answer-quality",
-        version="1",
+        name=judge.rubric.rubric_id,
+        version=str(judge.rubric.rubric_version),
+        reference_required=True,
         dimensions={d.name: d.guidance for d in judge.rubric.dimensions},
     )
     service = ReviewService(session, workspace)
@@ -71,6 +85,26 @@ async def test_assigned_experts_cannot_bypass_dual_review_or_forge_receipts(sess
             for i, (q, v) in enumerate(gold.items())
         ],
     )
+    if signed:
+        key = Ed25519PrivateKey.generate()
+        public_keys = json.dumps({str(workspace): key.public_key().public_bytes_raw().hex()})
+        monkeypatch.setenv("AGENTHUB_PANEL_PUBLIC_KEYS", public_keys)
+        judge.client.complete.side_effect = [_reply(4 if v == "PASS" else 1) for v in gold.values()]
+        pred = await issue_panel_predictions(
+            workspace_id=workspace,
+            signing_key=key,
+            judge=judge,
+            scorer=scoring["scorers"][0],
+            profile_id=first.profile_id,
+            rubric_version_id=rubric.id,
+            language="en",
+            samples=[s.model_dump(exclude={"prediction"}) for s in new.samples],
+            creator_id=actor,
+            assigned_panel=new.assigned_panel,
+            authorized_synthetic=True,
+            deidentified=True,
+        )
+        new = pred.payload
     run = await service.create(actor, new)
     for voter in (a, b, c):
         block = packet(run, voter)
@@ -114,7 +148,17 @@ async def test_assigned_experts_cannot_bypass_dual_review_or_forge_receipts(sess
             await publish("strict-v2")
         return
 
+    if not signed:
+        with pytest.raises(AgentHubError) as refused:
+            await publish("strict-v2")
+        assert refused.value.code == "EVALUATION_CALIBRATION_REQUIRED"
+        return
     await publish("strict-v2")
+    monkeypatch.delenv("AGENTHUB_PANEL_PUBLIC_KEYS")
+    with pytest.raises(AgentHubError) as revoked:
+        await publish("strict-v2")
+    assert revoked.value.code == "EVALUATION_CALIBRATION_REQUIRED"
+    monkeypatch.setenv("AGENTHUB_PANEL_PUBLIC_KEYS", public_keys)
     changed = deepcopy(run.review_set)
     changed["ballot_receipts"][str(a)]["packet_id"] = "a" * 64
     run.review_set = changed

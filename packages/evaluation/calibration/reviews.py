@@ -25,6 +25,7 @@ from packages.evaluation.calibration.metrics import (
 )
 from packages.evaluation.calibration.models import JudgeCalibrationRun as Run
 from packages.evaluation.calibration.models import RubricVersion
+from packages.evaluation.calibration.prediction_origin import PredictionOrigin, valid_import
 from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.scoring.models import EvaluationProfile
 
@@ -64,6 +65,7 @@ class Sample(Input):
 class CalibrationSet(Input):
     opaque_keys: bool = Field(default=False, strict=True)
     assigned_panel: AssignedPanel | None = None
+    prediction_origin: PredictionOrigin | None = None
     profile_id: UUID
     model_profile_id: UUID | None = None
     scorer_id: Key
@@ -303,7 +305,7 @@ class ReviewService:
         self.workspace = workspace_id
 
     async def create(self, actor: UUID, payload: CalibrationSet) -> Run:
-        run = await self._prepare(actor, payload)
+        run = await self._prepare(actor, payload, lock=True)
         self.session.add(run)
         await self.session.flush()
         return run
@@ -319,6 +321,8 @@ class ReviewService:
         keys = [s["key"] for s in data["samples"] if s["split"] == "HOLDOUT"]
         if run.judge_config.get("execution_hash"):
             route = "BOUND_WORKER"
+        elif "prediction_origin" in data:
+            route = "SIGNED_OFFLINE_V2"
         elif re.fullmatch(r"answer-quality-v2:[0-9a-f]{64}", payload.prompt_version):
             route = "OFFLINE_V2_FORMAT"
         else:
@@ -335,7 +339,7 @@ class ReviewService:
             },
         }
 
-    async def _prepare(self, actor: UUID, payload: CalibrationSet) -> Run:
+    async def _prepare(self, actor: UUID, payload: CalibrationSet, *, lock: bool = False) -> Run:
         if payload.assigned_panel is not None and (
             not payload.opaque_keys
             or any(not s.reference or not s.family_id for s in payload.samples)
@@ -396,10 +400,20 @@ class ReviewService:
             data["families"] = {item["key"]: item.pop("family_id") for item in items}
         config = payload.model_dump(
             mode="json",
-            exclude={"samples", "rubric_version_id", "opaque_keys", "assigned_panel"},
+            exclude={
+                "samples",
+                "rubric_version_id",
+                "opaque_keys",
+                "assigned_panel",
+                "prediction_origin",
+            },
             exclude_none=True,
         )
         config.update(domain=profile.domain, scorer_version="v1")
+        if payload.prediction_origin is not None:
+            if not valid_import(self.workspace, actor, payload, data["rubric"]):
+                raise invalid("The appointed prediction origin could not be verified.")
+            data["prediction_origin"] = payload.prediction_origin.model_dump(mode="json")
         if payload.model_profile_id:
             from packages.evaluation.calibration.prediction import resolve_prediction
 
@@ -411,6 +425,10 @@ class ReviewService:
                 data.update(assignment_fields(payload.assigned_panel, actor))
             except ValueError:
                 raise invalid("Invalid, expired or creator-held panel appointment.") from None
+            if re.fullmatch(r"answer-quality-v2:[0-9a-f]{64}", payload.prompt_version):
+                from packages.evaluation.calibration.population import check_population
+
+                await check_population(self.session, self.workspace, payload, lock=lock)
         return Run(
             workspace_id=self.workspace,
             rubric_version_id=rubric.id,

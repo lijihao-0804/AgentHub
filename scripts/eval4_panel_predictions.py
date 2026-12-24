@@ -16,11 +16,13 @@ from typing import Any
 from unicodedata import normalize
 from uuid import UUID
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import Field
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.redaction import redact_value
 from packages.evaluation.calibration.assigned import AssignedPanel, assignment_fields
+from packages.evaluation.calibration.prediction_origin import PredictionOrigin, issuer_message
 from packages.evaluation.calibration.reviews import (
     CalibrationSet,
     Sample,
@@ -251,3 +253,40 @@ async def build_panel_predictions(
 
     payload = CalibrationSet(**header, assigned_panel=batch.assigned_panel, samples=predictions)
     return PanelPredictions(payload, digests, len(predictions), len(predictions))
+
+
+async def issue_panel_predictions(
+    *, workspace_id: UUID | str, signing_key: Ed25519PrivateKey, **inputs
+) -> PanelPredictions:
+    """For a trusted issuer only. Sign freshly generated decisions, never uploaded votes.
+
+    The issuer must control the injected judge, client, secrets and the independent
+    decision to authorize this review. No issuer private key is needed on the API.
+    """
+    try:
+        workspace = UUID(str(workspace_id))
+        creator = UUID(str(inputs["creator_id"]))
+        if not isinstance(signing_key, Ed25519PrivateKey):
+            raise ValueError
+        judge = inputs["judge"]
+        identity = judge.profile.identity_hash
+    except (KeyError, ValueError, AttributeError, TypeError):
+        raise PanelPredictionError("invalid_panel_issuer_input") from None
+    result = await build_panel_predictions(**inputs)
+    try:
+        if identity != judge.profile.identity_hash or judge.rubric != STRICT_ANSWER_QUALITY_RUBRIC:
+            raise ValueError
+        evidence = canonical_json_hash(result.digests)
+        message = issuer_message(workspace, creator, result.payload, identity, evidence)
+        origin = PredictionOrigin(
+            version="panel-origin-v1",
+            judge_identity_hash=identity,
+            evidence_hash=evidence,
+            signature=signing_key.sign(message).hex(),
+        )
+        payload = result.payload.model_copy(update={"prediction_origin": origin})
+        return PanelPredictions(payload, result.digests, result.attempted, result.completed)
+    except Exception:
+        raise PanelPredictionError(
+            "panel_issuer_unavailable", result.attempted, result.completed
+        ) from None

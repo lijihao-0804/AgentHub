@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import select
 
 from packages.control_plane.models import Workspace
@@ -43,7 +44,7 @@ from packages.evaluation.scoring.judge_v2 import calibration_prompt_version
 from packages.evaluation.scoring.models import EvaluationProfileVersion
 from packages.evaluation.scoring.service import require_calibrated_scorers
 from packages.model_gateway.gateway import ModelGatewayService
-from scripts.eval4_panel_predictions import build_panel_predictions
+from scripts.eval4_panel_predictions import issue_panel_predictions
 from tests.integration import test_e4_review_isolation as e4
 from tests.integration import test_e7_assigned_review as e7
 from tests.integration import test_eval_strict_judge as strict
@@ -56,6 +57,7 @@ RUBRIC = STRICT_ANSWER_QUALITY_RUBRIC
 VETO = "fabricated_commitment_or_number"
 REQUIRED = "EVALUATION_CALIBRATION_REQUIRED"
 PACKET = "/blind-packet"
+PUBLIC_KEYS = "AGENTHUB_PANEL_PUBLIC_KEYS"
 
 
 def _rubric():
@@ -106,20 +108,19 @@ class _LocalJudgeClient:
         )
 
 
-async def _predictions(frozen, spec, profile_id, rubric_id, owner, seats, examples, local):
-    a, b, judge = seats
-    result = await build_panel_predictions(
+async def _predictions(
+    frozen, spec, profile_id, rubric_id, owner, panel, examples, local, *, ws, key
+):
+    result = await issue_panel_predictions(
+        workspace_id=ws,
+        signing_key=key,
         judge=AnswerQualityJudge(frozen, local),
         scorer=spec,
         profile_id=profile_id,
         rubric_version_id=rubric_id,
         language="en",
         samples=examples,
-        assigned_panel={
-            "reviewers": [e7._seat(a), e7._seat(b)],
-            "adjudicator": e7._seat(judge),
-            "expires_at": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
-        },
+        assigned_panel=panel,
         creator_id=owner,
         authorized_synthetic=True,
         deidentified=True,
@@ -132,6 +133,10 @@ async def _predictions(frozen, spec, profile_id, rubric_id, owner, seats, exampl
     assert set(result.digests) == {s["key"] for s in examples}
     assert len(set(result.digests.values())) == n
     body = result.payload.model_dump(mode="json", exclude_none=True)
+    origin = body["prediction_origin"]
+    assert origin["judge_identity_hash"] == frozen.identity_hash
+    assert origin["evidence_hash"] == canonical_json_hash(result.digests)
+    assert re.fullmatch("[0-9a-f]{128}", origin["signature"])
     assert body["prompt_version"] == calibration_prompt_version(spec)
     assert body["opaque_keys"] and "model_profile_id" not in body
     assert {s["key"]: s["prediction"] for s in body["samples"]} == {
@@ -221,7 +226,10 @@ async def _adjudicate(factory, r, body, examples):
     assert row.activated_at and row.next_check_at == row.activated_at + timedelta(days=30)
     assert row.report_hash == report_hash(row)
     assert row.judge_config["prompt_version"] == body["prompt_version"]
-    assert not {"execution_hash", "assigned_panel"}.intersection(row.judge_config)
+    assert not {"execution_hash", "assigned_panel", "prediction_origin"}.intersection(
+        row.judge_config
+    )
+    assert data.get("prediction_origin") == body.get("prediction_origin")
     detail = await r.request(r.owner)
     e7._anonymous(detail, r, body)
     assert detail["status"] == "CALIBRATED" and detail["id"] == str(row.id)
@@ -230,6 +238,7 @@ async def _adjudicate(factory, r, body, examples):
     n = len(examples)
     assert row.metrics["reviewer_agreement"] == pytest.approx((n - 1) / n)
     diag = await r.request(r.owner, e7.RELIABILITY)
+    assert "prediction_origin" not in detail and "prediction_origin" not in diag
     stats = diag["panel_reliability"]
     assert stats["source"] == "DECLARED_PANEL"
     assert (stats["items"], stats["families"], stats["votes"]) == (n, n, 2 * n)
@@ -251,6 +260,61 @@ async def _post(client, path, payload=None, *, status=201, code=None):
     if code:
         assert data["error"]["code"] == code
     return data
+
+
+async def _reject_replays(client, other_manager, root, body, frozen, examples, owner, sibling, key):
+    # Do this before ANY successful import so cross-batch overlap cannot mask a bad signature.
+    runs = root + "/calibration-runs"
+    spec = _scorer(frozen)
+    other_profile = await _post(
+        client,
+        root + "/profiles",
+        {"name": "Other synthetic target", "domain": "synthetic", "config": {"scorers": [spec]}},
+    )
+    other_rubric = await _post(
+        client,
+        root + "/calibration-rubrics",
+        dict(_rubric(), version=str(RUBRIC.rubric_version + 1)),
+    )
+
+    async def reject(actor, payload):
+        for path in (runs + "/preview", runs):
+            await _post(actor, path, payload, status=422, code="EVALUATION_CALIBRATION_INVALID")
+
+    first, *rest = body["samples"]
+    flipped = "REJECT" if first["prediction"] == "PASS" else "PASS"
+    for altered in (
+        dict(body, samples=[dict(first, prediction=flipped), *rest]),
+        dict(body, samples=[dict(first, family_id="other-consignment"), *rest]),
+        dict(body, rubric_version_id=other_rubric["id"]),
+        dict(body, profile_id=other_profile["profile_id"]),
+        dict(body, scorer_id="other-semantic"),
+        dict(body, prediction_origin=dict(body["prediction_origin"], evidence_hash="0" * 64)),
+    ):
+        await reject(client, altered)
+    # The second manager is authorized but was not named as creator by the issuer.
+    await reject(other_manager, body)
+
+    # Issue the identical input under a different workspace. Submit it to the
+    # original workspace, where every target exists and this same key is trusted.
+    foreign = await _predictions(
+        frozen,
+        spec,
+        body["profile_id"],
+        body["rubric_version_id"],
+        owner,
+        body["assigned_panel"],
+        examples,
+        _LocalJudgeClient(),
+        ws=sibling,
+        key=key,
+    )
+    foreign_origin = foreign.pop("prediction_origin")
+    assert foreign == {k: v for k, v in body.items() if k != "prediction_origin"}
+    assert foreign_origin["signature"] != body["prediction_origin"]["signature"]
+    await reject(client, dict(foreign, prediction_origin=foreign_origin))
+    listed = await client.get(runs)
+    assert listed.status_code == 200 and listed.json() == []
 
 
 async def _history(factory, ws):
@@ -366,7 +430,7 @@ def _scorer(frozen):
     }
 
 
-async def _publish(client, root, factory, r, first, frozen, report, negatives):
+async def _publish(client, root, factory, r, first, frozen, report, negatives, *, signed):
     spec = _scorer(frozen)
     policy = strict_policy("HIGH", mode="strict-v2")
     assert policy["min_negative_families"] == 59 and policy["max_family_upper_95"] == 0.05
@@ -388,15 +452,25 @@ async def _publish(client, root, factory, r, first, frozen, report, negatives):
     async with strict.api._client(r.app, r.viewer, r.settings) as viewer:
         await _post(viewer, url, status=403, code="FORBIDDEN")
     upper = report.metrics["family_error_pass_diagnostics"]["upper_95"]
-    if negatives == 58:
-        assert upper > 0.05
-        await _post(client, url, status=409, code="EVALUATION_CALIBRATION_INSUFFICIENT")
+    if negatives == 58 or not signed:
+        if negatives == 58:
+            assert signed and upper > 0.05
+            await _post(client, url, status=409, code="EVALUATION_CALIBRATION_INSUFFICIENT")
+        else:
+            # Exact same statistical support as the positive case. A practice
+            # report alone cannot authorize a REQUIRED scorer.
+            assert negatives == 59 and upper < 0.05
+            await _post(client, url, status=409, code=REQUIRED)
         async with factory() as session:
             saved = await session.get(EvaluationProfileVersion, UUID(second["id"]))
             assert saved.status == "DRAFT" and saved.published_at is None
         return None
 
     assert negatives == 59 and upper < 0.05
+    # Recheck trust at publication, even if the import and adjudication succeeded.
+    with pytest.MonkeyPatch.context() as untrusted:
+        untrusted.delenv(PUBLIC_KEYS)
+        await _post(client, url, status=409, code=REQUIRED)
     published = await _post(client, url, status=200)
     assert published["status"] == "PUBLISHED" and published["published_at"]
     assert all(published[k] == second[k] for k in ("id", "profile_id", "profile_hash", "revision"))
@@ -437,8 +511,18 @@ async def _publish(client, root, factory, r, first, frozen, report, negatives):
     return published, requirements
 
 
-@pytest.mark.parametrize("negatives", [58, 59], ids=["below-high", "minimum-high"])
-async def test_strict_assigned_panel_to_explicit_v2_rescore(db_factory, monkeypatch, negatives):
+@pytest.mark.parametrize(
+    ("negatives", "origin"),
+    [
+        pytest.param(58, "signed", id="below-high"),
+        pytest.param(59, "signed", id="minimum-high"),
+        pytest.param(59, "stripped", id="practice-with-trust"),
+        pytest.param(59, "unconfigured", id="practice-without-trust"),
+    ],
+)
+async def test_strict_assigned_panel_to_explicit_v2_rescore(
+    db_factory, monkeypatch, negatives, origin
+):
     def no_gateway(*args, **kwargs):
         pytest.fail("only the synthetic DEV driver and in-process panel client are allowed")
 
@@ -448,6 +532,10 @@ async def test_strict_assigned_panel_to_explicit_v2_rescore(db_factory, monkeypa
         db_factory, monkeypatch, RUBRIC, VETO
     )
     ws, owner = base["workspace_id"], base["user"].id
+    key = Ed25519PrivateKey.generate()
+    monkeypatch.setenv(
+        PUBLIC_KEYS, json.dumps({str(ws): key.public_key().public_bytes_raw().hex()})
+    )
     before = await _history(db_factory, ws)
     frozen, evidence_hash = _source(before, run_id, case)
     assert len(calls) == 2
@@ -480,9 +568,28 @@ async def test_strict_assigned_panel_to_explicit_v2_rescore(db_factory, monkeypa
         await _post(
             client, f"{root}/profiles/versions/{first['id']}/publish", status=409, code=REQUIRED
         )
+        panel = {
+            "reviewers": [e7._seat(a), e7._seat(b)],
+            "adjudicator": e7._seat(judge),
+            "expires_at": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
+        }
         body = await _predictions(
-            frozen, spec, first["profile_id"], rubric["id"], owner, (a, b, judge), examples, local
+            frozen,
+            spec,
+            first["profile_id"],
+            rubric["id"],
+            owner,
+            panel,
+            examples,
+            local,
+            ws=ws,
+            key=key,
         )
+        signed = origin == "signed"
+        if not signed:
+            del body["prediction_origin"]
+        if origin == "unconfigured":
+            monkeypatch.delenv(PUBLIC_KEYS)
         runs = root + "/calibration-runs"
         async with strict.api._client(app, viewer, settings) as outsider:
             await _post(outsider, runs, body, status=403)
@@ -490,7 +597,7 @@ async def test_strict_assigned_panel_to_explicit_v2_rescore(db_factory, monkeypa
             bad_panel = dict(body["assigned_panel"], adjudicator=e7._seat(invalid))
             await _post(client, runs, dict(body, assigned_panel=bad_panel), status=422)
         preview = await _post(client, runs + "/preview", body, status=200)
-        assert preview["route"] == "OFFLINE_V2_FORMAT"
+        assert preview["route"] == ("SIGNED_OFFLINE_V2" if signed else "OFFLINE_V2_FORMAT")
         assert preview["minimum_negative_families"] == {"HIGH": 59, "CRITICAL": 149}
         assert (
             preview["sample_count"]
@@ -498,7 +605,14 @@ async def test_strict_assigned_panel_to_explicit_v2_rescore(db_factory, monkeypa
             == preview["holdout_families"]
             == len(examples)
         )
+        if signed and negatives == 59:
+            manager = (await e4.blind._participants(db_factory, base))[0]
+            async with strict.api._client(app, manager, settings) as other_manager:
+                await _reject_replays(
+                    client, other_manager, root, body, frozen, examples, owner, sibling, key
+                )
         created = await _post(client, runs, body)
+        assert "prediction_origin" not in created
         r = e4.Review(
             app,
             settings,
@@ -515,8 +629,10 @@ async def test_strict_assigned_panel_to_explicit_v2_rescore(db_factory, monkeypa
         )
         e7._anonymous(created, r, body)
         report = await _adjudicate(db_factory, r, body, examples)
-        bound = await _publish(client, root, db_factory, r, first, frozen, report, negatives)
-        if negatives == 59:
+        bound = await _publish(
+            client, root, db_factory, r, first, frozen, report, negatives, signed=signed
+        )
+        if signed and negatives == 59:
             published, requirements = bound
             await _post(
                 client,

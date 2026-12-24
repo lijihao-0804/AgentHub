@@ -93,6 +93,8 @@ EVALUATION = (
     "e4_human_panel",
     "e4_panel_agreement",
     "e4_panel_predictions",
+    "e4_panel_population",
+    "e4_prediction_origin",
     "e4_runtime",
     "e4_assigned_gate",
     "e4_assigned_panel",
@@ -104,6 +106,8 @@ EVALUATION = (
 )
 EVALUATION_MODULES = {
     "packages/evaluation/calibration/assigned.py",
+    "packages/evaluation/calibration/population.py",
+    "packages/evaluation/calibration/prediction_origin.py",
     "packages/evaluation/calibration/expert_reliability.py",
     "packages/evaluation/calibration/panel_report.py",
     "packages/evaluation/calibration/preferences.py",

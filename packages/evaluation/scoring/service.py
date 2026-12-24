@@ -135,6 +135,10 @@ async def require_calibrated_scorers(
     """
     from packages.evaluation.calibration.admission import evaluate_admission
     from packages.evaluation.calibration.confidence import require_confidence
+    from packages.evaluation.calibration.prediction_origin import (
+        issuer_required,
+        verified_for_scorer,
+    )
     from packages.evaluation.calibration.reviews import ReviewService, report_hash
     from packages.evaluation.scoring.judge_v2 import calibration_prompt_version
     from packages.evaluation.scoring.registry import JUDGE_TYPES
@@ -175,6 +179,16 @@ async def require_calibrated_scorers(
             # The offline calibration API records scorer_version=v1 for all imports.
             # Only a deliberate, full v2 scorer binding can authorize this projection.
             spec = next(s for s in identity.config["scorers"] if s["id"] == scorer.id)
+            if issuer_required(version.workspace_id) or {
+                "assigned_panel",
+                "prediction_origin",
+            }.intersection(run.review_set or {}):
+                if (
+                    not policy
+                    or policy["mode"] != "strict-v2"
+                    or not verified_for_scorer(run, spec)
+                ):
+                    raise failure
             version_matches = (
                 run.judge_config.get("scorer_version") in {"v1", "v2"}
                 and run.judge_config.get("prompt_version") == calibration_prompt_version(spec)
