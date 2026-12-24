@@ -28,6 +28,7 @@ from packages.evaluation.evidence.models import (
 )
 from packages.evaluation.gateway_report import gateway_report
 from packages.evaluation.history.models import EvaluationScoringRun
+from packages.evaluation.models import EvaluationExperimentRun
 from packages.evaluation.online.models import EvaluationOnlinePolicy
 from packages.evaluation.policy import EvaluationPolicyService
 from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
@@ -311,6 +312,20 @@ def _require_evidence_read(context: WorkspaceExecutionContext) -> None:
         raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
 
 
+def _native_parent(model, source_id):
+    # Historical projections cannot turn an external receipt into native evidence.
+    return (
+        select(EvaluationExperimentRun.id)
+        .where(
+            EvaluationExperimentRun.workspace_id == model.workspace_id,
+            EvaluationExperimentRun.id == source_id,
+            EvaluationExperimentRun.external_execution.is_(None),
+            EvaluationExperimentRun.external_request_id.is_(None),
+        )
+        .exists()
+    )
+
+
 @v2_router.get(
     "/experiment-runs/{run_id}/evidence",
     response_model=list[EvaluationEvidenceRecordResponse],
@@ -328,6 +343,9 @@ async def list_experiment_run_evidence(
             .where(
                 EvaluationEvidenceRecord.workspace_id == workspace_id,
                 EvaluationEvidenceRecord.experiment_run_id == run_id,
+                _native_parent(
+                    EvaluationEvidenceRecord, EvaluationEvidenceRecord.experiment_run_id
+                ),
             )
             .order_by(EvaluationEvidenceRecord.recorded_at)
         )
@@ -354,6 +372,9 @@ async def list_experiment_run_evidence_assessments(
             .where(
                 EvaluationEvidenceAssessment.workspace_id == workspace_id,
                 EvaluationEvidenceAssessment.experiment_run_id == run_id,
+                _native_parent(
+                    EvaluationEvidenceAssessment, EvaluationEvidenceAssessment.experiment_run_id
+                ),
             )
             .order_by(EvaluationEvidenceAssessment.revision.desc())
         )
@@ -607,6 +628,7 @@ async def list_scoring_runs(
             .where(
                 EvaluationScoringRun.workspace_id == workspace_id,
                 EvaluationScoringRun.source_experiment_run_id == source_run_id,
+                _native_parent(EvaluationScoringRun, EvaluationScoringRun.source_experiment_run_id),
             )
             .order_by(EvaluationScoringRun.revision)
         )

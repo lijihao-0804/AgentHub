@@ -85,19 +85,23 @@ async def request_cancellation(
     run = await session.scalar(
         statement.with_for_update().execution_options(populate_existing=True)
     )
-    if run is None or run.status not in (
+    if run is None:
+        return None, False
+    if getattr(run, "external_execution", None) is not None:
+        from packages.evaluation.external import close_external, require_writer
+
+        # Terminal retries must enforce the same ownership as the original cancel.
+        if context is None or require_writer(context) != run.created_by:
+            return None, False
+        if run.status != EvaluationExperimentRunStatus.RUNNING:
+            return run, False
+        await close_external(session, run, now=datetime.now(UTC), cancelled=True)
+        return run, True
+    if run.status not in (
         EvaluationExperimentRunStatus.QUEUED,
         EvaluationExperimentRunStatus.RUNNING,
     ):
         return run, False
-
-    if getattr(run, "external_execution", None) is not None:
-        from packages.evaluation.external import close_external, require_writer
-
-        if context is None or require_writer(context) != run.created_by:
-            return None, False
-        await close_external(session, run, now=datetime.now(UTC), cancelled=True)
-        return run, True
 
     # Requeue clears the lease but leaves claims from the previous generation.
     # Only settlement can close those cases and account for committed AgentRuns.

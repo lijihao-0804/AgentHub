@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +55,12 @@ REQUIRED = {
     "VOICE": {"correctness", "isolation", "safety", "fidelity"},
 }
 MAX_TRIALS = 2000
+Milestone = Literal["first_text_ms", "render_ms", "first_sound_ms"]
+MILESTONES = {
+    "COACH": ("first_text_ms",),
+    "INTERACTIVE_UI": ("first_text_ms", "render_ms"),
+    "VOICE": ("first_sound_ms",),
+}
 
 
 class ExternalPlan(BaseModel):
@@ -77,13 +83,28 @@ class Receipt(BaseModel):
     status: Literal["FINAL", "NO_ANSWER", "ERROR", "CANCELLED", "UNKNOWN"]
     checks: dict[Check, Verdict] = Field(default_factory=dict)
     latency_ms: int | None = Field(default=None, strict=True, ge=0, le=86_400_000)
+    milestones: dict[Milestone, Annotated[int, Field(strict=True, ge=0, le=86_400_000)]] = Field(
+        default_factory=dict
+    )
     cost_cny: str | None = Field(default=None, pattern=r"^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,8})?$")
 
     @model_validator(mode="after")
     def validate_outcome(self):
+        if self.milestones.get("first_sound_ms", 0) > 120_000 or (
+            self.latency_ms is not None
+            and any(v > self.latency_ms for v in self.milestones.values())
+        ):
+            raise ValueError("Invalid milestone time.")
         if self.status != "FINAL" and self.checks:
             raise ValueError("Only a delivered final can carry quality checks.")
         return self
+
+    def digest(self, plan: dict) -> str:
+        if self.milestones.keys() - set(MILESTONES[plan["channel"]]):
+            raise conflict("Unexpected milestone for this channel.")
+        # Pre-milestone receipts must retain their identity on replay.
+        data = self.model_dump(mode="json", exclude=set() if self.milestones else {"milestones"})
+        return canonical_json_hash({"plan": plan["plan_hash"], "receipt": data})
 
     def verdict(self, channel: str) -> tuple[str, str | None]:
         if self.status != "FINAL":
@@ -191,7 +212,42 @@ async def _rows(session, run):
         != run.external_execution["trials_hash"]
     ):
         raise conflict("The frozen trial plan has changed.")
+    for case, _, version, spec in rows:
+        _validate_receipt(case, version, spec, run.external_execution)
     return rows
+
+
+def _validate_receipt(case, version, spec, plan):
+    """Never promote a stale cached verdict over the original check evidence."""
+    proof = case.observation.get("external")
+    if proof is None:
+        if "external_review" in case.observation or case.status == "SUCCEEDED":
+            raise conflict()
+        return
+    try:
+        original_cost = proof.get("cost_cny")
+        receipt = Receipt(
+            case_execution_key=case.case_execution_key,
+            agent_version_id=version,
+            resolved_spec_hash=spec,
+            evidence_hash=proof["evidence_hash"],
+            checks=proof["checks"],
+            status=proof["status"],
+            latency_ms=case.latency_ms,
+            milestones=proof.get("milestones", {}),
+            cost_cny=original_cost,
+        )
+        if receipt.verdict(plan["channel"]) != (proof["verdict"], proof["reason"]):
+            raise conflict()
+        # Legacy rows did not retain the decimal spelling used in their digest.
+        if "cost_cny" in proof:
+            amount = Decimal(original_cost) if original_cost is not None else None
+            if amount != case.cost_amount or receipt.digest(plan) != proof["receipt_hash"]:
+                raise conflict()
+        elif receipt.milestones:
+            raise conflict()
+    except (ValidationError, KeyError, AttributeError, TypeError):
+        raise conflict() from None
 
 
 def _trial(case, key, version, spec):
@@ -358,9 +414,7 @@ async def deliver(session, context, run_id, payload: Delivery):
             raise conflict()
         if evidence.setdefault(receipt.evidence_hash, key) != key:
             raise conflict("Each trial requires its own evidence artifact.")
-        digest = canonical_json_hash(
-            {"plan": payload.plan_hash, "receipt": receipt.model_dump(mode="json")}
-        )
+        digest = receipt.digest(plan)
         pending[key] = (receipt, digest)
         if case.observation.get("external", {}).get("receipt_hash") == digest:
             continue
@@ -386,6 +440,8 @@ async def deliver(session, context, run_id, payload: Delivery):
                 "verdict": verdict,
                 "reason": reason,
                 "checks": receipt.checks,
+                "milestones": receipt.milestones,
+                "cost_cny": receipt.cost_cny,
             }
         }
         case.status = {"FINAL": "SUCCEEDED", "CANCELLED": "CANCELLED"}.get(receipt.status, "FAILED")
@@ -539,7 +595,18 @@ async def review(session, context, run_id, payload: ReviewBatch):
     return response
 
 
-def summarize(rows):
+def _milestone_stats(rows, name):
+    # Nearest observed rank, shared with the operator's small-cohort summaries.
+    times = sorted(r["milestones"][name] for r in rows if name in r.get("milestones", {}))
+    n = len(times)
+    return {
+        "count": n,
+        "p50_ms": times[(50 * n - 1) // 100] if n else None,
+        "p95_ms": times[(95 * n - 1) // 100] if n else None,
+    }
+
+
+def summarize(rows, *, milestones=()):
     n = len(rows)
     finals = sum(r["status"] == "FINAL" for r in rows)
     passed = sum(r["verdict"] == "PASS" for r in rows)
@@ -569,6 +636,7 @@ def summarize(rows):
         "p50_ms": percentile(times, 0.5),
         "p95_ms": percentile(times, 0.95),
         "latency_count": len(times),
+        "milestones": {name: _milestone_stats(rows, name) for name in milestones},
         "cost_cny": str(amount) if amount is not None else None,
         "cost_per_pass_cny": format(amount / passed, ".8f")
         if amount is not None and passed
@@ -613,6 +681,7 @@ async def report(session, context, run_id):
                 "verdict": proof.get("verdict"),
                 "reason": proof.get("reason") if proof else case.failure_code,
                 "latency_ms": case.latency_ms,
+                "milestones": proof.get("milestones", {}),
                 "cost_cny": str(case.cost_amount) if case.cost_amount is not None else None,
                 "checks": proof.get("checks", {}),
                 "evidence_hash": proof.get("evidence_hash"),
@@ -625,6 +694,6 @@ async def report(session, context, run_id):
         "channel": plan["channel"],
         "client_build": plan["client_build"],
         "expires_at": plan["expires_at"],
-        "summary": summarize(rows),
+        "summary": summarize(rows, milestones=MILESTONES[plan["channel"]]),
         "rows": rows,
     }
