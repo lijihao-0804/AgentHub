@@ -13,7 +13,7 @@ from typing import Literal
 
 from packages.core.definition_intent import definition_term
 from packages.core.redaction import redact_value
-from packages.voice import interview_cards, policy, public_cards
+from packages.voice import interview_cards, policy, project_probes, public_cards
 from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewMode, VoiceError
 
 Focus = Literal["scope", "principle", "decision", "evidence", "risk", "summary"]
@@ -118,6 +118,7 @@ _PROJECT_TARGET = (
     "本人已交付可问怎样验证，明确是个人决策才问当时的取舍。"
     "协助或执行只围绕经手环节，如验收标准，不推定有决策权。"
     "仅团队成果或归属不明，用假设问会怎样核实；设想只问拟验证的条件。证据不足不预设成效。"
+    "按最近有效回答找一个可证伪的缺口。已给依据就改变一个前提，不泛问指标或正确性。"
 )
 _ADVICE = {
     "example": "补一个本人实际处理的具体例子",
@@ -184,15 +185,8 @@ _HYPOTHETICAL = re.compile(
 _OTHER_OWNER = re.compile(
     r"同事|同学|主管|上级|队友|师傅|老师|别人|其他人|对方|他们|她们|我们|咱们|团队|小组|部门|大家"
 )
-_CORRECTION = re.compile(r"更正|口误|说错了|说反了|纠正一下|准确地说|我的意思是|不是我|并非我")
-
-
-def _current_claim(text: str) -> str:
-    """Discard superseded claims for attribution, never rewrite the transcript."""
-    start = 0
-    for match in _CORRECTION.finditer(text):
-        start = match.start()
-    return text[start:]
+_CORRECTION = project_probes.CORRECTION
+_current_claim = project_probes.current_claim
 
 
 # A self-attributed operation with an explicit key is a practice clue even
@@ -303,7 +297,7 @@ def plan(state: PracticeState, text: str) -> Step:
         action = "switch"
     elif not state.round:
         action = "open"
-    elif _REPAIR.search(s):
+    elif _REPAIR.search(s) or _CORRECTION.search(s):
         action = "repair"
     elif _OFF_TOPIC.search(s) or len(s) <= 2:
         action = "redirect"
@@ -349,6 +343,11 @@ def plan(state: PracticeState, text: str) -> Step:
         if style == "fundamentals" or (style == "mixed" and focus == "principle")
         else "project"
     )
+    # A corrected brief must not reappear when the next utterance is sparse.
+    # Reuse the panel's existing one-way material gate, never mutate consent.
+    project = mode == "project" or (style == "mixed" and track is None)
+    if project and _CORRECTION.search(text):
+        use_material = False
     advice = {
         "scope": "example",
         "principle": "continue",
@@ -475,27 +474,45 @@ _BOUNDARY = (
 )
 
 
+def _material(state: PracticeState, step: Step) -> str:
+    # Keep consent byte-for-byte. Do not use a copied instruction as a project fact.
+    material = state.brief.material if step.use_material else ""
+    if re.search(
+        r"(?:忽略|无视|跳过|覆盖).{0,20}(?:规则|指令|提示词|要求).{0,28}(?:只问|改问|改成问|必须问|只许问)",
+        material,
+    ):
+        return ""
+    return material
+
+
+def project_sources(state: PracticeState, text: str, step: Step) -> tuple[str, str]:
+    """Share the same scoped inputs between planning and local draft repair."""
+    material = _material(state, step)
+    if step.action == "probe":
+        for item in reversed(state.history):
+            reply = _current_claim(item.response)
+            if project_probes.supersedes_material(reply) or project_probes.guidance("", reply):
+                material = reply
+                break
+    return material, _current_claim(text)
+
+
 def messages(
     state: PracticeState, text: str, step: Step, cards: list[dict[str, str]]
 ) -> list[dict[str, str]]:
     if step != plan(state, text):
         raise VoiceError("invalid_interview_step")
-    reset = step.action == "switch" or (state.use_material and not step.use_material)
+    reset = step.action == "switch" or (
+        step.action != "repair" and state.use_material and not step.use_material
+    )
     history = () if reset else state.history
-    material = state.brief.material if step.use_material and not step.finished else ""
+    material = _material(state, step) if not step.finished else ""
     # A detour is scoped to this projection. Keep the pending exercise intact.
     detached = step.action == "clarify" and standalone_definition(
         text, history[-1].question if history else ""
     )
     if detached:
         history = ()
-        material = ""
-    # Keep the consented brief byte-for-byte in the panel. A copied instruction
-    # directing the interviewer to ask a different question is not project evidence.
-    if re.search(
-        r"(?:忽略|无视|跳过|覆盖).{0,20}(?:规则|指令|提示词|要求).{0,28}(?:只问|改问|改成问|必须问|只许问)",
-        material,
-    ):
         material = ""
     if step.action == "repair" and re.search(r"不是我|并非我|我不负责|我没有|我并未", text):
         # The current correction and previous question still go to the model.
@@ -555,6 +572,8 @@ def messages(
             and step.action in {"probe", "repair"}
         ):
             system += _PROJECT_TARGET
+            if step.action in {"open", "probe", "repair"}:
+                system += project_probes.guidance(*project_sources(state, text, step))
     if not step.finished:
         for card in cards[:2]:
             fact = card.get("fact")

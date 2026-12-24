@@ -10,6 +10,7 @@ import re
 from unicodedata import normalize
 
 from .lexicon import correct_terms
+from .project_probes import broad_question, current_claim, supersedes_material
 from .public_cards import _grams
 
 
@@ -78,6 +79,7 @@ def _canonical(question: str) -> str:
 
 
 _EVIDENCE = re.compile(
+    r"独立.{0,12}遗漏|对照|分母|替代解释|推翻|"
     r"依据|证据|基线|口径|对照组|样本量|(?:哪|什么).{0,6}(?:日志|指标|记录|数据|信号)|"
     r"如何验证|如何量化|如何证明|如何复现|如何排除|如何定位|"
     r"如何衡量|如何复核|如何确认|如何评估|如何测量|如何排查|"
@@ -96,6 +98,8 @@ _BASIC = re.compile(r"负责.{0,6}(?:什么|哪)|职责是什么|^什么是|^请
 
 
 def _focus(question: str) -> str:
+    if broad_question(question):
+        return ""
     if re.search(r"^什么是|^什么叫|定义是什么", question):
         return "basic"
     for key, pattern in (
@@ -135,6 +139,7 @@ _ARTIFACT = re.compile(
     r"对照组|问卷|样本|报表|测试集|唯一索引|唯一约束|幂等键|业务编号|"
     r"业务(?:单号|主键)|订单号|分布式锁|消费偏移量|灰度发布"
 )
+_OTHER_ACTOR = re.compile(r"同事|团队|小组|他们|其他人")
 
 
 def _practical(text: str) -> bool | None:
@@ -143,6 +148,12 @@ def _practical(text: str) -> bool | None:
     if _UNCERTAIN.search(text):
         return False if _DENIAL.fullmatch(text.rstrip("。.")) else None
     for sentence in re.split(r"[。!;]", text):
+        # "我们" can describe practical work, never sole decision authority.
+        if _OTHER_ACTOR.search(sentence):
+            personal = re.search(r"(?:^|,)\s*(?:我(?!们|让|请|安排)|本人)[^,]*", sentence)
+            if not personal or _OTHER_ACTOR.search(personal[0]):
+                continue
+            sentence = personal[0]
         if not _ACTION.search(sentence):
             continue
         if not re.search(r"我(?:们)?|当时|实际|上线后|现场|曾经", sentence):
@@ -157,7 +168,7 @@ def signals(
 ) -> dict[str, bool]:
     """Compare a coach question with current speech/material and the preceding question."""
     result = {}
-    speech = _clean(transcript)
+    speech = current_claim(_clean(transcript))
     practical = _practical(speech)
     if practical is not None:
         result["coaching_practical"] = practical
@@ -165,6 +176,8 @@ def signals(
     if not probe:
         return result
     topics = _topics(probe)
+    if supersedes_material(speech):
+        material = ""
     if topics & (_topics(speech) | _topics(_clean(material))):
         result["coaching_relevant"] = True
     focus = _focus(_canonical(probe))

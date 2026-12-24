@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from packages.voice import interview_cards, policy, practice, public_cards
 from packages.voice.brief import guard_reply
-from packages.voice.contracts import VoiceError
+from packages.voice.contracts import MAX_SPEECH_CHARS, VoiceError
 from packages.voice.project_probes import improve_probe
 
 _QUOTED = re.compile(r"""[“”「」『』‘’"《》]|(?<!\w)'|'(?!\w)""")
@@ -158,24 +158,22 @@ class PracticeTurn:
         # Check the original as well as the actual spoken version. A guard
         # failure must not be hidden by shortening or substituting a question.
         guard_reply(self.state.brief, answer)
+        practice._plain(answer, MAX_SPEECH_CHARS)
         answer = self._distinct(answer, step, text)
         if (
-            (
-                step.mode == "project"
-                or (
-                    self.state.brief.style == "mixed"
-                    and step.mode == "interview"
-                    and step.track is None
-                    and step.action in {"probe", "repair"}
-                )
+            step.mode == "project"
+            or (
+                self.state.brief.style == "mixed"
+                and step.mode == "interview"
+                and step.track is None
+                and step.action in {"probe", "repair"}
             )
-            and step.use_material
-            and step.action in {"open", "probe", "repair"}
-        ):
+        ) and step.action in {"open", "probe", "repair"}:
+            material, candidate = practice.project_sources(self.state, text, step)
             answer = improve_probe(
                 answer,
-                material=self.state.brief.material,
-                candidate=practice._current_claim(text),
+                material=material,
+                candidate=candidate,
                 asked=tuple(item.question for item in self.state.history),
                 opening=step.action == "open",
             )
