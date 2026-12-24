@@ -146,12 +146,12 @@ def _required(channel, proof, obs):
             isolation=(obs.other_account_denied and obs.released is True),
         )
     if channel == "INTERACTIVE_UI":
-        checks.update(
-            rendered=proof.get("interactive_view_present") is True
+        rendered = (
+            proof.get("interactive_view_present") is True
             and obs.rendered is True
-            and obs.render_ms is not None,
-            selection=obs.interacted is True,
+            and obs.render_ms is not None
         )
+        checks.update(rendered=rendered, selection=rendered and obs.interacted is True)
     return {key: "PASS" if passed else "FAIL" for key, passed in checks.items()}
 
 

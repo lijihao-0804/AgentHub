@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import UUID
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.interactive_selection import _selected_block
 from scripts.interviewforge_v3 import Observation, Slot
 from scripts.interviewforge_v3_receipts import _file_hash, _local_stat
 
@@ -46,6 +47,69 @@ def _unique(pairs):
     result = dict(pairs)
     _require(len(result) == len(pairs))
     return result
+
+
+def _ui_evidence(view, cards, render, files):
+    """Match the ordered browser captures to the GET projection before crediting a click."""
+    if (
+        type(render) is not int
+        or type(view) is not dict
+        or type(view.get("v")) is not int
+        or view["v"] != 1
+        or type(cards) is not list
+        or not 1 <= len(cards) <= 4
+    ):
+        return False, False
+    # The original compact station record carries just the version for a single card.
+    compact = view.keys() == {"v"}
+    if compact:
+        if len(cards) != 1:
+            return False, False
+    elif _selected_block(view, 0) is None or len(view["blocks"]) != len(cards):
+        return False, False
+
+    interacted = False
+    for i, card in enumerate(cards):
+        before_image = files.get(f"block-{i}-before.png")
+        after_image = files.get(f"block-{i}-after.png")
+        if (
+            type(card) is not dict
+            or not card
+            or card.get("rendered", True) is not True
+            or card.get("visible", True) is not True
+            or type(card.get("block", i)) is not int
+            or card.get("block", i) != i
+            or not before_image
+        ):
+            return False, False
+        limit = 4096
+        if not compact:
+            block = view["blocks"][i]
+            kind = block["type"]
+            if card.get("type", kind) != kind:
+                return False, False
+            field = {
+                "table": "rows",
+                "bars": "values",
+                "sequence": "items",
+                "trace": "frames",
+                "graph": "steps",
+            }.get(kind)
+            if field:
+                limit = len(block[field])
+        before, after = card.get("before"), card.get("after")
+        if (
+            type(before) is int
+            and type(after) is int
+            and 0 <= before < limit
+            and 0 <= after < limit
+            and before != after
+            and after_image
+            and before_image != after_image
+            and card.get("clicked", True) is True
+        ):
+            interacted = True
+    return True, interacted
 
 
 def read_observation(
@@ -148,21 +212,16 @@ def read_observation(
     status = "FINAL" if entry["status"] == "ok" else "ERROR"
     if not e["answer"].strip():
         status = "NO_ANSWER"
-    rendered = bool(e.get("interactive_view") and cards and render is not None)
-    interacted = any(
-        type(c.get("before")) is int
-        and type(c.get("after")) is int
-        and c["after"] != c["before"]
-        and {f"block-{i}-before.png", f"block-{i}-after.png"} <= files.keys()
-        for i, c in enumerate(cards)
-    )
+    rendered = interacted = None
+    if ui:
+        rendered, interacted = _ui_evidence(e.get("interactive_view"), cards, render, files)
     return Observation(
         **common,
         status=status,
         final_hash=b["final_sha256"],
         other_account_denied=e.get("peer_history_denied") is True,
-        rendered=rendered if ui else None,
-        interacted=interacted if ui else None,
+        rendered=rendered,
+        interacted=interacted,
         latency_ms=end,
         first_text_ms=text_ms,
         render_ms=render,
