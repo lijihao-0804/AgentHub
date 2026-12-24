@@ -44,7 +44,8 @@ async function form(locale = "en-US", report) {
         return { id: "created" };
       }
       requests.push(url);
-      if (url.endsWith("/calibration-runs/run%2F1/diagnostics")) return report;
+      if (url.endsWith("/calibration-runs/run%2F1/diagnostics") ||
+          url.endsWith("/calibration-runs/run%2F1/diagnostics?include_overlap=true")) return report;
       if (url.endsWith("/model-profiles")) return [
         { ...base, id: modelId }, { ...base, id: otherId, model: "beta" },
         { ...base, id: "disabled", enabled: false }, { ...base, id: "bad", provider_credential_id: "off" },
@@ -100,7 +101,10 @@ async function form(locale = "en-US", report) {
   const toggle = async () => { find(n => n.type === "button").onClick(); await render(); };
   const text = () => require("react-dom/server").renderToStaticMarkup(tree).replace(/<[^>]+>/g, "");
   await render();
-  if (report) return { requests, text, async expand() {
+  if (report) return { requests, text, posts,
+    legacy: () => mocks["@/lib/api/evaluation"].getCalibrationDiagnostics(session, "run/1"),
+    markup: () => require("react-dom/server").renderToStaticMarkup(tree),
+    async expand() {
     find(n => n.type === "details").onToggle({ currentTarget: { open: true } });
     await render();
   } };
@@ -183,6 +187,17 @@ test("workspace change without session change resets rubric, model and price", a
   assert.equal(f.select("裁判定价快照（可选）"), undefined);
 });
 
+const diagnosticsUrl = `/api/v1/workspaces/${workspace_id}/evaluation/calibration-runs/run%2F1/diagnostics`;
+
+test("unparameterized calibration diagnostics retain the legacy URL and projection", async () => {
+  const stats = { reject_count: 2, error_pass_count: 0, upper_95: 0.8, evidence: "INSUFFICIENT_SAMPLE" };
+  const f = await form("en-US", { metrics: { error_pass_diagnostics: stats }, drift: null });
+  assert.deepEqual(await f.legacy(), {
+    baseline: stats, drift: undefined, baselineFamilies: undefined, driftFamilies: undefined,
+  });
+  assert.deepEqual(f.requests, [diagnosticsUrl]);
+});
+
 test("calibration details load on demand and separate baseline from drift", async () => {
   const stats = { reject_count: 0, error_pass_count: 0, upper_95: null, evidence: "INSUFFICIENT_SAMPLE" };
   const f = await form("en-US", { samples: ["private"], metrics: { error_pass_diagnostics: stats,
@@ -190,10 +205,85 @@ test("calibration details load on demand and separate baseline from drift", asyn
     drift: { metrics: { error_pass_diagnostics: { ...stats, reject_count: 20, error_pass_count: 1, upper_95: 0.216106 } } } });
   assert.deepEqual(f.requests, []);
   await f.expand();
-  assert.deepEqual(f.requests, [`/api/v1/workspaces/${workspace_id}/evaluation/calibration-runs/run%2F1/diagnostics`]);
+  assert.deepEqual(f.requests, [diagnosticsUrl + "?include_overlap=true"]);
   assert.match(f.text(), /Baseline.*Human rejections 0.*False passes 0.*—.*INSUFFICIENT_SAMPLE.*Latest drift check.*Human rejections 20.*False passes 1.*21\.6106%/);
   assert.match(f.text(), /By family.*Families with rejections 1.*Families with false passes 1.*100%/);
   assert.doesNotMatch(f.text(), /private/);
+});
+
+function overlapReport() {
+  const pair = (paired, agreement, cohen_kappa) => ({
+    total: 8, paired, coverage: paired / 8, agreement, cohen_kappa, actor: "PRIVATE",
+  });
+  return {
+    review_advisory: "LOW_AGREEMENT", samples: ["PRIVATE"], reviews: { PRIVATE: "PRIVATE" },
+    review_overlap: {
+      ALL: { total: 16, disputed: { total: 999 } },
+      DEV: {
+        reviewer_a_vs_b: pair(6, 0.5, 0), model_vs_gold: pair(8, 0.75, 0.5),
+        disputed: { total: 3, model_votes: 2, missing_model: 1, model_pass: 1, model_reject: 1,
+          model_pass_rate: 0.5, answer: "PRIVATE" },
+      },
+      HOLDOUT: {
+        reviewer_a_vs_b: pair(4, 0.25, -0.5), model_vs_gold: pair(5, 1, null),
+        disputed: { total: 3, model_votes: 3, missing_model: 0, model_pass: 0, model_reject: 3,
+          model_pass_rate: 0, reviewer_id: "PRIVATE" },
+      },
+    },
+  };
+}
+
+test("blind review compares independent denominators, signed kappa and model preferences by split", async () => {
+  const f = await form("en-US", overlapReport());
+  assert.deepEqual(f.requests, []);
+  await f.expand();
+  assert.deepEqual(f.requests, [diagnosticsUrl + "?include_overlap=true"]);
+  const html = f.markup();
+  for (const [label, dev, holdout] of [
+    ["Reviewer agreement", "50%", "25%"], ["Reviewer κ", "0", "-0.5"],
+    ["Review coverage", "6/8 (75%)", "4/8 (50%)"],
+    ["Model agreement with final decision", "75%", "100%"], ["Model vs final κ", "0.5", "—"],
+    ["Model coverage", "8/8 (100%)", "5/8 (62.5%)"], ["Review disputes", "3", "3"],
+    ["Model pass / reject", "1 / 1", "0 / 3"], ["Model pass share", "50%", "0%"],
+    ["Missing predictions", "1", "0"],
+  ]) assert.ok(html.includes(`${label}</th><td>${dev}</td><td>${holdout}</td>`), label);
+  assert.match(html, /Initial agreement is low.*creator supplied.*do not determine release.*DEV.*HOLDOUT/);
+  assert.doesNotMatch(html, /PRIVATE|999|<button|<input|No diagnostics/);
+  assert.deepEqual(f.posts, []);
+});
+
+test("advisories are localized and missing pairs never imply agreement or model votes", async () => {
+  for (const [review_advisory, message] of [
+    ["LOW_AGREEMENT", "初审一致性偏低"], ["MISSING_PAIRS", "缺少成对评审结果"],
+    ["LOW_SUPPORT", "有效样本不足"], ["REVIEW_ONLY", "仅供复核"],
+  ]) {
+    const data = overlapReport();
+    data.review_advisory = review_advisory;
+    delete data.review_overlap.HOLDOUT;
+    data.review_overlap.DEV = {
+      reviewer_a_vs_b: { paired: 0, total: 3, coverage: 0, agreement: null, cohen_kappa: null },
+      model_vs_gold: { paired: 0, total: 0, coverage: null },
+      disputed: { total: 0, model_votes: 0, model_pass_rate: null },
+    };
+    const f = await form("zh-CN", data);
+    await f.expand();
+    for (const text of [message, "创建者提供", "不代表发布决定", "初审一致率——", "初审 κ——",
+      "初审配对覆盖率0/3 (0%)—", "模型与终裁一致率——", "模型通过占比——"]) assert.ok(f.text().includes(text), text);
+    assert.doesNotMatch(f.text(), /PRIVATE|undefined|null|NaN|100%/);
+  }
+});
+
+test("unexpected review text and malformed aggregates stay out of diagnostics", async () => {
+  const data = overlapReport();
+  data.review_advisory = "PRIVATE";
+  data.review_overlap.DEV.disputed.model_pass = "PRIVATE";
+  data.review_overlap.DEV.model_vs_gold.agreement = "PRIVATE";
+  data.review_overlap.HOLDOUT.reviewer_a_vs_b.cohen_kappa = 1.5;
+  data.metrics = { error_pass_diagnostics: { reject_count: "PRIVATE", evidence: "PRIVATE" } };
+  const f = await form("en-US", data);
+  await f.expand();
+  assert.match(f.text(), /Reviewer κ0—.*Model agreement with final decision—100%.*Model pass \/ reject— \/ 1.*Baseline/);
+  assert.doesNotMatch(f.markup(), /PRIVATE|NaN|undefined|null/);
 });
 
 test("legacy report without diagnostics shows no invented counts", async () => {

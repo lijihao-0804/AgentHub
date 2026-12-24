@@ -1150,16 +1150,54 @@ type CalibrationMetrics = {
   family_error_pass_diagnostics?: FalsePassDiagnostics | null;
 };
 
-export async function getCalibrationDiagnostics(input: AuthInput, runId: string) {
+type ReviewPair = {
+  total: number;
+  paired: number;
+  unpaired: number;
+  missing_left: number;
+  missing_right: number;
+  coverage: number | null;
+  agreement: number | null;
+  cohen_kappa: number | null;
+  counts: Record<"PASS" | "REJECT", Record<"PASS" | "REJECT", number>>;
+};
+
+export type ReviewSlice = {
+  total: number;
+  reviewer_a_vs_b: ReviewPair;
+  model_vs_gold: ReviewPair;
+  disputed: {
+    total: number;
+    model_votes: number;
+    missing_model: number;
+    model_pass: number;
+    model_reject: number;
+    model_pass_rate: number | null;
+    matches_a: number;
+    matches_b: number;
+    model_vs_gold: ReviewPair;
+  };
+};
+
+export async function getCalibrationDiagnostics(
+  input: AuthInput, runId: string, { includeOverlap = false }: { includeOverlap?: boolean } = {},
+) {
+  const path = `/calibration-runs/${encodeURIComponent(runId)}/diagnostics`;
   const report = await get<{
     metrics?: CalibrationMetrics | null;
     drift?: { metrics?: CalibrationMetrics | null } | null;
-  }>(input, `/calibration-runs/${encodeURIComponent(runId)}/diagnostics`);
+    review_overlap?: Record<"ALL" | "DEV" | "HOLDOUT", ReviewSlice> | null;
+    review_advisory?: "MISSING_PAIRS" | "LOW_AGREEMENT" | "LOW_SUPPORT" | "REVIEW_ONLY" | null;
+  }>(input, includeOverlap ? `${path}?include_overlap=true` : path);
   return {
     baseline: report.metrics?.error_pass_diagnostics,
     drift: report.drift?.metrics?.error_pass_diagnostics,
     baselineFamilies: report.metrics?.family_error_pass_diagnostics,
     driftFamilies: report.drift?.metrics?.family_error_pass_diagnostics,
+    ...(includeOverlap ? {
+      reviewOverlap: report.review_overlap,
+      reviewAdvisory: report.review_advisory,
+    } : {}),
   };
 }
 
