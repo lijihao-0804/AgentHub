@@ -12,7 +12,9 @@ const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const count = (value: number) => validCount(value) ? value : "—";
 const evidenceCodes = ["INSUFFICIENT_SAMPLE", "OBSERVED_RATE_ABOVE_LIMIT", "WITHIN_LIMIT_IF_IID"];
 
-export default function CalibrationDiagnostics({ runId, labeling = false }: { runId: string; labeling?: boolean }) {
+type Props = { runId: string; labeling?: boolean; onResolved?: () => Promise<void> };
+
+export default function CalibrationDiagnostics({ runId, labeling = false, onResolved }: Props) {
   const { locale, t } = useI18n();
   const zh = locale === "zh-CN";
   const [open, setOpen] = useState(false);
@@ -27,15 +29,19 @@ export default function CalibrationDiagnostics({ runId, labeling = false }: { ru
   const coverage = (p: Pair) =>
     paired(p) && p.total > 0 ? `${p.paired}/${p.total} (${rate(p.coverage)})` : "—";
   const agreement = (p: Pair) => paired(p) && p.paired > 0 ? rate(p.agreement) : "—";
-  const kappa = (p: Pair) => paired(p) && p.paired > 0 && typeof p.cohen_kappa === "number" &&
-    Math.abs(p.cohen_kappa) <= 1 ? decimal.format(p.cohen_kappa) : "—";
+  const hasKappa = (p?: Pair): p is Pair & { cohen_kappa: number } => !!p && paired(p) && p.paired > 0 &&
+    typeof p.cohen_kappa === "number" && Math.abs(p.cohen_kappa) <= 1;
+  const kappa = (p: Pair) => hasKappa(p) ? decimal.format(p.cohen_kappa) : "—";
   const panel = data?.panelReliability;
   const recheck = data?.recheckMode;
   const points = (value: number) => decimal.format(value * 100);
   const overlap = data?.reviewOverlap;
   const advisory = data?.reviewAdvisory;
   const advice = advisory === "MISSING_PAIRS" ? (zh ? "缺少成对评审结果。" : "Paired reviews are missing.")
-    : advisory === "LOW_AGREEMENT" ? (zh ? "初审一致性偏低。" : "Initial agreement is low.")
+    : advisory === "LOW_AGREEMENT" ? (hasKappa(overlap?.HOLDOUT?.reviewer_a_vs_b)
+      ? (zh ? "留出集初审 κ 低于要求。" : "HOLDOUT reviewer κ is below the threshold.")
+      : (zh ? "无法估计留出集初审 κ，请核对配对数量和标签分布。" :
+        "HOLDOUT reviewer κ cannot be estimated. Check the paired counts and label distribution."))
     : advisory === "LOW_SUPPORT" ? (zh ? "有效样本不足。" : "Limited sample support.")
     : advisory === "REVIEW_ONLY" ? (zh ? "仅供复核。" : "For review only.") : null;
 
@@ -50,7 +56,7 @@ export default function CalibrationDiagnostics({ runId, labeling = false }: { ru
   if (labeling) return (
     <details className="technical-details" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>{zh ? "双人盲评与仲裁" : "Blind review and adjudication"}</summary>
-      {open && <CalibrationBallot runId={runId} />}
+      {open && <CalibrationBallot runId={runId} onResolved={onResolved} />}
     </details>
   );
 
@@ -63,12 +69,12 @@ export default function CalibrationDiagnostics({ runId, labeling = false }: { ru
         {data && !recheck && !panel && !overlap && !advice && !data.baseline && !data.baselineFamilies && !data.drift && !data.driftFamilies && (
           <span>{zh ? "此报告未提供误放诊断。" : "No diagnostics available for this report."}</span>
         )}
-        {(overlap || advice) && <>
+        {(overlap || advice || panel) && <>
           <strong>{zh ? "双人盲评与模型对照" : "Blind review and model comparison"}</strong>
           <div className="state-hint">
             {advice && <strong>{advice} </strong>}
-            {zh ? "模型预测由创建者提供。结果仅供诊断，不代表发布决定。" :
-              "The creator supplied the model predictions. These diagnostics do not determine release."}
+            {zh ? "此处无法核实模型预测的来源。结果仅供诊断，不代表发布决定。" :
+              "The source of the model predictions cannot be verified here. These diagnostics do not determine release."}
           </div>
           {overlap && <>
             <div className="cross-domain-comparison">

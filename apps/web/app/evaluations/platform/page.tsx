@@ -424,6 +424,7 @@ function PlatformContent() {
                           key={`${workspaceId}:${sessionId}:${row.report_hash ?? row.status}`}
                           runId={row.id}
                           labeling={row.status === "LABELING"}
+                          onResolved={reload}
                         />
                       )}
                     </div>

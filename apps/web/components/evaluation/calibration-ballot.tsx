@@ -9,13 +9,15 @@ const draftMs = 15 * 60_000;
 const warningMs = 2 * 60_000;
 type Phase = "idle" | "loading" | "editing" | "confirm" | "sending" | "accepted" | "failed" | "conflict" | "expired" | "WAIT" | "DONE";
 
-export default function CalibrationBallot({ runId }: { runId: string }) {
+type Props = { runId: string; onResolved?: () => Promise<void> };
+
+export default function CalibrationBallot({ runId, onResolved }: Props) {
   const { sessionId, userId, workspaceId, connected, permissions } = useFrontendSession();
   if (!connected || !permissions?.includes("evaluation_manage")) return null;
-  return <Ballot key={JSON.stringify([workspaceId, userId, sessionId, runId])} runId={runId} />;
+  return <Ballot key={JSON.stringify([workspaceId, userId, sessionId, runId])} runId={runId} onResolved={onResolved} />;
 }
 
-function Ballot({ runId }: { runId: string }) {
+function Ballot({ runId, onResolved }: Props) {
   const { locale } = useI18n();
   const tr = (zh: string, en: string) => locale === "zh-CN" ? zh : en;
   const auth = useFrontendSession();
@@ -89,7 +91,10 @@ function Ballot({ runId }: { runId: string }) {
     try {
       if (submit && packet) {
         await submitBlindPacket(auth, runId, controller.signal, packet, labels);
-        if (!controller.signal.aborted) clear(Date.now() >= deadline.current ? "expired" : "accepted");
+        if (controller.signal.aborted) return;
+        if (Date.now() >= deadline.current) return clear("expired");
+        clear("accepted");
+        if (packet.stage === "RESOLVE") await onResolved?.();
       } else {
         const next = await getBlindPacket(auth, runId, controller.signal);
         if (controller.signal.aborted || !touch()) return;
@@ -117,7 +122,8 @@ function Ballot({ runId }: { runId: string }) {
     failed: tr("无法确认当前状态，草稿已清空。请重新加载核对。", "Status unconfirmed. Draft cleared. Reload to check."),
     conflict: tr("当前题组已失效，草稿已清空。请重新加载。", "This ballot is no longer valid. Draft cleared. Reload to continue."),
     expired: tr("已超时并清空草稿，请重新加载核对。", "Session timed out. Draft cleared. Reload to check."),
-    WAIT: tr("当前无可提交的任务。", "No ballot is available to submit right now."),
+    WAIT: tr("当前无可提交的任务。此状态无法确认上次提交是否成功或本轮是否结束。请刷新页面查看批次状态。",
+      "No ballot is available to submit right now. This does not confirm a previous submission or the end of the batch. Refresh the page to check batch status."),
     DONE: tr("本轮校准已结束。", "This calibration has finished."),
     editing: "", confirm: "",
   };

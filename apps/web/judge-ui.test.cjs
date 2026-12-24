@@ -19,7 +19,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function form(locale = "en-US", report, labeling = false, platformRows) {
+async function form(locale = "en-US", report, labeling = false, platformRows, onResolved) {
   const session = { connected: true, workspaceId: workspace_id, sessionId: 1,
     permissions: ["evaluation_manage", "workspace_read"] };
   const requests = [], posts = [];
@@ -93,7 +93,7 @@ async function form(locale = "en-US", report, labeling = false, platformRows) {
     report ? "components/evaluation/calibration-diagnostics.tsx" : "app/evaluations/experiments/page.tsx").default;
   async function render() {
     for (let pass = 0; pass < 2; pass++) {
-      i = 0; effects = []; tree = Page({ runId: "run/1", labeling });
+      i = 0; effects = []; tree = Page({ runId: "run/1", labeling, onResolved });
       if (platformRows) {
         if (tree.key !== mountedKey) { mountedKey = tree.key; hooks = []; }
         tree = tree.type(tree.props);
@@ -117,10 +117,12 @@ async function form(locale = "en-US", report, labeling = false, platformRows) {
   const text = () => require("react-dom/server").renderToStaticMarkup(tree).replace(/<[^>]+>/g, "");
   await render();
   if (platformRows) return { session, requests, render,
+    onResolved: () => find(n => n.props.labeling === true)?.onResolved,
     entries: () => [...nodes(tree)].filter(n => typeof n.props.labeling === "boolean")
       .map(n => [n.props.runId, n.props.labeling]),
   };
   if (report) return { requests, text, posts,
+    onResolved: () => find(n => n.props.runId === "run/1")?.onResolved,
     legacy: options => mocks["@/lib/api/evaluation"].getCalibrationDiagnostics(session, "run/1", options),
     markup: () => require("react-dom/server").renderToStaticMarkup(tree),
     ballotMounted: () => !!find(n => n.props.runId === "run/1"),
@@ -245,6 +247,7 @@ test("account-only panel stands alone with zero agreement gap and unavailable es
     model_vs_single_agreement: 1, human_pairwise_agreement: 1, coverage: 1 } });
   await f.expand();
   assert.match(f.text(), /Agreement gap 0 pp.*Paired 95% CI by family —.*α —.*Accounts only.*Diagnostics only/);
+  assert.match(f.text(), /source of the model predictions cannot be verified here/);
   assert.doesNotMatch(f.text(), /PRIVATE|No diagnostics|creator|resamples|Recheck method|null|NaN/);
 });
 
@@ -362,14 +365,31 @@ test("blind review compares independent denominators, signed kappa and model pre
     ["Model pass / reject", "1 / 1", "0 / 3"], ["Model pass share", "50%", "0%"],
     ["Missing predictions", "1", "0"],
   ]) assert.ok(html.includes(`${label}</th><td>${dev}</td><td>${holdout}</td>`), label);
-  assert.match(html, /Initial agreement is low.*creator supplied.*do not determine release.*DEV.*HOLDOUT/);
+  assert.match(html, /HOLDOUT reviewer κ is below the threshold.*cannot be verified here.*do not determine release.*DEV.*HOLDOUT/);
+  assert.doesNotMatch(html, /creator supplied|cannot be estimated/);
   assert.doesNotMatch(html, /PRIVATE|999|<button|<input|No diagnostics/);
   assert.deepEqual(f.posts, []);
 });
 
+test("unanimous HOLDOUT review can have undefined κ despite estimable DEV and model κ", async () => {
+  for (const locale of ["zh-CN", "en-US"]) {
+    const data = overlapReport();
+    const holdout = data.review_overlap.HOLDOUT;
+    holdout.reviewer_a_vs_b = { total: 8, paired: 8, coverage: 1, agreement: 1, cohen_kappa: null };
+    holdout.model_vs_gold = { ...holdout.reviewer_a_vs_b, agreement: 0.75, cohen_kappa: 0 };
+    holdout.disputed = { total: 0, model_votes: 0, missing_model: 0, model_pass: 0, model_reject: 0, model_pass_rate: null };
+    const f = await form(locale, { ...data, panel_reliability: panel });
+    await f.expand();
+    assert.match(f.text(), locale === "zh-CN"
+      ? /无法估计留出集初审 κ.*此处无法核实模型预测的来源.*初审一致率50%100%初审 κ0—/
+      : /HOLDOUT reviewer κ cannot be estimated.*cannot be verified here.*Reviewer agreement50%100%Reviewer κ0—/);
+    assert.doesNotMatch(f.text(), /偏低|低于要求|agreement is low|below the threshold|创建者提供|creator supplied|PRIVATE/);
+  }
+});
+
 test("advisories are localized and missing pairs never imply agreement or model votes", async () => {
   for (const [review_advisory, message] of [
-    ["LOW_AGREEMENT", "初审一致性偏低"], ["MISSING_PAIRS", "缺少成对评审结果"],
+    ["LOW_AGREEMENT", "无法估计留出集初审 κ"], ["MISSING_PAIRS", "缺少成对评审结果"],
     ["LOW_SUPPORT", "有效样本不足"], ["REVIEW_ONLY", "仅供复核"],
   ]) {
     const data = overlapReport();
@@ -382,7 +402,7 @@ test("advisories are localized and missing pairs never imply agreement or model 
     };
     const f = await form("zh-CN", data);
     await f.expand();
-    for (const text of [message, "创建者提供", "不代表发布决定", "初审一致率——", "初审 κ——",
+    for (const text of [message, "此处无法核实模型预测的来源", "不代表发布决定", "初审一致率——", "初审 κ——",
       "初审配对覆盖率0/3 (0%)—", "模型与终裁一致率——", "模型通过占比——"]) assert.ok(f.text().includes(text), text);
     assert.doesNotMatch(f.text(), /PRIVATE|undefined|null|NaN|100%/);
   }
@@ -470,7 +490,7 @@ function packet(stage = "REVIEW", n = 2) {
   };
 }
 
-function ballotPage(locale = "en-US") {
+function ballotPage(locale = "en-US", onResolved) {
   const session = { workspaceId: workspace_id, userId: "alice", accessToken: "synthetic",
     sessionId: 1, connected: true, permissions: ["evaluation_manage"] };
   const wire = [], replies = [], events = new EventTarget();
@@ -504,7 +524,7 @@ function ballotPage(locale = "en-US") {
   mocks["@/lib/api/evaluation"] = load("lib/api/evaluation.ts");
   const Page = load("components/evaluation/calibration-ballot.tsx").default;
   function render() {
-    const next = Page({ runId: "run/1" });
+    const next = Page({ runId: "run/1", onResolved });
     if (mounted !== next?.key) {
       cleanup?.();
       cleanup = undefined;
@@ -646,11 +666,48 @@ test("blank historical rubric descriptions display a localized fallback without 
   assert.doesNotMatch(p.html(), /Question|Clarity/);
 });
 
+test("accepted adjudication refreshes the platform list once and leaves the report unopened", async () => {
+  for (const status of ["CALIBRATED", "REJECTED"]) {
+    let rows = [{ id: "run/1", status: "LABELING", report_hash: null, blind_packet_available: true }];
+    const platform = await form("en-US", null, false, () => rows);
+    const detail = await form("en-US", {}, true, undefined, platform.onResolved());
+    await detail.expand();
+    const p = ballotPage("en-US", detail.onResolved());
+    p.reply(packet("RESOLVE", 0));
+    await p.click("Load blind ballot");
+    await p.click("Review submission");
+    rows = [{ id: "run/1", status, report_hash: "hash" }];
+    p.reply({ accepted: true }, 201);
+    await p.click("Confirm submission");
+    await platform.render();
+    assert.deepEqual(platform.entries(), [["run/1", false]]);
+    assert.equal(platform.requests.filter(url => url.endsWith("/calibration-runs")).length, 2);
+    assert.deepEqual(detail.requests, []);
+    assert.equal(p.wire.length, 2);
+  }
+});
+
+test("initial review, conflict and unconfirmed adjudication do not trigger a list refresh", async () => {
+  for (const [stage, status, accepted] of [["REVIEW", 201, true], ["RESOLVE", 409, true], ["RESOLVE", 201, false]]) {
+    let refreshes = 0;
+    const p = ballotPage("en-US", async () => { refreshes++; });
+    p.reply(packet(stage, 1));
+    await p.click("Load blind ballot");
+    await p.click("Pass");
+    await p.click("Review submission");
+    p.reply({ accepted }, status);
+    await p.click("Confirm submission");
+    assert.equal(refreshes, 0);
+    assert.equal(p.wire.length, 2);
+    assert.match(p.html(), stage === "REVIEW" ? /Submitted/ : status === 409 ? /no longer valid/ : /Status unconfirmed/);
+  }
+});
+
 test("WAIT reveals neither assignment nor whether another reviewer is pending", async () => {
   const p = ballotPage("en-US");
   p.reply(packet("WAIT", 0));
   await p.click("Load blind ballot");
-  assert.match(p.html(), /No ballot is available to submit right now/);
+  assert.match(p.html(), /No ballot is available.*does not confirm a previous submission or the end of the batch/);
   assert.doesNotMatch(p.html(), /Waiting for|assigned|finished|Question|Clarity/);
   assert.ok(p.button("Reload ballot"));
 });
@@ -660,13 +717,14 @@ test("仲裁仅提交分歧，零分歧仍须确认，无任务和结束均不�
   for (const stage of ["WAIT", "DONE"]) {
     p.reply(packet(stage, 0));
     await p.click(stage === "WAIT" ? "领取盲评题组" : "重新加载题组");
-    assert.match(p.html(), stage === "WAIT" ? /当前无可提交的任务/ : /本轮校准已结束/);
+    assert.match(p.html(), stage === "WAIT" ? /当前无可提交的任务.*无法确认上次提交是否成功或本轮是否结束/ : /本轮校准已结束/);
     assert.doesNotMatch(p.html(), /Question|Clarity|等待其他评审|核对提交|确认提交/);
     assert.equal(Boolean(p.button("重新加载题组")), stage === "WAIT");
   }
   assert.equal(p.wire.length, 2);
   for (const n of [0, 1]) {
-    const q = ballotPage("zh-CN");
+    const calls = [];
+    const q = ballotPage("zh-CN", async (...args) => { calls.push(args); });
     q.reply(packet("RESOLVE", n));
     await q.click("领取盲评题组");
     assert.match(q.html(), /分歧仲裁/);
@@ -677,6 +735,7 @@ test("仲裁仅提交分歧，零分歧仍须确认，无任务和结束均不�
     await q.click("确认提交");
     assert.deepEqual(JSON.parse(q.wire[1].body).labels, n ? { [id("0")]: "PASS" } : {});
     assert.match(q.html(), /已提交/);
+    assert.deepEqual(calls, [[]]);
   }
 });
 
@@ -737,10 +796,12 @@ test("ballot rejects duplicate slots, clears on expiry, exit and changes of scop
 });
 
 test("late GET and POST cannot repopulate a timed-out ballot or cross a workspace switch", async () => {
-  for (const switchWorkspace of [true, false]) for (const submitting of [true, false]) {
-    const p = ballotPage();
+  for (const switchWorkspace of [true, false]) for (const stage of ["REVIEW", "RESOLVE", null]) {
+    const submitting = stage !== null;
+    let refreshes = 0;
+    const p = ballotPage("en-US", async () => { refreshes++; });
     if (submitting) {
-      p.reply(packet("REVIEW", 1));
+      p.reply(packet(stage, 1));
       await p.click("Load blind ballot");
       await p.click("Reject");
       await p.click("Review submission");
@@ -763,6 +824,7 @@ test("late GET and POST cannot repopulate a timed-out ballot or cross a workspac
     assert.match(p.html(), /Both reviewers agree/);
     assert.doesNotMatch(p.html(), /Question|Submitted/);
     assert.equal(p.wire.filter(r => r.method === "POST").length, Number(submitting));
+    assert.equal(refreshes, 0);
   }
 });
 
@@ -862,10 +924,11 @@ test("continuing only extends local reading time and a server conflict still cle
 });
 
 test("wall-clock expiry takes precedence over a delayed timer after sleep", async () => {
-  for (const action of ["load", "confirm", "receipt"]) {
-    const p = ballotPage();
+  for (const action of ["load", "confirm", "receipt", "resolution"]) {
+    let refreshes = 0;
+    const p = ballotPage("en-US", async () => { refreshes++; });
     if (action !== "load") {
-      p.reply(packet("REVIEW", 1));
+      p.reply(packet(action === "resolution" ? "RESOLVE" : "REVIEW", 1));
       await p.click("Load blind ballot");
       await p.click("Pass");
       await p.click("Review submission");
@@ -882,6 +945,7 @@ test("wall-clock expiry takes precedence over a delayed timer after sleep", asyn
       await pending;
     }
     assert.match(p.html(), /timed out/);
+    assert.equal(refreshes, 0);
     assert.doesNotMatch(p.html(), /Submitted|Clarity|Question/);
   }
 });
