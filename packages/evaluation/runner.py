@@ -225,7 +225,7 @@ class ExperimentRunner:
             .where(EvaluationExperimentRun.id == run_id)
             .with_for_update()
         )
-        if run is None:
+        if run is None or getattr(run, "external_execution", None) is not None:
             return 0
         if run.status not in {
             EvaluationExperimentRunStatus.QUEUED,
@@ -335,6 +335,7 @@ class ExperimentRunner:
             update(EvaluationExperimentRun)
             .where(
                 EvaluationExperimentRun.id == run_id,
+                EvaluationExperimentRun.external_execution.is_(None),
                 or_(
                     EvaluationExperimentRun.status == EvaluationExperimentRunStatus.QUEUED,
                     and_(
@@ -926,11 +927,16 @@ class ExperimentRunner:
             initial = await session.scalar(
                 select(EvaluationExperimentRun).where(EvaluationExperimentRun.id == run_id)
             )
-        if initial is None or initial.status in {
-            EvaluationExperimentRunStatus.CANCELLED,
-            EvaluationExperimentRunStatus.FAILED,
-            EvaluationExperimentRunStatus.SUCCEEDED,
-        }:
+        if (
+            initial is None
+            or getattr(initial, "external_execution", None) is not None
+            or initial.status
+            in {
+                EvaluationExperimentRunStatus.CANCELLED,
+                EvaluationExperimentRunStatus.FAILED,
+                EvaluationExperimentRunStatus.SUCCEEDED,
+            }
+        ):
             return
         async with self.session_factory() as session:
             await self.prepare_run(session, run_id=run_id)
@@ -1324,6 +1330,10 @@ class ExperimentRunner:
             # Preparation may have outlived the lease or a cancellation request.
             async with self.session_factory() as session:
                 active = await self._active_case(session, run, case)
+                if active is not None and getattr(run, "profile_version_id", None):
+                    from packages.evaluation.scoring.service import recheck_strict_run
+
+                    await recheck_strict_run(session, run)
             if active is None or stopped.is_set():
                 raise _FenceLost
             result = await prepared.execute()
@@ -1923,9 +1933,7 @@ async def _cancel_interactive_case(
                 aggregate_tokens_complete=False,
                 aggregate_billing_complete=False,
             )
-        priced = await ExperimentRunner._price_case(
-            session, case_id=case.id, observation=evidence
-        )
+        priced = await ExperimentRunner._price_case(session, case_id=case.id, observation=evidence)
         case.input_tokens = priced.input_tokens
         case.output_tokens = priced.output_tokens
         case.cached_tokens = priced.cached_tokens
@@ -2006,6 +2014,24 @@ async def reconcile_experiment_runs(
             )
         )
         for run in runs:
+            if getattr(run, "external_execution", None) is not None:
+                # Expired attestation windows are terminal. Never dispatch a replacement
+                # native model call (it could consume a second budget or repeat an action).
+                from packages.evaluation.external import close_external
+
+                try:
+                    async with session.begin_nested():
+                        await close_external(session, run, now=now, expired=True)
+                except AgentHubError as exc:
+                    if exc.code != "EXTERNAL_EVALUATION_CONFLICT":
+                        raise
+                    # A corrupt binding must not starve unrelated recoveries. Keep
+                    # the original trial records untouched for investigation.
+                    run.status = EvaluationExperimentRunStatus.FAILED
+                    run.failure_code = "EXTERNAL_BINDING_INVALID"
+                    run.completed_at = now
+                    run.lease_expires_at = None
+                continue
             if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
                 running_cases = await session.scalar(
                     select(func.count(EvaluationExperimentCaseResult.id)).where(

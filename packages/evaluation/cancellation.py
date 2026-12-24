@@ -76,7 +76,7 @@ async def close_approval_wait(
 
 
 async def request_cancellation(
-    session: AsyncSession, *, run_id: UUID, workspace_id: UUID | None
+    session: AsyncSession, *, run_id: UUID, workspace_id: UUID | None, context=None
 ) -> tuple[EvaluationExperimentRun | None, bool]:
     """Lock the run before touching cases. The caller owns the commit."""
     statement = select(EvaluationExperimentRun).where(EvaluationExperimentRun.id == run_id)
@@ -90,6 +90,14 @@ async def request_cancellation(
         EvaluationExperimentRunStatus.RUNNING,
     ):
         return run, False
+
+    if getattr(run, "external_execution", None) is not None:
+        from packages.evaluation.external import close_external, require_writer
+
+        if context is None or require_writer(context) != run.created_by:
+            return None, False
+        await close_external(session, run, now=datetime.now(UTC), cancelled=True)
+        return run, True
 
     # Requeue clears the lease but leaves claims from the previous generation.
     # Only settlement can close those cases and account for committed AgentRuns.

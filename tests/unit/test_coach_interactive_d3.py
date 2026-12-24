@@ -32,8 +32,13 @@ VIEW = {"v": 1, "blocks": [{"type": "example", "kind": "sliding_window", "input"
 def test_migration_and_default_reads():
     scripts = ScriptDirectory.from_config(Config("alembic.ini"))
     head = scripts.get_current_head()
-    assert head == "0105_voice_turns"
-    assert scripts.get_revision(head).down_revision == migration.revision == "0104_coach_view"
+    assert head == "0106_external_evaluation"
+    assert scripts.get_revision(head).down_revision == "0105_voice_turns"
+    assert (
+        scripts.get_revision("0105_voice_turns").down_revision
+        == migration.revision
+        == "0104_coach_view"
+    )
     assert migration.down_revision == "0103_coach_requests"
     col = RunStep.__table__.c.coach_view
     assert col.nullable and isinstance(col.type, JSONB) and col.type.none_as_null

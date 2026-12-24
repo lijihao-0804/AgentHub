@@ -59,6 +59,7 @@ from packages.evaluation.failure_attribution import (
 from packages.evaluation.history.holdout_service import HoldoutBudgetService
 from packages.evaluation.judge import (
     ACTION_HISTORY_RUBRIC,
+    CLAIM_VERIFICATION_RUBRIC,
     REQUIRED_FACTS_RUBRIC,
     STRICT_ANSWER_QUALITY_RUBRIC,
     FrozenJudgeEnsemble,
@@ -371,6 +372,7 @@ async def publish_dataset_version(
     version_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    strict: bool = False,
 ) -> EvaluationDatasetVersionResponse:
     del workspace_id
     service = EvaluationDatasetService()
@@ -379,6 +381,7 @@ async def publish_dataset_version(
         context=context,
         dataset_id=dataset_id,
         version_id=version_id,
+        strict=strict,
     )
     items = await service.list_version_items(
         session, context=context, dataset_id=dataset_id, version_id=version_id
@@ -528,7 +531,12 @@ async def create_experiment(
     async def freeze_answer_judge(profile_id: UUID | None) -> FrozenJudgeProfile | None:
         # The simulator and slot scorer retain their own independent contracts.
         profile = await _freeze_judge_profile(session, context, profile_id)
-        for rubric in (STRICT_ANSWER_QUALITY_RUBRIC, ACTION_HISTORY_RUBRIC, REQUIRED_FACTS_RUBRIC):
+        for rubric in (
+            STRICT_ANSWER_QUALITY_RUBRIC,
+            ACTION_HISTORY_RUBRIC,
+            REQUIRED_FACTS_RUBRIC,
+            CLAIM_VERIFICATION_RUBRIC,
+        ):
             if profile is not None and payload.judge_rubric == rubric.rubric_id:
                 return replace(profile, rubric=rubric)
         return profile

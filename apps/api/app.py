@@ -29,6 +29,7 @@ from apps.api.routes.coach_recovery import router as coach_recovery_router
 from apps.api.routes.coach_runs import router as coach_runs_router
 from apps.api.routes.evaluation import router as evaluation_router
 from apps.api.routes.evaluation_v2 import v2_router as evaluation_v2_router
+from apps.api.routes.external_evaluation import router as external_evaluation_router
 from apps.api.routes.feedback import router as feedback_router
 from apps.api.routes.handoffs import router as handoffs_router
 from apps.api.routes.judge_calibration import router as judge_calibration_router
@@ -213,6 +214,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(voice_evaluation_router)
     app.include_router(evaluation_router)
     app.include_router(evaluation_v2_router)
+    app.include_router(external_evaluation_router)
     app.include_router(judge_calibration_router)
     app.include_router(blind_reviews_router)
     app.include_router(feedback_router)

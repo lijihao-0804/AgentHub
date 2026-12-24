@@ -134,12 +134,14 @@ async def require_calibrated_scorers(
     {report_id, report_hash} references. The report defines the exact judge.
     """
     from packages.evaluation.calibration.admission import evaluate_admission
+    from packages.evaluation.calibration.confidence import require_confidence
     from packages.evaluation.calibration.reviews import ReviewService, report_hash
     from packages.evaluation.scoring.judge_v2 import calibration_prompt_version
     from packages.evaluation.scoring.registry import JUDGE_TYPES
 
     identity = verify_profile_identity(version, require_published=require_published)
     bindings = identity.evidence_requirements.get("semantic_calibrations", {})
+    policy = identity.evidence_requirements.get("semantic_confidence")
     service = ReviewService(session, version.workspace_id)
     for scorer in sorted(identity.scorers, key=lambda s: s.id):
         if scorer.type not in JUDGE_TYPES or scorer.role != "REQUIRED":
@@ -158,6 +160,10 @@ async def require_calibrated_scorers(
             run = await service.get(UUID(str(binding["report_id"])), lock=True)
         except (ValueError, AgentHubError):
             raise failure from None
+        if policy is not None:
+            if scorer.version != "v2" or run.report_hash != binding["report_hash"]:
+                raise failure
+            require_confidence(run, policy)
         version_matches = run.judge_config.get("scorer_version") == scorer.version
         if scorer.version == "v2":
             # The offline calibration API records scorer_version=v1 for all imports.
@@ -199,3 +205,65 @@ async def require_calibrated_scorers(
         ):
             raise failure
     return identity
+
+
+async def recheck_strict_run(
+    session: AsyncSession, run: Any, *, scoring_run_id: UUID | None = None
+) -> None:
+    """Before live dispatch or a new decision only. Never re-admit historical reads."""
+    from packages.evaluation.models import EvaluationExperiment
+    from packages.evaluation.scoring.identity import verify_run_manifest
+
+    failure = AgentHubError(
+        "EVALUATION_PROFILE_INTEGRITY_ERROR", "Missing or mismatched frozen judge profile.", 409
+    )
+    profile_id = run.profile_version_id
+    if scoring_run_id is not None:
+        from packages.evaluation.history.models import EvaluationScoringRun
+
+        revision = await session.scalar(
+            select(EvaluationScoringRun).where(
+                EvaluationScoringRun.workspace_id == run.workspace_id,
+                EvaluationScoringRun.source_experiment_run_id == run.id,
+                EvaluationScoringRun.id == scoring_run_id,
+                EvaluationScoringRun.state == "COMPLETED",
+            )
+        )
+        if revision is None:
+            raise failure
+        profile_id = revision.profile_version_id
+    if profile_id is None:
+        return
+    version = await session.scalar(
+        select(EvaluationProfileVersion)
+        .where(
+            EvaluationProfileVersion.workspace_id == run.workspace_id,
+            EvaluationProfileVersion.id == profile_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if version is None:
+        raise failure
+    experiment = await session.scalar(
+        select(EvaluationExperiment).where(
+            EvaluationExperiment.workspace_id == run.workspace_id,
+            EvaluationExperiment.id == run.experiment_id,
+        )
+    )
+    verify_run_manifest(run, experiment)
+    if scoring_run_id is None:
+        runtime = experiment.spec_json.get("runtime")
+        frozen = runtime.get("profile") if isinstance(runtime, dict) else None
+        if (
+            not isinstance(frozen, dict)
+            or frozen.get("version_id") != str(profile_id)
+            or frozen.get("profile_hash") != version.profile_hash
+        ):
+            raise failure
+    elif revision.profile_hash != version.profile_hash:
+        raise failure
+    if "semantic_confidence" not in (version.evidence_requirements or {}):
+        # Removing the opt-in from a strict row must not bypass the frozen hash.
+        verify_profile_identity(version, require_published=False)
+        return
+    await require_calibrated_scorers(session, version, manifest=experiment.evaluator_manifest)

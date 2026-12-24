@@ -9,6 +9,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.evaluation.fact_verification import fact_inputs
 from packages.evaluation.judge import (
+    CLAIM_VERIFICATION_RUBRIC,
     JUDGE_OBSERVATION_KEY,
     JUDGE_VERSION_HASH_LENGTH,
     JUDGE_VERSION_PREFIX,
@@ -18,6 +19,7 @@ from packages.evaluation.judge import (
     JudgeRequest,
     JudgeVerdictStatus,
     judge_profile_from_manifest,
+    valid_claim_verdict,
     valid_fact_verdict,
 )
 from packages.evaluation.required_facts import facts_for_item
@@ -149,6 +151,12 @@ def _verdict_fields(verdict):
 
 def _binding(item, output_hash, verdict, rubric_hash):
     question, reference, evidence = _inputs(item)
+    if verdict.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id and (
+        rubric_hash != canonical_json_hash(CLAIM_VERIFICATION_RUBRIC.projection())
+        or not valid_claim_verdict(verdict, item.expected, output_hash)
+        or verdict["claim_result"]["question_hash"] != canonical_json_hash(question)
+    ):
+        raise ValueError("Invalid claim binding")
     return canonical_json_hash(
         {
             "schema": KEY,
@@ -156,12 +164,20 @@ def _binding(item, output_hash, verdict, rubric_hash):
             "question": question,
             "reference": reference,
             "evidence": evidence,
+            **(
+                {"citations": item.expected["citations"]}
+                if evidence
+                and "citations" in item.expected
+                and verdict.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id
+                else {}
+            ),
             "output_hash": output_hash,
             "rubric_hash": rubric_hash,
             "verdict": _verdict_fields(verdict),
             **(
                 {"fact_result_hash": verdict["fact_result_hash"]}
                 if "required_facts" in item.expected
+                or verdict.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id
                 else {}
             ),
         }
@@ -185,7 +201,7 @@ def bind_fact_observation(item, answer, verdict, profile):
 
 def _valid_facts(item, verdict):
     facts = facts_for_item(item.expected)
-    if facts:
+    if facts or verdict.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id:
         return valid_fact_verdict(verdict, facts)
     return verdict.get("rubric_id") != REQUIRED_FACTS_RUBRIC.rubric_id
 
@@ -237,6 +253,13 @@ def observed_non_veto(item, observation, manifest):
                 binding = verdict["fact_binding"]
             if binding != _binding(item, observation["output_hash"], verdict, rubric_hash):
                 return None
+        elif profile.rubric == CLAIM_VERIFICATION_RUBRIC:
+            _binding(
+                item,
+                observation["output_hash"],
+                verdict,
+                canonical_json_hash(profile.rubric.projection()),
+            )
         return not verdict["vetoed"]
     except (AgentHubError, KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
         return None
@@ -259,7 +282,10 @@ async def score_profile_judge(
         marker = _verified_marker(manifest, profile)
         question, reference, evidence = _inputs(item)
         facts = facts_for_item(item.expected)
-        if bool(facts) != (profile.rubric == REQUIRED_FACTS_RUBRIC):
+        if profile.rubric == CLAIM_VERIFICATION_RUBRIC:
+            if not reference or not reference.strip():
+                return result
+        elif bool(facts) != (profile.rubric == REQUIRED_FACTS_RUBRIC):
             return result
         if "SEMANTIC_JUDGE" not in marker["types"] and not _has_reference(reference, evidence):
             return result

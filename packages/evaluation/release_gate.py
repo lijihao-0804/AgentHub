@@ -344,12 +344,7 @@ class EvaluationReleaseGateService:
         validate_current_gate_method_version(method_version)
         self._require_mutation(context)
         workspace_id = self._workspace_id(context)
-        run = await session.scalar(
-            select(EvaluationExperimentRun).where(
-                EvaluationExperimentRun.workspace_id == workspace_id,
-                EvaluationExperimentRun.id == run_id,
-            )
-        )
+        run = await EvaluationMetricsService._load_native_run(session, workspace_id, run_id)
         comparison = await self._load_comparison(
             session,
             workspace_id,
@@ -358,10 +353,6 @@ class EvaluationReleaseGateService:
             lock_for_write=True,
         )
         policy = await self._load_policy(session, workspace_id, policy_id)
-        if run is None:
-            raise AgentHubError(
-                "EVALUATION_COMPARISON_NOT_FOUND", "The comparison was not found.", 404
-            )
         self._verify_policy(policy)
         if run.purpose != "RELEASE_GATE" or run.split != "HOLDOUT":
             raise AgentHubError(
@@ -419,6 +410,9 @@ class EvaluationReleaseGateService:
                 )
 
         await verify_decision_plan(session, run, comparison)
+        from packages.evaluation.scoring.service import recheck_strict_run
+
+        await recheck_strict_run(session, run, scoring_run_id=scoring_run_id)
         statistics: Mapping[str, Any] | None = None
         rule_names = {rule["rule"] for rule in policy.policy_json["rules"]}
         # Point thresholds also carry advisory matched evidence. Never substitute
@@ -664,6 +658,7 @@ class EvaluationReleaseGateService:
     ) -> list[EvaluationReleaseGateDecision]:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
+        await EvaluationMetricsService._load_native_run(session, workspace_id, run_id)
         comparison = await self._load_comparison(session, workspace_id, run_id, comparison_id)
         decisions = list(
             await session.scalars(
@@ -698,6 +693,7 @@ class EvaluationReleaseGateService:
         validate_current_gate_method_version(method_version)
         self._require_mutation(context)
         workspace_id = self._workspace_id(context)
+        run = await EvaluationMetricsService._load_native_run(session, workspace_id, run_id)
         comparison = await self._load_comparison(
             session,
             workspace_id,
@@ -847,18 +843,6 @@ class EvaluationReleaseGateService:
         metrics_override: dict[str, Any] | None = None
         scoring_statistics: dict[str, Any] | None = None
         if loaded_scoring is not None:
-            run = await session.scalar(
-                select(EvaluationExperimentRun).where(
-                    EvaluationExperimentRun.workspace_id == workspace_id,
-                    EvaluationExperimentRun.id == run_id,
-                )
-            )
-            if run is None:
-                raise AgentHubError(
-                    "EVALUATION_EXPERIMENT_RUN_NOT_FOUND",
-                    "The experiment run was not found.",
-                    404,
-                )
             # Only execution-only frozen metrics may be reused from the old comparison.
             # Any scoring-version-dependent metric that this ScoringRun did not recompute
             # is intentionally omitted so the rule becomes INCONCLUSIVE instead of mixing
@@ -1006,6 +990,7 @@ class EvaluationReleaseGateService:
     ) -> EvaluationReleaseGateDecision:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
+        await EvaluationMetricsService._load_native_run(session, workspace_id, run_id)
         comparison = await self._load_comparison(
             session,
             workspace_id,

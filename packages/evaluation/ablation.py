@@ -15,7 +15,7 @@ from packages.control_plane.rbac import EVALUATION_READ, EVALUATION_RUN
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.evaluation.metrics_service import EvaluationMetricsService
+from packages.evaluation.metrics_service import EvaluationMetricsService, require_native_run
 from packages.evaluation.models import (
     EvaluationAblationFactor,
     EvaluationAblationResult,
@@ -142,6 +142,7 @@ class EvaluationAblationService:
             raise AgentHubError(
                 "EVALUATION_COMPARISON_NOT_FOUND", "The comparison was not found.", 404
             )
+        require_native_run(run)
         EvaluationMetricsService._verify_comparison_hash(comparison)
         variants = list(
             await session.scalars(

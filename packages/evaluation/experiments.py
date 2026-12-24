@@ -28,7 +28,12 @@ from packages.evaluation.interactive_protocol import (
     interactive_protocol_manifest,
 )
 from packages.evaluation.interactive_semantics import INTERACTIVE_V2_2_EVALUATOR_VERSION
-from packages.evaluation.judge import REQUIRED_FACTS_RUBRIC, FrozenJudgeEnsemble, FrozenJudgeProfile
+from packages.evaluation.judge import (
+    CLAIM_VERIFICATION_RUBRIC,
+    REQUIRED_FACTS_RUBRIC,
+    FrozenJudgeEnsemble,
+    FrozenJudgeProfile,
+)
 from packages.evaluation.models import (
     EVIDENCE_LEVELS,
     EvaluationDatasetItem,
@@ -267,19 +272,39 @@ class ExperimentService:
                 "Experiments require a published dataset version.",
                 422,
             )
-        split_count = await session.scalar(
-            select(func.count(EvaluationDatasetItem.id)).where(
-                EvaluationDatasetItem.workspace_id == workspace_id,
-                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
-                EvaluationDatasetItem.split == split,
-            )
+        split_query = select(func.count(EvaluationDatasetItem.id)).where(
+            EvaluationDatasetItem.workspace_id == workspace_id,
+            EvaluationDatasetItem.dataset_version_id == dataset_version.id,
+            EvaluationDatasetItem.split == split,
         )
+        split_count = await session.scalar(split_query)
         if not split_count:
             raise AgentHubError(
                 "EVALUATION_DATASET_SPLIT_EMPTY",
                 "The selected dataset split has no cases.",
                 422,
             )
+        claim_rubric = (
+            judge_profile is not None and judge_profile.rubric == CLAIM_VERIFICATION_RUBRIC
+        )
+        if claim_rubric:
+            # Count eligible rows in place, without exposing holdout answers to the caller.
+            item = EvaluationDatasetItem
+            eligible = await session.scalar(
+                split_query.where(
+                    item.category.in_(("KNOWLEDGE_QA", "NO_ANSWER")),
+                    item.expected.contains({"open_ended": True}),
+                    func.jsonb_typeof(item.expected["answer"]) == "string",
+                    item.expected["answer"].astext.op("~")("[^[:space:]]"),
+                    item.input["question"].astext.op("~")("[^[:space:]]"),
+                )
+            )
+            if eligible != split_count:
+                raise AgentHubError(
+                    "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                    "Claim verification requires open-ended questions with reference answers.",
+                    409,
+                )
         build_sha = self.build_identity_provider.get_build_sha()
         if not build_sha:
             raise AgentHubError(
@@ -387,7 +412,9 @@ class ExperimentService:
                 )
             inputs.append(raw)
         fact_rubric = judge_profile is not None and judge_profile.rubric == REQUIRED_FACTS_RUBRIC
-        if (fact_rubric and fact_rows != split_count) or (not fact_rubric and fact_rows):
+        if (fact_rubric and fact_rows != split_count) or (
+            not fact_rubric and not claim_rubric and fact_rows
+        ):
             raise AgentHubError(
                 "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
                 "Use required-facts-veto with a split of annotated open-ended cases.",
@@ -969,6 +996,7 @@ class ExperimentService:
         *,
         context: WorkspaceExecutionContext,
         experiment_id: UUID,
+        commit: bool = True,
     ) -> tuple[EvaluationExperimentRun, int | None]:
         self._require_permission(context, EVALUATION_RUN)
         experiment = await session.scalar(
@@ -1108,7 +1136,11 @@ class ExperimentService:
                     )
                 )
                 experiment.holdout_exposure_index = exposure_index
-            await session.commit()
+            if commit:
+                await session.commit()
+            else:
+                # External runs publish the exposure and complete trial plan atomically.
+                await session.flush()
         except IntegrityError as exc:
             await session.rollback()
             raise AgentHubError(
@@ -1334,7 +1366,7 @@ class ExperimentService:
     ) -> EvaluationExperimentRun:
         self._require_permission(context, EVALUATION_RUN)
         run, _ = await request_cancellation(
-            session, run_id=run_id, workspace_id=self._workspace_id(context)
+            session, run_id=run_id, workspace_id=self._workspace_id(context), context=context
         )
         if run is None:
             self._not_found(

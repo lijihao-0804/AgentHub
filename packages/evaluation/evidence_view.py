@@ -20,6 +20,7 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
 from packages.evaluation.interactive_layer2 import persisted_observation
 from packages.evaluation.metrics import EvaluatorRegistry, MetricStatus, MetricValue
+from packages.evaluation.metrics_service import is_external_run, require_native_run
 from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperiment,
@@ -71,7 +72,7 @@ class EvaluationEvidenceViewService:
         ).first()
         if run_experiment is None:
             return {}
-        _, experiment = run_experiment
+        run, experiment = run_experiment
 
         run_cases = [
             case
@@ -107,7 +108,9 @@ class EvaluationEvidenceViewService:
         manifest = experiment.evaluator_manifest
         frozen_registry: EvaluatorRegistry | None = None
         manifest_error: str | None = None
-        if not isinstance(manifest, Mapping):
+        if is_external_run(run):
+            manifest_error = "external_execution"
+        elif not isinstance(manifest, Mapping):
             manifest_error = "evaluator_manifest_missing"
         else:
             try:
@@ -163,6 +166,7 @@ class EvaluationEvidenceViewService:
                 404,
             )
 
+        require_native_run(run)
         case = await session.scalar(
             select(EvaluationExperimentCaseResult).where(
                 EvaluationExperimentCaseResult.workspace_id == workspace_id,
@@ -319,6 +323,7 @@ def build_evidence_view(
 ) -> dict[str, Any]:
     """Build the JSON-safe response from already authorized, persisted rows."""
 
+    require_native_run(run)
     observation = case.observation if isinstance(case.observation, Mapping) else {}
     expected = item.expected if item is not None and isinstance(item.expected, Mapping) else {}
     category = _string_or_none(item.category) if item is not None else None

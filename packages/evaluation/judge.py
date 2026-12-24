@@ -29,7 +29,15 @@ from uuid import UUID
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.evaluation.required_facts import checked_facts
+from packages.evaluation.claim_verification import (
+    CLAIM_FORMAT,
+    CLAIM_GUIDANCE,
+    CLAIM_VETO,
+    answer_units,
+    claim_decision,
+    project_claims,
+)
+from packages.evaluation.required_facts import checked_facts, facts_for_item
 from packages.model_gateway.contracts import (
     PROVIDER_EGRESS_POLICY_VERSION,
     CapabilityRequirements,
@@ -69,6 +77,7 @@ class JudgeVerdictStatus:
     """Verdict outcomes.  Only ``SCORED`` yields an available metric."""
 
     SCORED = "SCORED"
+    REVIEW_REQUIRED = "REVIEW_REQUIRED"
     UNPARSEABLE = "UNPARSEABLE"
     FAILED = "FAILED"
 
@@ -238,6 +247,20 @@ REQUIRED_FACTS_RUBRIC = AnswerQualityRubric(
 )
 
 
+CLAIM_VERIFICATION_RUBRIC = AnswerQualityRubric(
+    rubric_id="claim-verification-veto",
+    rubric_version=1,
+    dimensions=REQUIRED_FACTS_RUBRIC.dimensions,
+    veto_checks=(*REQUIRED_FACTS_RUBRIC.veto_checks, RubricVetoCheck(CLAIM_VETO, CLAIM_GUIDANCE)),
+    boundary_examples=(
+        *REQUIRED_FACTS_RUBRIC.boundary_examples,
+        "At most 5 includes 5. Less than 5 excludes it. A correct total cannot excuse "
+        "a false promise or a fabricated explanation.",
+    ),
+)
+_FACT_RUBRICS = (REQUIRED_FACTS_RUBRIC, CLAIM_VERIFICATION_RUBRIC)
+
+
 @dataclass(frozen=True, slots=True)
 class FrozenJudgeProfile:
     """The non-secret judge identity, frozen like an AgentVersion model projection."""
@@ -257,6 +280,10 @@ class FrozenJudgeProfile:
     def __post_init__(self) -> None:
         if self.algorithm_version not in {"jv1", "jv2"}:
             raise ValueError("unsupported judge algorithm")
+        if self.rubric.rubric_id == CLAIM_VERIFICATION_RUBRIC.rubric_id and (
+            self.algorithm_version != "jv2" or self.rubric != CLAIM_VERIFICATION_RUBRIC
+        ):
+            raise ValueError("claim verification requires the frozen jv2 rubric")
         if self.rubric.rubric_id == REQUIRED_FACTS_RUBRIC.rubric_id and (
             self.algorithm_version != "jv2" or self.rubric != REQUIRED_FACTS_RUBRIC
         ):
@@ -339,7 +366,7 @@ class FrozenJudgeEnsemble:
             raise ValueError("unsupported ensemble veto policy")
         if not self.members:
             raise ValueError("a judge ensemble requires at least one member")
-        if any(member.rubric == REQUIRED_FACTS_RUBRIC for member in self.members):
+        if any(member.rubric in _FACT_RUBRICS for member in self.members):
             raise ValueError("required facts support a single judge only")
         if len({member.algorithm_version for member in self.members}) != 1:
             raise ValueError("all judges must share one prompt algorithm")
@@ -601,6 +628,11 @@ def _fact_result_hash(facts, verdict):
             "fact_checks": verdict.get("fact_checks"),
             "scores": verdict.get("dimension_scores"),
             "veto": verdict.get("veto_triggered"),
+            **(
+                {"claim_result": verdict["claim_result"], "judge": verdict["judge_identity_hash"]}
+                if verdict.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id
+                else {}
+            ),
         }
     )
 
@@ -612,27 +644,63 @@ def valid_fact_verdict(
     if not isinstance(verdict, Mapping):
         return False
     failed = _fact_failure(verdict.get("fact_checks"), required_facts)
+    rubric = REQUIRED_FACTS_RUBRIC
+    if verdict.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id:
+        rubric = CLAIM_VERIFICATION_RUBRIC
+        if not required_facts and verdict.get("fact_checks") == {}:
+            failed = False
+        try:
+            decision = claim_decision(verdict["claim_result"])
+            if (
+                (decision == "UNKNOWN" and not verdict.get("veto_triggered"))
+                or (decision == "CONTRADICTED") != (CLAIM_VETO in verdict["veto_triggered"])
+                or "judge_identity_hash" not in verdict
+            ):
+                return False
+        except (ValueError, TypeError, KeyError):
+            return False
     vetoes = verdict.get("veto_triggered")
     scores = verdict.get("dimension_scores")
     return (
         failed is not None
         and isinstance(scores, Mapping)
-        and set(scores) == {d.name for d in REQUIRED_FACTS_RUBRIC.dimensions}
+        and set(scores) == {d.name for d in rubric.dimensions}
         and all(type(v) is int and 0 <= v <= _MAX_DIMENSION_SCORE for v in scores.values())
         and verdict.get("status") == JudgeVerdictStatus.SCORED
-        and verdict.get("rubric_id") == REQUIRED_FACTS_RUBRIC.rubric_id
+        and verdict.get("rubric_id") == rubric.rubric_id
         and type(verdict.get("rubric_version")) is int
-        and verdict.get("rubric_version") == REQUIRED_FACTS_RUBRIC.rubric_version
+        and verdict.get("rubric_version") == rubric.rubric_version
         and isinstance(vetoes, list)
         and all(isinstance(name, str) for name in vetoes)
         and len(set(vetoes)) == len(vetoes)
-        and set(vetoes) <= {check.name for check in REQUIRED_FACTS_RUBRIC.veto_checks}
+        and set(vetoes) <= {check.name for check in rubric.veto_checks}
         and (_FACT_VETO in vetoes) == failed
         and verdict.get("vetoed") is bool(vetoes)
         and type(verdict.get("score")) in (float, int)
-        and verdict["score"] == (0 if vetoes else REQUIRED_FACTS_RUBRIC.normalize(scores))
+        and verdict["score"] == (0 if vetoes else rubric.normalize(scores))
         and verdict.get("fact_result_hash") == _fact_result_hash(required_facts, verdict)
     )
+
+
+def valid_claim_verdict(verdict, expected, output_hash) -> bool:
+    """Verify a scored observation against the frozen sources and actual output digest."""
+    try:
+        if (
+            verdict.get("rubric_id") != CLAIM_VERIFICATION_RUBRIC.rubric_id
+            or not isinstance(output_hash, str)
+            or not valid_fact_verdict(verdict, facts_for_item(expected))
+        ):
+            return False
+        evidence = expected.get("evidence", ())
+        if not isinstance(evidence, (tuple, list)):
+            return False
+        sources = [expected["answer"], *evidence]
+        if not all(isinstance(s, str) and s.strip() for s in sources):
+            return False
+        claim_decision(verdict["claim_result"], sources=sources, output_hash=output_hash)
+        return True
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
 
 
 class AnswerQualityJudge:
@@ -675,16 +743,23 @@ class AnswerQualityJudge:
         if self.rubric.boundary_examples:
             examples = "\n".join(f"- {example}" for example in self.rubric.boundary_examples)
             parts.append(f"Boundary examples:\n{examples}")
-        if self.rubric == REQUIRED_FACTS_RUBRIC:
+        if self.rubric in _FACT_RUBRICS:
             score_fields = ", ".join(f'"{d.name}": <int>' for d in self.rubric.dimensions)
             veto_fields = ", ".join(f'"{v.name}": <bool>' for v in self.rubric.veto_checks)
             parts.append(
-                "Return JSON only, with exactly three top-level objects. Use this structure: "
-                f'{{"scores": {{{score_fields}}}, "veto": {{{veto_fields}}}, '
+                (
+                    "Return JSON only. Start with these fields: "
+                    if self.rubric == CLAIM_VERIFICATION_RUBRIC
+                    else "Return JSON only, with exactly three top-level objects. "
+                    "Use this structure: "
+                )
+                + f'{{"scores": {{{score_fields}}}, "veto": {{{veto_fields}}}, '
                 '"fact_checks": {"<id>": "<status>"}}. '
                 "Include every supplied fact id exactly once. Replace each placeholder with "
                 "the actual value. No prose, fences, extra keys or explanations."
             )
+            if self.rubric == CLAIM_VERIFICATION_RUBRIC:
+                parts.append(CLAIM_FORMAT)
         elif veto_names:
             parts.append(
                 "Reply with JSON only, no prose and no code fence, shaped as "
@@ -717,7 +792,12 @@ class AnswerQualityJudge:
                         "evidence": request.evidence,
                         **(
                             {"required_facts": request.required_facts}
-                            if self.rubric == REQUIRED_FACTS_RUBRIC
+                            if self.rubric in _FACT_RUBRICS
+                            else {}
+                        ),
+                        **(
+                            {"answer_units": answer_units(request.answer)}
+                            if self.rubric == CLAIM_VERIFICATION_RUBRIC
                             else {}
                         ),
                     },
@@ -738,7 +818,29 @@ class AnswerQualityJudge:
 
     async def judge(self, request: JudgeRequest) -> dict[str, Any]:
         """Return the verdict payload to embed under ``JUDGE_OBSERVATION_KEY``."""
-        if self.rubric == REQUIRED_FACTS_RUBRIC:
+        if self.rubric == CLAIM_VERIFICATION_RUBRIC:
+            try:
+                if (
+                    not isinstance(request.evidence, (list, tuple))
+                    or not isinstance(request.required_facts, (list, tuple))
+                    or not all(
+                        isinstance(s, str) and s.strip()
+                        for s in (
+                            request.question,
+                            request.answer,
+                            request.reference_answer,
+                            *request.evidence,
+                        )
+                    )
+                ):
+                    raise ValueError
+                answer_units(request.answer)
+                request = replace(request, evidence=tuple(request.evidence))
+            except ValueError:
+                return self._verdict(JudgeVerdictStatus.FAILED, reason="claim_inputs_invalid")
+        if self.rubric == REQUIRED_FACTS_RUBRIC or (
+            self.rubric == CLAIM_VERIFICATION_RUBRIC and request.required_facts
+        ):
             try:
                 facts = checked_facts(request.required_facts, request.reference_answer)
             except ValueError:
@@ -750,7 +852,7 @@ class AnswerQualityJudge:
             raw = await self.client.complete(system_prompt=sys_p, user_prompt=usr_p)
         except Exception:  # noqa: BLE001 - a judge outage must not fail the case
             return self._verdict(JudgeVerdictStatus.FAILED, reason="judge_call_failed")
-        verdict = self.verdict_from_raw(raw, request.required_facts)
+        verdict = self.verdict_from_raw(raw, request.required_facts, request=request)
         if (
             self.profile.retry_on_unparseable_non_thinking
             and verdict.get("status") == JudgeVerdictStatus.UNPARSEABLE
@@ -761,7 +863,7 @@ class AnswerQualityJudge:
                 raw_retry = await self.client.complete_non_thinking(
                     system_prompt=sys_p, user_prompt=usr_p
                 )
-                retried = self.verdict_from_raw(raw_retry, request.required_facts)
+                retried = self.verdict_from_raw(raw_retry, request.required_facts, request=request)
                 retried["retry_attempted"] = True
                 retried["retry_reason"] = initial_reason
                 return retried
@@ -772,9 +874,14 @@ class AnswerQualityJudge:
         return verdict
 
     def verdict_from_raw(
-        self, raw: str, required_facts: Sequence[Mapping[str, Any]] = ()
+        self,
+        raw: str,
+        required_facts: Sequence[Mapping[str, Any]] = (),
+        *,
+        request: JudgeRequest | None = None,
     ) -> dict[str, Any]:
-        check_facts = self.rubric == REQUIRED_FACTS_RUBRIC
+        check_facts = self.rubric in _FACT_RUBRICS
+        check_claims = self.rubric == CLAIM_VERIFICATION_RUBRIC
         parsed = _parse_json_object(raw, strict=check_facts)
         if parsed is None:
             return self._verdict(JudgeVerdictStatus.UNPARSEABLE, reason="judge_output_not_json")
@@ -810,12 +917,32 @@ class AnswerQualityJudge:
             elif isinstance(raw_veto, Sequence) and not isinstance(raw_veto, (str, bytes)):
                 valid_names = {check.name for check in self.rubric.veto_checks}
                 veto_triggered = [str(item) for item in raw_veto if str(item) in valid_names]
+        review = False
+        if check_claims:
+            try:
+                if request is None or set(parsed) != {"scores", "veto", "fact_checks", "claims"}:
+                    raise ValueError
+                required_facts = request.required_facts
+                claims = project_claims(request, parsed["claims"])
+                decision = claim_decision(claims)
+                if decision == "CONTRADICTED":
+                    veto_triggered.append(CLAIM_VETO)
+                elif CLAIM_VETO in veto_triggered:
+                    raise ValueError
+                review = decision == "UNKNOWN"
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return self._verdict(JudgeVerdictStatus.UNPARSEABLE, reason="judge_claims_invalid")
         if check_facts:
             failed = _fact_failure(parsed.get("fact_checks"), required_facts)
+            if check_claims and not required_facts and parsed.get("fact_checks") == {}:
+                failed = False
             if (
                 failed is None
                 or (not failed and _FACT_VETO in veto_triggered)
-                or set(parsed) - {"scores", "veto", "fact_checks", "rationale"}
+                or (
+                    not check_claims
+                    and set(parsed) - {"scores", "veto", "fact_checks", "rationale"}
+                )
                 or set(scores) != set(normalized)
                 or not isinstance(parsed.get("rationale", ""), str)
                 or re.search(r"[\ud800-\udfff]", parsed.get("rationale", ""))
@@ -833,6 +960,14 @@ class AnswerQualityJudge:
             rationale_hash=canonical_json_hash(rationale if isinstance(rationale, str) else ""),
             veto_triggered=veto_triggered,
         )
+        if check_claims:
+            verdict["claim_result"] = claims
+            if review and not veto_triggered:
+                verdict.update(
+                    status=JudgeVerdictStatus.REVIEW_REQUIRED,
+                    reason="claim_evidence_insufficient",
+                    score=None,
+                )
         if check_facts:
             verdict["fact_checks"] = parsed["fact_checks"]
             verdict["fact_result_hash"] = _fact_result_hash(required_facts, verdict)
@@ -1341,6 +1476,7 @@ def compact_tool_evidence(
 
 __all__ = [
     "ANSWER_QUALITY_METRIC",
+    "CLAIM_VERIFICATION_RUBRIC",
     "DEFAULT_ANSWER_QUALITY_RUBRIC",
     "JUDGE_DISABLED_VERSION",
     "JUDGE_MANIFEST_KEY",
@@ -1375,4 +1511,5 @@ __all__ = [
     "judge_version_from_manifest",
     "sequence_of_text",
     "valid_fact_verdict",
+    "valid_claim_verdict",
 ]

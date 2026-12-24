@@ -11,9 +11,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.history.models import EvaluationScoringRun as Run
 from packages.evaluation.history.service import ScoringRunService
+from packages.evaluation.models import EvaluationExperimentRun
 
 RESCORE_TASK = "agenthub.execute_scoring_run"
 STALE_SECONDS = 300
+
+
+def _native_source_exists():
+    return (
+        select(EvaluationExperimentRun.id)
+        .where(
+            EvaluationExperimentRun.workspace_id == Run.workspace_id,
+            EvaluationExperimentRun.id == Run.source_experiment_run_id,
+            EvaluationExperimentRun.external_execution.is_(None),
+            EvaluationExperimentRun.external_request_id.is_(None),
+        )
+        .exists()
+    )
 
 
 def progress(run: Run) -> str:
@@ -23,7 +37,9 @@ def progress(run: Run) -> str:
 
 
 async def get_run(session: AsyncSession, workspace_id: UUID, run_id: UUID, *, lock=False) -> Run:
-    query = select(Run).where(Run.workspace_id == workspace_id, Run.id == run_id)
+    query = select(Run).where(
+        Run.workspace_id == workspace_id, Run.id == run_id, _native_source_exists()
+    )
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
     run = await session.scalar(query)
@@ -71,6 +87,7 @@ async def reconcile(session: AsyncSession, broker) -> None:
         await session.scalars(
             select(Run)
             .where(
+                _native_source_exists(),
                 Run.state == "PENDING",
                 Run.metrics_snapshot["dispatch_phase"].astext.in_(("QUEUED", "RUNNING")),
                 stamp < time.time() - STALE_SECONDS,

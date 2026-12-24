@@ -14,6 +14,8 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.history.models import EvaluationScoringRun
 from packages.evaluation.interactive_layer2 import persisted_observation
+from packages.evaluation.metrics_service import require_native_run
+from packages.evaluation.models import EvaluationExperimentRun
 from packages.evaluation.scoring.judge_v2 import historical_judge_observation
 
 
@@ -54,6 +56,20 @@ def _scoring_input_hash(rows) -> str:
 class ScoringRunService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def _native_source(self, workspace_id: UUID, run_id: UUID) -> EvaluationExperimentRun:
+        source = await self._session.scalar(
+            select(EvaluationExperimentRun).where(
+                EvaluationExperimentRun.workspace_id == workspace_id,
+                EvaluationExperimentRun.id == run_id,
+            )
+        )
+        if source is None:
+            raise AgentHubError(
+                "EVALUATION_SOURCE_RUN_NOT_FOUND", "The source experiment run was not found.", 404
+            )
+        require_native_run(source)
+        return source
 
     async def _case_rows(self, workspace_id: UUID, run_id: UUID):
         from packages.evaluation.models import EvaluationDatasetItem, EvaluationExperimentCaseResult
@@ -144,6 +160,7 @@ class ScoringRunService:
                 409,
             )
 
+        source = await self._native_source(workspace_id, source_experiment_run_id)
         frozen_profile = None
         if profile_version_id is not None:
             frozen_profile = await self._frozen_profile(
@@ -151,21 +168,12 @@ class ScoringRunService:
                 profile_id=profile_version_id,
                 expected_hash=profile_hash or None,
             )
-        else:
-            from packages.evaluation.models import EvaluationExperimentRun
-
-            source = await self._session.scalar(
-                select(EvaluationExperimentRun).where(
-                    EvaluationExperimentRun.workspace_id == workspace_id,
-                    EvaluationExperimentRun.id == source_experiment_run_id,
-                )
+        elif source.profile_version_id is not None:
+            frozen_profile = await self._frozen_profile(
+                workspace_id=workspace_id,
+                profile_id=source.profile_version_id,
+                expected_hash=None,
             )
-            if source is not None and source.profile_version_id is not None:
-                frozen_profile = await self._frozen_profile(
-                    workspace_id=workspace_id,
-                    profile_id=source.profile_version_id,
-                    expected_hash=None,
-                )
 
         # Lock the revision stream even when there is no first row to lock.
         # Read the latest revision in a new READ COMMITTED statement after waiting.
@@ -217,7 +225,6 @@ class ScoringRunService:
         from packages.evaluation.models import (
             EvaluationDatasetItem,
             EvaluationExperiment,
-            EvaluationExperimentRun,
             EvaluationExperimentVariant,
         )
         from packages.evaluation.scoring.case_profile import evaluate_profile_case
@@ -238,18 +245,9 @@ class ScoringRunService:
             raise AgentHubError(
                 "EVALUATION_SCORING_RUN_NOT_FOUND", "The scoring run was not found.", 404
             )
+        source = await self._native_source(workspace_id, scoring_run.source_experiment_run_id)
         if scoring_run.state == "COMPLETED":
             return scoring_run
-        source = await self._session.scalar(
-            select(EvaluationExperimentRun).where(
-                EvaluationExperimentRun.workspace_id == workspace_id,
-                EvaluationExperimentRun.id == scoring_run.source_experiment_run_id,
-            )
-        )
-        if source is None:
-            raise AgentHubError(
-                "EVALUATION_SOURCE_RUN_NOT_FOUND", "The source experiment run was not found.", 404
-            )
         experiment = await self._session.scalar(
             select(EvaluationExperiment).where(
                 EvaluationExperiment.workspace_id == workspace_id,

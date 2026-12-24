@@ -502,6 +502,11 @@ class EvaluationExperimentRun(Base):
             name="ck_evaluation_experiment_runs_evidence_level",
         ),
         UniqueConstraint("workspace_id", "id", name="uq_evaluation_experiment_runs_workspace_id"),
+        UniqueConstraint("workspace_id", "external_request_id", name="uq_eval_external_request"),
+        CheckConstraint(
+            "(external_request_id IS NULL) = (external_execution IS NULL)",
+            name="ck_eval_external_plan_pair",
+        ),
         Index(
             "ix_evaluation_experiment_runs_experiment_created",
             "workspace_id",
@@ -528,6 +533,8 @@ class EvaluationExperimentRun(Base):
         String(24), nullable=False, server_default=EvaluationExperimentRunStatus.QUEUED
     )
     git_commit: Mapped[str] = mapped_column(String(64), nullable=False)
+    external_request_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    external_execution: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     dataset_version_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
     dataset_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     experiment_spec_hash: Mapped[str] = mapped_column(String(64), nullable=False)

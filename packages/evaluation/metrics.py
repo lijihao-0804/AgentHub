@@ -32,13 +32,18 @@ from packages.evaluation.interactive_semantics import (
 from packages.evaluation.interactive_turns import final_answer_matches, interactive_tool_checks
 from packages.evaluation.judge import (
     ANSWER_QUALITY_METRIC,
+    CLAIM_VERIFICATION_RUBRIC,
     JUDGE_DISABLED_VERSION,
     JUDGE_MANIFEST_KEY,
     JUDGE_OBSERVATION_KEY,
+    JUDGE_VERSION_HASH_LENGTH,
+    JUDGE_VERSION_PREFIX,
     REQUIRED_FACTS_RUBRIC,
     JudgeVerdictStatus,
     is_judge_evaluator_version,
+    judge_profile_from_manifest,
     judge_version_from_manifest,
+    valid_claim_verdict,
     valid_fact_verdict,
 )
 from packages.evaluation.required_facts import facts_for_item
@@ -384,6 +389,7 @@ class EvaluatorRegistry:
         if version != JUDGE_DISABLED_VERSION and not is_judge_evaluator_version(version):
             raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
         self._judge_version = version
+        self._claim_identity: str | None = None
         self.register_metric_definition(
             ANSWER_QUALITY_METRIC,
             MetricDirection.HIGHER_IS_BETTER,
@@ -393,6 +399,16 @@ class EvaluatorRegistry:
 
     def bind_judge_manifest(self, manifest: Mapping[str, Any] | None) -> None:
         self.bind_judge_version(judge_version_from_manifest(manifest))
+        projection = (manifest or {}).get("judge_profile")
+        rubric = projection.get("rubric") if isinstance(projection, Mapping) else None
+        if (
+            isinstance(rubric, Mapping)
+            and rubric.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id
+        ):
+            profile = judge_profile_from_manifest(manifest)
+            if profile is None or canonical_json_hash(projection) != profile.identity_hash:
+                raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
+            self._claim_identity = profile.identity_hash
 
     def validate_manifest(self, manifest: Mapping[str, Any]) -> None:
         versions = manifest.get("evaluator_versions")
@@ -439,7 +455,10 @@ class EvaluatorRegistry:
 
             metrics.update(evaluate_safety(expected, observation))
         judged = evaluate_answer_quality(
-            observation, judge_version=self._judge_version, expected=expected
+            observation,
+            judge_version=self._judge_version,
+            expected=expected,
+            claim_identity=self._claim_identity,
         )
         if judged is not None:
             metrics[ANSWER_QUALITY_METRIC] = judged
@@ -1242,6 +1261,7 @@ def evaluate_answer_quality(
     *,
     judge_version: str = JUDGE_DISABLED_VERSION,
     expected: Mapping[str, Any] | None = None,
+    claim_identity: str | None = None,
 ) -> MetricValue | None:
     """Turn a persisted judge verdict into the supplementary ``answer_quality`` metric.
 
@@ -1253,7 +1273,7 @@ def evaluate_answer_quality(
     """
     verdict = observation.get(JUDGE_OBSERVATION_KEY)
     if not isinstance(verdict, Mapping):
-        if "required_facts" in (expected or {}):
+        if claim_identity is not None or "required_facts" in (expected or {}):
             return _not_available(
                 ANSWER_QUALITY_METRIC, "judge_verdict_missing", version=judge_version
             )
@@ -1274,6 +1294,27 @@ def evaluate_answer_quality(
         )
     fact_details = {}
     if (
+        claim_identity is not None
+        or verdict.get("rubric_id") == CLAIM_VERIFICATION_RUBRIC.rubric_id
+    ):
+        identity = verdict.get("judge_identity_hash")
+        if (
+            not isinstance(identity, str)
+            or (claim_identity is not None and identity != claim_identity)
+            or judge_version != JUDGE_VERSION_PREFIX + identity[:JUDGE_VERSION_HASH_LENGTH]
+            or not valid_claim_verdict(verdict, expected, observation.get("output_hash"))
+        ):
+            return _not_available(
+                ANSWER_QUALITY_METRIC, "judge_claim_mismatch", version=judge_version
+            )
+        rows = verdict["claim_result"]["rows"]
+        fact_details["claim_counts"] = {
+            axis: dict(Counter(row[axis]["status"] for row in rows if row[axis] is not None))
+            for axis in ("truth", "grounding")
+        }
+        if verdict["fact_checks"]:
+            fact_details["fact_counts"] = dict(Counter(verdict["fact_checks"].values()))
+    elif (
         "required_facts" in (expected or {})
         or verdict.get("rubric_id") == REQUIRED_FACTS_RUBRIC.rubric_id
     ):

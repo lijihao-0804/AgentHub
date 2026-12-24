@@ -60,7 +60,7 @@ class EvaluationDatasetVersionFromRunRequest(BaseModel):
     run_id: UUID
     base_version_id: UUID
     case_key: str = Field(min_length=1, max_length=200)
-    split: str
+    split: str = "DEV"
     category: str
     expected: dict[str, Any]
     tags: list[str] = Field(default_factory=list)
@@ -140,7 +140,11 @@ class EvaluationExperimentCreateRequest(BaseModel):
     judge_model_profile_id: UUID | None = None
     judge_rubric: (
         Literal[
-            "answer-quality", "answer-quality-veto", "action-history-veto", "required-facts-veto"
+            "answer-quality",
+            "answer-quality-veto",
+            "action-history-veto",
+            "required-facts-veto",
+            "claim-verification-veto",
         ]
         | None
     ) = None
@@ -168,6 +172,8 @@ class EvaluationExperimentCreateRequest(BaseModel):
             raise ValueError("Select a judge model before choosing a rubric.")
         if self.judge_rubric == "required-facts-veto" and members:
             raise ValueError("Required facts need a single judge profile.")
+        if self.judge_rubric == "claim-verification-veto" and members:
+            raise ValueError("Claim verification needs a single judge profile.")
         if len(set(members)) != len(members):
             raise ValueError("Judge ensemble members must be distinct model profiles.")
         return self
@@ -263,6 +269,7 @@ class EvaluationExperimentDetailResponse(EvaluationExperimentResponse):
 class EvaluationExperimentRunResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
+    external_execution: dict[str, Any] | None = None
     id: UUID
     workspace_id: UUID
     experiment_id: UUID

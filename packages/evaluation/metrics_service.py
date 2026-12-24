@@ -44,6 +44,23 @@ _TERMINAL_RUNS = {"SUCCEEDED", "FAILED", "CANCELLED"}
 _TERMINAL_CASES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 
 
+def is_external_run(run: EvaluationExperimentRun) -> bool:
+    # Empty or partially populated provenance must never fall back to native scoring.
+    return (
+        getattr(run, "external_execution", None) is not None
+        or getattr(run, "external_request_id", None) is not None
+    )
+
+
+def require_native_run(run: EvaluationExperimentRun) -> None:
+    if is_external_run(run):
+        raise AgentHubError(
+            "EVALUATION_EXTERNAL_RUN_UNSUPPORTED",
+            "External runs cannot use native scoring or release gates.",
+            409,
+        )
+
+
 class EvaluationMetricsService:
     def __init__(
         self,
@@ -420,6 +437,7 @@ class EvaluationMetricsService:
     ) -> EvaluationExperimentComparison:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
+        await self._load_native_run(session, workspace_id, run_id)
         snapshot = await session.scalar(
             select(EvaluationMetricSnapshot).where(
                 EvaluationMetricSnapshot.workspace_id == workspace_id,
@@ -561,7 +579,7 @@ class EvaluationMetricsService:
         return list(result)
 
     @staticmethod
-    async def _load_run(
+    async def _load_native_run(
         session: AsyncSession, workspace_id: UUID, run_id: UUID
     ) -> EvaluationExperimentRun:
         run = await session.scalar(
@@ -574,6 +592,14 @@ class EvaluationMetricsService:
             raise AgentHubError(
                 "EVALUATION_EXPERIMENT_RUN_NOT_FOUND", "The experiment run was not found.", 404
             )
+        require_native_run(run)
+        return run
+
+    @staticmethod
+    async def _load_run(
+        session: AsyncSession, workspace_id: UUID, run_id: UUID
+    ) -> EvaluationExperimentRun:
+        run = await EvaluationMetricsService._load_native_run(session, workspace_id, run_id)
         if run.status not in _TERMINAL_RUNS:
             raise AgentHubError(
                 "EVALUATION_METRICS_RUN_NOT_TERMINAL",
