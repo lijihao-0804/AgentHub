@@ -81,6 +81,7 @@ class Observation(_Strict):
     latency_ms: int | None = Field(default=None, strict=True, ge=0, le=86_400_000)
     first_text_ms: int | None = Field(default=None, strict=True, ge=0)
     first_sound_ms: int | None = Field(default=None, strict=True, ge=0)
+    reported_ms: int | None = Field(default=None, strict=True, ge=0, le=120_000)
     render_ms: int | None = Field(default=None, strict=True, ge=0)
     status: Literal["FINAL", "NO_ANSWER", "ERROR", "CANCELLED", "UNKNOWN"]
     other_account_denied: bool = Field(strict=True)
@@ -132,8 +133,8 @@ def _check_proof(channel, slot, proof, obs):
         or (obs.status == "FINAL" and proof["final_output_sha256"] != obs.final_hash)
     ):
         raise ValueError("The platform and the station disagree on the delivered text.")
-    if voice and proof["metrics"].get("first_sound_ms") not in (None, obs.first_sound_ms):
-        raise ValueError("Browser and platform playback evidence disagree.")
+    if voice and proof["metrics"].get("first_sound_ms") not in (None, obs.reported_ms):
+        raise ValueError("Wire and platform playback evidence disagree.")
 
 
 def _required(channel, proof, obs):

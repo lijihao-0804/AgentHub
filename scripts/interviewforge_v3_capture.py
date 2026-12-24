@@ -109,7 +109,11 @@ def read_observation(
         _require(all(ws[k] == 1 for k in ("commit", "sockets", "ready", "done")))
         _require(ws["up_bytes"] > 0 and ws["down_bytes"] > 0)
         first = playback.get("first_sound_ms")
-        _require(ws.get("reported_ms") in (None, first))
+        # The product and observer use separate callbacks on the same AudioWorklet.
+        # Compare the wire value with its DB projection, not with another clock origin.
+        reported = ws.get("reported_ms")
+        _require(reported is None or type(reported) is int and 0 <= reported <= 120_000)
+        _require(proof.get("metrics", {}).get("first_sound_ms") in (None, reported))
         played = {"playback.wav", "playback.webm"} <= files.keys() and first is not None
         return Observation(
             **common,
@@ -120,6 +124,7 @@ def read_observation(
             released=playback["released"] is True and e.get("closed") is True,
             latency_ms=ws["done_ms"],
             first_sound_ms=first,
+            reported_ms=reported,
         )
     _require(
         e["backend"] == "agenthub"

@@ -38,7 +38,7 @@ def _write(root, channel, brief=None):
                 done_ms=1100,
                 reported_ms=220,
             ),
-            playback=dict(first_sound_ms=220, released=True),
+            playback=dict(first_sound_ms=219, released=True),
             closed=True,
             peer_panel_denied=True,
         )
@@ -87,7 +87,11 @@ def test_station_binds_nested_files_and_actual_output(tmp_path, channel):
     row = read_observation(*args, agent_version_id=version)
     assert row.status == "FINAL" and row.other_account_denied
     if channel == "VOICE":
-        assert row.first_sound_ms == 220 and row.released
+        assert row.first_sound_ms == 219 and row.reported_ms == 220 and row.released
+        args[-1]["metrics"] = {"first_sound_ms": 219}
+        with pytest.raises(ValueError):
+            read_observation(*args, agent_version_id=version)
+        args[-1]["metrics"] = {"first_sound_ms": 220}
         name = "playback.wav"
     else:
         assert (row.first_text_ms, row.render_ms, row.latency_ms) == (40, 155, 155)
