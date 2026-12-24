@@ -44,7 +44,8 @@ _DISCUSSION_BEFORE = re.compile(
 )
 _DISCUSSION_AFTER = re.compile(
     r"(?:组件)?(?:的)?(?:定义|概念|含义|原理|区别|源码|代码|实现方式|方法|教程|有什么|是什么"
-    r"|是怎么|怎么|如何|有何|意味着|这个词|这句话|这几个字)"
+    r"|是怎么|怎么|如何|有何|意味着|这个词|这句话|这几个字"
+    r"|(?:制作|生成|绘制)?步骤(?:是|有|包括|如何|怎么))"
 )
 _QUOTES = {"“": "”", "‘": "’", "「": "」", "『": "』", "《": "》", '"': '"', "'": "'", "`": "`"}
 
@@ -116,6 +117,10 @@ _CAPTION_ACTION = re.compile(
     r"(?:^|请你?|帮我|再|另|另外|独立|并|先|想|要|需要|能否|可以)"
     r"(?:给|做|用|使用|画|配|附|加|来|要|看|播放)"
 )
+_VISUAL_PREDICATE = re.compile(
+    r":?(?:请你?|帮我|麻烦你?)(?:给我)?"
+    r"(?:画(?:出来|出|成|一下)|做(?:成|一[个张幅])|绘制|生成|制作|创建|展示|显示|播放)"
+)
 
 
 def _caption_targets(compact: str) -> set[str]:
@@ -150,6 +155,14 @@ def _caption_targets(compact: str) -> set[str]:
                 pending = False
                 continue
             pending |= bool(_CAPTION_ACTION.search(prefix))
+            # A topicalized component can precede its verb. Require a direct
+            # imperative, not an instruction to discuss or define that noun.
+            if target and _VISUAL_PREDICATE.match(clause, target.end()):
+                tail = clause[target.end() :]
+                if not _DISCUSSION_BEFORE.search(tail) and not re.search(
+                    r"说法|句式|措辞|意思|这句话|是什么|对吗|正确吗", tail
+                ):
+                    pending = True
             if pending and target:
                 targets.add(target.lastgroup or "visual")
                 pending = False

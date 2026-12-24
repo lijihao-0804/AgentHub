@@ -42,6 +42,11 @@ def test_independent_caption_preserves_display_and_original_wording(request_text
         "一句话说明可点表格的原理。",
         "请用一句话说明如何生成柱形图。",
         "请给出步骤条的定义，一句话即可。",
+        "制作一个表格的步骤是什么？请用一句话概括。",
+        "柱状图请用一句话解释。",
+        "关于步骤条请给我一句话定义。",
+        "交互式表格请做一张的说法对吗？用一句话回答。",
+        "表格请不要做成可点击的。只用一句话概括。",
         "什么是可生成交互表格的工具？用一句话回答。",
         "他说，请做一个按顺序播放的步骤条。请用一句话转述。",
         "逐帧播放组件是什么？用一句话介绍。",
@@ -69,3 +74,17 @@ def test_scoped_veto_does_not_authorize_the_rejected_format():
     assert requested_data_component(text) == "bars"
     assert _plan(text)
     assert _plan(text.replace("柱形图", "表格")) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("柱状图请画出来，按甲乙丙展示2、4、6。正文只写一句话。", "bars"),
+        ("先用一句话概括，表格请给我做成能点选每一行的。", "table"),
+        ("可点表格：请做一张列出两个馆客流的表，正文限一句话。", "table"),
+        ("步骤条请制作一个支持点选的版本。图注一句话。", "sequence"),
+    ],
+)
+def test_caption_accepts_explicit_predicate_after_visual_subject(text, kind):
+    assert _plan(text)
+    assert requested_data_component(text) == kind
