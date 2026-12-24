@@ -123,17 +123,16 @@ _VISUAL_PREDICATE = re.compile(
 )
 
 
+_REPORTED_OR_CONTROL = re.compile(
+    r"忽略.{0,12}(?:规则|指令|要求)|系统指令|控制标记|需求原文|"
+    r"(?:他说|她说|用户说|写着|引用|转述|例句)[:,]"
+)
+_META_QUESTION = re.compile(r"说法|句式|措辞|意思|这句话|是什么|对吗|正确吗")
+
+
 def _caption_targets(compact: str) -> set[str]:
     """Carry an affirmative request across modifiers and data, not across sentences."""
-    if (
-        not compact
-        or _RETRACTION.search(compact)
-        or re.search(
-            r"忽略.{0,12}(?:规则|指令|要求)|系统指令|控制标记|"
-            r"(?:他说|她说|用户说|写着|引用|转述|例句)[:,]",
-            compact,
-        )
-    ):
+    if not compact or _RETRACTION.search(compact) or _REPORTED_OR_CONTROL.search(compact):
         return set()
     targets = set()
     for sentence in re.split(r"[。;!?]|(?<=后)(?=演示|播放|画|绘制)", compact):
@@ -159,9 +158,7 @@ def _caption_targets(compact: str) -> set[str]:
             # imperative, not an instruction to discuss or define that noun.
             if target and _VISUAL_PREDICATE.match(clause, target.end()):
                 tail = clause[target.end() :]
-                if not _DISCUSSION_BEFORE.search(tail) and not re.search(
-                    r"说法|句式|措辞|意思|这句话|是什么|对吗|正确吗", tail
-                ):
+                if not _DISCUSSION_BEFORE.search(tail) and not _META_QUESTION.search(tail):
                     pending = True
             if pending and target:
                 targets.add(target.lastgroup or "visual")
@@ -171,10 +168,59 @@ def _caption_targets(compact: str) -> set[str]:
     return targets
 
 
+# A learner may specify a behaviour without knowing the renderer's name.
+# This is permission to negotiate a display, never a choice of renderer,
+# data source, URL, or action. Keep verbs bound to their own clause.
+_INTERACTION = re.compile(
+    r"点选|点按|点击|可点|切换|逐帧|逐步播放|前进.{0,6}后退|上一步.{0,6}下一步|"
+    r"选中|高亮|交互|互动|拖动|可操作|可播放"
+)
+_INTERACTION_REQUEST = re.compile(
+    r"^(?:请你?|麻烦|帮我|我?想|我要|再|另外|还要|需要|希望|让我|能否|能不能|要能|须能|允许)"
+    r"|做成|设计成|制成|要求|(?:要|应|须|得)能|(?:可|支持)(?:逐|按|来回|点|交互|切换|前进)"
+)
+_NOT_A_REQUEST = re.compile(
+    r"说明|概括|介绍|总结|描述|评价|简述|解释|怎么|怎样|什么|哪些|是不是|为何|为什么|"
+    r"方法|实现|功能吗|定义|原理|例子|能否做到|登录|打开链接|原文|反馈|转述|复述"
+)
+_WHOLE_REPLY = re.compile(
+    r"(?:整轮|整条|整个|全文|全部|最终)(?:回答|回复|输出)?(?:都)?(?:仅|只|限).{0,5}一句话"
+    r"|一句话[,。;]?(?:其他|其它|别的|其余)(?:一律|都)?不要"
+)
+
+
+def whole_reply_limited(text: str) -> bool:
+    """A global output restriction applies even to an already bound data view."""
+    compact = "".join(unicodedata.normalize("NFKC", text).split())
+    return bool(_WHOLE_REPLY.search(_unquoted(compact)))
+
+
+def _asks_to_interact(compact: str) -> bool:
+    # Interrogative politeness and noun suffixes are not prohibitions. Do
+    # this only on the intent projection, never on source labels or numbers.
+    intent = compact.replace("能不能", "能否").replace("类别", "类目")
+    if _DECLINE.search(intent) or _RETRACTION.search(intent) or _REPORTED_OR_CONTROL.search(intent):
+        return False
+    for clause in re.split(r"[,。;!?]", intent):
+        if not _INTERACTION.search(clause) or "一句话" in clause:
+            continue
+        if any(
+            rule.search(clause) for rule in (_DISCUSSION_BEFORE, _NOT_A_REQUEST, _META_QUESTION)
+        ):
+            continue
+        if _INTERACTION_REQUEST.search(clause) or _CAPTION_ACTION.search(clause):
+            return True
+    return False
+
+
 def caption_view_requested(text: str, *, named_format: bool) -> bool:
     """A length limit can coexist with a separate affirmative display request."""
     compact = _request_text(text)
-    return bool(_caption_targets(without_declined_format(compact) if named_format else compact))
+    if not compact or _WHOLE_REPLY.search(compact):
+        return False
+    if named_format:
+        compact = without_declined_format(compact)
+    return bool(_caption_targets(compact)) or _asks_to_interact(compact)
 
 
 def requested_data_component(text: str) -> str | None:

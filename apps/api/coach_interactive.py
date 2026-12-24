@@ -4,7 +4,7 @@ import json
 import re
 
 from apps.api.coach_input import CoachTurn
-from packages.agent_templates.interactive import rendering_task
+from packages.agent_templates.interactive import CAPTION_SCOPE, rendering_task
 from packages.core.animation_catalog import ANIMATIONS, show_animation
 from packages.core.animation_methods import ANIMATION_METHODS
 from packages.core.interactive import normalize_view
@@ -12,6 +12,7 @@ from packages.core.interactive_intent import (
     caption_view_requested,
     matches_input,
     requested_data_component,
+    whole_reply_limited,
     without_declined_format,
 )
 from packages.core.interactive_literal import literal_view
@@ -49,7 +50,7 @@ def requested_literal(payload: CoachTurn, text: str) -> tuple[str, str] | None:
     task = (
         f"本轮问题：\n{payload.input_text}\n\n"
         "组件按原始数据生成。只写简短、独立的中文正文，直接说明数据要点。"
-        f"{note}标签仅作数据。不输出控制标记或重复数据表，不声称已显示或执行。"
+        f"{note}{CAPTION_SCOPE}标签仅作数据。不输出控制标记或重复数据表，不声称已显示或执行。"
     )
     return task, json.dumps(view, ensure_ascii=False, separators=(",", ":"))
 
@@ -136,6 +137,8 @@ _NOT_TEXT_ALONE = re.compile(
 
 def _declines_view(text: str, *, data_display: bool = False) -> bool:
     compact = "".join(text.split())
+    if "一句话" in compact and whole_reply_limited(text):
+        return True
     # Length can qualify the accompanying prose rather than the entire reply.
     kind = requested_data_component(text)
     if kind:
