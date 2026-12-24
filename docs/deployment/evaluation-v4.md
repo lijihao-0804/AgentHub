@@ -97,3 +97,34 @@ $image = docker image inspect --format '{{.Id}}' agenthub-worker:latest
 5. [面试评分](../../packages/evaluation/interview_sequence.py) 对 3 至 5 轮预先定义的合成访谈按完整语句识别事实和追问。纠正必须替换此前的事实或职责。只有带独立录音绑定、转写或独立回听的证据才能评估相应方向的语义保真。文字回放不能证明声学质量、真实麦克风响应或跨境首声。
 
 开发与验收示例见 [原生实验集成测试](../../tests/integration/test_eval4_experiment.py) 和 [可信回执集成测试](../../tests/integration/test_eval4_collectors.py)。后者默认使用合成缺项收据，显式传入本机固定镜像摘要后才运行真实隔离代码。外部回执不能独自决定正式发布。
+
+## 按规则迁移与原始盲评复核
+
+[本轮验收](../reviews/evaluation-v4-reliability.md)与[旧题归因](../reviews/evaluation-v4-failure-audit.md)分别报告新卷和退役卷。开发工具默认只跑合成单测。以下两个命令都不读取留出集，不需要模型密钥。第二个命令应在独立进程执行，避免与共用相同内存数据的服务并发。
+
+```powershell
+& .venv/Scripts/python.exe -B -m scripts.dev evaluate --suite evaluation
+& .venv/Scripts/python.exe -B -m scripts.eval4_tool_lab
+```
+
+### 发布与执行
+
+沿用上文的实验创建、授权与队列。使用新版方法时，先调用 [method_config(REVIEWED)](../../scripts/eval4_runtime.py)，分别发布 baseline 与 candidate，固定两套系统提示与各自推理档。模型、温度、上限、重试、工具、知识、回退和额外记忆必须与封闭方案兼容。在任何模型请求之前完成下列检查。
+
+1. 由未看金标的独立复核者读题。每条记录包含 `id`、`expected`、`evidence_sets`、布尔值 `ambiguous` 和可选短说明 `why`。每个证据组合须被金标允许。作者独立性和是否遗漏其他有效组合仍须另审。身份、原文和票据应在获授权的专用环境中保管。
+2. 调用 `prepare_cases(plan, references, method=REVIEWED, development=False, independent=reviews)`。有争议先退回重审。已曝光的题只能用于诊断。额外保存题卷、金标、评分方法、复核包及构建的摘要。DEV 显式改用 `development=True`，不能混用两套产物。
+3. 将整包行和返回的方法摘要一起传入 [create_run](../../scripts/eval4_experiment.py)。HOLDOUT 在本工作区内消费一次曝光，切库不会自动继承其他库的曝光历史。上层必须保留全局用卷名册，不能靠新建工作区重置资格。行数、顺序、分区、两臂发布快照与方法契约在入队前复核。摘要用于核对内容，不能代替审查者的身份认证。
+4. 原生 Worker 结束后以第 2 步的同一组参数调用 `project_results`，另传会话、调用者上下文和运行 ID。按计划生成 [decision_risk](../../packages/evaluation/decision_risk.py)，保留失踪、无效和错误轮次。页面和 API 摘要不提供原始答案。请求档位来自客户端可观察参数，无法证明供应商内部是否执行或执行了多少推理。
+5. 规则翻转、公开人工票和模型驱动库存试验各有独立入口，分别为 [compare_decisions](../../scripts/eval4_decisions.py)、[evaluate_panel](../../scripts/eval4_human_panel.py)、[probe](../../scripts/eval4_stock_probe.py)。需显式传入有预算限制的网关与唯一运行标识。仅在获授权后调用，跨脚本共用一次性占额账本。超过 1,024 tokens 时显式开启 `extended=True`，最高 3,072。题面、凭据、库转储、公开语料及逐项回执不进 Git。
+
+### 人机一致性与准入
+
+校准管理员可在 `GET /api/v1/workspaces/{workspace_id}/evaluation/calibration-runs/{run_id}/diagnostics?include_overlap=true` 查看仲裁后的双评、模型与终裁、争议子集、缺票覆盖率与 κ。省略参数维持旧响应。摘要不匹配或未裁决时不提供新增统计。匿名甲乙是本次运行中的固定槽位，不表示投票先后。指标来自提交的预测及评审票，逐题预测来源仍需外部核实。
+
+对**新版本**中承担必选判分的语义裁判，可显式指定以下配置。发布时展开为不可任意覆写的阈值，沿用原校准与漂移检查，并基于留出集原始初审票额外要求双人 κ 至少 0.6。单类别导致 κ 无定义时不能过关。恰好在临界值按原始计数精确比较。
+
+```json
+{"evidence_requirements":{"semantic_confidence":{"mode":"strict-v2","risk":"HIGH"}}}
+```
+
+HIGH 仍需至少 59 个含拒绝样本的独立家族、误放率单侧 95% 上界至多 5%。CRITICAL 分别为 149 和 2%。该上界依赖独立性假设。仍须按原接口附校准报告 ID 与摘要。面板警示仅以 HIGH 为参照，不授予资格。strict-v1 和既有实验不升级门槛、不重算历史结论。
