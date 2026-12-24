@@ -48,6 +48,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[评测 V3 使用指南](docs/deployment/evaluation-v3.md)涵盖裁判校准、逐条事实核验、成对盲审与线上反馈回流。[外部评测 CLI](docs/deployment/external-evaluation.md) 可将语音和交互界面的实际交付结果关联到冻结的实验计划。
+
 开发样例用于定位问题。正式留出集按发布版本记录曝光，保留失败与未确定结果。下表选自不同历史实验，每项结论只适用于对应的样本、配置和对照条件。
 
 | 实验 | 观察结果 | 阅读边界 |
