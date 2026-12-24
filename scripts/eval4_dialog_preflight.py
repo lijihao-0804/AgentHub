@@ -8,12 +8,12 @@ pool can prove that a collision exists; it cannot rule out untested histories.
 import argparse
 import asyncio
 import json
-from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from scripts.eval4_action_dialog import SCOPE_POLICY, ActionDialog
+from scripts.eval4_history import count_views, view_keys
 
 _Run = Callable[[ActionDialog], Awaitable[list[dict]]]
 _HOLD = ("hold", "", "")
@@ -34,13 +34,13 @@ class _Scripted:
 
     def __init__(self, tape):
         self.tape = tape
-        self.views: list[str] = []
+        self.views: list[dict[str, str]] = []
 
     async def ask(self, request_id, system, user, *, max_tokens, thinking):
         if thinking or len(self.views) >= len(self.tape):
             raise ValueError("Unexpected preflight dispatch")
         action = self.tape[len(self.views)]
-        self.views.append(canonical_json_hash([system, user]))
+        self.views.append(view_keys(system, user))
         return {
             "text": json.dumps(
                 dict(zip(("tool", "target", "value"), action, strict=True)), ensure_ascii=False
@@ -58,7 +58,7 @@ async def audit_views(plan: tuple[Probe, ...]) -> dict:
     """
     if type(plan) is not tuple or not 2 <= len(plan) <= 256:
         raise ValueError("Register 2 to 256 separate local fixtures")
-    groups = defaultdict(Counter)
+    observations = []
     bindings = []
     for index, p in enumerate(plan):
         if (
@@ -90,21 +90,23 @@ async def audit_views(plan: tuple[Probe, ...]) -> dict:
             raise ValueError("Incomplete replay or invalid proposal tape")
         bindings.append([report["commit_trace_hash"], report["interaction_hash"]])
         for view, row in zip(gateway.views, rows, strict=True):
-            groups[view][row["expected"]] += 1
-    collisions = [freq for freq in groups.values() if len(freq) > 1]
-    n = sum(sum(freq.values()) for freq in groups.values())
-    misses = sum(sum(freq.values()) - max(freq.values()) for freq in collisions)
+            observations.append((view, row["expected"]))
+    windows = count_views(observations)
+    full = windows["full"]
+    n = windows["turns"]
+    misses = full["min_errors"]
     return {
         "method": "decision-views-v1",
         "batch_hash": canonical_json_hash(bindings),
         "turns": n,
-        "distinct_views": len(groups),
-        "repeated_views": sum(sum(freq.values()) > 1 for freq in groups.values()),
-        "inconsistent_views": len(collisions),
-        "affected_turns": sum(sum(freq.values()) for freq in collisions),
+        "distinct_views": full["distinct_views"],
+        "repeated_views": full["repeated_views"],
+        "inconsistent_views": full["conflicts"],
+        "affected_turns": full["affected_turns"],
         "min_errors_on_replayed_prefixes": misses,
         "max_correct_on_replayed_prefixes": n - misses,
         "status": "REVIEW_FIXTURE" if misses else "NO_CONFLICT_OBSERVED",
+        "history_windows": windows,
     }
 
 
