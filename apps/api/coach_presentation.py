@@ -9,6 +9,7 @@ from apps.api.coach_input import CoachTurn, scan_variants
 from apps.api.coach_interactive import interactive_task, requested_composition
 from apps.api.coach_lesson import evidence_task
 from packages.agent_templates.teaching import KIND_BY_PROBLEM, PROBLEM_BY_KIND
+from packages.core.definition_intent import definition_term
 from packages.core.interactive_intent import (
     custom_requested,
     intended_problem,
@@ -194,7 +195,7 @@ _ACCURACY = (
     "先判断用户意图，直接逐问作答。逐字核对固定文字。不复述提示或自检。"
     "核实附带断言，删去无依据的延伸。答完即止。"
 )
-_BRIEF = "限长优先。只问结果只给结果。"
+_BRIEF = "限长优先。明确要求只给结果时不展开。"
 _EXPLAIN = "讲清机制和成立条件。例子优先用题设，勿把一种实现当作通则。"
 _DETAIL = (
     "按要求展开各问，从条件推到结果，用同一标准比较。"
@@ -360,10 +361,11 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
     elif _QUANTITY.search(request) or re.search(
         r"最[优早晚短长大小快慢]|至少|至多|几[点时种个次]|上界|下界|极值|相差|所需时间", request
     ):
-        verify = (
-            "统一单位、分母和时间起点，分段核算并逆推校验。核验整数可行性与端点可达性。"
-            "求最优既要给可行解，也要用覆盖所有方案的界排除更优解。"
-        )
+        verify = "统一单位、分母和时间起点，分段核算并逆推校验。核验整数可行性与端点可达性。"
+        if re.search(r"最[优多早晚少短长大小快慢]|至少|至多|上界|下界|极值", request):
+            verify += "求最优既要给可行解，也要用覆盖所有方案的界排除更优解。"
+        elif not limited:
+            verify += "用关键算式或一句依据说明边界。"
     elif re.search(r"充分条件|必要条件|充要|只要.+就|只有.+才", request):
         verify = "区分必要条件与充分条件，用满足全部前提的反例检验。"
     elif verdict or re.search(r"必然|一定|保证|反例|所有|是否|是不是", request):
@@ -382,6 +384,11 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         not kind
         and not interview
         and not (limited or _analysis_requested(request))
+        and not re.search(
+            r"[?。;][^?。;]*(?:[?]|给|列|写|怎么|什么|顺序|应当|需要)|"
+            r"另(?:外|请)|再(?:给|说)|并(?:说|给|列|写|解释)",
+            request,
+        )
         and re.search(r"为什么|怎么回事|为何", request)
         and not re.search(
             r"建议|举例|举.{0,5}例|实例|比方|示例|举个|举一|办法|例子|解决|如何|怎么做|推导|计算|对策|改善|比较|类比|比喻|"
@@ -465,6 +472,14 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
 def concise_reply(payload: CoachTurn) -> str | None:
     """Build the final text fallback when no presentation or lesson task won."""
     raw = scan_variants(payload.input_text)[-1]
+    if _short_definition(payload):
+        return (
+            f"本轮问题：\n{payload.input_text}\n\n"
+            + _ACCURACY
+            + "先直接回答术语含义，按需说明机制和适用边界。语境不足就说明歧义，不猜缩写。"
+            "定义与常见做法分开，勿把一种实现当作通则。"
+            "必要时举例须先核实，不追加未经核对的例子。遵守用户明确的篇幅要求。"
+        )
     daily = _daily_style(payload, raw)
     if (
         payload.presentation == "teaching-v1"
@@ -583,7 +598,8 @@ def _plain_turn(payload: CoachTurn, text: str, lesson: str | None) -> bool:
         return False
     phrase = text.strip().rstrip("!?。.~").strip()
     if (
-        _SMALL_TALK.fullmatch(phrase)
+        _short_definition(payload)
+        or _SMALL_TALK.fullmatch(phrase)
         or _opening_turn(payload, phrase)
         or _ENGLISH_DEFINITION.fullmatch(phrase)
     ):
@@ -1116,10 +1132,42 @@ def _basic_question(compact: str) -> bool:
     return request is not None and any(request.groupdict().values())
 
 
+def _short_definition(payload: CoachTurn) -> bool:
+    """Keep the generic wording check separate from Coach's context and UI gates."""
+    if not _standalone_prose(payload) or payload.presentation not in (None, "interactive-v1"):
+        return False
+    text = scan_variants(payload.input_text)[-1].strip()
+    term = definition_term(text)
+    if not term or intended_problem(term) is not None or requires_deep_answer(payload):
+        return False
+    compact = text.replace(" ", "")
+    # Keep terse, unqualified two-character concepts on the existing Coach
+    # explanation path. A supplied context or a longer phrase disambiguates.
+    if len(term) == 2 and re.fullmatch(r"什么是[一-鿿]{2}[?。!]?", compact):
+        return False
+    # The shared parser has already bound the term to this statement.
+    # A source labelled "示例" does not itself ask us to produce an example.
+    grounded = re.sub(r"(?:示例|案例)(?=.*[。.,].+)", "", compact.rstrip("。.!?"))
+    return not (
+        private_data_request(text)
+        or _CODE.search(text)
+        or _PROBLEM.search(text)
+        or _KEEP_CONTEXT.search(text)
+        or _REFERENTIAL.search(grounded)
+        or _VIEW_ACTION.search(compact)
+        or _LESSON_OR_FOLLOWUP.search(compact)
+        or _VISUAL_OR_PROBLEM.search(grounded)
+        or intended_problem(text) is not None
+        or custom_requested(text)
+    )
+
+
 def prefer_immediate_text(payload: CoachTurn) -> bool:
     """Suggest skipping Flash thinking only. The caller must also require no plan."""
     if not _standalone_prose(payload) or requires_deep_answer(payload):
         return False
+    if _short_definition(payload):
+        return True
     text = scan_variants(payload.input_text)[-1]
     phrase = text.strip().rstrip("!?。.~").strip()
     if any(
@@ -1135,7 +1183,7 @@ def prefer_immediate_text(payload: CoachTurn) -> bool:
         and not re.search(
             r"\d|如果|假设|哪[个些]|数组|[\[\]{}]|该怎么|保证|能否|是否|证明|推演", compact
         )
-        and re.search(r"是什么|有什么区别|有何区别|什么意思|含义|分别做什么", compact)
+        and re.fullmatch(r"[^,。;!?]+(?:有什么区别|有何区别|分别做什么)(?:呢|吗)?", compact)
     ):
         return True
     if _KNOWLEDGE.fullmatch(compact) or _causal_question(payload):

@@ -4,6 +4,7 @@ import re
 from itertools import islice
 from unicodedata import normalize
 
+from packages.core.definition_intent import is_definition_request
 from packages.core.measurement_intent import measurement_audit
 from packages.model_gateway.contracts import AliyunDeepSeekRequestMode, ModelRequest
 
@@ -47,7 +48,9 @@ _DEFINITION = re.compile(
     r"^(?:请问|请解释|请说明)?(?:什么是|何为)|(?:是什么|是什么意思)[?。]?$"
     r"|^(?:what (?:is|are)|define|what does)\b"
 )
-_FORMAL = re.compile(r"证明|推导|反例|最优性|\b(?:prove|derive|counterexample|disprove)\b")
+_FORMAL = re.compile(
+    r"证明(?!材料|文件|书)|推导|反例|最优性|\b(?:prove|derive|counterexample|disprove)\b"
+)
 _INVESTIGATE = re.compile(
     r"排查|定位|诊断|排除|验证|复现|证据|归因|根因|对照实验|因果|反推|推断|"
     r"(?:怎么|如何|怎样)(?:判断|确认|区分|证实|证明|查明)|"
@@ -92,7 +95,7 @@ _STATE_RESULT = re.compile(
     r"\b(?:output|printed|prints?|returns?|final value)\b"
 )
 _DEPENDENCY = re.compile(
-    r"早于|晚于|先于|紧挨|紧邻|之前|之后|随后|接着|依次|先后|在.{1,8}之[前后]|"
+    r"早于|晚于|先于|紧挨|紧邻|之前|之后|随后|接着|依次|先后|"
     r"(?a:\b(?:before|after|next to|followed by)\b)"
 )
 _CLAUSE = re.compile(r"[,;。]")
@@ -138,6 +141,15 @@ _FOLLOW = re.compile(
     r"\b(?:it|that|this|those|them|instead|previous|continue|what about|why\??$)\b"
 )
 _QUANTITY = re.compile(r"\d+(?:\.\d+)?")
+_LITERAL_LIST = re.compile(
+    r"(?:请|请你)?(?:只|仅|直接|原样|按原样){0,2}(?:输出|打印|复述|抄写)\s*[: ]?\s*"
+    r"[+-]?\d+(?:\.\d+)?(?:\s*[,、;]\s*[+-]?\d+(?:\.\d+)?){1,32}[。!]?"
+)
+_EQUATION = re.compile(r"(?<![=<>!:])=(?!=)\s*(?=[a-z0-9(+?-])")
+_REVISE = re.compile(
+    r"改成|改为|改用|换成|变成|去掉|又加|再加|增加|除去|只能|限制|不允许|"
+    r"(?a:\b(?:instead|assuming|given|without|replace|restrict)\b)"
+)
 _SPOKEN_COUNT = re.compile(
     r"[零〇一二两三四五六七八九十百千万亿]{1,16}(?=枚|件|张|份|本|个|行|只|人|台|辆|盒|米|克|元|秒|分|时|天|次|倍|条|页|组|桶|升|块|颗|包|箱|支|根|瓶|间|年|周)"
 )
@@ -258,6 +270,8 @@ def _level(text: str, fenced: bool) -> str:
     definition = _DEFINITION.search(intent) and not re.search(r"[,。;?].|并且|并给|\band\b", intent)
     if not definition and (_DEEP.search(intent) or _REPEATED_MOVE.search(intent)):
         return "high"
+    if not fenced and _LITERAL_LIST.fullmatch(intent):
+        return "off"
     # Scan for depth throughout. Bound the cost of secondary shape features
     # on documents by sampling both the initial task and closing conditions.
     if len(text) > 2048:
@@ -279,6 +293,8 @@ def _level(text: str, fenced: bool) -> str:
     ):
         numbers += _count(_SPOKEN_COUNT, intent)
     calculation = numbers >= 2 and asks_for_quantity
+    if _count(_EQUATION, intent) >= 2 and re.search(r"=\s*\?|求解|求出|解方程|\bsolve\b", intent):
+        return "high"
     # Comparing rates or measurements can require an inverse relationship
     # even when the question asks only for a direction, not a numeric answer.
     measured_change = numbers >= 2 and _DIRECTION.search(intent) and _count(_MEASUREMENT, text) >= 2
@@ -301,6 +317,9 @@ def _level(text: str, fenced: bool) -> str:
     # Names of stages being measured do not request an implementation
     # or a numerical calculation. Mask them only for the planning gate.
     work = _INCIDENTAL.sub(" ", intent) if diagnostic_plan else intent
+    if diagnostic_plan:
+        # A list of checks in priority order doesn't ask for a permutation.
+        work = re.sub(r"(排查|检查|诊断|取证|观测|排障)顺序", r"\1流程", work)
     if diagnostic_plan and (
         _SOLVE.search(work)
         or (tracking and _count(_DEPENDENCY, intent) >= 2)
@@ -405,6 +424,10 @@ def choose_effort(request: ModelRequest) -> str:
         text, fenced = _question(raw)
     if not text:
         return "low" if fenced else "default"
+    # A fully specified definition can refer to the current sentence instead
+    # of a previous problem. Never treat a fenced task as a short definition.
+    if not fenced and is_definition_request(text):
+        return "off"
     level = _level(text, fenced)
     # Never import instructions from a prior turn. For references only, carry
     # forward the *shape* of the most recent user task, not assistant prose.
@@ -415,9 +438,15 @@ def choose_effort(request: ModelRequest) -> str:
                 if (
                     code
                     or _CODE.search(previous)
-                    or _SCENARIO.search(previous)
+                    or (_SCENARIO.search(previous) and _REASON.search(previous))
                     or _count(_CONSTRAINT, previous) >= 2
-                ) and (_CONSTRAINT.search(text) or _MATH.search(text) or _CODE.search(text)):
+                ) and (
+                    _REVISE.search(text)
+                    or _DEDUCTION.search(text)
+                    or (_CODE.search(text) and (_REASON.search(text) or _STATE_RESULT.search(text)))
+                    or (_MATH.search(text) and _QUANTITY.search(text))
+                    or _count(_CONSTRAINT, text) >= 2
+                ):
                     return "high"
                 break
         if level == "off":
