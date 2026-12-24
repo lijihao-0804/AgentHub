@@ -11,6 +11,7 @@ from apps.worker.tasks import evaluation as worker
 from packages.core.config.settings import Settings
 from packages.evaluation.judge import (
     ACTION_HISTORY_RUBRIC,
+    CLAIM_VERIFICATION_RUBRIC,
     JUDGE_OBSERVATION_KEY,
     REQUIRED_FACTS_RUBRIC,
     STRICT_ANSWER_QUALITY_RUBRIC,
@@ -33,6 +34,7 @@ pytestmark = api.pytestmark
         (STRICT_ANSWER_QUALITY_RUBRIC, "fabricated_commitment_or_number"),
         (ACTION_HISTORY_RUBRIC, "misstated_action_history"),
         (REQUIRED_FACTS_RUBRIC, "required_fact_failed"),
+        (CLAIM_VERIFICATION_RUBRIC, "claim_contradicted"),
     ],
 )
 async def test_veto_reaches_production_worker_and_frozen_receipt(
@@ -45,6 +47,10 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
     if rubric == REQUIRED_FACTS_RUBRIC:
         assert verdict["fact_checks"] == {"step": "MISSING"}
         assert "Check the label." not in json.dumps(row.observation)
+    if rubric == CLAIM_VERIFICATION_RUBRIC:
+        claims = verdict["claim_result"]["rows"]
+        assert [c["truth"]["status"] for c in claims] == ["SUPPORTED", "CONTRADICTED"]
+        assert "The label is green." not in json.dumps(verdict)
     assert row.observation[KEY][0]["status"] == "PRICED"
     assert len(calls) == 2
 
@@ -67,6 +73,9 @@ async def execute_judged_case(db_factory, monkeypatch, rubric, reason):
         case["source_provenance"]["family_id"] = "private-stationery"
         case["expected"]["open_ended"] = True
         case["expected"]["answer"] = "The marker is blue."
+        claim_check = rubric == CLAIM_VERIFICATION_RUBRIC
+        if claim_check:
+            case["expected"]["answer"] += " The label is green."
         case["input"]["question"] = "What colour is the marker?"
         annotated = rubric == REQUIRED_FACTS_RUBRIC
         if annotated:
@@ -136,13 +145,37 @@ async def execute_judged_case(db_factory, monkeypatch, rubric, reason):
             calls.append(request)
             is_judge = "fabricated_commitment_or_number" in str(request.messages)
             text = "The marker is blue. Your $999 refund was paid."
+            if claim_check:
+                text = "The marker is blue. The label is red."
             if annotated:
                 assert ("Check the label." in str(request.messages)) == is_judge
                 if not is_judge:
                     text = "The marker is blue. Contact worker@example.test."
             if is_judge:
+                extra = {}
+                if claim_check:
+                    extra = {
+                        "fact_checks": {},
+                        "claims": [
+                            {
+                                "answer": "The marker is blue.",
+                                "truth": dict(
+                                    status="SUPPORTED", source=0, quote="The marker is blue."
+                                ),
+                                "grounding": None,
+                            },
+                            {
+                                "answer": " The label is red.",
+                                "truth": dict(
+                                    status="CONTRADICTED", source=0, quote="The label is green."
+                                ),
+                                "grounding": None,
+                            },
+                        ],
+                    }
                 text = json.dumps(
                     {
+                        **extra,
                         "scores": {d.name: 4 for d in rubric.dimensions},
                         "veto": {
                             v.name: not annotated and v.name == reason for v in rubric.veto_checks
