@@ -87,8 +87,11 @@ def batch():
                 verified_id=agent,
                 output_digest=obs["output_hash"],
                 status="SUCCEEDED",
+                failure_code=None,
                 observed_agent_status="SUCCEEDED",
+                observed_agent_failure_code=None,
                 agent_status="SUCCEEDED",
+                agent_failure_code=None,
                 latency_ms=1,
                 observation=obs,
             )
