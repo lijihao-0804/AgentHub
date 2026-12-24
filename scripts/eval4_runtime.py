@@ -46,13 +46,46 @@ PROMPTS = {
 提交前核对字段、枚举、整数、空值和证据编号。只输出 JSON，不附推导或围栏。""",
 }
 METHOD = "closed-evidence-v1"
+REVIEWED = "decision-transfer-v1"
+POLICY_PROMPTS = {
+    "baseline": PROMPTS["baseline"],
+    "candidate": (
+        "你负责对给定材料做独立核验。只按题中当前有效的规则作答。先确定请求的操作和对象，"
+        "逐一核对生效范围、时点、例外、证据来源和所有必要条件。先剔除已失效、被覆盖或无关的记录，再计算。"
+        "将反对证据也纳入判断。区别‘事实为否’与‘不允许执行’。按本题对 decision 的约定填值，"
+        "如果请求的操作不获准且题目要求拒绝，必须选择 refuse，不能一边写不许可一边放行。"
+        "满足全部要求时不要无故拒绝。拒绝也要保留约定输出的可知信息。"
+        "回答前核对字段含义、单位、取值、结论与决策是否一致。只引题目规定范围内一组最小充分的依据。"
+        "只按题目明确要求的结构输出一个 JSON 对象。"
+    ),
+}
 
 
-def prepare_cases(plan, references, *, independent=None):
+def method_config(method: str) -> dict:
+    if method == METHOD:
+        return {"prompts": dict(PROMPTS)}
+    if method != REVIEWED:
+        raise ValueError("Unknown comparison method")
+    return {
+        "prompts": dict(POLICY_PROMPTS),
+        "model": "deepseek-v4.1-flash-1214",
+        "modes": {"baseline": "off", "candidate": "low"},
+        "max_tokens": 3072,
+        "temperature": "0.1",
+        "retry_attempts": 1,
+    }
+
+
+def prepare_cases(plan, references, *, independent=None, method=METHOD, development=False):
     """Validate the entire paper before exposing a single item."""
     if not isinstance(plan, list) or not plan or not isinstance(references, list):
         raise ValueError("Empty plan")
-    review = {}
+    config = method_config(method)
+    if type(development) is not bool:
+        raise ValueError("Invalid development flag")
+    if method == REVIEWED and not development and independent is None:
+        raise ValueError("Unresolved independent reference review")
+    review = {"development": development} if method == REVIEWED else {}
     if independent is not None:
         audit = compare_references(plan, references, independent)
         if not audit["passed"]:
@@ -99,10 +132,10 @@ def prepare_cases(plan, references, *, independent=None):
                 strategy=CLOSED_EVIDENCE_V1,
             )
         )
-    return rows, canonical_json_hash(
+    digest = canonical_json_hash(
         dict(
-            version=METHOD,
-            prompts=PROMPTS,
+            version=method,
+            **config,
             tasks=plan,
             gold=references,
             repetitions=3,
@@ -110,10 +143,24 @@ def prepare_cases(plan, references, *, independent=None):
             **review,
         )
     )
+    if method == REVIEWED:
+        for row in rows:
+            row["reviewed_split"] = "DEV" if development else "HOLDOUT"
+            row["reviewed_method"] = digest
+            row["reviewed_manifest"] = canonical_json_hash({"row": dict(row), "version": REVIEWED})
+    return rows, digest
 
 
 async def project_results(
-    session, *, context, run_id: UUID, plan: list[dict], references: list[dict], independent=None
+    session,
+    *,
+    context,
+    run_id: UUID,
+    plan: list[dict],
+    references: list[dict],
+    independent=None,
+    method=METHOD,
+    development=False,
 ):
     """Join only this creator's frozen case, published version and actual answer."""
     grants = {"evaluation_manage", "evaluation_run", "evaluation_read"}
@@ -134,11 +181,18 @@ async def project_results(
             or not grants.issubset(fresh.permissions)
         ):
             raise PermissionError("Experiment access required")
-        return await _project(session, fresh, run_id, plan, references, independent)
+        return await _project(
+            session, fresh, run_id, plan, references, independent, method, development
+        )
 
 
-async def _project(session, context, run_id, plan, references, independent=None):
-    cases, method = prepare_cases(plan, references, independent=independent)
+async def _project(
+    session, context, run_id, plan, references, independent=None, method=METHOD, development=False
+):
+    reviewed = method == REVIEWED
+    cases, method = prepare_cases(
+        plan, references, independent=independent, method=method, development=development
+    )
     lookup = {r["id"]: r for r in references}
     inputs = {r["id"]: r for r in cases}
     workspace = UUID(context.workspace_id)
@@ -149,6 +203,7 @@ async def _project(session, context, run_id, plan, references, independent=None)
     )
     if (
         run is None
+        or (reviewed and run.split != ("DEV" if development else "HOLDOUT"))
         or run.status not in ("SUCCEEDED", "FAILED", "CANCELLED")
         or run.repetitions != 3
     ):

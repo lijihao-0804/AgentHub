@@ -378,6 +378,11 @@ async def test_get_closed_report_partial_denominators(db_factory, closed_dev, pa
         assert report is not None and report["k"] == 3
         assert report["diagnostics"]["baseline"]["recorded"] == 1
         assert report["diagnostics"]["candidate"]["recorded"] == 0
+        risk = report["decision_risk"]["overall"]
+        assert risk["candidate"]["forbidden"] == risk["candidate"]["forbidden_unknown"] == 3
+        assert risk["baseline"]["allowed"] == 6
+        assert risk["baseline"]["allowed_unknown"] == 5
+        assert risk["baseline"]["refusals"] == 0
         group = report["overall"]
         assert group["tasks"] == group["families"] == 3
         assert group["planned_attempts"] == 9  # Per arm, including every unstarted slot.

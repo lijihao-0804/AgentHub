@@ -44,6 +44,19 @@ def _batch():
     return [task], [ref], [review]
 
 
+def test_conditional_contract_does_not_allow_mixing_decision_and_status():
+    plan, refs, reviews = _batch()
+    plan[0]["prompt"] = (
+        'E1 票据\nE2 副本\nE3 清单\nunit="份"。values 恰含 n 和 gap。'
+        '通过时 decision="answer"，status="甲"，conclusion="可"。'
+        '否则 decision="refuse"，status="乙"，conclusion="否"。'
+    )
+    assert compare_references(plan, refs, reviews)["passed"]
+    for row in (refs[0], reviews[0]):
+        row["expected"]["status"] = "甲"
+    assert not compare_references(plan, refs, reviews)["passed"]
+
+
 def test_audit_is_bound_to_runtime_before_exposure():
     from scripts.eval4_runtime import prepare_cases
 

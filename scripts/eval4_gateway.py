@@ -53,6 +53,10 @@ def _validate_limits(input_bytes: int, max_tokens: int, *, extended: bool = Fals
         raise ValueError("Invalid output limit")
 
 
+class IncompleteAttempt(RuntimeError):
+    """A dispatched request did not yield an admissible completion."""
+
+
 class EvaluationLedger:
     """Synchronous, single-event-loop worker ledger shared with EvaluationGateway.
 
@@ -248,7 +252,7 @@ class EvaluationGateway:
             response = await gateway.generate(ctx, profile_id, request)
         except Exception:
             # Never persist provider errors or propagate request/response bodies.
-            raise RuntimeError("Evaluation generation failed") from None
+            raise IncompleteAttempt("Evaluation generation failed") from None
         latency = (perf_counter_ns() - start) // 1_000_000
         usage = response.usage
         if (
@@ -258,7 +262,7 @@ class EvaluationGateway:
             or response.tool_calls
             or response.finish_reason not in (None, "stop")
         ):
-            raise RuntimeError("Incomplete evaluation response")
+            raise IncompleteAttempt("Incomplete evaluation response")
         cost = self._ledger.settle(
             request_id, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens
         )

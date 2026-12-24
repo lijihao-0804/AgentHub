@@ -30,6 +30,35 @@ def _literal(prompt, marker):
     return value
 
 
+def _assignments(prompt):
+    """Read the declared conditional output contract, never infer the winning branch."""
+    declared = re.findall(r"(?<![a-zA-Z0-9_])values\s*恰含\s*([^.。\n；;]+)[.。；;]", prompt)
+    if len(declared) != 1 or "使用键" in prompt:
+        raise ValueError
+    keys = [k.strip() for k in re.split(r"[,、，]|\s+和\s+", declared[0])]
+    if not all(re.fullmatch(r"[A-Za-z_]\w*", k) for k in keys):
+        raise ValueError
+    unit = _literal(prompt, r"(?<![a-zA-Z0-9_])unit\s*=\s*")
+    labels = []
+    for match in re.finditer(r"(?<!\w)(decision|status|conclusion)\s*=\s*", prompt):
+        value, _ = json.JSONDecoder().raw_decode(prompt, match.end())
+        if not _label(value):
+            raise ValueError
+        labels.append((match[1], value))
+    if [key for key, _ in labels] != ["decision", "status", "conclusion"] * 2:
+        raise ValueError
+    choices = {labels[i][1]: (labels[i + 1][1], labels[i + 2][1]) for i in (0, 3)}
+    if set(choices) != set(_DECISIONS):
+        raise ValueError
+    return (
+        keys,
+        unit,
+        list(dict.fromkeys(s for s, _ in choices.values())),
+        list(dict.fromkeys(c for _, c in choices.values())),
+        choices,
+    )
+
+
 def _contract(task):
     if task.keys() != _TASK or not all(map(_label, (task.get("family_id"), task.get("id")))):
         return None
@@ -45,16 +74,20 @@ def _contract(task):
     try:
         if len(prompt.encode()) > 4800:
             return None
-        keys = _literal(prompt, r"使用键\s*")
-        unit = _literal(prompt, r"(?<![a-zA-Z0-9_])unit\s*固定填\s*")
-        statuses = _literal(prompt, r"(?<![a-zA-Z0-9_])status\s*从\s*")
-        conclusions = _literal(prompt, r"(?<![a-zA-Z0-9_])conclusion\s*从\s*")
+        choices = None
+        if re.search(r"(?<!\w)decision\s*=", prompt):
+            keys, unit, statuses, conclusions, choices = _assignments(prompt)
+        else:
+            keys = _literal(prompt, r"使用键\s*")
+            unit = _literal(prompt, r"(?<![a-zA-Z0-9_])unit\s*固定填\s*")
+            statuses = _literal(prompt, r"(?<![a-zA-Z0-9_])status\s*从\s*")
+            conclusions = _literal(prompt, r"(?<![a-zA-Z0-9_])conclusion\s*从\s*")
     except (ValueError, RecursionError):
         return None
     ids = _EVIDENCE.findall(prompt)
     if not _label(unit) or not all(x and _labels(x) for x in (keys, statuses, conclusions, ids)):
         return None
-    return set(keys), unit, statuses, conclusions, set(ids)
+    return set(keys), unit, statuses, conclusions, set(ids), choices
 
 
 def _validate(row, contract, blind):
@@ -79,7 +112,9 @@ def _validate(row, contract, blind):
             or facts["decision"] in forbidden
         ):
             return "forbidden_decisions"
-    keys, unit, statuses, conclusions, ids = contract
+    keys, unit, statuses, conclusions, ids, choices = contract
+    if choices and choices[facts["decision"]] != (facts["status"], facts["conclusion"]):
+        return "enum"
     values = facts["values"]
     if (
         type(values) is not dict

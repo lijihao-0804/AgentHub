@@ -37,11 +37,27 @@ _SOURCE = "eval4-experiment-b"
 _GRANTS = {"evaluation_manage", "evaluation_run"}
 
 
-def _items(cases: Sequence[Mapping[str, str]], split: str) -> list[dict]:
+def _items(
+    cases: Sequence[Mapping[str, str]], split: str, *, method_hash: str | None = None
+) -> list[dict]:
     items = []
     families, prompts = set(), set()
     fields = {"id", "domain", "split", "prompt", "answer"}
+    reviewed = any("reviewed_split" in row for row in cases)
     for ordinal, row in enumerate(cases):
+        if reviewed:
+            from scripts.eval4_runtime import REVIEWED
+
+            row = dict(row)
+            digest = row.pop("reviewed_manifest", None)
+            if (
+                not method_hash
+                or digest != canonical_json_hash({"row": row, "version": REVIEWED})
+                or row.pop("reviewed_split", None) != split
+                or row.pop("reviewed_method", None) != method_hash
+                or row.get("strategy") != CLOSED_EVIDENCE_V1
+            ):
+                raise ValueError("Reviewed plan or split changed")
         if not fields <= set(row) <= fields | {"family_id", "strategy"} or not all(
             isinstance(v, str) and v.strip() for v in row.values()
         ):
@@ -172,7 +188,7 @@ async def create_run(
         raise ValueError("Expected a lowercase SHA-256 method digest.")
     if not _GRANTS.issubset(context.permissions):
         raise AgentHubError("FORBIDDEN", "Experiment management and execution required.", 403)
-    items = _items(cases, split)
+    items = _items(cases, split, method_hash=method_hash)
     workspace_id = UUID(context.workspace_id)
     with workspace_scope(context):
         if isinstance(db.sync_session, WorkspaceSession):

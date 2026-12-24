@@ -10,6 +10,7 @@ from uuid import UUID
 from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
 from packages.evaluation.cross_domain import summarize
 from packages.evaluation.datasets.families import normalized_identity
+from packages.evaluation.decision_risk import report_decisions
 from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperimentCaseResult,
@@ -234,7 +235,8 @@ def closed_report(
 
     Pass verified caller IDs and *all* arms, split items and cases, never a page
     or an inner join over successful outcomes. Missing trials stay in the plan.
-    No database access, answer text, reference decoding or rescoring.
+    No database access, model output or rescoring. The frozen reference
+    determines the planned denominators for decision risk.
     """
     try:
         if not _eligible_run(run, workspace_id, user_id) or not _eligible_arms(run, arms):
@@ -246,6 +248,8 @@ def closed_report(
         rows = _results(run, variants, plan, cases)
         if rows is None:
             return None
-        return _public(summarize(list(plan.values()), rows, k=3, deadline_ms=120_000))
+        tasks = list(plan.values())
+        report = _public(summarize(tasks, rows, k=3, deadline_ms=120_000))
+        return {**report, **report_decisions(tasks, rows, items)}
     except (AttributeError, KeyError, TypeError, ValueError):
         return None

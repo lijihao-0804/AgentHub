@@ -259,8 +259,8 @@ async def read_closed_report(
             policy_hash = _policy_hash(snapshot, arms)
             if not policy_hash:
                 return None
-            # expected is used only to verify the native receipt digest. Do not
-            # fetch prompts, export answers, or run a second scoring pass.
+            # The frozen expectation verifies the receipt and supplies decision
+            # denominators. Do not fetch prompts, expose answers, or rescore.
             items = (
                 await session.execute(
                     select(

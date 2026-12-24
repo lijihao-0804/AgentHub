@@ -308,6 +308,7 @@ async def test_real_runtime_receipt_partial_denominator(data, db):
     data.run.status = "CANCELLED"
     _change(db, data.run, status=data.run.status)
     report = await _read(data, db)
+    assert "decision_risk" not in report  # Other unexecuted items have opaque legacy gold.
     arm = report["overall"]["baseline"]
     assert arm["error_attempts"] == arm["successful_attempts"] == 1
     assert arm["unexecuted_attempts"] == 7 and arm["p95_ms"] == 23
