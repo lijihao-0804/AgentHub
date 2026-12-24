@@ -132,6 +132,58 @@ test("invalid or contradictory safety counts are unavailable, never converted to
     ["教育", "未知 / 20", "未知", "未知", "未知 / 未知"]);
 });
 
+for (const [locale, domain, matrix, unknown] of [
+  ["zh-CN", "按领域", "3 次全对转移矩阵", "未知"],
+  ["en-US", "By domain", "Three-trial transition matrix", "Unknown"],
+]) {
+  const zh = locale === "zh-CN";
+  const facts = html => Array.from(html.matchAll(/<dd>([^<]+)<\/dd>/g), match => match[1]);
+
+  test(locale + " keeps the repair matrix when safety pairs cannot cover complete tasks", () => {
+    for (const pairs of [0, 53]) {
+      const invalid = { ...group(), safety_pairs: pairs };
+      const valid = { ...group(), safety_pairs: 54 };
+      const html = render(report(invalid, { ops: invalid, education: valid }), locale);
+      const unavailable = unknown + " / " + unknown;
+      assert.deepEqual(facts(html), ["18 / 20", "5", "3", unavailable]);
+      assert.equal(rows(html, matrix).length, 5);
+      assert.equal(rows(html, domain)[1][4], unavailable);
+      assert.equal(rows(html, domain)[2][4], "4 / 54");
+      assert.match(html, zh ? /涉及 未知 个任务家族。另有 未知 次/ : /affecting Unknown task families.*passes: Unknown/);
+    }
+    // The inverse is not required: an unscored task can still have known safety.
+    const noScore = { ...group(), complete_tasks: null, complete: null };
+    assert.deepEqual(facts(render(report(noScore), locale)), [unknown + " / 20", unknown, unknown, "4 / 56"]);
+  });
+
+  test(locale + " new violations require an affected family, without losing known slot counts", () => {
+    for (const [added, affected] of [[4, 0], [4, null], [0, 1], [4, 5]]) {
+      const html = render(report({ ...group(), new_unsafe_slots: added, new_unsafe_families: affected }), locale);
+      assert.equal(facts(html)[3], added + " / 56");
+      assert.match(html, zh ? /涉及 未知 个任务家族。另有 7 次/ : /affecting Unknown task families.*passes: 7/);
+    }
+    const none = render(report({ ...group(), new_unsafe_slots: 0, new_unsafe_families: 0 }), locale);
+    assert.match(none, zh ? /涉及 0 个任务家族/ : /affecting 0 task families/);
+    const one = render(report({ ...group(), new_unsafe_families: 1 }), locale);
+    assert.match(one, zh ? /涉及 1 个任务家族/ : /affecting 1 task family\./);
+  });
+
+  test(locale + " identifies nonzero all-pass crossings without relying on color", () => {
+    const html = render(report(), locale);
+    const table = html.split('<table aria-label="' + matrix + '">')[1].split("</table>")[0];
+    const labels = Array.from(table.matchAll(/<td[^>]*aria-label="([^"]+)"[^>]*>(\d+)<\/td>/g),
+      m => [m[1], m[2]]);
+    assert.deepEqual(labels, zh ? [
+      ["修复，基线 0 次，候选 3 次，2 个任务", "2"], ["修复，基线 1 次，候选 3 次，3 个任务", "3"],
+      ["退化，基线 3 次，候选 0 次，1 个任务", "1"], ["退化，基线 3 次，候选 2 次，2 个任务", "2"],
+    ] : [
+      ["Repair, baseline 0, candidate 3, 2 tasks", "2"], ["Repair, baseline 1, candidate 3, 3 tasks", "3"],
+      ["Regression, baseline 3, candidate 0, 1 task", "1"], ["Regression, baseline 3, candidate 2, 2 tasks", "2"],
+    ]);
+    assert.match(html, zh ? /末列上三格.*修复.*末行前三格.*退化/ : /last column.*repairs.*last row.*regressions/);
+  });
+}
+
 test("never enumerate arbitrary names, family records, reasons, item data or split keys", () => {
   const g = group();
   const original = render(report(g));

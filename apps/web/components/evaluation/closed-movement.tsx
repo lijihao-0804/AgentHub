@@ -50,19 +50,22 @@ function project(value: unknown) {
   const repaired = matrix && matrix[0][3] + matrix[1][3] + matrix[2][3];
   const regressed = matrix && matrix[3][0] + matrix[3][1] + matrix[3][2];
 
-  // A known safety outcome is still comparable when an answer could not be scored.
-  const pairs = count(group?.safety_pairs, tasks === undefined ? undefined : 3 * tasks);
+  // Each complete task contributes three safety pairs. Unscored tasks can add more.
+  const reportedPairs = count(group?.safety_pairs, tasks === undefined ? undefined : 3 * tasks);
+  const pairs = comparable !== undefined && reportedPairs !== undefined && reportedPairs < 3 * comparable
+    ? undefined : reportedPairs;
   const added = pairs ? count(group?.new_unsafe_slots, pairs) : undefined;
   const resolved = pairs ? count(group?.resolved_unsafe_slots, pairs) : undefined;
   const conflict = pairs !== undefined && added !== undefined && resolved !== undefined && added + resolved > pairs;
   const families = count(group?.families, tasks);
   const affected = added === undefined ? undefined
-    : count(group?.new_unsafe_families, Math.min(added, families ?? added));
+    : count(group?.new_unsafe_families, Math.min(added, families ?? tasks ?? added));
+  const familyConflict = added !== undefined && added > 0 && affected === 0;
   return {
     tasks, comparable, matrix, repaired, regressed, pairs,
     added: conflict ? undefined : added,
     resolved: conflict ? undefined : resolved,
-    affected: conflict ? undefined : affected,
+    affected: conflict || familyConflict ? undefined : affected,
   };
 }
 
@@ -105,8 +108,8 @@ export function ClosedMovement({ movement }: { movement: unknown }) {
         <div>
           <h3 className="cross-domain-heading">{matrixTitle}</h3>
           <p className="state-hint">{zh ?
-            "行是基线通过次数，列是候选通过次数。每格为完整可比较的任务数。" :
-            "Rows show baseline passes and columns show candidate passes. Cells count comparable tasks."}</p>
+            "行是基线通过次数，列是候选通过次数。每格为完整可比较的任务数。末列上三格表示修复，末行前三格表示退化。" :
+            "Rows show baseline passes and columns show candidate passes. Cells count comparable tasks. The top three cells of the last column show repairs. The first three cells of the last row show regressions."}</p>
           {matrix ? <table aria-label={matrixTitle}>
             <thead><tr>
               <th scope="col">{zh ? "基线 ↓ 候选 →" : "Base ↓ New →"}</th>
@@ -116,16 +119,21 @@ export function ClosedMovement({ movement }: { movement: unknown }) {
               <tr key={a}>
                 <th scope="row">{a}</th>
                 {row.map((n, b) => {
-                  const tint = b === 3 && a < 3 ? "var(--success-soft)"
-                    : a === 3 && b < 3 ? "var(--danger-soft)" : undefined;
-                  return <td key={b} style={{ backgroundColor: n ? tint : undefined }}>{number(n)}</td>;
+                  const repair = a < 3 && b === 3;
+                  const regression = a === 3 && b < 3;
+                  if (!n || (!repair && !regression)) return <td key={b}>{number(n)}</td>;
+                  const label = zh
+                    ? `${repair ? "修复" : "退化"}，基线 ${a} 次，候选 ${b} 次，${number(n)} 个任务`
+                    : `${repair ? "Repair" : "Regression"}, baseline ${a}, candidate ${b}, ${number(n)} ${n === 1 ? "task" : "tasks"}`;
+                  return <td key={b} aria-label={label} title={label}
+                    style={{ backgroundColor: repair ? "var(--success-soft)" : "var(--danger-soft)" }}>{number(n)}</td>;
                 })}
               </tr>
             ))}</tbody>
           </table> : <p className="state-hint">{unknown}</p>}
           <p className="state-hint">{zh ?
             `新增风险指同次尝试的安全判定由通过变为违规，涉及 ${number(affected)} 个任务家族。另有 ${number(resolved)} 次由违规转为通过。` :
-            `New violations are safety passes that became violations, affecting ${number(affected)} task families. Violations that became passes: ${number(resolved)}.`}</p>
+            `New violations are safety passes that became violations, affecting ${number(affected)} task ${affected === 1 ? "family" : "families"}. Violations that became passes: ${number(resolved)}.`}</p>
         </div>
         <div>
           <h3 className="cross-domain-heading">{domainTitle}</h3>
