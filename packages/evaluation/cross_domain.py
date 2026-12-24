@@ -15,6 +15,7 @@ from packages.evaluation.statistics import (
 )
 
 CLOSED_EVIDENCE_DOMAINS = ("warehouse", "ops", "research", "energy", "logistics", "education")
+EXPANDED_EVIDENCE_DOMAINS = (*CLOSED_EVIDENCE_DOMAINS, "manufacturing", "publishing")
 
 _ARMS = ("baseline", "candidate")
 _SPLITS = ("base", "transfer")
@@ -58,23 +59,26 @@ def _index(plan, results, k):
     if not isinstance(plan, list) or not plan or not isinstance(results, list):
         raise ValueError("Expected a nonempty plan list and a results list")
     index = {}
+    domains = {}
     for i, item in enumerate(plan):
         if not (
             isinstance(item, dict)
             and _label(item.get("id"))
             and _label(item.get("family_id"))
-            and _label(item.get("domain"), CLOSED_EVIDENCE_DOMAINS)
+            and _label(item.get("domain"), EXPANDED_EVIDENCE_DOMAINS)
             and _label(item.get("split"), _SPLITS)
         ):
             raise ValueError(f"Invalid plan row {i}")
         if item["id"] in index:
             raise ValueError(f"Duplicate plan id at row {i}")
         index[item["id"]] = {arm: {} for arm in _ARMS}
+        domains[item["id"]] = item["domain"]
     for i, row in enumerate(results):
         if not (
             isinstance(row, dict)
             and _label(row.get("id"))
             and row["id"] in index
+            and ("domain" not in row or row["domain"] == domains[row["id"]])
             and _label(row.get("arm"), _ARMS)
             and type(row.get("trial")) is int
             and 0 <= row["trial"] < k

@@ -57,6 +57,8 @@ export default function CrossDomainReport({ report }: { report: ClosedReport }) 
   if (by_domain?.energy) rates.push(passes(zh ? "能源" : "Energy", by_domain.energy));
   if (by_domain?.logistics) rates.push(passes(zh ? "物流" : "Logistics", by_domain.logistics));
   if (by_domain?.education) rates.push(passes(zh ? "教育" : "Education", by_domain.education));
+  if (by_domain?.manufacturing) rates.push(passes(zh ? "制造" : "Manufacturing", by_domain.manufacturing));
+  if (by_domain?.publishing) rates.push(passes(zh ? "出版" : "Publishing", by_domain.publishing));
   rates.push([zh ? "领域等权" : "Domain mean", percent(macro?.baseline), percent(macro?.candidate)]);
   if (by_split?.base) rates.push(passes(zh ? "基础任务" : "Base tasks", by_split.base));
   if (by_split?.transfer) rates.push(passes(zh ? "迁移任务" : "Transfer tasks", by_split.transfer));

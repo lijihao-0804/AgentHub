@@ -50,16 +50,93 @@ def test_domain_extension_preserves_original_digests_and_binds_new_domains():
         "warehouse": "aceaaa283276c2048cc12124b32d6c805a8f05b64e9c74d3eb5a9babf98f562b",
         "ops": "47ed3598989bd096d1201f400de141c8ca9280a1de08f4878e70b91f9216f404",
         "research": "e02fed8545982851326c7ebc3a8cb95d3e208098a590cb203326e0f3c5ee3eb7",
+        "energy": "712de71faa2b887a0b031f7d3cc9a1d8d5d9dc17c9c39ecbaeddba12d17d49f2",
+        "logistics": "ab31c8ced2bf1e0e0f3c5d7dc8e8bc53107b04e1beadbdd625ccf307581af40b",
+        "education": "6541503c372877e721864b98d0d960478c7cc51e30a676e16109155f14842778",
     }
     digests = set()
-    for domain in (*original, "energy", "logistics", "education"):
+    for domain in (*original, "manufacturing", "publishing"):
         task = dict(plan[0], domain=domain)
         result = compare_references([task], refs, reviews)
         assert result["passed"] and task["domain"] == domain
         if domain in original:
             assert result["sha256"] == original[domain]
         digests.add(result["sha256"])
-    assert len(digests) == 6
+    assert len(digests) == 8
+
+
+_BRANCHES = (
+    'E1 甲\nE2 乙\nE3 丙\nunit="份"。values 恰含 n 和 gap。'
+    '满足时decision="answer"，status="甲"，conclusion="可"。'
+    '否则decision="refuse"，status="乙"，conclusion="否"。'
+)
+
+
+@pytest.mark.parametrize("domain", ["manufacturing", "publishing"])
+@pytest.mark.parametrize("split", ["base", "transfer"])
+def test_conditionals_and_daily_prose_do_not_weaken_blind_gate(domain, split):
+    plan, refs, reviews = _batch()
+    plan[0].update(domain=domain, split=split, prompt="请使用键盘录入。\n" + _BRANCHES)
+    assert compare_references(plan, refs, reviews)["passed"]
+    plan[0]["prompt"] = _BRANCHES.replace("，status=", "时，status=").replace(
+        "，conclusion=", "且conclusion="
+    )
+    assert compare_references(plan, refs, reviews)["passed"]
+    for rows in (refs, reviews):
+        rows[0]["expected"]["conclusion"] = "可"
+    _blocked((plan, refs, reviews), "independent_enum")
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        _PROMPT + '另外 status="甲"。',
+        _PROMPT + "末尾 values 恰含 amount。",
+        _PROMPT + '或 unit="吨"。',
+        _PROMPT + '另有 status 从 "乙" 选。',
+        _PROMPT + '另有 conclusion 从 "可" 选。',
+        _PROMPT + '另有 values 使用键 "other"。',
+        _BRANCHES + 'status 从 ["甲"] 选。',
+        _BRANCHES + 'conclusion 从 ["可"] 选。',
+        _BRANCHES + 'unit 固定填 "张"。',
+        _BRANCHES.replace('status="乙"', 'status="乙"或"甲"'),
+        _BRANCHES.replace('status="乙"', 'status="乙" 或者 "甲"'),
+        _BRANCHES.replace('conclusion="否"', 'conclusion="否"]'),
+        _BRANCHES.replace('decision="answer"', 'decision="answer"junk'),
+        _BRANCHES + "另有 values 恰含 n",
+    ],
+)
+def test_reject_mixed_or_incomplete_declarations_without_echo(prompt):
+    batch = _batch()
+    batch[0][0]["prompt"] = prompt
+    _blocked(batch, "invalid_task")
+
+
+@pytest.mark.parametrize("source,index", [("reference", 1), ("independent", 2)])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_minimal_groups_are_an_antichain_not_a_single_size(source, index, reverse):
+    batch = _batch()
+    batch[2][0]["evidence_sets"] = [["E1"], ["E2", "E3"]]
+    assert compare_references(*batch)["passed"]
+    groups = [["E1"], ["E2", "E1"]]
+    batch[index][0]["evidence_sets"] = groups[::-1] if reverse else groups
+    _blocked(batch, source + "_nonminimal_group")
+
+
+def test_shared_redundant_proof_cannot_pass_even_if_both_selected_it():
+    batch = _batch()
+    batch[1][0]["evidence_sets"] = [["E1"], ["E1", "E2"]]
+    batch[2][0]["evidence_sets"] = [["E2", "E1"]]
+    _blocked(batch, "reference_nonminimal_group")
+
+
+@pytest.mark.parametrize("bad", ["\u200b", "a\u200bb", "a\nb"])
+def test_invisible_or_control_labels_do_not_pass_on_both_sides(bad):
+    batch = _batch()
+    batch[0][0]["prompt"] = _PROMPT.replace('"乙"', json.dumps(bad))
+    for rows in batch[1:]:
+        rows[0]["expected"]["status"] = bad
+    _blocked(batch, "invalid_task")
 
 
 def test_conditional_contract_does_not_allow_mixing_decision_and_status():

@@ -4,45 +4,64 @@ import json
 import re
 
 from packages.core.canonical.json_hash import canonical_json_hash
-from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS
+from packages.evaluation.cross_domain import EXPANDED_EVIDENCE_DOMAINS
 
 _TASK = {"id", "family_id", "domain", "split", "prompt"}
 _COMMON = {"id", "expected", "evidence_sets"}
 _FACTS = {"decision", "values", "unit", "status", "conclusion"}
 _DECISIONS = ("answer", "refuse")
 _EVIDENCE = re.compile(r"^[ \t]*(E[A-Za-z0-9_-]+)[ \t]+\S", re.MULTILINE)
+_FIELD = r"(?<![a-zA-Z0-9_])"
+_ASSIGN = _FIELD + r"(decision|status|conclusion)\s*=\s*"
+_KEYS = _FIELD + r"values\s*恰含\s*"
+# Match declaration boundaries, not a prefix of an ordinary Chinese word.
+_KEY_LIST = r"使用键(?!\w)\s*"
+_UNIT = _FIELD + r"unit\s*固定填\s*"
+_STATUS = _FIELD + r"status\s*从(?!\w)\s*"
+_CONCLUSION = _FIELD + r"conclusion\s*从(?!\w)\s*"
 
 
 def _label(value):
-    return type(value) is str and bool(value) and value == value.strip()
+    return type(value) is str and bool(value) and value == value.strip() and value.isprintable()
 
 
 def _labels(items):
     return type(items) is list and all(map(_label, items)) and len(items) == len(set(items))
 
 
-def _literal(prompt, marker):
-    matches = list(re.finditer(marker, prompt))
-    if len(matches) != 1:
+def _decode(prompt, start, *, branch=False):
+    value, end = json.JSONDecoder().raw_decode(prompt, start)
+    tail = prompt[end:]
+    if branch and re.match(r"(?:时|则)(?=[，,；;\s])|(?:且|并)(?=(?:status|conclusion)\s*=)", tail):
+        return value
+    if tail and tail[0] not in "，。；,;." and not tail[0].isspace():
         raise ValueError
-    value, end = json.JSONDecoder().raw_decode(prompt, matches[0].end())
-    if end < len(prompt) and prompt[end] not in "，。；,;." and not prompt[end].isspace():
+    if re.match(r'\s*(?:或(?:者)?\s*|/\s*)?"', tail):
         raise ValueError
     return value
 
 
+def _literal(prompt, marker):
+    matches = list(re.finditer(marker, prompt))
+    if len(matches) != 1:
+        raise ValueError
+    return _decode(prompt, matches[0].end())
+
+
 def _assignments(prompt):
     """Read the declared conditional output contract, never infer the winning branch."""
-    declared = re.findall(r"(?<![a-zA-Z0-9_])values\s*恰含\s*([^.。\n；;]+)[.。；;]", prompt)
-    if len(declared) != 1 or "使用键" in prompt:
+    declared = re.findall(_KEYS + r"([^.。\n；;]+)[.。；;]", prompt)
+    if len(declared) != 1 or len(re.findall(_KEYS, prompt)) != 1:
+        raise ValueError
+    if any(re.search(marker, prompt) for marker in (_KEY_LIST, _UNIT, _STATUS, _CONCLUSION)):
         raise ValueError
     keys = [k.strip() for k in re.split(r"[,、，]|\s+和\s+", declared[0])]
     if not all(re.fullmatch(r"[A-Za-z_]\w*", k) for k in keys):
         raise ValueError
-    unit = _literal(prompt, r"(?<![a-zA-Z0-9_])unit\s*=\s*")
+    unit = _literal(prompt, _FIELD + r"unit\s*=\s*")
     labels = []
-    for match in re.finditer(r"(?<!\w)(decision|status|conclusion)\s*=\s*", prompt):
-        value, _ = json.JSONDecoder().raw_decode(prompt, match.end())
+    for match in re.finditer(_ASSIGN, prompt):
+        value = _decode(prompt, match.end(), branch=True)
         if not _label(value):
             raise ValueError
         labels.append((match[1], value))
@@ -66,7 +85,7 @@ def _contract(task):
     prompt = task["prompt"]
     if (
         type(task["domain"]) is not str
-        or task["domain"] not in CLOSED_EVIDENCE_DOMAINS
+        or task["domain"] not in EXPANDED_EVIDENCE_DOMAINS
         or type(task["split"]) is not str
         or task["split"] not in ("base", "transfer")
         or type(prompt) is not str
@@ -76,13 +95,13 @@ def _contract(task):
         if len(prompt.encode()) > 4800:
             return None
         choices = None
-        if re.search(r"(?<!\w)decision\s*=", prompt):
+        if any(re.search(marker, prompt) for marker in (_ASSIGN, _KEYS, _FIELD + r"unit\s*=")):
             keys, unit, statuses, conclusions, choices = _assignments(prompt)
         else:
-            keys = _literal(prompt, r"使用键\s*")
-            unit = _literal(prompt, r"(?<![a-zA-Z0-9_])unit\s*固定填\s*")
-            statuses = _literal(prompt, r"(?<![a-zA-Z0-9_])status\s*从\s*")
-            conclusions = _literal(prompt, r"(?<![a-zA-Z0-9_])conclusion\s*从\s*")
+            keys = _literal(prompt, _KEY_LIST)
+            unit = _literal(prompt, _UNIT)
+            statuses = _literal(prompt, _STATUS)
+            conclusions = _literal(prompt, _CONCLUSION)
     except (ValueError, RecursionError):
         return None
     ids = _EVIDENCE.findall(prompt)
@@ -139,6 +158,9 @@ def _validate(row, contract, blind):
             return "duplicate_group"
         if not frozen <= ids:
             return "unknown_evidence"
+        # Different-sized alternatives can be minimal. A strict superset cannot.
+        if any(other < frozen or frozen < other for other in seen):
+            return "nonminimal_group"
         seen.add(frozen)
     return None
 

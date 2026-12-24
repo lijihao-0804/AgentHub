@@ -3,7 +3,11 @@ import json
 import pytest
 
 from packages.core.canonical.json_hash import canonical_json_hash
-from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS, summarize
+from packages.evaluation.cross_domain import (
+    CLOSED_EVIDENCE_DOMAINS,
+    EXPANDED_EVIDENCE_DOMAINS,
+    summarize,
+)
 from packages.evaluation.statistics import paired_bootstrap_interval
 
 
@@ -44,11 +48,66 @@ def test_six_domains_count_only_planned_splits_and_include_missing_attempts():
     assert CLOSED_EVIDENCE_DOMAINS == domains
     plan = [_task(i, i, d, "transfer" if i >= 3 else "base") for i, d in enumerate(domains)]
     report = summarize(plan, [_result(3), _result(4, verdict="FAIL")], k=1)
+    assert canonical_json_hash(report) == (
+        "6ea59e9a3681ba102b450d41b8ccf517873b78d85f6d2621bd61576daa39841d"
+    )
     assert report["domain_macro_safe_all_rate"]["candidate"] == 1 / 6
     for domain in domains[3:]:
         assert report["by_domain_split"][domain] == {"transfer": report["by_domain"][domain]}
     assert report["by_domain"]["logistics"]["candidate"]["always_failed"] == 1
     assert report["by_domain"]["education"]["candidate"]["unexecuted_attempts"] == 1
+
+
+def test_eight_domains_include_sparse_strata_and_preserve_field_diagnostics():
+    domains = (*CLOSED_EVIDENCE_DOMAINS, "manufacturing", "publishing")
+    assert EXPANDED_EVIDENCE_DOMAINS == domains
+    plan = [_task(i, i, d) for i, d in enumerate(domains)]
+    plan.append(_task(8, 6, "manufacturing", "transfer"))
+    rows = [
+        _result(
+            6,
+            domain="manufacturing",
+            diagnostics={"version": "field-v1", "mismatches": [], "evidence": "match"},
+        ),
+        _result(
+            7,
+            domain="publishing",
+            verdict="FAIL",
+            reason="incorrect_evidence",
+            diagnostics={"version": "field-v1", "mismatches": ["conclusion"], "evidence": "extra"},
+        ),
+        _result(7, arm="baseline"),
+    ]
+    report = summarize(plan, rows, k=1)
+    assert report == summarize(plan[::-1], rows[::-1], k=1)
+    assert set(report["by_domain"]) == set(domains)
+    assert report["overall"]["tasks"] == 9 and report["overall"]["families"] == 8
+    assert report["domain_macro_safe_all_rate"] == {"baseline": 1 / 8, "candidate": 1 / 16}
+    assert report["overall"]["paired"]["family_wins"] == 1
+    assert report["overall"]["paired"]["family_losses"] == 1
+    assert set(report["by_domain_split"]["publishing"]) == {"base"}
+    missing = report["by_domain_split"]["manufacturing"]["transfer"]["candidate"]
+    assert missing["unexecuted_attempts"] == 1 and missing["cost_cny"] is None
+    assert (
+        report["by_domain"]["publishing"]["candidate"]["failure_reasons"]["incorrect_evidence"] == 1
+    )
+    diag = report["diagnostics"]["candidate"]
+    assert diag["recorded"] == 2 and diag["fields"]["conclusion"] == 1
+    assert diag["evidence"]["extra"] == diag["evidence"]["match"] == 1
+    assert "private" not in json.dumps(report)
+    rows[0]["diagnostics"]["mismatches"] = ["unit"]
+    with pytest.raises(ValueError, match="diagnostics"):
+        summarize(plan, rows, k=1)
+
+
+@pytest.mark.parametrize("domain", ["other", "publishing ", "Manufacturing", None])
+def test_no_unknown_plan_or_conflicting_optional_result_domain(domain):
+    with pytest.raises(ValueError, match="plan row"):
+        summarize([_task(1, domain=domain)], [])
+    with pytest.raises(ValueError, match="result row"):
+        summarize([_task(1, domain="publishing")], [_result(1, domain=domain)])
+    with pytest.raises(ValueError, match="result row"):
+        summarize([_task(1, domain="publishing")], [_result(1, domain="manufacturing")])
 
 
 def test_left_join_and_exclusive_task_buckets_do_not_hide_violations():

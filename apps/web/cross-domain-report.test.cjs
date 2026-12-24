@@ -34,9 +34,10 @@ function group(n, tasks = 10) {
 const domains = [
   ["warehouse", "Warehouse", "数仓"], ["ops", "Operations", "运维"], ["research", "Research", "科研"],
   ["energy", "Energy", "能源"], ["logistics", "Logistics", "物流"], ["education", "Education", "教育"],
+  ["manufacturing", "Manufacturing", "制造"], ["publishing", "Publishing", "出版"],
 ];
 
-test("six bilingual domain rows use their own denominators and preserve server macro values", () => {
+test("eight bilingual domain rows use their own denominators and preserve server macro values", () => {
   const groups = Object.fromEntries(domains.map(([key], i) => [key, group(i, 10 + i)]).reverse());
   for (const [locale, column] of [["en-US", 1], ["zh-CN", 2]]) {
     const html = render(groups, locale);
@@ -49,6 +50,25 @@ test("six bilingual domain rows use their own denominators and preserve server m
     }
     assert.match(html, /<td>37%<\/td><td>63%<\/td>/);
   }
+});
+
+test("historical six-domain reports keep their rows and do not invent the two new domains", () => {
+  const six = Object.fromEntries(domains.slice(0, 6).map(([key]) => [key, group(3)]));
+  for (const [locale, column] of [["en-US", 1], ["zh-CN", 2]]) {
+    const html = render(six, locale);
+    for (const labels of domains.slice(0, 6)) assert.ok(html.includes(labels[column] + "</th>"));
+    assert.doesNotMatch(html, /Manufacturing|Publishing|制造|出版/);
+    assert.match(html, /<td>37%<\/td><td>63%<\/td>/);
+  }
+});
+
+test("new domains are independent and missing arms stay unavailable", () => {
+  const partial = render({ publishing: { ...group(0, 5), candidate: null } }, "zh-CN");
+  assert.ok(partial.includes("出版</th><td>0/5 (0%)</td><td>—</td>"));
+  assert.doesNotMatch(partial, /制造/);
+  const single = render({ manufacturing: { ...group(2, 4), baseline: null } });
+  assert.ok(single.includes("Manufacturing</th><td>—</td><td>3/4 (75%)</td>"));
+  assert.doesNotMatch(single, /Publishing/);
 });
 
 test("legacy and partial reports omit absent and unknown domains without reading their contents", () => {

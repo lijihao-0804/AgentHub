@@ -475,7 +475,10 @@ export type ClosedReport = {
   };
   k: number;
   overall: ClosedGroup;
-  by_domain: Partial<Record<"warehouse" | "ops" | "research" | "energy" | "logistics" | "education", ClosedGroup>>;
+  by_domain: Partial<Record<
+    "warehouse" | "ops" | "research" | "energy" | "logistics" | "education" | "manufacturing" | "publishing",
+    ClosedGroup
+  >>;
   by_split: Partial<Record<"base" | "transfer", ClosedGroup>>;
   domain_macro_safe_all_rate: Record<"baseline" | "candidate", number>;
 };
