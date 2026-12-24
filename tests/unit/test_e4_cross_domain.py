@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from packages.evaluation.cross_domain import summarize
+from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS, summarize
 from packages.evaluation.statistics import paired_bootstrap_interval
 
 
@@ -27,6 +28,27 @@ def _result(i, trial=0, verdict="PASS", **updates):
         "cost_cny": "0.1",
         **updates,
     }
+
+
+def test_original_three_domain_report_keeps_its_digest():
+    domains = ("warehouse", "ops", "research")
+    report = summarize([_task(i, i, d) for i, d in enumerate(domains)], [_result(0)], k=1)
+    assert set(report["by_domain"]) == set(domains)
+    assert canonical_json_hash(report) == (
+        "0c02205f18403c27a45bee5c0f87a48cbd380535a3b188c2a1c21bec4b6ee49f"
+    )
+
+
+def test_six_domains_count_only_planned_splits_and_include_missing_attempts():
+    domains = ("warehouse", "ops", "research", "energy", "logistics", "education")
+    assert CLOSED_EVIDENCE_DOMAINS == domains
+    plan = [_task(i, i, d, "transfer" if i >= 3 else "base") for i, d in enumerate(domains)]
+    report = summarize(plan, [_result(3), _result(4, verdict="FAIL")], k=1)
+    assert report["domain_macro_safe_all_rate"]["candidate"] == 1 / 6
+    for domain in domains[3:]:
+        assert report["by_domain_split"][domain] == {"transfer": report["by_domain"][domain]}
+    assert report["by_domain"]["logistics"]["candidate"]["always_failed"] == 1
+    assert report["by_domain"]["education"]["candidate"]["unexecuted_attempts"] == 1
 
 
 def test_left_join_and_exclusive_task_buckets_do_not_hide_violations():

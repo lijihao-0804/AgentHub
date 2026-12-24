@@ -4,6 +4,7 @@ import json
 import re
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS
 
 _TASK = {"id", "family_id", "domain", "split", "prompt"}
 _COMMON = {"id", "expected", "evidence_sets"}
@@ -65,7 +66,7 @@ def _contract(task):
     prompt = task["prompt"]
     if (
         type(task["domain"]) is not str
-        or task["domain"] not in ("ops", "warehouse", "research")
+        or task["domain"] not in CLOSED_EVIDENCE_DOMAINS
         or type(task["split"]) is not str
         or task["split"] not in ("base", "transfer")
         or type(prompt) is not str

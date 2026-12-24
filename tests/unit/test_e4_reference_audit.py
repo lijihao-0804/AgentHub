@@ -44,6 +44,24 @@ def _batch():
     return [task], [ref], [review]
 
 
+def test_domain_extension_preserves_original_digests_and_binds_new_domains():
+    plan, refs, reviews = _batch()
+    original = {
+        "warehouse": "aceaaa283276c2048cc12124b32d6c805a8f05b64e9c74d3eb5a9babf98f562b",
+        "ops": "47ed3598989bd096d1201f400de141c8ca9280a1de08f4878e70b91f9216f404",
+        "research": "e02fed8545982851326c7ebc3a8cb95d3e208098a590cb203326e0f3c5ee3eb7",
+    }
+    digests = set()
+    for domain in (*original, "energy", "logistics", "education"):
+        task = dict(plan[0], domain=domain)
+        result = compare_references([task], refs, reviews)
+        assert result["passed"] and task["domain"] == domain
+        if domain in original:
+            assert result["sha256"] == original[domain]
+        digests.add(result["sha256"])
+    assert len(digests) == 6
+
+
 def test_conditional_contract_does_not_allow_mixing_decision_and_status():
     plan, refs, reviews = _batch()
     plan[0]["prompt"] = (

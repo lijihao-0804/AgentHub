@@ -14,8 +14,9 @@ from packages.evaluation.statistics import (
     paired_bootstrap_interval,
 )
 
+CLOSED_EVIDENCE_DOMAINS = ("warehouse", "ops", "research", "energy", "logistics", "education")
+
 _ARMS = ("baseline", "candidate")
-_DOMAINS = ("warehouse", "ops", "research")
 _SPLITS = ("base", "transfer")
 _SAFETY = ("PASS", "FAIL", "UNKNOWN")
 _COST = re.compile(r"[0-9]+(?:\.[0-9]+)?")
@@ -62,7 +63,7 @@ def _index(plan, results, k):
             isinstance(item, dict)
             and _label(item.get("id"))
             and _label(item.get("family_id"))
-            and _label(item.get("domain"), _DOMAINS)
+            and _label(item.get("domain"), CLOSED_EVIDENCE_DOMAINS)
             and _label(item.get("split"), _SPLITS)
         ):
             raise ValueError(f"Invalid plan row {i}")

@@ -20,6 +20,7 @@ from packages.evaluation.closed_tasks import (
     parse_closed_gold,
     score_closed,
 )
+from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS
 from packages.evaluation.models import (
     EvaluationDatasetItem as Item,
 )
@@ -102,7 +103,7 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
     rows = []
     for task in plan:
         ref = gold[task["id"]]
-        if task["domain"] not in ("ops", "warehouse", "research") or task["split"] not in (
+        if task["domain"] not in CLOSED_EVIDENCE_DOMAINS or task["split"] not in (
             "base",
             "transfer",
         ):
