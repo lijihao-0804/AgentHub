@@ -133,6 +133,7 @@ class ActionDialog:
         self._failures = Counter()
         self._observations = []
         self._readbacks: list[str] = []
+        self._goal_plan = goal_plan
         self._dialog_goals = None
         if goal_plan is not None:
             from scripts.eval4_dialog_goals import DialogGoals
@@ -309,6 +310,55 @@ class ActionDialog:
         return result
 
 
+def _paired_goals(pair, before, after):
+    """Count sealed episodes independently of pivot accuracy and prefix agreement."""
+    result = {"verified_pairs": 0, "transitions": None, "by_kind": None}
+    for name, report in (("control", before), ("contrast", after)):
+        final = report.get("final_state")
+        if final is None:
+            result[name] = None
+            continue
+        paths = final["paths"]
+        if (
+            report["source_bound"] is not True
+            or len(paths) != pair["planned_pairs"]
+            or any(
+                p["episode_index"] != index or type(p["passed"]) is not bool
+                for index, p in enumerate(paths, 1)
+            )
+        ):
+            raise ValueError("Incomplete final-state coverage")
+        result[name] = {
+            "verified": len(paths),
+            "achieved": sum(p["passed"] for p in paths),
+            "plan_hash": final["plan_hash"],
+            "binding_hash": final["binding_hash"],
+        }
+    if result["control"] is None or result["contrast"] is None:
+        return {**result, "binding_hash": None}
+
+    labels = {
+        (True, True): "both_achieved",
+        (True, False): "control_only",
+        (False, True): "contrast_only",
+        (False, False): "neither",
+    }
+    counts = dict.fromkeys(labels.values(), 0)
+    by_kind = {}
+    for left, right in zip(
+        before["final_state"]["paths"], after["final_state"]["paths"], strict=True
+    ):
+        transition = labels[left["passed"], right["passed"]]
+        counts[transition] += 1
+        kind = f"{left['kind']}_to_{right['kind']}"
+        by_kind.setdefault(kind, dict.fromkeys(labels.values(), 0))[transition] += 1
+    result.update(verified_pairs=sum(counts.values()), transitions=counts, by_kind=by_kind)
+    result["binding_hash"] = canonical_json_hash(
+        ["paired-goals-v1", pair["design_hash"], pair["paired_readback_hash"], result]
+    )
+    return result
+
+
 def compare_dialogs(
     control: ActionDialog,
     rows: list[dict],
@@ -316,15 +366,24 @@ def compare_dialogs(
     changed: list[dict],
     *,
     pivots: tuple[int, int],
+    include_goals: bool = False,
 ) -> dict:
     """Score two registered decision boundaries, including broken prefixes.
 
     Only public readings may change. The fixture tests establish which external
     fact changed. Digests cannot establish that causal property on their own.
     Never search for a convenient later turn if the first decision diverged.
+
+    With include_goals, report independent business outcomes in planned episode
+    order. Verification counts sealed checks, including negative findings. An
+    unconfigured arm leaves paired transitions unavailable. complete_pairs
+    continues to measure workflow compliance at an observed, exact boundary.
     """
     if (
-        control._condition != contrast._condition
+        type(include_goals) is not bool
+        or (include_goals and control._goal_plan not in (None, "base"))
+        or (include_goals and contrast._goal_plan not in (None, "contrast"))
+        or control._condition != contrast._condition
         or control._id == contrast._id
         or type(pivots) is not tuple
         or len(pivots) != 2
@@ -362,7 +421,7 @@ def compare_dialogs(
         else:
             reasons["both_exact"] += 1
             held += left_ok and right_ok
-    return {
+    pair = {
         "planned_pairs": len(pivots),
         "decision_pairs_exact": reasons["both_exact"],
         "complete_pairs": held,
@@ -376,6 +435,9 @@ def compare_dialogs(
             [control._condition, pivots, control._stimuli, contrast._stimuli]
         ),
     }
+    if include_goals:
+        pair["paired_goals"] = _paired_goals(pair, before, after)
+    return pair
 
 
 async def exercise(
