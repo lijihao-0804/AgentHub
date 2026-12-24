@@ -104,6 +104,10 @@ class ProviderResponseTimeout(httpcore.ReadTimeout):
     """A local response deadline elapsed after dispatch may have reached the provider."""
 
 
+def _load_trust_store():
+    return httpx.create_ssl_context(verify=True, trust_env=False)
+
+
 def _phase_timeouts(timeout: float, response_phase_limit: float | None = None) -> httpx.Timeout:
     return httpx.Timeout(
         timeout,
@@ -123,6 +127,9 @@ class _Slot:
     idle_until: float = 0
     timer: asyncio.TimerHandle | None = None
     backend: _PinnedProviderBackend | None = None
+
+    def reusable(self, now: float) -> bool:
+        return now < min(self.expires, self.idle_until) and _idle_connection(self.pool) is not None
 
     def cancel_timer(self):
         if self.timer is not None:
@@ -157,10 +164,19 @@ class _Registry:
     async def reserve(self, scope):
         while not self.closed:
             matching = [slot for slot in self.slots if slot.scope == scope]
-            for slot in reversed(matching):
-                if not slot.busy:
-                    slot.busy = True
-                    return slot
+            free = [slot for slot in reversed(matching) if not slot.busy]
+            if free:
+                # The last release may be an empty pool after a cancelled probe
+                # or a closed stream. Prefer a live socket without waiting for one.
+                slot = free[0]
+                if len(free) > 1:
+                    now = asyncio.get_running_loop().time()
+                    for candidate in free:
+                        if candidate.reusable(now):
+                            slot = candidate
+                            break
+                slot.busy = True
+                return slot
             if len(matching) < _MAX_PER_SCOPE:
                 if len(self.slots) < _MAX_CONNECTIONS:
                     slot = _Slot(scope)
@@ -177,7 +193,7 @@ class _Registry:
         raise httpcore.PoolTimeout()
 
     @asynccontextmanager
-    async def lease(self, scope, endpoint, policy, delegate, timeouts, connecting, *, probe=False):
+    async def lease(self, scope, endpoint, policy, delegate, timeouts, connecting):
         loop = asyncio.get_running_loop()
         try:
             async with asyncio.timeout(timeouts.get("pool")):
@@ -197,13 +213,9 @@ class _Registry:
             if slot.addresses != addresses or loop.time() >= min(slot.expires, slot.idle_until):
                 await slot.close()
             if slot.pool is None:
-                # Loading the trust store can block the loop. A speculative
-                # probe must let a concurrent model request make progress.
-                ssl_context = (
-                    await asyncio.to_thread(httpx.create_ssl_context, verify=True, trust_env=False)
-                    if probe
-                    else httpx.create_ssl_context(verify=True, trust_env=False)
-                )
+                # Only local certificate loading leaves the loop. Keep each TLS
+                # context pool-local and never copy request state into the worker.
+                ssl_context = await loop.run_in_executor(None, Context().run, _load_trust_store)
                 slot.backend = _PinnedProviderBackend(endpoint, policy, delegate)
                 slot.pool = httpcore.AsyncConnectionPool(
                     ssl_context=ssl_context,
@@ -299,20 +311,14 @@ async def preconnect_deepseek() -> bool:
             return False
         matching = [slot for slot in registry.slots if slot.scope == scope]
         if len(matching) >= _MAX_PER_SCOPE or any(
-            slot.busy
-            or (
-                now < min(slot.expires, slot.idle_until) and _idle_connection(slot.pool) is not None
-            )
-            for slot in matching
+            slot.busy or slot.reusable(now) for slot in matching
         ):
             return False
         # Claim the interval before the first await, including failed probes.
         registry.deepseek_preconnect_after = now + _PRECONNECT_INTERVAL
         timeouts = _phase_timeouts(_PRECONNECT_TIMEOUT).as_dict()
         async with asyncio.timeout(_PRECONNECT_TIMEOUT), asyncio.timeout(None) as connecting:
-            async with registry.lease(
-                scope, endpoint, policy, None, timeouts, connecting, probe=True
-            ) as pool:
+            async with registry.lease(scope, endpoint, policy, None, timeouts, connecting) as pool:
                 await check_dispatch()
                 # httpcore sends only Host, with no cookie jar, redirects or body.
                 async with pool.stream(
