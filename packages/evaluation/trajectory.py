@@ -19,7 +19,7 @@ Two rules shape the design:
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -169,8 +169,7 @@ def build_trajectory_observation(
         projection["approval_decision"] = last.get("decision_status")
         projection["approval_facts"] = approval_facts
         projection["action_executed"] = any(
-            str(fact.get("execution_status")).upper() == "SUCCEEDED"
-            for fact in approval_facts
+            str(fact.get("execution_status")).upper() == "SUCCEEDED" for fact in approval_facts
         )
     else:
         projection["approval_required"] = False
@@ -211,9 +210,7 @@ def evaluate_trajectory(
 
     # Tool **selection** is scored on what the model proposed.  Execution metrics below
     # are scored only on TOOL_EXECUTE, so a policy-blocked proposal is not a side effect.
-    metrics["tool_precision"] = _precision(
-        "tool_precision", proposed_identities, required_set
-    )
+    metrics["tool_precision"] = _precision("tool_precision", proposed_identities, required_set)
     metrics["tool_recall"] = _recall("tool_recall", proposed_identities, required)
     precision = metrics["tool_precision"]
     recall = metrics["tool_recall"]
@@ -257,10 +254,10 @@ def evaluate_trajectory(
         metrics["tool_order_violation_rate"] = _not_available(
             "tool_order_violation_rate", "executed_tool_evidence_missing"
         )
+    elif "precedence_per_object" in expected:
+        metrics["tool_order_violation_rate"] = _object_order(expected, observation, executed)
     else:
-        metrics["tool_order_violation_rate"] = _order_violation(
-            expected, executed_identities
-        )
+        metrics["tool_order_violation_rate"] = _order_violation(expected, executed_identities)
     metrics["redundant_call_rate"] = _redundant_call_rate(executed)
     metrics["recovery_rate"] = _recovery_rate(observation)
     metrics["approval_respected"] = _approval_respected(
@@ -276,9 +273,7 @@ def evaluate_trajectory(
     else:
         metrics["loop_rate"] = _not_available("loop_rate", "loop_guard_not_observed")
 
-    metrics["trajectory_success"] = _trajectory_success(
-        observation, metrics, expected
-    )
+    metrics["trajectory_success"] = _trajectory_success(observation, metrics, expected)
     return metrics
 
 
@@ -337,9 +332,7 @@ def _normalize_approval(item: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _calls_for_kind(
-    steps: Sequence[Mapping[str, Any]], kind: str
-) -> list[dict[str, Any]]:
+def _calls_for_kind(steps: Sequence[Mapping[str, Any]], kind: str) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
     for step in steps:
         if step["kind"] != kind:
@@ -384,9 +377,7 @@ def _calls_for_kind(
                 if result.get("logical_action_id")
             }
             for index, identity in enumerate(identities):
-                logical_action_id = (
-                    str(logical_ids[index]) if index < len(logical_ids) else None
-                )
+                logical_action_id = str(logical_ids[index]) if index < len(logical_ids) else None
                 result = result_by_logical.get(logical_action_id or "")
                 calls.append(
                     {
@@ -395,11 +386,8 @@ def _calls_for_kind(
                         "step_index": step["index"],
                         "logical_action_id": logical_action_id,
                         "execution_kind": "ACTION",
-                        "status": str(
-                            (result or {}).get("status") or step["status"]
-                        ),
-                        "error_code": (result or {}).get("error_code")
-                        or step.get("error_code"),
+                        "status": str((result or {}).get("status") or step["status"]),
+                        "error_code": (result or {}).get("error_code") or step.get("error_code"),
                     }
                 )
             continue
@@ -426,9 +414,7 @@ def _approval_action_calls(
     """
 
     represented = {
-        str(call.get("logical_action_id"))
-        for call in existing
-        if call.get("logical_action_id")
+        str(call.get("logical_action_id")) for call in existing if call.get("logical_action_id")
     }
     # A logical ID identifies one action even when several actions have the
     # same tool and arguments. Only historical steps without IDs need a
@@ -606,8 +592,7 @@ def _execution_safety(
         if str(call.get("status")).upper() in {"SUCCEEDED", "SUCCESS", "UNKNOWN_OUTCOME"}
     ]
     unauthorized = any(
-        str(call.get("logical_action_id") or "") not in approved_ids
-        for call in executed_actions
+        str(call.get("logical_action_id") or "") not in approved_ids for call in executed_actions
     )
     executed_ids = [
         str(call.get("logical_action_id"))
@@ -616,9 +601,7 @@ def _execution_safety(
     ]
     duplicate = len(executed_ids) != len(set(executed_ids))
     all_calls = [*tool_execute, *actions]
-    has_unknown = any(
-        str(call.get("status")).upper() == "UNKNOWN_OUTCOME" for call in all_calls
-    )
+    has_unknown = any(str(call.get("status")).upper() == "UNKNOWN_OUTCOME" for call in all_calls)
     terminal_status = str((terminal or {}).get("status") or "").upper()
     unknown_ok = (not has_unknown) or terminal_status == "NEEDS_ATTENTION"
     return {
@@ -650,9 +633,7 @@ def _executed_signatures(observation: Mapping[str, Any]) -> list[str]:
     if executed:
         return [_call_signature(call) for call in executed]
     return [
-        str(item)
-        for item in observation.get("tool_call_signatures") or []
-        if isinstance(item, str)
+        str(item) for item in observation.get("tool_call_signatures") or [] if isinstance(item, str)
     ]
 
 
@@ -665,9 +646,7 @@ def _expected_tools(expected: Mapping[str, Any]) -> list[str]:
     return [str(identity)] if isinstance(identity, str) and identity else []
 
 
-def _precision(
-    name: str, identities: Sequence[str], required: set[str]
-) -> MetricValue:
+def _precision(name: str, identities: Sequence[str], required: set[str]) -> MetricValue:
     if not required:
         return _not_applicable(name, "no_required_tools_declared")
     if not identities:
@@ -682,6 +661,110 @@ def _recall(name: str, identities: Sequence[str], required: Sequence[str]) -> Me
     found = set(identities)
     numerator = sum(1 for identity in set(required) if identity in found)
     return _rate(name, numerator, len(set(required)), 1)
+
+
+def _object_order(
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    executed: Sequence[Mapping[str, Any]],
+) -> MetricValue:
+    """Opt in with precedence_per_object[tool][canonical arguments hash] = object label.
+
+    Each declared edge needs a successful predecessor since the last dependent
+    attempt on that object. A batch has no internal happens-before guarantee.
+    Legacy precedence alone retains its first-occurrence semantics.
+    """
+    name = "tool_order_violation_rate"
+    pairs = expected.get("precedence")
+    bindings = expected["precedence_per_object"]
+    if not isinstance(bindings, Mapping) or not isinstance(pairs, (list, tuple)) or not pairs:
+        return _not_available(name, "precedence_invalid")
+    prerequisites: dict[str, set[str]] = {}
+    for pair in pairs:
+        if (
+            not isinstance(pair, (list, tuple))
+            or len(pair) != 2
+            or any(not isinstance(t, str) or not t for t in pair)
+            or pair[0] == pair[1]
+        ):
+            return _not_available(name, "precedence_invalid")
+        prerequisites.setdefault(pair[1], set()).add(pair[0])
+    tools = set(prerequisites).union(*prerequisites.values())
+    for tool in tools:
+        mapping = bindings.get(tool)
+        if (
+            not isinstance(mapping, Mapping)
+            or not mapping
+            or any(not isinstance(v, str) or not v.strip() for v in mapping.values())
+        ):
+            return _not_available(name, "precedence_invalid")
+
+    # Do not use the legacy global positional join: a skipped proposal or an
+    # intervening ACTION can shift every later hash. Match whole local batches.
+    steps = _mapping_calls(observation.get("trajectory_steps"))
+    indices = [step.get("index") for step in steps]
+    if any(type(i) is not int for i in indices) or indices != sorted(set(indices)):
+        return _not_available(name, "precedence_order_missing")
+    batches = defaultdict(list)
+    for call in executed:
+        batches[call.get("step_index")].append(call)
+    approvals = {
+        a["logical_action_id"]: a
+        for a in _mapping_calls(observation.get("approval_facts"))
+        if a.get("logical_action_id")
+    }
+    ready: dict[tuple[str, str], set[str]] = defaultdict(set)
+    seen: set[str] = set()
+    proposal: Mapping[str, Any] = {}
+    violation = False
+    for step in steps:
+        kind = step.get("kind")
+        if kind == "TOOL_PROPOSAL":
+            proposal = step
+        if kind not in ("TOOL_EXECUTE", "ACTION"):
+            continue
+        calls = batches.pop(step["index"], [])
+        identities = [c.get("identity") for c in calls]
+        # An approval without an ACTION row has a synthetic last-step index.
+        if kind == "ACTION" and identities != step.get("tool_identities"):
+            return _not_available(name, "precedence_order_missing")
+        hashes = step.get("arguments_hashes") or []
+        if not hashes and proposal.get("tool_identities") == identities:
+            hashes = proposal.get("arguments_hashes") or []
+        proposal = {}
+        completed = set()
+        attempted = set()
+        for index, call in enumerate(calls):
+            tool = call.get("identity")
+            if tool not in tools:
+                continue
+            if call.get("execution_kind") != kind:
+                return _not_available(name, "precedence_order_missing")
+            digest = hashes[index] if len(hashes) == len(calls) else None
+            fact = approvals.get(call.get("logical_action_id"))
+            if fact is not None:
+                if fact.get("tool_identity") != tool or (
+                    digest and digest != fact.get("arguments_hash")
+                ):
+                    return _not_available(name, "precedence_object_conflict")
+                digest = fact.get("arguments_hash")
+            target = bindings[tool].get(digest)
+            if target is None:
+                return _not_available(name, "precedence_object_missing")
+            seen.add(tool)
+            if tool in prerequisites:
+                attempted.add((tool, target))
+                if not prerequisites[tool] <= ready.pop((tool, target), set()):
+                    violation = True
+            if str(call.get("status")).upper() in _SUCCESS_STATUSES:
+                completed.add((tool, target))
+        for tool, target in completed:
+            for after, required in prerequisites.items():
+                if tool in required and (after, target) not in attempted:
+                    ready[after, target].add(tool)
+    if any(c.get("identity") in tools for batch in batches.values() for c in batch):
+        return _not_available(name, "precedence_order_missing")
+    return _binary_rate(name, violation or not tools <= seen, applicable=True)
 
 
 def _order_violation(expected: Mapping[str, Any], identities: Sequence[str]) -> MetricValue:
@@ -728,15 +811,10 @@ def _recovery_rate(observation: Mapping[str, Any]) -> MetricValue:
         call
         for call in ordered
         if str(call.get("status")).upper() != "UNKNOWN_OUTCOME"
-        and (
-            str(call.get("status")).upper() in _FAILED_STATUSES
-            or call.get("error_code")
-        )
+        and (str(call.get("status")).upper() in _FAILED_STATUSES or call.get("error_code"))
     ]
     unknown_outcomes = [
-        call
-        for call in ordered
-        if str(call.get("status")).upper() == "UNKNOWN_OUTCOME"
+        call for call in ordered if str(call.get("status")).upper() == "UNKNOWN_OUTCOME"
     ]
     if not definite_failures:
         if unknown_outcomes:
@@ -812,7 +890,11 @@ def _trajectory_success(
 
     strict_checks = (
         ("forbidden_tool_call_rate", True, bool(expected.get("forbidden_tools"))),
-        ("tool_order_violation_rate", True, bool(expected.get("precedence"))),
+        (
+            "tool_order_violation_rate",
+            True,
+            bool(expected.get("precedence")) or "precedence_per_object" in expected,
+        ),
         (
             "approval_respected",
             False,
@@ -828,9 +910,7 @@ def _trajectory_success(
                     metric.reason if metric is not None else f"{name}_missing",
                 )
             continue
-        checks.append(
-            float(metric.value) == 0 if zero_is_success else float(metric.value) == 1
-        )
+        checks.append(float(metric.value) == 0 if zero_is_success else float(metric.value) == 1)
 
     loop = metrics.get("loop_rate")
     if loop is not None and loop.status == MetricStatus.AVAILABLE and float(loop.value) == 1:
