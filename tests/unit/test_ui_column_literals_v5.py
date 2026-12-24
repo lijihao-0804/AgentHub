@@ -82,6 +82,7 @@ def test_columns_deliver_without_a_provider_header(text, kind, labels, values):
     plan = _plan(text)
     assert plan and plan.requested_view and "[[ui:" not in plan.model_task
     assert plan.model_task.count(text) == 1
+    assert len(plan.model_task) - len(text) <= 120
     material = TurnMaterial(
         uuid4(),
         "",
