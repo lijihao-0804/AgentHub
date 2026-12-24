@@ -138,13 +138,16 @@ def check_independent(plan, references, independent, *, previous):
     return audit, prior_count
 
 
-def prepare_layout(plan, references, independent, *, previous, method=STABLE):
+def prepare_layout(plan, references, independent, *, previous, method=STABLE, development=False):
     """Return a deterministic permutation, plus preflight for the actual new order.
 
-    The caller must use the same order on the plan, corresponding references
-    and independent reviews. Explicitly report zero archival coverage. Exact
+    Use the same development flag and order for the plan, references and
+    independent reviews in prepare_cases. Both splits require the full preflight.
+    Explicitly report zero archival coverage. Exact
     disjointness alone does not exclude semantic overlap.
     """
+    if type(development) is not bool:
+        raise ValueError("Invalid development flag")
     if method not in STABILITY_METHODS:
         raise ValueError("Expected an eight-domain stability method")
     _, prior_count = check_independent(plan, references, independent, previous=previous)
@@ -155,7 +158,9 @@ def prepare_layout(plan, references, independent, *, previous, method=STABLE):
     keys = [r["id"] for r in arranged]
     gold = [refs[k] for k in keys]
     reviewed = [reviews[k] for k in keys]
-    _, method_hash = prepare_cases(arranged, gold, independent=reviewed, method=method)
+    _, method_hash = prepare_cases(
+        arranged, gold, independent=reviewed, method=method, development=development
+    )
     checks = _audit_order(arranged, refs)
     if checks["imbalanced_margins_or_cells"]:
         raise ValueError("Unbalanced leading arm")

@@ -7,6 +7,7 @@ import pytest
 from packages.evaluation.cross_domain import EXPANDED_EVIDENCE_DOMAINS
 from packages.evaluation.paired_order import order_slots
 from scripts.eval4_casebook import prepare_layout
+from scripts.eval4_experiment import _items
 from scripts.eval4_runtime import COVERAGE, EFFICIENT, STABLE, prepare_cases
 
 
@@ -94,6 +95,40 @@ def test_next_proof_arm_preserves_balanced_order_but_has_a_distinct_binding():
         prepare_layout(*batch, previous=[], method=EFFICIENT)
 
 
+@pytest.mark.parametrize("method", [STABLE, COVERAGE])
+def test_layout_binds_only_the_requested_split(method):
+    plan, gold, reviews = paper()
+    batch = plan, gold[::-1], reviews[1:] + reviews[:1]
+    original, default = prepare_layout(*batch, previous=[], method=method)
+    bindings = {}
+    for development, split in ((False, "HOLDOUT"), (True, "DEV")):
+        options = dict(method=method, development=development)
+        order, preflight = prepare_layout(*batch, previous=[], **options)
+        assert order == original
+        cases, digest = prepare_cases(
+            [plan[i] for i in order],
+            [gold[i] for i in order],
+            independent=[reviews[i] for i in order],
+            **options,
+        )
+        assert preflight["method"] == digest
+        assert len(_items(cases, split, method_hash=digest)) == len(plan)
+        bindings[split] = cases, digest
+    assert default["method"] == bindings["HOLDOUT"][1] != bindings["DEV"][1]
+    for split, other in (("HOLDOUT", "DEV"), ("DEV", "HOLDOUT")):
+        cases, digest = bindings[split]
+        with pytest.raises(ValueError, match="plan or split changed"):
+            _items(cases, other, method_hash=digest)
+        with pytest.raises(ValueError, match="plan or split changed"):
+            _items(cases, split, method_hash=bindings[other][1])
+
+
+@pytest.mark.parametrize("bad_flag", [0, 1, None, "False"])
+def test_layout_requires_strict_development_flag(bad_flag):
+    with pytest.raises(ValueError, match="development flag"):
+        prepare_layout(*paper(), previous=[], development=bad_flag)
+
+
 @pytest.mark.parametrize("field", ["id", "family_id", "prompt"])
 @pytest.mark.parametrize("outside", [False, True])
 def test_disjoint_normalized_identity(field, outside):
@@ -108,10 +143,11 @@ def test_disjoint_normalized_identity(field, outside):
         prepare_layout(plan, gold, review, previous=previous)
 
 
+@pytest.mark.parametrize("development", [False, True])
 @pytest.mark.parametrize(
     "problem", ["ambiguous", "unconfirmed", "scope", "missing", "invalid_domain", "imbalance"]
 )
-def test_no_force_admission(problem):
+def test_no_force_admission(problem, development):
     plan, gold, review = paper()
     if problem == "ambiguous":
         review[0]["ambiguous"] = True
@@ -126,4 +162,4 @@ def test_no_force_admission(problem):
     else:
         plan[0]["split"] = "transfer"
     with pytest.raises(ValueError):
-        prepare_layout(plan, gold, review, previous=[])
+        prepare_layout(plan, gold, review, previous=[], development=development)
