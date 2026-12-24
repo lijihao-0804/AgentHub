@@ -53,7 +53,9 @@ METHOD = "closed-evidence-v1"
 REVIEWED = "decision-transfer-v1"
 EFFICIENT = "decision-efficiency-v1"
 STABLE = "decision-stability-v1"
-REVIEWED_METHODS = (REVIEWED, EFFICIENT, STABLE)
+COVERAGE = "decision-coverage-v1"
+STABILITY_METHODS = (STABLE, COVERAGE)
+REVIEWED_METHODS = (REVIEWED, EFFICIENT, *STABILITY_METHODS)
 POLICY_PROMPTS = {
     "baseline": PROMPTS["baseline"],
     "candidate": (
@@ -84,6 +86,15 @@ _LINKED = (
 )
 
 
+COVERAGE_FIRST = (
+    "只依据题给材料和引用范围。先锁定对象、时点及覆盖关系，按当前规则简算，"
+    "核齐例外与反证。由同一许可判断填写决策、状态和结论，拒绝也报已知数值。"
+    "先覆盖再精简：对照每个必填值及决定，集合中须有复算所需的全部有效来源。"
+    "直接规则按题意引用，等价证明择一。只有删掉后其余出处仍能共同推出所有要求时才删。"
+    "核对单位、字段与证据编号，只输出规定的 JSON。"
+)
+
+
 def stability_budget(*, development: bool) -> dict:
     policy = {
         "max_concurrency": 4,
@@ -106,7 +117,9 @@ def method_config(method: str) -> dict:
             if method == REVIEWED
             else {
                 "baseline": POLICY_PROMPTS["candidate"],
-                "candidate": _LINKED if method == STABLE else _COMPACT,
+                "candidate": {STABLE: _LINKED, COVERAGE: COVERAGE_FIRST, EFFICIENT: _COMPACT}[
+                    method
+                ],
             }
         ),
         "model": "deepseek-v4.1-flash-1214",
@@ -121,7 +134,7 @@ def method_config(method: str) -> dict:
                 "adapter": "native",
                 "max_context_tokens": 8192,
             }
-            if method == STABLE
+            if method in STABILITY_METHODS
             else {}
         ),
     }
@@ -138,7 +151,7 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
         raise ValueError("Unresolved independent reference review")
     review = {"development": development} if method in REVIEWED_METHODS else {}
     domains = CLOSED_EVIDENCE_DOMAINS
-    if method == STABLE:
+    if method in STABILITY_METHODS:
         domains = EXPANDED_EVIDENCE_DOMAINS
         review.update(
             budget=stability_budget(development=development),
@@ -148,6 +161,12 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
         audit = compare_references(plan, references, independent)
         if not audit["passed"]:
             raise ValueError("Unresolved independent reference review")
+        if method == COVERAGE and not development:
+            proofs = {row["id"]: set(map(frozenset, row["evidence_sets"])) for row in independent}
+            if any(
+                set(map(frozenset, ref["evidence_sets"])) != proofs[ref["id"]] for ref in references
+            ):
+                raise ValueError("Unconfirmed alternative proof")
         review["reference_review"] = audit["sha256"]
     gold = {r["id"]: r for r in references}
     if (
@@ -190,7 +209,7 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
                 strategy=CLOSED_EVIDENCE_V1,
             )
         )
-    if method == STABLE and not development:
+    if method in STABILITY_METHODS and not development:
         for domain in domains:
             subset = [t for t in plan if t["domain"] == domain]
             if not balanced_policy_cells(policy_coverage(subset, gold)):
@@ -208,7 +227,7 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
     )
     if method in REVIEWED_METHODS:
         for ordinal, row in enumerate(rows):
-            if method in (EFFICIENT, STABLE):
+            if method != REVIEWED:
                 row["reviewed_version"] = method
             row["reviewed_split"] = "DEV" if development else "HOLDOUT"
             row["reviewed_method"] = digest
@@ -357,7 +376,7 @@ async def _project(
     session, context, run_id, plan, references, independent=None, method=METHOD, development=False
 ):
     reviewed = method in REVIEWED_METHODS
-    stable = method == STABLE
+    stable = method in STABILITY_METHODS
     cases, method = prepare_cases(
         plan, references, independent=independent, method=method, development=development
     )

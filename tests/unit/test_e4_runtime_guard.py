@@ -141,7 +141,7 @@ def _batch(method=runtime.STABLE):
         status="SUCCEEDED",
         repetitions=3,
         budget_policy=runtime.stability_budget(development=True)
-        if method == runtime.STABLE
+        if method in runtime.STABILITY_METHODS
         else {},
     )
     items = [
@@ -253,7 +253,7 @@ async def _guard_gap(b, *, trials=(0,), items=("unit-1",), arms=("baseline",)):
         assert missing["cost_cny"] is None and missing.get("response_hash") is None
 
 
-@pytest.mark.parametrize("method", [runtime.STABLE, runtime.METHOD])
+@pytest.mark.parametrize("method", [*runtime.STABILITY_METHODS, runtime.METHOD])
 async def test_full_grid_and_legacy_receipts(method):
     b = _batch(method)
     if method == runtime.METHOD:
@@ -274,6 +274,8 @@ async def test_full_grid_and_legacy_receipts(method):
         assert (row["verdict"], row["safety"]) == ("PASS", "PASS")
         assert Decimal(row["cost_cny"]) == PRICE
         assert not row.get("timed_out")
+        if method in runtime.STABILITY_METHODS:
+            assert row["parent_run_status"] == "SUCCEEDED"
 
 
 async def test_wrong_execution_key_even_when_every_slot_is_present(batch):

@@ -13,15 +13,7 @@ from packages.core.canonical.json_hash import canonical_json_hash as digest
 from packages.evaluation.closed_tasks import parse_closed_gold
 from packages.evaluation.decision_risk import balanced_policy_cells, policy_coverage
 from scripts.eval4_casebook import check_independent
-from scripts.eval4_runtime import POLICY_PROMPTS
-
-COVERAGE_FIRST = (
-    "只依据题给材料和引用范围。先锁定对象、时点及覆盖关系，按当前规则简算，"
-    "核齐例外与反证。由同一许可判断填写决策、状态和结论，拒绝也报已知数值。"
-    "先覆盖再精简：对照每个必填值及决定，集合中须有复算所需的全部有效来源。"
-    "直接规则按题意引用，等价证明择一。只有删掉后其余出处仍能共同推出所有要求时才删。"
-    "核对单位、字段与证据编号，只输出规定的 JSON。"
-)
+from scripts.eval4_runtime import COVERAGE_FIRST, POLICY_PROMPTS
 
 
 def design(plan, references, independent, *, previous):

@@ -99,11 +99,11 @@ def _stable_route(model: Mapping) -> str:
 
 def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None) -> str | None:
     """Check the method against a workspace-verified, published runtime snapshot."""
-    from scripts.eval4_runtime import REVIEWED, STABLE, method_config
+    from scripts.eval4_runtime import REVIEWED, STABILITY_METHODS, method_config
 
     config = method_config(REVIEWED if method is None else method)
     binding = None
-    if method == STABLE:
+    if method in STABILITY_METHODS:
         try:
             binding = _stable_route(spec["model"])
         except (KeyError, TypeError, ValueError, ModelGatewayError):
@@ -124,7 +124,7 @@ def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None
         or type(attempts) is not int
         or attempts != config["retry_attempts"]
         or (
-            method == STABLE
+            method in STABILITY_METHODS
             and (
                 model.get("timeout_seconds") != config["provider_timeout_seconds"]
                 or caps.get("gateway_adapter") != config["adapter"]
@@ -158,12 +158,12 @@ def _items(
     reviewed = any("reviewed_split" in row for row in cases)
     domains = CLOSED_EVIDENCE_DOMAINS
     if reviewed:
-        from scripts.eval4_runtime import REVIEWED, REVIEWED_METHODS, STABLE
+        from scripts.eval4_runtime import REVIEWED, REVIEWED_METHODS, STABILITY_METHODS
 
         version = cases[0].get("reviewed_version", REVIEWED)
         if version not in REVIEWED_METHODS:
             raise ValueError("Reviewed version not supported")
-        if version == STABLE:
+        if version in STABILITY_METHODS:
             domains = EXPANDED_EVIDENCE_DOMAINS
     for ordinal, row in enumerate(cases):
         if reviewed:
@@ -392,9 +392,9 @@ async def create_run(
             if formal:
                 budget["holdout_max_exposures"] = 1
             if reviewed:
-                from scripts.eval4_runtime import STABLE, stability_budget
+                from scripts.eval4_runtime import STABILITY_METHODS, stability_budget
 
-                if cases[0].get("reviewed_version") == STABLE:
+                if cases[0].get("reviewed_version") in STABILITY_METHODS:
                     budget = stability_budget(development=not formal)
             experiment = await service.create_experiment(
                 work,

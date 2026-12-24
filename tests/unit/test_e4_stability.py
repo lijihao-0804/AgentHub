@@ -37,6 +37,26 @@ def _freeze(triple):
     return runtime.prepare_cases(tasks, gold, method=runtime.STABLE, independent=reviews)
 
 
+def test_proof_challenger_needs_all_independently_confirmed_alternatives():
+    tasks, gold, reviews = _balanced()
+    with pytest.raises(ValueError, match="alternative proof"):
+        runtime.prepare_cases(tasks, gold, independent=reviews, method=runtime.COVERAGE)
+    for review in reviews:
+        review["evidence_sets"].append(["E1"])
+    rows, digest = runtime.prepare_cases(tasks, gold, independent=reviews, method=runtime.COVERAGE)
+    stable = _freeze((tasks, gold, reviews))[1]
+    assert digest != stable
+    assert len(_items(rows, "HOLDOUT", method_hash=digest)) == 32
+    with pytest.raises(ValueError):
+        _items(rows, "HOLDOUT", method_hash=stable)
+    with pytest.raises(ValueError):
+        runtime.prepare_cases(
+            tasks[:-1], gold[:-1], independent=reviews[:-1], method=runtime.COVERAGE
+        )
+    with pytest.raises(ValueError):
+        runtime.prepare_cases(tasks, gold, method=runtime.COVERAGE)
+
+
 def test_stability_freezes_arms_permutation_budget_and_published_rows(monkeypatch):
     panel = _balanced()
     items, digest = _freeze(panel)

@@ -7,7 +7,7 @@ import pytest
 from packages.evaluation.cross_domain import EXPANDED_EVIDENCE_DOMAINS
 from packages.evaluation.paired_order import order_slots
 from scripts.eval4_casebook import prepare_layout
-from scripts.eval4_runtime import STABLE, prepare_cases
+from scripts.eval4_runtime import COVERAGE, EFFICIENT, STABLE, prepare_cases
 
 
 def paper(sizes=(2, 2, 2, 2, 2, 2, 2, 2)):
@@ -82,6 +82,16 @@ def test_layout_ignores_source_sequence_and_reference_order():
     assert a["method"] == b["method"]
     assert indices == [len(plan) - 1 - j for j in other]
     assert not a["after"]["max_cell_gap"]
+
+
+def test_next_proof_arm_preserves_balanced_order_but_has_a_distinct_binding():
+    batch = paper()
+    original, a = prepare_layout(*batch, previous=[])
+    order, b = prepare_layout(*batch, previous=[], method=COVERAGE)
+    assert a["method"] != b["method"]
+    assert order == original and b["after"] == a["after"]
+    with pytest.raises(ValueError, match="eight-domain"):
+        prepare_layout(*batch, previous=[], method=EFFICIENT)
 
 
 @pytest.mark.parametrize("field", ["id", "family_id", "prompt"])

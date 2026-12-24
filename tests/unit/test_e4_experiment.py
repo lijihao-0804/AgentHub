@@ -17,7 +17,7 @@ from packages.model_gateway.contracts import (
 )
 from packages.model_gateway.profile_resolution import ResolvedModelProfile
 from scripts import eval4_experiment as experiment
-from scripts.eval4_runtime import EFFICIENT, REVIEWED, STABLE, method_config
+from scripts.eval4_runtime import COVERAGE, EFFICIENT, REVIEWED, STABLE, method_config
 
 WORKSPACE = UUID(int=101)
 ROUTE = "https://temporary.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
@@ -61,6 +61,24 @@ def _version(label, *, host="temporary"):
         resolved_spec=spec,
         resolved_spec_hash=canonical_json_hash(spec),
     )
+
+
+def test_explicit_coverage_version_only_changes_the_challenger_prompt():
+    before, after = method_config(STABLE), method_config(COVERAGE)
+    prompt = after["prompts"]["candidate"]
+    assert prompt != before["prompts"]["candidate"]
+    before["prompts"]["candidate"] = prompt
+    assert after == before
+    spec = _version("candidate").resolved_spec
+    with pytest.raises(ValueError):
+        experiment._check_reviewed_version("candidate", spec, COVERAGE)
+    spec["prompt"]["system_prompt"] = prompt
+    assert experiment._check_reviewed_version("candidate", spec, COVERAGE)
+    with pytest.raises(ValueError):
+        experiment._check_reviewed_version("candidate", spec, STABLE)
+    spec["model"]["timeout_seconds"] = 90
+    with pytest.raises(ValueError):
+        experiment._check_reviewed_version("candidate", spec, COVERAGE)
 
 
 @pytest.mark.parametrize("label", ["baseline", "candidate"])

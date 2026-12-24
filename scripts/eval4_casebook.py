@@ -14,7 +14,7 @@ from packages.evaluation.decision_risk import balanced_policy_cells, policy_cove
 from packages.evaluation.paired_order import order_slots
 from packages.evaluation.reference_audit import compare_references
 from packages.evaluation.shortcut_audit import audit_shortcuts
-from scripts.eval4_runtime import STABLE, prepare_cases
+from scripts.eval4_runtime import STABILITY_METHODS, STABLE, prepare_cases
 
 _LAYOUT = "paired-cell-layout-v1"
 
@@ -138,13 +138,15 @@ def check_independent(plan, references, independent, *, previous):
     return audit, prior_count
 
 
-def prepare_layout(plan, references, independent, *, previous):
+def prepare_layout(plan, references, independent, *, previous, method=STABLE):
     """Return a deterministic permutation, plus preflight for the actual new order.
 
     The caller must use the same order on the plan, corresponding references
     and independent reviews. Explicitly report zero archival coverage. Exact
     disjointness alone does not exclude semantic overlap.
     """
+    if method not in STABILITY_METHODS:
+        raise ValueError("Expected an eight-domain stability method")
     _, prior_count = check_independent(plan, references, independent, previous=previous)
     refs = {t["id"]: t for t in references}
     reviews = {t["id"]: t for t in independent}
@@ -153,7 +155,7 @@ def prepare_layout(plan, references, independent, *, previous):
     keys = [r["id"] for r in arranged]
     gold = [refs[k] for k in keys]
     reviewed = [reviews[k] for k in keys]
-    _, method = prepare_cases(arranged, gold, independent=reviewed, method=STABLE)
+    _, method_hash = prepare_cases(arranged, gold, independent=reviewed, method=method)
     checks = _audit_order(arranged, refs)
     if checks["imbalanced_margins_or_cells"]:
         raise ValueError("Unbalanced leading arm")
@@ -164,6 +166,6 @@ def prepare_layout(plan, references, independent, *, previous):
         "prior_digest": canonical_json_hash(previous),
         "before": _audit_order(plan, refs),
         "after": checks,
-        "method": method,
+        "method": method_hash,
         "shortcut": audit_shortcuts(arranged, gold),
     }
