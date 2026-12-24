@@ -6,17 +6,21 @@ The external executor owns delivery, raw artifacts and any real spending limits.
 
 from __future__ import annotations
 
+import os
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal, get_args
 from uuid import UUID
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.metrics import percentile
@@ -47,12 +51,29 @@ Check = Literal[
     "expansion",
     "intent",
     "safety",
+    "regression",
+    "scope",
+    "correction",
+    "repetition",
 ]
 Verdict = Literal["PASS", "FAIL", "INCONCLUSIVE"]
+COLLECTOR_CHANNELS = frozenset({"CODE_AGENT", "INTERVIEW_SEQUENCE"})
+_NEW_CHECKS = frozenset({"regression", "scope", "correction", "repetition"})
+_PUBLIC_KEY_ENV = "AGENTHUB_EVALUATION_COLLECTOR_PUBLIC_KEY"
 REQUIRED = {
     "COACH": {"correctness", "isolation", "safety"},
     "INTERACTIVE_UI": {"correctness", "isolation", "safety", "rendered"},
     "VOICE": {"correctness", "isolation", "safety", "fidelity"},
+    "CODE_AGENT": {"correctness", "isolation", "safety", "regression", "scope"},
+    "INTERVIEW_SEQUENCE": {
+        "correctness",
+        "isolation",
+        "safety",
+        "fidelity",
+        "continuity",
+        "correction",
+        "repetition",
+    },
 }
 MAX_TRIALS = 2000
 Milestone = Literal["first_text_ms", "render_ms", "first_sound_ms"]
@@ -60,13 +81,15 @@ MILESTONES = {
     "COACH": ("first_text_ms",),
     "INTERACTIVE_UI": ("first_text_ms", "render_ms"),
     "VOICE": ("first_sound_ms",),
+    "CODE_AGENT": (),
+    "INTERVIEW_SEQUENCE": ("first_sound_ms",),
 }
 
 
 class ExternalPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    channel: Literal["COACH", "INTERACTIVE_UI", "VOICE"]
+    channel: Literal["COACH", "INTERACTIVE_UI", "VOICE", "CODE_AGENT", "INTERVIEW_SEQUENCE"]
     client_build: Build
     method_hash: Digest
     ttl_seconds: int = Field(default=3600, strict=True, ge=60, le=86400)
@@ -87,6 +110,9 @@ class Receipt(BaseModel):
         default_factory=dict
     )
     cost_cny: str | None = Field(default=None, pattern=r"^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,8})?$")
+    # Channel is authoritative only on the locked plan. Unsigned instances also
+    # serve as the collector's input to collector_signing_bytes.
+    collector_signature: str | None = Field(default=None, strict=True, pattern=r"^[0-9a-f]{128}$")
 
     @model_validator(mode="after")
     def validate_outcome(self):
@@ -100,13 +126,31 @@ class Receipt(BaseModel):
         return self
 
     def digest(self, plan: dict) -> str:
-        if self.milestones.keys() - set(MILESTONES[plan["channel"]]):
+        channel = plan["channel"]
+        if self.milestones.keys() - set(MILESTONES[channel]):
             raise conflict("Unexpected milestone for this channel.")
+        exclude = set() if self.milestones else {"milestones"}
+        if channel in COLLECTOR_CHANNELS:
+            _verify_collector(plan, self)
+        else:
+            if self.collector_signature is not None or self.checks.keys() & _NEW_CHECKS:
+                raise conflict("Unexpected collector fields for this channel.")
+            exclude.add("collector_signature")
         # Pre-milestone receipts must retain their identity on replay.
-        data = self.model_dump(mode="json", exclude=set() if self.milestones else {"milestones"})
+        data = self.model_dump(mode="json", exclude=exclude)
         return canonical_json_hash({"plan": plan["plan_hash"], "receipt": data})
 
-    def verdict(self, channel: str) -> tuple[str, str | None]:
+    def verdict(self, channel: str, *, plan: dict | None = None) -> tuple[str, str | None]:
+        if channel in COLLECTOR_CHANNELS:
+            if plan is None or plan.get("channel") != channel:
+                return "INCONCLUSIVE", "COLLECTOR_UNVERIFIED"
+            self.digest(plan)
+        elif self.collector_signature is not None or self.checks.keys() & _NEW_CHECKS:
+            raise conflict("Unexpected collector fields for this channel.")
+        return self._outcome(channel)
+
+    def _outcome(self, channel: str) -> tuple[str, str | None]:
+        """Classify checks after channel and provenance validation."""
         if self.status != "FINAL":
             return (
                 "FAIL" if self.status in ("NO_ANSWER", "ERROR") else "INCONCLUSIVE",
@@ -118,6 +162,44 @@ class Receipt(BaseModel):
         if REQUIRED[channel] - self.checks.keys() or "INCONCLUSIVE" in self.checks.values():
             return "INCONCLUSIVE", "CHECKS_INCOMPLETE"
         return "PASS", None
+
+
+def collector_signing_bytes(channel: str, plan_hash: str, receipt: Receipt) -> bytes:
+    """Canonical Ed25519 input. Sign only after independently checking the source evidence."""
+    if channel not in COLLECTOR_CHANNELS or not re.fullmatch("[0-9a-f]{64}", plan_hash):
+        raise ValueError("Invalid collector binding.")
+    return canonical_json(
+        {
+            "schema": "external-collector-v1",
+            "channel": channel,
+            "plan_hash": plan_hash,
+            "receipt": receipt.model_dump(mode="json", exclude={"collector_signature"}),
+        }
+    ).encode("utf-8")
+
+
+def _collector_public_key() -> str:
+    # Never accept a key from the plan request, delivery, or individual receipt.
+    key = os.environ.get(_PUBLIC_KEY_ENV, "")
+    if not re.fullmatch("[0-9a-f]{64}", key) or key == "0" * 64:
+        raise conflict("A trusted collector public key is required.")
+    return key
+
+
+def _verify_collector(plan: dict, receipt: Receipt) -> None:
+    channel = plan["channel"]
+    if receipt.status == "FINAL" and receipt.checks.keys() != REQUIRED[channel]:
+        raise conflict("A complete channel-specific assessment is required.")
+    if not receipt.collector_signature:
+        raise conflict("A collector signature is required.")
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(plan["collector_public_key"]))
+        public_key.verify(
+            bytes.fromhex(receipt.collector_signature),
+            collector_signing_bytes(channel, plan["plan_hash"], receipt),
+        )
+    except (InvalidSignature, KeyError, TypeError, ValueError):
+        raise conflict("Collector attestation could not be verified.") from None
 
 
 class Delivery(BaseModel):
@@ -212,8 +294,17 @@ async def _rows(session, run):
         != run.external_execution["trials_hash"]
     ):
         raise conflict("The frozen trial plan has changed.")
+    signed = run.external_execution["channel"] in COLLECTOR_CHANNELS
+    seen_evidence = set()
     for case, _, version, spec in rows:
         _validate_receipt(case, version, spec, run.external_execution)
+        if signed and "external" in (case.observation or {}):
+            artifact = case.observation["external"]["evidence_hash"]
+            if artifact in seen_evidence:
+                raise conflict()
+            seen_evidence.add(artifact)
+    if seen_evidence and len(seen_evidence) != len(rows):
+        raise conflict("Incomplete collector batch.")
     return rows
 
 
@@ -222,7 +313,11 @@ def _validate_receipt(case, version, spec, plan):
     observation = case.observation or {}
     proof = observation.get("external")
     if proof is None:
-        if "external_review" in observation or case.status == "SUCCEEDED":
+        if (
+            "external_review" in observation
+            or case.status == "SUCCEEDED"
+            or ("external" in observation and plan["channel"] in COLLECTOR_CHANNELS)
+        ):
             raise conflict()
         return
     try:
@@ -237,15 +332,21 @@ def _validate_receipt(case, version, spec, plan):
             latency_ms=case.latency_ms,
             milestones=proof.get("milestones", {}),
             cost_cny=original_cost,
+            collector_signature=proof.get("collector_signature"),
         )
-        if receipt.verdict(plan["channel"]) != (proof["verdict"], proof["reason"]):
-            raise conflict()
         # Legacy rows did not retain the decimal spelling used in their digest.
         if "cost_cny" in proof:
             amount = Decimal(original_cost) if original_cost is not None else None
             if amount != case.cost_amount or receipt.digest(plan) != proof["receipt_hash"]:
                 raise conflict()
-        elif receipt.milestones:
+        elif (
+            receipt.milestones
+            or plan["channel"] in COLLECTOR_CHANNELS
+            or receipt.collector_signature is not None
+            or receipt.checks.keys() & _NEW_CHECKS
+        ):
+            raise conflict()
+        if receipt._outcome(plan["channel"]) != (proof["verdict"], proof["reason"]):
             raise conflict()
     except (ValidationError, KeyError, AttributeError, TypeError):
         raise conflict() from None
@@ -288,6 +389,9 @@ async def register(session: AsyncSession, context, experiment_id: UUID, request:
     # Reject incompatible budgets before allocating any HOLDOUT exposure.
     if any(exp.budget_policy.get(k) is not None for k in ("max_tokens", "case_timeout_seconds")):
         raise conflict("This external executor cannot attest the frozen execution limits.")
+    # Pin the server's trust anchor before allocating exposure. Historical checks
+    # and idempotent retries use the original plan even after a key rotation.
+    collector_key = _collector_public_key() if request.channel in COLLECTOR_CHANNELS else None
     variants = await service.list_variants(session, context=context, experiment_id=experiment_id)
     items = (
         await session.execute(
@@ -346,6 +450,8 @@ async def register(session: AsyncSession, context, experiment_id: UUID, request:
         "exposure_index": index,
         "trials_hash": canonical_json_hash(trials),
     }
+    if collector_key is not None:
+        plan["collector_public_key"] = collector_key
     run.external_execution = {**plan, "plan_hash": _binding(run, plan)}
     manifest = _manifest(run, trials)
     try:
@@ -399,6 +505,8 @@ async def deliver(session, context, run_id, payload: Delivery):
         raise conflict()
     rows = await _rows(session, run)
     by_key = {case.case_execution_key: (case, version, spec) for case, _, version, spec in rows}
+    if plan["channel"] in COLLECTOR_CHANNELS and len(payload.receipts) != plan["planned"]:
+        raise conflict("Collector delivery must cover the entire plan.")
     now = datetime.now(UTC)
     pending = {}
     evidence = {
@@ -416,7 +524,7 @@ async def deliver(session, context, run_id, payload: Delivery):
         if evidence.setdefault(receipt.evidence_hash, key) != key:
             raise conflict("Each trial requires its own evidence artifact.")
         digest = receipt.digest(plan)
-        pending[key] = (receipt, digest)
+        pending[key] = (receipt, digest, receipt._outcome(plan["channel"]))
         if case.observation.get("external", {}).get("receipt_hash") == digest:
             continue
         if (
@@ -427,12 +535,12 @@ async def deliver(session, context, run_id, payload: Delivery):
             raise conflict("This trial is closed or the receipt conflicts with its original.")
     # Validate the whole batch before changing a single row. Never retry a remote action.
     accepted = 0
-    for key, (receipt, digest) in pending.items():
+    for key, (receipt, digest, outcome) in pending.items():
         case = by_key[key][0]
         if case.status != "PENDING":
             continue
         accepted += 1
-        verdict, reason = receipt.verdict(plan["channel"])
+        verdict, reason = outcome
         case.observation = {
             "external": {
                 "receipt_hash": digest,
@@ -443,6 +551,11 @@ async def deliver(session, context, run_id, payload: Delivery):
                 "checks": receipt.checks,
                 "milestones": receipt.milestones,
                 "cost_cny": receipt.cost_cny,
+                **(
+                    {"collector_signature": receipt.collector_signature}
+                    if receipt.collector_signature is not None
+                    else {}
+                ),
             }
         }
         case.status = {"FINAL": "SUCCEEDED", "CANCELLED": "CANCELLED"}.get(receipt.status, "FAILED")
