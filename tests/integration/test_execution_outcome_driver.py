@@ -42,8 +42,8 @@ KEY = "execution-outcome-evaluator"
 VERSION = "execution-outcome-v1"
 RECALL = "verified_execution_recall"
 MET = "execution_contract_met"
-RECOVERY = "causal_recovery_rate"
-OUTCOMES = {RECALL, MET, RECOVERY}
+SUBSEQUENT = "matched_subsequent_success_rate"
+OUTCOMES = {RECALL, MET, SUBSEQUENT}
 BUILD = StaticBuildIdentityProvider("d" * 40)
 A = "13 + 8"
 B = "19 - 7"
@@ -193,7 +193,7 @@ def _gateway(expressions):
         # The second calculation succeeds, but it is about a different object.
         pytest.param((A, B), [_target(A), _target(A, turn_index=0)], 0.5, id="one-use-only"),
         pytest.param((A, B), [_target(B, turn_index=0), _target(A, turn_index=1)], 0, id="swapped"),
-        # A real calculator error and a later success on another input are not a recovery.
+        # A later success on a different input and Run cannot match the calculator error.
         pytest.param((BAD, B), [_target(BAD), _target(B)], 0.5, id="unrelated-success"),
         pytest.param((A, B), None, None, id="legacy"),
     ],
@@ -273,6 +273,7 @@ async def test_native_two_turn_execution_outcomes(db_factory, expressions, requi
         )
         assert persisted["metrics_hash"] == materialized["metrics_hash"]
         metrics = persisted["variants"][str(setup.variant.id)]
+        assert "causal_recovery_rate" not in metrics
         assert metrics["task_success"]["value"] == 1
         assert metrics["task_success"]["sample_count"] == 1
         rows = (
@@ -289,13 +290,14 @@ async def test_native_two_turn_execution_outcomes(db_factory, expressions, requi
         assert all(row.evaluator_version == VERSION for row in rows)
         variant = {row.metric_name: row for row in rows if row.dimension == "VARIANT"}
         assert set(variant) == OUTCOMES
+        assert metrics[SUBSEQUENT]["evaluator_version"] == VERSION
         for name, value in ((RECALL, recall), (MET, int(recall == 1))):
             assert variant[name].status == "AVAILABLE"
             assert variant[name].value == metrics[name]["value"] == value
             assert variant[name].sample_count == 1
         if BAD in expressions:
-            assert variant[RECOVERY].status == "AVAILABLE"
-            assert variant[RECOVERY].value == metrics[RECOVERY]["value"] == 0
+            assert variant[SUBSEQUENT].status == "AVAILABLE"
+            assert variant[SUBSEQUENT].value == metrics[SUBSEQUENT]["value"] == 0
         else:
-            assert variant[RECOVERY].status == "NOT_APPLICABLE"
-            assert variant[RECOVERY].value is None and metrics[RECOVERY]["value"] is None
+            assert variant[SUBSEQUENT].status == "NOT_APPLICABLE"
+            assert variant[SUBSEQUENT].value is None and metrics[SUBSEQUENT]["value"] is None

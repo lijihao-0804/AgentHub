@@ -7,7 +7,11 @@ from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUAT
 
 MANIFEST_KEY = "execution-outcome-evaluator"
 VERSION = "execution-outcome-v1"
-METRIC_NAMES = ("verified_execution_recall", "execution_contract_met", "causal_recovery_rate")
+METRIC_NAMES = (
+    "verified_execution_recall",
+    "execution_contract_met",
+    "matched_subsequent_success_rate",
+)
 
 
 def frozen_execution_outcome_version(manifest: Mapping[str, Any] | None) -> str | None:

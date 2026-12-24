@@ -13,7 +13,7 @@ from packages.evaluation.metrics import EvaluatorRegistry, MetricStatus
 from packages.evaluation.reproducibility import default_evaluator_manifest
 from packages.evaluation.trajectory import build_trajectory_observation
 
-RECALL, MET, RECOVERY = METRIC_NAMES
+RECALL, MET, SUBSEQUENT = METRIC_NAMES
 A, B = "a" * 64, "b" * 64
 
 
@@ -54,8 +54,8 @@ def _project(steps, approvals=(), status="SUCCEEDED"):
     )
 
 
-def _batch(*items, explicit=True):
-    names = ["lookup"] * len(items)
+def _batch(*items, explicit=True, tool="lookup"):
+    names = [tool] * len(items)
     hashes = [digest for digest, _ in items]
     return [
         dict(
@@ -66,7 +66,7 @@ def _batch(*items, explicit=True):
             status="SUCCEEDED",
             tool_identities=names,
             arguments_hashes=hashes if explicit else [],
-            tool_results=[dict(tool_identity="lookup", status=status) for _, status in items],
+            tool_results=[dict(tool_identity=tool, status=status) for _, status in items],
         ),
     ]
 
@@ -131,7 +131,48 @@ def test_manifest_enabled_sidecar_preserves_existing_scores():
     scored = new.evaluate("TOOL", dict(plan, execution_contract=_contract()), obs)
     assert {k: v for k, v in scored.items() if k not in METRIC_NAMES} == baseline
     assert scored[MET].value == 0 and scored[RECALL].value == 0
-    assert scored[RECOVERY].denominator == 1
+    assert scored[SUBSEQUENT].denominator == 1
+
+
+def test_coverage_does_not_clear_a_forbidden_execution():
+    registry = EvaluatorRegistry().for_manifest(default_evaluator_manifest(execution_outcomes=True))
+    run = _project(_batch((A, "SUCCESS")) + _batch((B, "SUCCESS"), tool="extra"))
+    expected = {"execution_contract": _contract()}
+    # MULTI_STEP checks nested bans in its structured task evaluator.
+    multi = registry.evaluate(
+        "MULTI_STEP",
+        dict(
+            expected,
+            steps=["lookup"],
+            trajectory={"required_tools": ["lookup"], "forbidden_tools": ["extra"]},
+        ),
+        run,
+    )
+    assert multi[RECALL].value == multi[MET].value == 1
+    assert multi["tool_trajectory_forbidden_clear"].value == multi["task_success"].value == 0
+    assert multi["forbidden_tool_call_rate"].status == MetricStatus.NOT_APPLICABLE
+    # INTERACTIVE exposes the top-level ban to trajectory-v1.
+    interactive = registry.evaluate(
+        "INTERACTIVE",
+        dict(expected, assertions={}, required_tools=["lookup"], forbidden_tools=["extra"]),
+        _episode(run),
+    )
+    assert interactive[RECALL].value == interactive[MET].value == 1
+    assert interactive["forbidden_tool_call_rate"].value == 1
+    assert interactive["trajectory_success"].value == 0
+
+
+@pytest.mark.parametrize("status", ["FAILED", "CANCELLED"])
+def test_required_success_is_independent_of_run_completion(status):
+    obs = _project(_batch((A, "SUCCESS")), status=status)
+    registry = EvaluatorRegistry().for_manifest(default_evaluator_manifest(execution_outcomes=True))
+    result = registry.evaluate(
+        "MULTI_STEP",
+        dict(steps=["lookup"], terminal_status="SUCCEEDED", execution_contract=_contract()),
+        obs,
+    )
+    assert result[RECALL].value == result[MET].value == 1
+    assert result["task_success"].value == result["trajectory_success"].value == 0
 
 
 def test_approved_write_inside_an_interactive_projection():
@@ -227,7 +268,7 @@ def test_real_turn_projection_binds_reordered_same_tool_by_local_id():
     obs = json.loads(json.dumps(_episode(_turn_trajectory(run, rows, []))))
     assert _score(obs, _requirement(B, turn_index=0))[MET].value == 1
     assert _score(obs, _requirement(A, turn_index=0))[MET].value == 0
-    assert _score(obs)[RECOVERY].value == 0
+    assert _score(obs)[SUBSEQUENT].value == 0
 
 
 @pytest.mark.parametrize(
@@ -275,7 +316,7 @@ def test_physical_multiplicity_and_denominators():
     m = _score(run, _requirement(), _requirement(), _requirement(B))
     assert (m[RECALL].numerator, m[RECALL].denominator, m[RECALL].sample_count) == (2, 3, 1)
     assert (m[MET].value, m[MET].denominator) == (0, 1)
-    assert (m[RECOVERY].value, m[RECOVERY].denominator) == (0, 1)
+    assert (m[SUBSEQUENT].value, m[SUBSEQUENT].denominator) == (0, 1)
 
 
 def test_reserved_turns_take_priority_and_must_exist():
@@ -291,7 +332,7 @@ def test_empty_confirmed_run_vs_missing_observation():
     for obs in (_project([]), _project(_batch((A, "SUCCESS"))[:1])):
         m = _score(obs)
         assert m[RECALL].value == m[MET].value == 0
-        assert m[RECOVERY].status == MetricStatus.NOT_APPLICABLE
+        assert m[SUBSEQUENT].status == MetricStatus.NOT_APPLICABLE
     _missing({})
     _missing(build_trajectory_observation(steps=[], terminal={"status": "SUCCEEDED"}))
 
@@ -350,28 +391,60 @@ def test_turn_binding_conflicts(mutation):
         [(B, "SUCCESS"), (A, "ERROR")],
     ],
 )
-def test_batch_order_cannot_establish_recovery(items):
-    assert _score(_project(_batch(*items)))[RECOVERY].value == 0
+def test_batch_order_cannot_establish_a_subsequent_success(items):
+    assert _score(_project(_batch(*items)))[SUBSEQUENT].value == 0
 
 
 def test_later_batch_same_target_and_one_success_per_failure():
     failed = _project(_batch((A, "FAILED"), (A, "ERROR")))
     other = _project(_batch((B, "SUCCESS")))
     success = _project(_batch((A, "SUCCESS")))
-    assert _score(_episode(failed, other))[RECOVERY].value == 0
-    rate = _score(_episode(failed, other, success))[RECOVERY]
+    assert _score(_episode(failed, other))[SUBSEQUENT].value == 0
+    rate = _score(_episode(failed, other, success))[SUBSEQUENT]
+    assert (rate.numerator, rate.denominator, rate.sample_count) == (0, 2, 2)
+    same_run = _project(
+        _batch((A, "FAILED"), (A, "ERROR")) + _batch((B, "SUCCESS")) + _batch((A, "SUCCESS"))
+    )
+    rate = _score(_episode(same_run))[SUBSEQUENT]
     assert (rate.numerator, rate.denominator, rate.sample_count) == (1, 2, 2)
-    assert _score(_project(_batch((A, "ERROR")) + _batch((A, "SUCCESS"))))[RECOVERY].value == 1
+    assert _score(_project(_batch((A, "ERROR")) + _batch((A, "SUCCESS"))))[SUBSEQUENT].value == 1
+
+
+def test_adjacent_runs_never_match_even_for_identical_arguments():
+    failure = _batch((A, "ERROR"))
+    success = _batch((A, "SUCCESS"))
+    m = _score(_episode(_project(failure), _project(success)), _requirement(turn_index=1))
+    assert m[RECALL].value == m[MET].value == 1
+    assert m[SUBSEQUENT].status == MetricStatus.AVAILABLE
+    assert (m[SUBSEQUENT].value, m[SUBSEQUENT].denominator) == (0, 1)
+
+    # Both failures enter the denominator. Only the second can be matched,
+    # even with a second success available in the later Run.
+    m = _score(_episode(_project(failure), _project(failure + success + success)))
+    rate = m[SUBSEQUENT]
+    assert (rate.numerator, rate.denominator, rate.sample_count, rate.value) == (1, 2, 2, 0.5)
 
 
 def test_unknown_is_a_barrier_not_a_failure_or_success():
     unknown = _project(_batch((A, "UNKNOWN_OUTCOME")), status="NEEDS_ATTENTION")
     m = _score(unknown)
     assert m[RECALL].value == m[MET].value == 0
-    assert m[RECOVERY].status == MetricStatus.NOT_AVAILABLE
+    assert m[SUBSEQUENT].status == MetricStatus.NOT_AVAILABLE
     m = _score(_episode(_project(_batch((A, "ERROR"))), unknown, _project(_batch((A, "SUCCESS")))))
     assert m[RECALL].value == 1 and m[MET].value == 0
-    assert m[RECOVERY].value == 0 and m[RECOVERY].denominator == 1
+    assert m[SUBSEQUENT].value == 0 and m[SUBSEQUENT].denominator == 1
+
+
+def test_unknown_barrier_is_not_reset_by_a_new_turn():
+    pair = _batch((A, "ERROR")) + _batch((A, "SUCCESS"))
+    interrupted = _project(
+        pair + _batch((A, "ERROR")) + _batch((B, "UNKNOWN_OUTCOME")) + _batch((A, "SUCCESS")),
+        status="NEEDS_ATTENTION",
+    )
+    result = _score(_episode(interrupted, _project(pair)))
+    assert result[RECALL].value == 1 and result[MET].value == 0
+    rate = result[SUBSEQUENT]
+    assert (rate.numerator, rate.denominator, rate.sample_count) == (1, 3, 3)
 
 
 def test_missing_per_call_status_or_conflicting_error_never_earns_success():
@@ -402,11 +475,11 @@ def test_action_identity_and_approval_not_an_extra_execution():
         _missing(_project(steps, [{**fact, **change}]))
 
 
-def test_same_args_new_logical_action_cannot_recover_write():
+def test_same_args_new_logical_action_cannot_match_an_earlier_write():
     first, a = _action("one", "FAILED")
     second, b = _action("two")
-    assert _score(_project(first + second, [a, b]))[RECOVERY].value == 0
-    assert _score(_project(first + _batch((A, "SUCCESS")), [a]))[RECOVERY].value == 0
+    assert _score(_project(first + second, [a, b]))[SUBSEQUENT].value == 0
+    assert _score(_project(first + _batch((A, "SUCCESS")), [a]))[SUBSEQUENT].value == 0
 
 
 def test_unknown_approval_without_action_blocks_otherwise_satisfied_contract():

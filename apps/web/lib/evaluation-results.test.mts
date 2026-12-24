@@ -8,6 +8,7 @@ import ts from "typescript";
 
 import {
   evidenceLevelGuidance,
+  executionCoverage,
   executionMetricInfo,
   metricDisplayValue,
   kOneLimitation,
@@ -26,21 +27,34 @@ import type { EvaluationStatisticsVariant } from "./api/evaluation.ts";
 test("execution outcomes explain requirements without relabeling legacy attempts or task success", () => {
   for (const [name, title, hint] of [
     ["verified_execution_recall", "目标执行成功覆盖率", /每次执行只能匹配一项.*executed_tool_recall.*尝试/],
-    ["execution_contract_met", "执行契约满足率", /所有要求均匹配成功且没有未知结果才记 1/],
-    ["causal_recovery_rate", "失败后有效恢复率", /除以失败次数.*recovery_rate.*没有失败时不计为 0/],
+    ["execution_contract_met", "执行契约正向满足率", /所有要求均匹配成功且没有未知结果才记 1/],
+    ["matched_subsequent_success_rate", "失败后同目标成功匹配率", /明确失败次数.*同一轮.*执行类型、工具和参数.*写操作.*逻辑动作 ID.*不能证明重试因果/],
   ] as const) {
     const info = executionMetricInfo(name, "zh-CN");
     assert.ok(info);
     assert.equal(info.title, title);
     assert.match(info.hint, hint);
-    assert.match(info.scope, /声明执行契约.*工具、多步和交互题.*不代表业务达成.*不改变 task_success/);
+    assert.match(info.scope, /声明执行契约.*工具、多步和交互题.*正向覆盖.*终态.*额外动作.*安全.*不代表业务达成.*不改变 task_success/);
     const english = executionMetricInfo(name, "en-US");
     assert.ok(english);
     assert.match(english.scope, /TOOL, MULTI_STEP and INTERACTIVE.*execution contract.*task_success/);
   }
-  for (const name of ["executed_tool_recall", "recovery_rate", "task_success", "unknown"]) {
+  for (const name of ["executed_tool_recall", "recovery_rate", "causal_recovery_rate", "task_success", "unknown"]) {
     assert.equal(executionMetricInfo(name, "zh-CN"), null);
   }
+});
+
+test("only complete and balanced integer evidence counts produce coverage", () => {
+  const valid = { planned: 2, available: 1, missing: 1, not_applicable: 0 };
+  assert.deepEqual(executionCoverage({ execution_coverage: valid }), valid);
+  for (const bad of [null, [], undefined, { ...valid, planned: 3 }, { ...valid, planned: "2" },
+    { ...valid, available: true }, { ...valid, available: 0.5, missing: 1.5 },
+    { ...valid, not_applicable: -1, missing: 2 }, { ...valid, missing: undefined },
+    { ...valid, planned: 2 ** 53, available: 2 ** 53, missing: 0 }]) {
+    assert.equal(executionCoverage({ execution_coverage: bad }), null);
+  }
+  assert.equal(executionCoverage({}), null);
+  assert.equal(executionCoverage({ details: { execution_coverage: valid } }), null);
 });
 
 test("metric display keeps explicit zero distinct from missing or inapplicable outcomes", () => {
@@ -58,10 +72,11 @@ test("metric display keeps explicit zero distinct from missing or inapplicable o
 // Keep the actual client paths, response projection and React tables. No HTTP or workspace session.
 test("persisted metrics and same-run comparisons render the API projection without pooling counts", async () => {
   const require = createRequire(import.meta.url);
+  let locale = "zh-CN";
   const mocks: Record<string, unknown> = {
-    "@/lib/evaluation-results": { executionMetricInfo, metricDisplayValue },
+    "@/lib/evaluation-results": { executionCoverage, executionMetricInfo, metricDisplayValue },
     "@/i18n/provider": { useI18n: () => ({
-      locale: "zh-CN", t: String, formatNumber: String, formatPercent: String,
+      locale, t: String, formatNumber: String, formatPercent: String,
     }) },
     "@/components/ui/status-badge": { default: ({ status }: { status: string }) => status },
     "@/components/ui/technical-details": { default: () => null },
@@ -81,8 +96,11 @@ test("persisted metrics and same-run comparisons render the API projection witho
   // Item rates 1/1 and 1/4 give a persisted macro mean of 0.625, not a pooled 2/5.
   const recall = { name: "verified_execution_recall", evaluator_version: "execution-outcome-v1",
     value: 0.625, numerator: 1.25, denominator: 2, sample_count: 2, status: "AVAILABLE" };
-  const met = { ...recall, name: "execution_contract_met", value: 0, numerator: 0 };
-  const recovery = { ...recall, name: "causal_recovery_rate", status: "NOT_APPLICABLE",
+  const coverage = (available: number, missing: number, not_applicable: number) =>
+    ({ execution_coverage: { planned: 2, available, missing, not_applicable } });
+  const met = { ...recall, name: "execution_contract_met", value: 0, numerator: 0, details: coverage(2, 0, 0) };
+  const partial = { ...recall, value: 1, numerator: 1, denominator: 1, sample_count: 1, details: coverage(1, 1, 0) };
+  const subsequent = { ...recall, name: "matched_subsequent_success_rate", status: "NOT_APPLICABLE", details: coverage(0, 0, 2),
     value: null, numerator: null, denominator: null, sample_count: 0 };
   const legacy = { ...recall, name: "executed_tool_recall", evaluator_version: "trajectory-v1",
     value: 1, numerator: 2 };
@@ -90,9 +108,9 @@ test("persisted metrics and same-run comparisons render the API projection witho
   const replies = new Map<string, unknown>([
     [base + "old/metrics", { run_id: "old", overall: { [legacy.name]: legacy }, variants: {} }],
     [base + "r/metrics", { run_id: "r", overall: { [recall.name]: recall, categories: { TOOL: { [met.name]: met } } },
-      variants: { a: { [recovery.name]: recovery, categories: { INTERACTIVE: { [recall.name]: recall } } } } }],
+      variants: { a: { [subsequent.name]: subsequent, categories: { INTERACTIVE: { [recall.name]: partial } } } } }],
     [base + "r/comparisons", [{ baseline_variant_id: "a", candidate_variant_id: "b", metrics: {
-      [recovery.name]: { baseline: recovery, candidate: { ...recovery, status: "NOT_AVAILABLE" },
+      [subsequent.name]: { baseline: subsequent, candidate: { ...subsequent, status: "NOT_AVAILABLE", details: coverage(0, 2, 0) },
         status: "NOT_COMPARABLE", applicable_pairs: 0, paired_win: 0, paired_tie: 0, paired_loss: 0,
         absolute_delta: null, relative_delta: null },
     } }]],
@@ -115,15 +133,32 @@ test("persisted metrics and same-run comparisons render the API projection witho
   }));
   const old = await render("old");
   assert.match(old, /executed_tool_recall.*1<span.*2\/2/);
-  assert.doesNotMatch(old, /宏平均|verified_execution_recall|execution_contract_met|causal_recovery_rate/);
+  assert.doesNotMatch(old, /宏平均|verified_execution_recall|execution_contract_met|matched_subsequent_success_rate/);
   const html = await render("r");
   assert.match(html, /目标执行成功覆盖率.*可用重复结果.*等权.*0[.]625.*按题等权宏平均/);
-  assert.match(html, /TOOL.*执行契约满足率.*>0<div.*失败后有效恢复率.*NOT_APPLICABLE.*>—<.*INTERACTIVE.*目标执行成功覆盖率/);
-  assert.doesNotMatch(html, /1[.]25\/2|0\/2|0\/0|2\/5|>0[.]4</);
+  assert.match(html, /TOOL.*执行契约正向满足率.*>0<div.*失败后同目标成功匹配率.*NOT_APPLICABLE.*>—<.*INTERACTIVE.*目标执行成功覆盖率/);
+  assert.match(html, /可评 2\/2 次，缺证 0 次，不适用 0 次.*可评 0\/2 次，缺证 0 次，不适用 2 次/);
+  assert.match(html, /INTERACTIVE.*>1<div.*证据不全.*可评 1\/2 次，缺证 1 次，不适用 0 次/);
+  assert.equal(html.match(/可评 /g)?.length, 3);
+  assert.doesNotMatch(html, /1[.]25\/2|0\/0|2\/5|>0[.]4<|100%|causal_recovery_rate|有效恢复/);
   const [comparison] = await api.listExperimentComparisons(input, "r");
   const paired = renderToStaticMarkup(createElement(ComparisonView, { comparison, variantLabel }));
-  assert.match(paired, /失败后有效恢复率.*同次运行的变体对比.*>—<.*NOT_COMPARABLE/);
+  assert.match(paired, /失败后同目标成功匹配率.*同次运行的变体对比.*>—<.*NOT_COMPARABLE/);
   assert.doesNotMatch(paired, /winsTiesLosses|跨实验/);
+  assert.match(paired, /可评 0\/2 次，缺证 0 次，不适用 2 次.*可评 0\/2 次，缺证 2 次，不适用 0 次/);
+  locale = "en-US";
+  const english = renderToStaticMarkup(createElement(ComparisonView, { comparison, variantLabel }));
+  assert.match(english, /Matched subsequent success rate.*same turn.*logical action ID.*does not prove a causal retry/);
+  assert.match(english, /positive coverage only.*final state.*extra actions.*safety/);
+  assert.match(english, /Assessable 0\/2 attempts, missing evidence 0, not applicable 2.*Incomplete evidence.*missing evidence 2/);
+  const unavailable = renderToStaticMarkup(createElement(MetricsView, { variantLabel, payload: {
+    run_id: "r", variants: {}, overall: { [met.name]: { ...partial, name: met.name, details: coverage(0, 2, 0) },
+      [recall.name]: { ...recall, details: coverage(2, 1, 0) } },
+    snapshot_id: "", evaluator_manifest_hash: "", case_result_set_hash: "", metrics_hash: "",
+  }}));
+  assert.match(unavailable, /Positive execution contract fulfillment rate.*>—<.*Assessable 0\/2 attempts/);
+  assert.equal(unavailable.match(/Assessable/g)?.length, 1);
+  assert.doesNotMatch(unavailable, /100%|>1</);
   assert.equal(replies.size, 0);
 });
 

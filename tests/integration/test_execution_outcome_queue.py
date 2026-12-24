@@ -34,7 +34,7 @@ pytestmark = [*pg.pytestmark, pytest.mark.asyncio]
 VERSION = "execution-outcome-v1"
 RECALL = "verified_execution_recall"
 MET = "execution_contract_met"
-RECOVERY = "causal_recovery_rate"
+SUBSEQUENT = "matched_subsequent_success_rate"
 SUBJECT = "Controlled AE6b ticket"
 # The sandbox assigns each real fixture its case UUID after dataset publication.
 # Freeze a deliberately different synthetic identity, never rewrite the target.
@@ -173,6 +173,7 @@ async def _metrics(api, factory, run_id):
             assert data[field] == initial[field]
         (variant,) = data["variants"].values()
         for group in (variant, data["overall"]):
+            assert "causal_recovery_rate" not in group
             assert group["task_success"]["sample_count"] == 2
             assert group["task_success"]["value"] == 1
             for name in (RECALL, MET):
@@ -181,8 +182,9 @@ async def _metrics(api, factory, run_id):
                 assert group[name]["sample_count"] == 1
                 assert group[name]["denominator"] == 1
                 assert group[name]["evaluator_version"] == VERSION
-            assert group[RECOVERY]["status"] == "NOT_APPLICABLE"
-            assert group[RECOVERY]["value"] is None
+            assert group[SUBSEQUENT]["status"] == "NOT_APPLICABLE"
+            assert group[SUBSEQUENT]["value"] is None
+            assert group[SUBSEQUENT]["evaluator_version"] == VERSION
     async with factory() as session:
         snapshot = (
             await session.scalars(
@@ -205,11 +207,11 @@ async def _metrics(api, factory, run_id):
                 select(EvaluationMetricResult).where(
                     EvaluationMetricResult.experiment_run_id == UUID(run_id),
                     EvaluationMetricResult.dimension == "VARIANT",
-                    EvaluationMetricResult.metric_name.in_([RECALL, MET, RECOVERY]),
+                    EvaluationMetricResult.metric_name.in_([RECALL, MET, SUBSEQUENT]),
                 )
             )
         ).all()
-        assert len(rows) == 3 and {r.metric_name for r in rows} == {RECALL, MET, RECOVERY}
+        assert len(rows) == 3 and {r.metric_name for r in rows} == {RECALL, MET, SUBSEQUENT}
         assert all(r.evaluator_version == VERSION for r in rows)
         _redacted([r.details for r in rows])
 

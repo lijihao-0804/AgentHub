@@ -1,4 +1,8 @@
-"""Opt-in execution metrics. Only score evidence already in the persisted projection."""
+"""Opt-in coverage of required successes in persisted execution records.
+
+Extra calls, safety violations and the final Run status have separate checks.
+A later matching success does not establish retry intent or a business effect.
+"""
 
 import re
 import unicodedata
@@ -24,7 +28,7 @@ __all__ = [
     "validate_contract",
 ]
 
-_RECALL, _MET, _RECOVERY = METRIC_NAMES
+_RECALL, _MET, _SUBSEQUENT = METRIC_NAMES
 _SUCCESS = {"SUCCESS", "SUCCEEDED"}
 _FAILURE = {"FAILED", "ERROR", "CANCELLED"}
 _UNKNOWN = "UNKNOWN_OUTCOME"
@@ -307,9 +311,10 @@ def _matches(required, calls):
     return matched + (free & remaining).total()
 
 
-def _recoveries(calls):
+def _matched_subsequent_successes(calls):
+    """Pair each failure at most once with a later batch in the same Run."""
     pending = Counter()
-    recovered = 0
+    matched = 0
     for _, group in groupby(calls, key=lambda c: c["step_index"]):
         batch = list(group)
         if any(c["status"] == _UNKNOWN for c in batch):
@@ -318,7 +323,10 @@ def _recoveries(calls):
             break
         current = Counter()
         for call in batch:
+            # _check_projection binds each interactive turn to one distinct Run.
+            # Non-interactive records come from a single Run and have no turn index.
             key = (
+                call.get("turn_index"),
                 call["execution_kind"],
                 call["identity"],
                 call["arguments_hash"],
@@ -327,10 +335,10 @@ def _recoveries(calls):
             if call["status"] in _FAILURE:
                 current[key] += 1
             elif pending[key]:
-                recovered += 1
+                matched += 1
                 pending[key] -= 1
         pending.update(current)
-    return recovered, sum(c["status"] in _FAILURE for c in calls)
+    return matched, sum(c["status"] in _FAILURE for c in calls)
 
 
 def _missing(name, reason, status=MetricStatus.NOT_AVAILABLE):
@@ -375,15 +383,15 @@ def evaluate_execution_outcomes(
         return {name: _missing(name, "unknown_outcome_evidence_missing") for name in METRIC_NAMES}
     matched = _matches(contract["required"], calls)
     total = len(contract["required"])
-    recovered, failures = _recoveries(calls)
+    subsequent, failures = _matched_subsequent_successes(calls)
     return {
         _RECALL: _rate(_RECALL, matched, total),
         _MET: _rate(_MET, int(matched == total and not unknown), 1),
-        _RECOVERY: (
-            _rate(_RECOVERY, recovered, failures, failures)
+        _SUBSEQUENT: (
+            _rate(_SUBSEQUENT, subsequent, failures, failures)
             if failures
-            else _missing(_RECOVERY, "unknown_outcome_not_retryable")
+            else _missing(_SUBSEQUENT, "unknown_outcome_not_retryable")
             if unknown
-            else _missing(_RECOVERY, "no_tool_failure_observed", MetricStatus.NOT_APPLICABLE)
+            else _missing(_SUBSEQUENT, "no_tool_failure_observed", MetricStatus.NOT_APPLICABLE)
         ),
     }

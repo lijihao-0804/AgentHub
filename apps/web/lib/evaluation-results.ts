@@ -13,8 +13,8 @@ export type EvaluationResultLocale = "en-US" | "zh-CN";
 export function executionMetricInfo(name: string, locale: EvaluationResultLocale) {
   const zh = locale === "zh-CN";
   const scope = zh
-    ? "仅适用于声明执行契约的工具、多步和交互题。先平均同题的可用重复结果，再对可用题目等权取平均。总体中各变体的同一题分开计。不可用或不适用不补零。执行与恢复不代表业务达成，不改变 task_success。"
-    : "Only for TOOL, MULTI_STEP and INTERACTIVE items with an execution contract. Average available repetitions per item, then weight available items equally. Each variant counts separately overall. Missing and inapplicable values are excluded. Execution and recovery do not establish business success or change task_success.";
+    ? "仅适用于声明执行契约的工具、多步和交互题。先平均同题的可用重复结果，再对可用题目等权取平均。总体中各变体的同一题分开计。不可用或不适用不补零。执行契约只检查正向覆盖，不能证明终态正确、没有额外动作或执行安全。这些指标不代表业务达成，不改变 task_success。"
+    : "Only for TOOL, MULTI_STEP and INTERACTIVE items with an execution contract. Average available repetitions per item, then weight available items equally. Each variant counts separately overall. Missing and inapplicable values are excluded. The contract checks positive coverage only. It cannot verify final state, rule out extra actions or establish safety. These metrics do not establish business success or change task_success.";
   switch (name) {
     case "verified_execution_recall":
       return {
@@ -26,23 +26,33 @@ export function executionMetricInfo(name: string, locale: EvaluationResultLocale
       };
     case "execution_contract_met":
       return {
-        title: zh ? "执行契约满足率" : "Execution contract fulfillment rate",
+        title: zh ? "执行契约正向满足率" : "Positive execution contract fulfillment rate",
         hint: zh
           ? "单题所有要求均匹配成功且没有未知结果才记 1。仅尝试调用不足以满足契约。"
           : "An item scores 1 only when all requirements succeed and no outcome is unknown. Attempts alone do not qualify.",
         scope,
       };
-    case "causal_recovery_rate":
+    case "matched_subsequent_success_rate":
       return {
-        title: zh ? "失败后有效恢复率" : "Qualified recovery rate",
+        title: zh ? "失败后同目标成功匹配率" : "Matched subsequent success rate",
         hint: zh
-          ? "每题按符合恢复条件的次数除以失败次数。区别于旧指标 recovery_rate，后续调用成功本身不足以确认恢复。没有失败时不计为 0。"
-          : "Per item, divide qualifying recoveries by failures. Unlike legacy recovery_rate, a later success alone is insufficient. No failures does not mean zero recovery.",
+          ? "每题按匹配到后继成功的失败次数除以明确失败次数。仅在同一轮内按执行类型、工具和参数匹配后续步骤，写操作还须匹配逻辑动作 ID。每次成功最多匹配一次失败，不能证明重试因果。没有失败时不计为 0。"
+          : "Per item, divide failures matched to a later success by definite failures. Match within the same turn by execution type, tool and arguments. Writes also require the same logical action ID. Each success matches at most one failure. This does not prove a causal retry. No failures does not imply zero.",
         scope,
       };
     default:
       return null;
   }
+}
+
+export function executionCoverage(details: MetricValueView["details"]) {
+  const raw = details?.execution_coverage;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const { planned, available, missing, not_applicable } = raw as Record<string, unknown>;
+  const count = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  if (!count(planned) || !count(available) || !count(missing) || !count(not_applicable) ||
+      planned === 0 || available + missing + not_applicable !== planned) return null;
+  return { planned, available, missing, not_applicable };
 }
 
 export function metricDisplayValue(metric: Pick<MetricValueView, "status" | "value">): string {

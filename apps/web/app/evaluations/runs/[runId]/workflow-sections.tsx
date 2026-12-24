@@ -33,7 +33,7 @@ import {
   uniqueById,
   upsertById,
 } from "@/lib/api/evaluation";
-import { executionMetricInfo, metricDisplayValue } from "@/lib/evaluation-results";
+import { executionCoverage, executionMetricInfo, metricDisplayValue } from "@/lib/evaluation-results";
 import Link from "next/link";
 
 import Select from "@/components/ui/select";
@@ -58,6 +58,28 @@ function MetricName({ name }: { name: string }) {
       <div className="state-hint">{info.hint} {info.scope}</div>
     </details>
   );
+}
+
+function MetricReading({ metric, paired = false }: { metric: MetricValueView; paired?: boolean }) {
+  const { locale } = useI18n();
+  const zh = locale === "zh-CN";
+  const value = metricDisplayValue(metric);
+  if (!executionMetricInfo(metric.name, locale)) {
+    return <>{value}{!paired && value !== "—" && metric.numerator != null && metric.denominator != null &&
+      <span className="muted"> ({metric.numerator}/{metric.denominator})</span>}</>;
+  }
+  const coverage = executionCoverage(metric.details);
+  const score = coverage?.available === 0 ? "—" : value;
+  return <>
+    {score}
+    {score !== "—" && !paired && <div className="state-hint">{zh ? "按题等权宏平均" : "Item macro-average"}</div>}
+    {coverage && <div className="state-hint">
+      {coverage.missing > 0 && <strong>{zh ? "证据不全。" : "Incomplete evidence. "}</strong>}
+      {zh
+        ? `可评 ${coverage.available}/${coverage.planned} 次，缺证 ${coverage.missing} 次，不适用 ${coverage.not_applicable} 次`
+        : `Assessable ${coverage.available}/${coverage.planned} attempts, missing evidence ${coverage.missing}, not applicable ${coverage.not_applicable}`}
+    </div>}
+  </>;
 }
 
 function isDeprecated(metric: MetricValueView): boolean {
@@ -662,13 +684,7 @@ export function MetricsView({
                     <StatusBadge status={metric.status} />
                   </td>
                   <td data-label={t("evaluation.metrics.columns.value")}>
-                    {metricDisplayValue(metric)}
-                    {metric.status === "AVAILABLE" && metric.value != null && (
-                      executionMetricInfo(metric.name, locale)
-                        ? <div className="state-hint">{locale === "zh-CN" ? "按题等权宏平均" : "Item macro-average"}</div>
-                        : metric.numerator != null && metric.denominator != null &&
-                          <span className="muted"> ({metric.numerator}/{metric.denominator})</span>
-                    )}
+                    <MetricReading metric={metric} />
                   </td>
                   <td data-label={t("evaluation.metrics.columns.samples")}>{t("evaluation.metrics.samples", { count: formatNumber(metric.sample_count) })}</td>
                 </tr>
@@ -817,8 +833,8 @@ function PairedMetricRow({ name, paired }: { name: string; paired: PairedMetricV
         {outcome && <div className="state-hint">{locale === "zh-CN"
           ? "同次运行的变体对比 · 按题等权宏平均" : "Variants in this run · Item macro-average"}</div>}
       </td>
-      <td data-label={t("evaluation.comparison.metricColumns.baseline")}>{metricDisplayValue(paired.baseline)}</td>
-      <td data-label={t("evaluation.comparison.metricColumns.candidate")}>{metricDisplayValue(paired.candidate)}</td>
+      <td data-label={t("evaluation.comparison.metricColumns.baseline")}><MetricReading metric={paired.baseline} paired /></td>
+      <td data-label={t("evaluation.comparison.metricColumns.candidate")}><MetricReading metric={paired.candidate} paired /></td>
       <td data-label={t("evaluation.comparison.metricColumns.direction")}>{t(`evaluation.metrics.direction.${directionKey}` as never)}</td>
       <td data-label={t("evaluation.comparison.metricColumns.delta")}>{delta}</td>
       <td data-label={t("evaluation.comparison.metricColumns.relativeDelta")}>{relative}</td>

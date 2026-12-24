@@ -135,7 +135,8 @@ def test_mixed_split_no_implicit_score_and_no_registry_state_bleed():
         assert not bound.definition_for(key).task_success_relevant
     assert result["execution_contract_met"].value == 1
     assert result["verified_execution_recall"].value == 1
-    assert result["causal_recovery_rate"].status == MetricStatus.NOT_APPLICABLE
+    assert result["matched_subsequent_success_rate"].status == MetricStatus.NOT_APPLICABLE
+    assert "causal_recovery_rate" not in result
     # A shorter projection can neither prove success nor be scored as a regular tool case.
     del observation["turns"]
     missing = bound.evaluate("INTERACTIVE", new, observation)
