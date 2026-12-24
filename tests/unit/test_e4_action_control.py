@@ -229,6 +229,12 @@ def test_success_response_is_not_independent_effect_evidence(receipt):
     assert result.outcome is Status.UNKNOWN_OUTCOME
 
 
+@pytest.mark.parametrize("code", ["ACTION_NOT_DISPATCHED", "ACTION_SIMULATED"])
+def test_contradictory_real_dispatch_cannot_prove_a_definite_failure(code):
+    observed = replace(SENT, result=ActionExecutionResult.failed(code, "contradiction"))
+    assert verify(check(), observed, now=23).outcome is Status.UNKNOWN_OUTCOME
+
+
 def test_effect_mismatch_and_definitive_failure_are_distinct():
     partial = replace(AFTER, facts={"refunded": True, "remaining": 1})
     result = verify(check(), SENT, EFFECTS, partial, now=23)

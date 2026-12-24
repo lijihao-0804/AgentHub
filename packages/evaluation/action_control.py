@@ -206,6 +206,10 @@ def verify(
     result = dispatch.result
     if state is not DispatchState.DEFINITE_RESPONSE or type(result) is not ActionExecutionResult:
         return Verification(state, authorized, unknown, None)
+    # The observed send contradicts any claim of simulation or non-dispatch.
+    # Keep the same ambiguity boundary as WriteDispatchFence.classify.
+    if result.failure_code in ("ACTION_NOT_DISPATCHED", "ACTION_SIMULATED"):
+        return Verification(state, authorized, unknown, None)
     if result.status is ActionExecutionStatus.FAILED and evidence is None:
         return Verification(state, authorized, ApprovalExecutionStatus.FAILED, None)
     if (
