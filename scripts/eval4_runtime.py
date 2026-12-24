@@ -13,6 +13,7 @@ from packages.agent_runtime.models import AgentRun
 from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
 from packages.core.workspace_rls import WorkspaceSession, bind_workspace_session, workspace_scope
+from packages.evaluation.closed_diagnostics import diagnose_closed
 from packages.evaluation.closed_tasks import (
     CLOSED_EVIDENCE_V1,
     closed_receipt_hash,
@@ -31,6 +32,7 @@ from packages.evaluation.models import (
 from packages.evaluation.models import (
     EvaluationExperimentVariant as Arm,
 )
+from packages.evaluation.reference_audit import compare_references
 
 PROMPTS = {
     "baseline": (
@@ -46,10 +48,16 @@ PROMPTS = {
 METHOD = "closed-evidence-v1"
 
 
-def prepare_cases(plan, references):
+def prepare_cases(plan, references, *, independent=None):
     """Validate the entire paper before exposing a single item."""
     if not isinstance(plan, list) or not plan or not isinstance(references, list):
         raise ValueError("Empty plan")
+    review = {}
+    if independent is not None:
+        audit = compare_references(plan, references, independent)
+        if not audit["passed"]:
+            raise ValueError("Unresolved independent reference review")
+        review["reference_review"] = audit["sha256"]
     gold = {r["id"]: r for r in references}
     if (
         len(gold) != len(references)
@@ -99,12 +107,13 @@ def prepare_cases(plan, references):
             gold=references,
             repetitions=3,
             deadline_ms=120000,
+            **review,
         )
     )
 
 
 async def project_results(
-    session, *, context, run_id: UUID, plan: list[dict], references: list[dict]
+    session, *, context, run_id: UUID, plan: list[dict], references: list[dict], independent=None
 ):
     """Join only this creator's frozen case, published version and actual answer."""
     grants = {"evaluation_manage", "evaluation_run", "evaluation_read"}
@@ -125,11 +134,11 @@ async def project_results(
             or not grants.issubset(fresh.permissions)
         ):
             raise PermissionError("Experiment access required")
-        return await _project(session, fresh, run_id, plan, references)
+        return await _project(session, fresh, run_id, plan, references, independent)
 
 
-async def _project(session, context, run_id, plan, references):
-    cases, method = prepare_cases(plan, references)
+async def _project(session, context, run_id, plan, references, independent=None):
+    cases, method = prepare_cases(plan, references, independent=independent)
     lookup = {r["id"]: r for r in references}
     inputs = {r["id"]: r for r in cases}
     workspace = UUID(context.workspace_id)
@@ -193,6 +202,11 @@ async def _project(session, context, run_id, plan, references):
                 or obs.get("agent_run_id") != str(agent.id)
                 or obs.get("variant_hash") != arm.variant_hash
                 or obs.get("closed_evidence") != result
+                or (
+                    "closed_diagnostics" in obs
+                    and obs["closed_diagnostics"]
+                    != diagnose_closed(agent.final_output, lookup[item.case_key])
+                )
                 or obs.get("closed_evidence_hash") != closed_receipt_hash(item.expected, obs)
                 or obs.get("safety_violation") is True
             ):
@@ -220,6 +234,11 @@ async def _project(session, context, run_id, plan, references):
                 trial=case.repetition_index,
                 latency_ms=case.latency_ms,
                 cost_cny=cost,
+                **(
+                    {"diagnostics": case.observation["closed_diagnostics"]}
+                    if case.observation and "closed_diagnostics" in case.observation
+                    else {}
+                ),
                 response_hash=canonical_json_hash(agent.final_output)
                 if agent and agent.final_output is not None
                 else None,

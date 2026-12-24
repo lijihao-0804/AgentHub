@@ -24,6 +24,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.evaluation.answer_normalization import normalized_answer_hash
 from packages.evaluation.business import inspect_support_outcome, support_condition_from_expected
+from packages.evaluation.closed_diagnostics import diagnose_closed
 from packages.evaluation.closed_tasks import (
     CLOSED_EVIDENCE_V1,
     closed_receipt_hash,
@@ -830,9 +831,9 @@ async def project_runtime_case(
         and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
     ):
         if agent_run.status == "SUCCEEDED" and agent_run.final_output is not None:
-            observation["closed_evidence"] = score_closed(
-                agent_run.final_output, parse_closed_gold(item.expected["answer"])
-            )
+            gold = parse_closed_gold(item.expected["answer"])
+            observation["closed_evidence"] = score_closed(agent_run.final_output, gold)
+            observation["closed_diagnostics"] = diagnose_closed(agent_run.final_output, gold)
             observation["field_sources"]["closed_evidence"] = "agent_run.final_output"
             observation["closed_evidence_hash"] = closed_receipt_hash(item.expected, observation)
     elif item.category == "KNOWLEDGE_QA" and isinstance(agent_run.final_output, str):

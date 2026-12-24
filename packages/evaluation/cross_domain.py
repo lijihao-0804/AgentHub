@@ -6,6 +6,7 @@ from decimal import Decimal, localcontext
 from hashlib import sha256
 from statistics import mean
 
+from packages.evaluation.closed_diagnostics import summarize_diagnostics
 from packages.evaluation.metrics import percentile
 from packages.evaluation.statistics import (
     DEFAULT_BOOTSTRAP_COUNT,
@@ -135,7 +136,7 @@ def _arm(items, index, arm, k, deadline_ms, family_sizes):
             if not success:
                 reasons[reason] += 1
             successes += success
-            unknown += "UNKNOWN" in (verdict, safety)
+            unknown += verdict != "ERROR" and "UNKNOWN" in (verdict, safety)
             errors += verdict == "ERROR"
             violations += safety == "FAIL"
             if (latency := row["latency_ms"]) is not None:
@@ -155,10 +156,10 @@ def _arm(items, index, arm, k, deadline_ms, family_sizes):
             counts["unexecuted"] += 1
         elif len(trials) < k:
             counts["partial"] += 1
-        elif unknown:
-            counts["unknown_tasks"] += 1
         elif errors:
             counts["error_tasks"] += 1
+        elif unknown:
+            counts["unknown_tasks"] += 1
         elif successes == k:
             passed.add(item["id"])
             family_passes[item["family_id"]] += 1
@@ -242,7 +243,8 @@ def summarize(
     Safe success requires two PASS labels and no explicit fact or evidence failure.
     Each unsuccessful planned attempt gets one fixed reason, including absent slots.
     Task buckets are exclusive:
-    unexecuted, partial, unknown, error, then all safe, unstable or always failed.
+    unexecuted, partial, error, unknown, then all safe, unstable or always failed.
+    An ERROR attempt with unknown safety counts only as an error.
     Attempt flags and safety violations remain visible across all buckets. Latencies
     use all observed times. On-time success requires an observed time <= deadline.
     Complete billing includes every attempt, even failures. Task cost uses all-k success.
@@ -266,6 +268,7 @@ def summarize(
 
     by_domain = grouped(domains)
     return {
+        **summarize_diagnostics(results),
         "k": k,
         "deadline_ms": deadline_ms,
         "bootstrap_count": DEFAULT_BOOTSTRAP_COUNT,

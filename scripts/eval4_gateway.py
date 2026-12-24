@@ -40,10 +40,16 @@ def _request_hash(request_id: str) -> str:
     return hashlib.sha256(request_id.encode()).hexdigest()
 
 
-def _validate_limits(input_bytes: int, max_tokens: int) -> None:
+def _validate_limits(input_bytes: int, max_tokens: int, *, extended: bool = False) -> None:
     if type(input_bytes) is not int or not 1 <= input_bytes <= 6000:
         raise ValueError("Evaluation input must be 1..6000 UTF-8 bytes")
-    if type(max_tokens) is not int or not 1 <= max_tokens <= 1024:
+    # Even at the full 8192-token input context and 3072 output tokens, the
+    # locked 2/8 CNY per million estimate is under the five-fen reservation.
+    if (
+        type(extended) is not bool
+        or type(max_tokens) is not int
+        or not 1 <= max_tokens <= (3072 if extended else 1024)
+    ):
         raise ValueError("Invalid output limit")
 
 
@@ -55,7 +61,10 @@ class EvaluationLedger:
     settlement. Closing the context never releases or adopts reservations.
     """
 
-    def __init__(self, ledger_dir: Path):
+    def __init__(self, ledger_dir: Path, *, extended: bool = False):
+        if type(extended) is not bool:
+            raise ValueError("Invalid evaluation limit")
+        self._extended = extended
         self._dir = ledger_dir
         self._db: sqlite3.Connection | None = None
         self._pending: dict[str, int] = {}
@@ -96,7 +105,7 @@ class EvaluationLedger:
         """Commit before one physical call. Count all admitted input including system."""
         db = self._connection()
         digest = _request_hash(request_id)
-        _validate_limits(input_bytes, max_tokens)
+        _validate_limits(input_bytes, max_tokens, extended=self._extended)
         # No await inside this transaction. Network waits never hold a DB lock.
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -150,7 +159,7 @@ class EvaluationLedger:
 
 
 class EvaluationGateway:
-    def __init__(self, host: str, key: str, ledger_dir: Path):
+    def __init__(self, host: str, key: str, ledger_dir: Path, *, extended: bool = False):
         if type(host) is not str or not _HOST.fullmatch(host):
             raise ValueError("Invalid Beijing workspace host")
         if (
@@ -163,7 +172,8 @@ class EvaluationGateway:
             raise ValueError("Invalid provider credential")
         self._base = f"https://{host}/compatible-mode/v1"
         self._key = key
-        self._ledger = EvaluationLedger(ledger_dir)
+        self._extended = extended
+        self._ledger = EvaluationLedger(ledger_dir, extended=extended)
         self._workspace = str(uuid4())
         self._adapter = NativeProviderAdapter(egress_policy=ProviderEgressPolicy())
 
@@ -189,7 +199,7 @@ class EvaluationGateway:
         if type(system) is not str or type(user) is not str or not user.strip():
             raise ValueError("Invalid input")
         input_bytes = len(system.encode()) + len(user.encode())
-        _validate_limits(input_bytes, max_tokens)
+        _validate_limits(input_bytes, max_tokens, extended=self._extended)
         ctx = WorkspaceExecutionContext(
             workspace_id=self._workspace,
             organization=OrganizationContext(

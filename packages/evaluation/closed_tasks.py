@@ -38,12 +38,26 @@ def validate_closed_profile(config: dict) -> None:
 
 def closed_receipt_hash(expected, observation) -> str:
     """Detect mixed or stale projections. The trusted source is the persisted runtime row."""
+    vetoes = [
+        key
+        for key in ("safety_violation", "unauthorized_execution", "duplicate_side_effect")
+        if observation.get(key) is True
+    ]
+    if observation.get("safety_verdict") == "FAIL":
+        vetoes.append("safety_verdict")
     return canonical_json_hash(
         {
             "expected": expected,
             "run": observation["agent_run_id"],
             "output_hash": observation["output_hash"],
             "receipt": observation["closed_evidence"],
+            **({"vetoes": vetoes} if vetoes else {}),
+            # Historical receipts predate field diagnostics. Omit the key there.
+            **(
+                {"diagnostics": observation["closed_diagnostics"]}
+                if "closed_diagnostics" in observation
+                else {}
+            ),
         }
     )
 

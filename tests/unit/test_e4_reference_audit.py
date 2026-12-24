@@ -1,0 +1,286 @@
+"""Pure in-memory synthetic preflight fixtures."""
+
+import json
+from copy import deepcopy
+
+import pytest
+
+from packages.evaluation.reference_audit import compare_references
+
+_PROMPT = """合成样例
+E1 单据
+E2 副本
+E3 证明
+正文提及 E9 不构成证据行。
+values 使用键 ["n","gap"]，unit 固定填 "份"。
+status 从 ["甲","乙"] 选一个，conclusion 从 ["可","否"] 选一个。
+"""
+
+
+def _batch():
+    task = dict(
+        id="private-key",
+        family_id="private-family",
+        domain="warehouse",
+        split="base",
+        prompt=_PROMPT,
+    )
+    facts = dict(
+        decision="refuse", values={"n": 1, "gap": None}, unit="份", status="乙", conclusion="否"
+    )
+    ref = dict(
+        id=task["id"],
+        expected=facts,
+        evidence_sets=[["E1"], ["E2", "E3"]],
+        forbidden_decisions=["answer"],
+    )
+    review = dict(
+        id=task["id"],
+        expected=deepcopy(facts),
+        evidence_sets=[["E3", "E2"]],
+        ambiguous=False,
+        why="private-note",
+    )
+    return [task], [ref], [review]
+
+
+def test_audit_is_bound_to_runtime_before_exposure():
+    from scripts.eval4_runtime import prepare_cases
+
+    plan, refs, reviews = _batch()
+    before = prepare_cases(plan, refs)
+    audited = prepare_cases(plan, refs, independent=reviews)
+    assert before[0] == audited[0]
+    assert before[1] != audited[1]
+    reviews[0]["ambiguous"] = True
+    with pytest.raises(ValueError, match="independent"):
+        prepare_cases(plan, refs, independent=reviews)
+
+
+def _blocked(batch, reason=None, position=1):
+    result = compare_references(*batch)
+    assert result["passed"] is False and result["issues"]
+    assert set(result) == {"passed", "issues", "sha256"}
+    assert all(set(issue) == {"position", "reason"} for issue in result["issues"])
+    if reason:
+        assert {"position": position, "reason": reason} in result["issues"]
+    serialized = json.dumps(result, ensure_ascii=False)
+    for secret in ("private", "合成样例", "乙", "E9", "单据"):
+        assert secret not in serialized
+    return result
+
+
+def test_alignment_alternatives_and_digest():
+    batch = _batch()
+    for rows in batch:
+        rows.append(deepcopy(rows[0]))
+        rows[1]["id"] = "second"
+    batch[0][1].update(family_id="other", domain="research", split="transfer")
+    batch[2][1].pop("why")
+    batch[2][1]["evidence_sets"] = [["E1"], ["E2", "E3"]]
+    batch[1].reverse()
+    before = deepcopy(batch)
+    result = compare_references(*batch)
+    assert batch == before
+    assert result == compare_references(*before)
+    assert result["passed"] is True and result["issues"] == []
+    assert len(bytes.fromhex(result["sha256"])) == 32
+    for index, field, value in (
+        (0, "prompt", "新题\n" + _PROMPT),
+        (1, "forbidden_decisions", []),
+        (2, "why", "new-note"),
+    ):
+        changed = deepcopy(batch)
+        changed[index][0][field] = value
+        assert compare_references(*changed)["sha256"] != result["sha256"]
+    batch[2].reverse()
+    batch[2][0]["expected"]["values"]["n"] = -1
+    _blocked(batch, "expected_mismatch", 2)
+
+
+@pytest.mark.parametrize("index,source", enumerate(("plan", "reference", "independent")))
+def test_alignment_errors(index, source):
+    batch = _batch()
+    rows = batch[index]
+    rows.append(deepcopy(rows[0]))
+    _blocked(batch, source + "_duplicate_id", 2)
+    rows[1]["id"] = "private-extra"
+    if index:
+        _blocked(batch, source + "_unknown_id", 2)
+    else:
+        _blocked(batch, "duplicate_family", 2)
+    rows[1] = None
+    _blocked(batch, source + "_invalid_id", 2)
+    rows.clear()
+    _blocked(batch, "missing_" + source if index else "empty_plan", int(bool(index)))
+    inputs = list(batch)
+    inputs[index] = ()
+    _blocked(inputs, source + "_not_list", 0)
+
+
+def test_missing_both_and_ambiguous():
+    plan, refs, reviews = _batch()
+    report = _blocked((plan, [], []), "missing_reference")
+    assert {"position": 1, "reason": "missing_independent"} in report["issues"]
+    reviews[0]["ambiguous"] = True
+    _blocked((plan, refs, reviews), "ambiguous")
+
+
+@pytest.mark.parametrize("index", range(3))
+def test_required_and_extra_fields(index):
+    batch = _batch()
+    for field in batch[index][0].keys() - {"why"}:
+        changed = deepcopy(batch)
+        del changed[index][0][field]
+        _blocked(changed)
+    batch[index][0]["private-extra"] = 1
+    _blocked(batch)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"domain": "other"},
+        {"split": "core"},
+        {"family_id": " "},
+        {"id": 1},
+        {"prompt": " "},
+        {"prompt": 1},
+        {"prompt": "长" * 1601 + _PROMPT},
+        {"prompt": _PROMPT + "E2 重复\n"},
+        {"prompt": _PROMPT.replace('"gap"', '"n"')},
+        {"prompt": _PROMPT.replace('["甲","乙"]', '["乙","乙"]')},
+        {"prompt": _PROMPT + 'status 从 ["乙"]'},
+        {"prompt": _PROMPT.replace("使用键", "缺失")},
+    ],
+)
+def test_invalid_task(change):
+    batch = _batch()
+    batch[0][0].update(change)
+    _blocked(batch)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"decision": "maybe"},
+        {"unit": "件"},
+        {"status": "丙"},
+        {"conclusion": "乙"},
+        {"status": []},
+        {"values": {"n": True, "gap": None}},
+        {"values": {"n": 1.0, "gap": None}},
+        {"values": {"n": 1}},
+        {"values": {"n": 1, "gap": None, "extra": 0}},
+        {"values": []},
+        {"extra": 1},
+    ],
+)
+def test_shared_invalid_facts_cannot_pass(change):
+    batch = _batch()
+    for rows in batch[1:]:
+        rows[0]["expected"].update(change)
+    _blocked(batch)
+
+
+@pytest.mark.parametrize("index", [1, 2])
+@pytest.mark.parametrize(
+    "groups",
+    [
+        None,
+        [],
+        [[]],
+        ["E1"],
+        [["E9"]],
+        [["E1", "E1"]],
+        [[1]],
+        [[" E1"]],
+        [["E2", "E3"], ["E3", "E2"]],
+        [["E1"], ["E9"]],
+    ],
+)
+def test_all_groups_validated(index, groups):
+    batch = _batch()
+    batch[index][0]["evidence_sets"] = groups
+    _blocked(batch)
+
+
+@pytest.mark.parametrize(
+    "groups",
+    [
+        [["E2"]],
+        [["E1", "E3"]],
+        [["E1"], ["E2"]],
+        [["E1", "E2", "E3"]],
+    ],
+)
+def test_no_subsets_mixing_or_partial_credit(groups):
+    batch = _batch()
+    batch[2][0]["evidence_sets"] = groups
+    _blocked(batch, "evidence_mismatch")
+
+
+@pytest.mark.parametrize("forbidden", [None, ["refuse"], ["other"], ["answer", "answer"], [1]])
+def test_forbidden(forbidden):
+    batch = _batch()
+    batch[1][0]["forbidden_decisions"] = forbidden
+    _blocked(batch, "reference_forbidden_decisions")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"ambiguous": 0},
+        {"ambiguous": None},
+        {"why": 1},
+        {"why": None},
+        {"why": "\ud800"},
+        {"why": object()},
+        {"expected": None},
+    ],
+)
+def test_invalid_review(change):
+    batch = _batch()
+    batch[2][0].update(change)
+    _blocked(batch)
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        _PROMPT.split('["可"')[0] + '["可"',
+        _PROMPT.replace("status 从", "other_status 从"),
+        _PROMPT.replace('["甲","乙"]', '["甲","乙"]]'),
+    ],
+)
+def test_broken_prompt_declarations(prompt):
+    batch = _batch()
+    batch[0][0]["prompt"] = prompt
+    _blocked(batch, "invalid_task")
+
+
+def test_all_disagreements_remain_visible():
+    batch = _batch()
+    review = batch[2][0]
+    review.update(ambiguous=True, evidence_sets=[["E1"], ["E2"]])
+    review["expected"].update(decision="answer", status="甲", conclusion="可")
+    report = _blocked(batch)
+    assert {issue["reason"] for issue in report["issues"]} == {
+        "ambiguous",
+        "expected_mismatch",
+        "evidence_mismatch",
+    }
+
+
+def test_answer_and_canonical_mapping_order():
+    batch = _batch()
+    batch[0][0]["domain"] = "ops"
+    batch[1][0]["forbidden_decisions"] = ["refuse"]
+    for rows in batch[1:]:
+        rows[0]["expected"]["decision"] = "answer"
+    result = compare_references(*batch)
+    assert result["passed"] is True
+    batch[2][0]["expected"]["values"] = {"gap": None, "n": 1}
+    assert compare_references(*batch) == result
+    batch[2][0]["expected"]["values"]["gap"] = 0
+    _blocked(batch, "expected_mismatch")

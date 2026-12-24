@@ -344,6 +344,11 @@ async def partial_dev(db_factory, closed_dev):
         assert obs["status"] == obs["observed_agent_status"] == agent.status == "SUCCEEDED"
         assert obs["answer_hash"] == obs["output_hash"] == canonical_json_hash(output)
         assert obs["closed_evidence_hash"] == closed_receipt_hash(item.expected, obs)
+        assert obs["closed_diagnostics"] == {
+            "version": "field-v1",
+            "mismatches": [],
+            "evidence": "match",
+        }
         success.status = "SUCCEEDED"
         success.observed_agent_status = obs["observed_agent_status"]
         success.agent_run_id = agent.id
@@ -371,6 +376,8 @@ async def test_get_closed_report_partial_denominators(db_factory, closed_dev, pa
         assert detail.status == "CANCELLED"
         report = detail.closed_report
         assert report is not None and report["k"] == 3
+        assert report["diagnostics"]["baseline"]["recorded"] == 1
+        assert report["diagnostics"]["candidate"]["recorded"] == 0
         group = report["overall"]
         assert group["tasks"] == group["families"] == 3
         assert group["planned_attempts"] == 9  # Per arm, including every unstarted slot.
@@ -448,6 +455,7 @@ async def test_closed_terminal_projection_and_receipt(db_factory, closed_dev, pa
             ("variant_hash", "0" * 64),
             ("agent_run_id", str(uuid4())),
             ("closed_evidence", {"verdict": "PASS"}),
+            ("closed_diagnostics", {"version": "injected"}),
             ("closed_evidence_hash", "0" * 64),
         ):
             case.observation = {**original, field: value}

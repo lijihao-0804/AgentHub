@@ -90,6 +90,17 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             for value in (KEY, "secret-system", "private-user", "private-id", "synthetic reply"):
                 self.assertNotIn(value.encode(), file.read_bytes())
 
+    async def test_extended_limit_requires_opt_in_and_shares_budget(self):
+        async with EvaluationGateway(HOST, KEY, self.path, extended=True) as gateway:
+            await gateway.ask("long", "s", "u", thinking=True, max_tokens=3072)
+            with self.assertRaises(ValueError):
+                await gateway.ask("excess", "s", "u", max_tokens=3073)
+        with EvaluationLedger(self.path) as ledger:
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                ledger.reserve("long", input_bytes=10, max_tokens=512)
+        self.assertEqual(self.calls[0][2]["max_tokens"], 3072)
+        self.assertEqual(self.rows(), [("SETTLED_ESTIMATE", 5, "0.000136")])
+
     async def test_bounds_before_dispatch(self):
         for host in (
             "dashscope.aliyuncs.com",

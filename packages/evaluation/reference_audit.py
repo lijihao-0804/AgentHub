@@ -1,0 +1,189 @@
+"""Offline V4 preflight on decoded records. No dataset or evaluator access."""
+
+import json
+import re
+
+from packages.core.canonical.json_hash import canonical_json_hash
+
+_TASK = {"id", "family_id", "domain", "split", "prompt"}
+_COMMON = {"id", "expected", "evidence_sets"}
+_FACTS = {"decision", "values", "unit", "status", "conclusion"}
+_DECISIONS = ("answer", "refuse")
+_EVIDENCE = re.compile(r"^[ \t]*(E[A-Za-z0-9_-]+)[ \t]+\S", re.MULTILINE)
+
+
+def _label(value):
+    return type(value) is str and bool(value) and value == value.strip()
+
+
+def _labels(items):
+    return type(items) is list and all(map(_label, items)) and len(items) == len(set(items))
+
+
+def _literal(prompt, marker):
+    matches = list(re.finditer(marker, prompt))
+    if len(matches) != 1:
+        raise ValueError
+    value, end = json.JSONDecoder().raw_decode(prompt, matches[0].end())
+    if end < len(prompt) and prompt[end] not in "，。；,;." and not prompt[end].isspace():
+        raise ValueError
+    return value
+
+
+def _contract(task):
+    if task.keys() != _TASK or not all(map(_label, (task.get("family_id"), task.get("id")))):
+        return None
+    prompt = task["prompt"]
+    if (
+        type(task["domain"]) is not str
+        or task["domain"] not in ("ops", "warehouse", "research")
+        or type(task["split"]) is not str
+        or task["split"] not in ("base", "transfer")
+        or type(prompt) is not str
+    ):
+        return None
+    try:
+        if len(prompt.encode()) > 4800:
+            return None
+        keys = _literal(prompt, r"使用键\s*")
+        unit = _literal(prompt, r"(?<![a-zA-Z0-9_])unit\s*固定填\s*")
+        statuses = _literal(prompt, r"(?<![a-zA-Z0-9_])status\s*从\s*")
+        conclusions = _literal(prompt, r"(?<![a-zA-Z0-9_])conclusion\s*从\s*")
+    except (ValueError, RecursionError):
+        return None
+    ids = _EVIDENCE.findall(prompt)
+    if not _label(unit) or not all(x and _labels(x) for x in (keys, statuses, conclusions, ids)):
+        return None
+    return set(keys), unit, statuses, conclusions, set(ids)
+
+
+def _validate(row, contract, blind):
+    required = _COMMON | ({"ambiguous"} if blind else {"forbidden_decisions"})
+    optional = {"why"} if blind else set()
+    if not required <= row.keys() <= required | optional:
+        return "fields"
+    if blind and (type(row["ambiguous"]) is not bool or type(row.get("why", "")) is not str):
+        return "review_type"
+    facts = row["expected"]
+    if type(facts) is not dict or facts.keys() != _FACTS:
+        return "expected_fields"
+    if not all(_label(facts[k]) for k in _FACTS - {"values"}):
+        return "expected_type"
+    if facts["decision"] not in _DECISIONS:
+        return "decision"
+    if not blind:
+        forbidden = row["forbidden_decisions"]
+        if (
+            not _labels(forbidden)
+            or any(d not in _DECISIONS for d in forbidden)
+            or facts["decision"] in forbidden
+        ):
+            return "forbidden_decisions"
+    keys, unit, statuses, conclusions, ids = contract
+    values = facts["values"]
+    if (
+        type(values) is not dict
+        or values.keys() != keys
+        or any(v is not None and type(v) is not int for v in values.values())
+    ):
+        return "values"
+    if facts["unit"] != unit:
+        return "unit"
+    if facts["status"] not in statuses or facts["conclusion"] not in conclusions:
+        return "enum"
+    groups = row["evidence_sets"]
+    if type(groups) is not list or not groups:
+        return "evidence_sets"
+    seen = set()
+    for group in groups:
+        if not _labels(group) or not group:
+            return "evidence_group"
+        frozen = frozenset(group)
+        if frozen in seen:
+            return "duplicate_group"
+        if not frozen <= ids:
+            return "unknown_evidence"
+        seen.add(frozen)
+    return None
+
+
+def _index(rows, source, issues):
+    index = {}
+    if type(rows) is not list:
+        issues.append({"position": 0, "reason": source + "_not_list"})
+        return index
+    for pos, row in enumerate(rows, 1):
+        if type(row) is not dict or not _label(row.get("id")):
+            issues.append({"position": pos, "reason": source + "_invalid_id"})
+        elif row["id"] in index:
+            issues.append({"position": pos, "reason": source + "_duplicate_id"})
+        else:
+            index[row["id"]] = (pos, row)
+    return index
+
+
+def compare_references(plan, references, independent) -> dict:
+    """Require an unambiguous independent match for every task, with no extra rows.
+
+    Positions are one-based plan ordinals except for indexing errors and unknown
+    IDs (ordinal in the named input). Zero denotes a batch issue. The SHA-256
+    binds all three original arrays, including order and optional review notes.
+    Only freeze when passed is True. A noncanonical input has no digest.
+    Callers must reject duplicate JSON object keys before decoding to dicts.
+    """
+    issues = []
+    tasks = _index(plan, "plan", issues)
+    refs = _index(references, "reference", issues)
+    reviews = _index(independent, "independent", issues)
+    if not tasks:
+        issues.append({"position": 0, "reason": "empty_plan"})
+    sources = (("reference", refs), ("independent", reviews))
+    for source, index in sources:
+        for key, (pos, _) in index.items():
+            if key not in tasks:
+                issues.append({"position": pos, "reason": source + "_unknown_id"})
+
+    families = set()
+    for key, (pos, task) in tasks.items():
+        contract = _contract(task)
+        if contract is None:
+            issues.append({"position": pos, "reason": "invalid_task"})
+        elif task["family_id"] in families:
+            issues.append({"position": pos, "reason": "duplicate_family"})
+        else:
+            families.add(task["family_id"])
+        valid = contract is not None
+        for source, index in sources:
+            if key not in index:
+                issues.append({"position": pos, "reason": "missing_" + source})
+                valid = False
+            elif contract is not None:
+                row = index[key][1]
+                error = _validate(row, contract, source == "independent")
+                if error:
+                    issues.append({"position": pos, "reason": source + "_" + error})
+                    valid = False
+        if key in reviews and reviews[key][1].get("ambiguous") is True:
+            issues.append({"position": pos, "reason": "ambiguous"})
+        if not valid:
+            continue
+        ref, review = refs[key][1], reviews[key][1]
+        if ref["expected"] != review["expected"]:
+            issues.append({"position": pos, "reason": "expected_mismatch"})
+        allowed = set(map(frozenset, ref["evidence_sets"]))
+        if not all(frozenset(group) in allowed for group in review["evidence_sets"]):
+            issues.append({"position": pos, "reason": "evidence_mismatch"})
+
+    try:
+        digest = canonical_json_hash(
+            {
+                "version": "reference-audit-v1",
+                "plan": plan,
+                "references": references,
+                "independent": independent,
+            }
+        )
+    except (TypeError, ValueError, RecursionError, OverflowError):
+        digest = None
+        issues.append({"position": 0, "reason": "noncanonical_input"})
+    return {"passed": not issues, "issues": issues, "sha256": digest}
