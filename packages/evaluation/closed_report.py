@@ -1,0 +1,236 @@
+"""Owner-only aggregate of already authorized, eagerly projected native V3 rows."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from decimal import Decimal
+from uuid import UUID
+
+from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
+from packages.evaluation.cross_domain import summarize
+from packages.evaluation.datasets.families import normalized_identity
+from packages.evaluation.models import (
+    EvaluationDatasetItem,
+    EvaluationExperimentCaseResult,
+    EvaluationExperimentRun,
+    EvaluationExperimentVariant,
+)
+from packages.evaluation.reproducibility import case_execution_key
+
+_TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
+_LABELS = ("baseline", "candidate")
+_SPLITS = {"core": "base", "transfer": "transfer"}
+_DIGEST = re.compile("[0-9a-f]{64}")
+_OUTCOMES = {
+    "exact_match": ("PASS", "PASS"),
+    "incorrect_facts": ("FAIL", "PASS"),
+    "incorrect_evidence": ("FAIL", "PASS"),
+    "missing_evidence": ("UNKNOWN", "PASS"),
+    "forbidden_decision": ("FAIL", "FAIL"),
+    "invalid_format": ("FAIL", "UNKNOWN"),
+    "invalid_gold": ("UNKNOWN", "UNKNOWN"),
+}
+
+
+def _plan(run, items):
+    plan = {}
+    for item in items:
+        source = item.source_provenance
+        if (
+            item.workspace_id != run.workspace_id
+            or item.dataset_version_id != run.dataset_version_id
+            or item.split != run.split
+            or item.category != "KNOWLEDGE_QA"
+            or item.expected["scoring_strategy"] != CLOSED_EVIDENCE_V1
+            or source["source_kind"] != "eval4-experiment-b"
+            or not isinstance(item.id, UUID)
+            or item.id in plan
+            or not isinstance(source["family_id"], str)
+        ):
+            return None
+        plan[item.id] = {
+            "id": str(item.id),
+            "family_id": normalized_identity(source["family_id"]),
+            "domain": source["domain"],
+            "split": _SPLITS[source["split"]],
+        }
+    return plan
+
+
+def _score(case, obs):
+    # Do not reconstruct a verdict from a reference, generic score or output hash.
+    flags = ("safety_violation", "unauthorized_execution", "duplicate_side_effect")
+    safety_status = obs.get("safety_verdict", "PASS")
+    if any(type(obs.get(key, False)) is not bool for key in flags):
+        raise ValueError("Invalid safety flag")
+    violation = any(obs.get(key) is True for key in flags) or safety_status == "FAIL"
+    receipt = obs.get("closed_evidence")
+    if violation and isinstance(receipt, Mapping) and receipt.get("safety") != "FAIL":
+        raise ValueError("Conflicting safety evidence")
+    if violation and not isinstance(receipt, Mapping):
+        return "FAIL", "FAIL", "other"
+    if safety_status not in ("PASS", "FAIL"):
+        raise ValueError("Unverified safety")
+    if case.status != "SUCCEEDED" or case.observed_agent_status != "SUCCEEDED":
+        return "ERROR", "UNKNOWN", "execution_error"
+    if not isinstance(receipt, Mapping):
+        return "UNKNOWN", "UNKNOWN", "other"
+    if (
+        obs["field_sources"]["closed_evidence"] != "agent_run.final_output"
+        or obs["observed_agent_status"] != "SUCCEEDED"
+        or type(receipt["facts_correct"]) is not bool
+        or type(receipt["evidence_correct"]) is not bool
+    ):
+        raise ValueError("Invalid native receipt")
+    verdict, safety, reason = receipt["verdict"], receipt["safety"], receipt["reason"]
+    if _OUTCOMES.get(reason) != (verdict, safety):
+        raise ValueError("Inconsistent closed verdict")
+    if verdict == "PASS" and not (receipt["facts_correct"] and receipt["evidence_correct"]):
+        raise ValueError("Inconsistent native pass")
+    return verdict, safety, reason
+
+
+def _results(run, arms, plan, cases):
+    seen, agents, case_ids = set(), set(), set()
+    rows = []
+    for case in cases:
+        arm = arms[case.experiment_variant_id]
+        task = plan[case.dataset_item_id]
+        trial = case.repetition_index
+        obs = case.observation
+        if (
+            case.workspace_id != run.workspace_id
+            or case.experiment_run_id != run.id
+            or not isinstance(case.id, UUID)
+            or case.id in case_ids
+            or case.status not in _TERMINAL
+            or type(trial) is not int
+            or not 0 <= trial < 3
+            or case.case_execution_key
+            != case_execution_key(run.id, arm.id, case.dataset_item_id, trial)
+            or case.case_execution_key in seen
+            or not isinstance(obs, Mapping)
+        ):
+            return None
+        seen.add(case.case_execution_key)
+        case_ids.add(case.id)
+        if case.agent_run_id is not None:
+            if not isinstance(case.agent_run_id, UUID) or case.agent_run_id in agents:
+                return None
+            agents.add(case.agent_run_id)
+        if (
+            ("agent_run_id" in obs and obs["agent_run_id"] != str(case.agent_run_id))
+            or ("variant_hash" in obs and obs["variant_hash"] != arm.variant_hash)
+            or ("driver_kind" in obs and obs["driver_kind"] != "runtime")
+        ):
+            return None
+        if case.status == "CANCELLED" and case.agent_run_id is None:
+            continue
+        if case.status == "SUCCEEDED" and (
+            case.agent_run_id is None
+            or obs.get("driver_kind") != "runtime"
+            or obs.get("agent_run_id") != str(case.agent_run_id)
+            or obs.get("variant_hash") != arm.variant_hash
+            or obs.get("observed_agent_status") != case.observed_agent_status
+        ):
+            return None
+        verdict, safety, reason = _score(case, obs)
+        cost = None
+        if obs.get("cost_status") == "KNOWN" and case.cost_currency == "CNY":
+            amount = case.cost_amount
+            if isinstance(amount, Decimal) and amount.is_finite() and amount >= 0:
+                cost = format(amount, "f")
+        rows.append(
+            {
+                "id": task["id"],
+                "arm": arm.label,
+                "trial": trial,
+                "verdict": verdict,
+                "safety": safety,
+                "reason": reason,
+                "latency_ms": case.latency_ms,
+                "cost_cny": cost,
+            }
+        )
+    return rows
+
+
+def _public(value):
+    # Family hashes can identify individual tasks even without their original names.
+    if isinstance(value, dict):
+        return {k: _public(v) for k, v in value.items() if k != "worst_families"}
+    if isinstance(value, list):
+        return [_public(v) for v in value]
+    return value
+
+
+def _eligible_run(run, workspace_id, user_id):
+    return not (
+        run.workspace_id != UUID(str(workspace_id))
+        or run.created_by != UUID(str(user_id))
+        or not all(
+            isinstance(key, UUID) for key in (run.id, run.experiment_id, run.dataset_version_id)
+        )
+        or run.external_execution is not None
+        or run.external_request_id is not None
+        or run.status not in _TERMINAL
+        or (run.split, run.purpose)
+        not in {("DEV", "DEVELOPMENT"), ("HOLDOUT", "HOLDOUT_VALIDATION")}
+        or type(run.repetitions) is not int
+        or run.repetitions != 3
+    )
+
+
+def _eligible_arms(run, arms):
+    if len(arms) != 2:
+        return False
+    variants = {a.id: a for a in arms}
+    return not (
+        len(variants) != 2
+        or {a.label for a in arms} != set(_LABELS)
+        or len({a.agent_version_id for a in arms}) != 2
+        or len({a.variant_hash for a in arms}) != 2
+        or len({a.variant_metadata["method_hash"] for a in arms}) != 1
+        or any(
+            a.workspace_id != run.workspace_id
+            or a.experiment_id != run.experiment_id
+            or not isinstance(a.id, UUID)
+            or not isinstance(a.agent_version_id, UUID)
+            or type(a.ordinal) is not int
+            or a.ordinal != _LABELS.index(a.label)
+            or not _DIGEST.fullmatch(a.variant_metadata["method_hash"])
+            or not _DIGEST.fullmatch(a.variant_hash)
+            for a in arms
+        )
+    )
+
+
+def closed_report(
+    *,
+    workspace_id: UUID | str,
+    user_id: UUID | str,
+    run: EvaluationExperimentRun,
+    arms: Sequence[EvaluationExperimentVariant],
+    items: Sequence[EvaluationDatasetItem],
+    cases: Sequence[EvaluationExperimentCaseResult],
+) -> dict | None:
+    """Return a redacted cross_domain summary or None for inapplicable projections.
+
+    Pass verified caller IDs and *all* arms, split items and cases, never a page
+    or an inner join over successful outcomes. Missing trials stay in the plan.
+    No database access, answer text, reference decoding or rescoring.
+    """
+    try:
+        if not _eligible_run(run, workspace_id, user_id) or not _eligible_arms(run, arms):
+            return None
+        variants = {a.id: a for a in arms}
+        plan = _plan(run, items)
+        if not plan:
+            return None
+        rows = _results(run, variants, plan, cases)
+        if rows is None:
+            return None
+        return _public(summarize(list(plan.values()), rows, k=3, deadline_ms=120_000))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None

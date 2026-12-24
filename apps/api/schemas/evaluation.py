@@ -269,6 +269,7 @@ class EvaluationExperimentDetailResponse(EvaluationExperimentResponse):
 class EvaluationExperimentRunResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
+    closed_report: dict[str, Any] | None = None
     external_execution: dict[str, Any] | None = None
     id: UUID
     workspace_id: UUID

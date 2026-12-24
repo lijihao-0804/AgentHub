@@ -48,6 +48,7 @@ from packages.control_plane.rbac import EVALUATION_MANAGE
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.ablation import EvaluationAblationService
+from packages.evaluation.closed_read import read_closed_report
 from packages.evaluation.datasets import EvaluationDatasetService
 from packages.evaluation.evidence_view import EvaluationEvidenceViewService
 from packages.evaluation.evolution import TrajectoryOutcome, attribute_failure_layer
@@ -761,7 +762,10 @@ async def get_experiment_run(
     del workspace_id
     run, exposure_index = await ExperimentService().get_run(session, context=context, run_id=run_id)
     response = EvaluationExperimentRunResponse.model_validate(run, from_attributes=True)
-    return response.model_copy(update={"holdout_exposure_index": exposure_index})
+    closed = await read_closed_report(session, context=context, run=run)
+    return response.model_copy(
+        update={"holdout_exposure_index": exposure_index, "closed_report": closed}
+    )
 
 
 @router.get(
