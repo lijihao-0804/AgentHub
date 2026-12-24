@@ -117,6 +117,8 @@ export function ClosedMovement({ movement }: { movement: unknown }) {
   // Only fixed labels and validated numeric projections reach the DOM.
   const rows = domains.flatMap(([key, cn, en]) => byDomain && Object.hasOwn(byDomain, key)
     ? [{ label: zh ? cn : en, stats: project(byDomain[key]) }] : []);
+  const safetyUnclear = [overall, ...rows.map(row => row.stats)].some(g =>
+    g.matrix && (g.pairs === undefined || g.added === undefined || g.resolved === undefined));
   const matrixTitle = zh ? "3 次全对转移矩阵" : "Three-trial transition matrix";
   const domainTitle = zh ? "按领域" : "By domain";
   const facts = [
@@ -134,6 +136,9 @@ export function ClosedMovement({ movement }: { movement: unknown }) {
       <p className="state-hint">{zh ?
         "仅当基线和候选各 3 次结果都明确时，任务才完整可比较。由未全对变为全对计为修复，反向计为退化。变化仅描述配对结果，不代表因果关系。" :
         "Tasks are comparable only when all three trials on both sides are resolved. Reaching three passes counts as a repair, losing that status as a regression. Paired changes do not establish causation."}</p>
+      {safetyUnclear && <p className="inline-notice">{zh
+        ? "安全配对数据缺失或矛盾。保留已报告的转移次数，不能据此确认安全改善。"
+        : "Safety pairs are missing or inconsistent. Reported transitions cannot establish a safety improvement."}</p>}
       {gap && <details>
         <summary>{zh ? "缺少执行结果，最多能影响几题？" : "How much could missing executions change?"}</summary>
         <p>{zh
@@ -165,7 +170,7 @@ export function ClosedMovement({ movement }: { movement: unknown }) {
                     ? `${repair ? "修复" : "退化"}，基线 ${a} 次，候选 ${b} 次，${number(n)} 个任务`
                     : `${repair ? "Repair" : "Regression"}, baseline ${a}, candidate ${b}, ${number(n)} ${n === 1 ? "task" : "tasks"}`;
                   return <td key={b} aria-label={label} title={label}
-                    style={{ backgroundColor: repair ? "var(--success-soft)" : "var(--danger-soft)" }}>{number(n)}</td>;
+                    style={repair ? { fontWeight: 600 } : { backgroundColor: "var(--danger-soft)" }}>{number(n)}</td>;
                 })}
               </tr>
             ))}</tbody>

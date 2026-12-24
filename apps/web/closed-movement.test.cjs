@@ -166,6 +166,8 @@ for (const [locale, domain, matrix, unknown] of [
       const unavailable = unknown + " / " + unknown;
       assert.deepEqual(facts(html), ["18 / 20", "5", "3", unavailable]);
       assert.equal(rows(html, matrix).length, 5);
+      assert.match(html, zh ? /安全配对数据缺失或矛盾/ : /Safety pairs are missing or inconsistent/);
+      assert.doesNotMatch(html, /--success|tone-success/);
       assert.equal(rows(html, domain)[1][4], unavailable);
       assert.equal(rows(html, domain)[2][4], "4 / 54");
       assert.match(html, zh ? /涉及 未知 个任务家族。另有 未知 次/ : /affecting Unknown task families.*passes: Unknown/);
@@ -199,6 +201,8 @@ for (const [locale, domain, matrix, unknown] of [
       ["Repair, baseline 0, candidate 3, 2 tasks", "2"], ["Repair, baseline 1, candidate 3, 3 tasks", "3"],
       ["Regression, baseline 3, candidate 0, 1 task", "1"], ["Regression, baseline 3, candidate 2, 2 tasks", "2"],
     ]);
+    assert.doesNotMatch(html, /--success|tone-success|安全配对数据缺失或矛盾|Safety pairs are missing/);
+    assert.match(table, /font-weight:600/);
     assert.match(html, zh ? /末列上三格.*修复.*末行前三格.*退化/ : /last column.*repairs.*last row.*regressions/);
   });
 }

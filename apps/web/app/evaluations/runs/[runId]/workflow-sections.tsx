@@ -60,26 +60,61 @@ function MetricName({ name }: { name: string }) {
   );
 }
 
+function executionScore(metric: MetricValueView) {
+  const coverage = executionCoverage(metric.details);
+  // Preserve older scores without a coverage field, but reject contradictory counts.
+  if (coverage?.available === 0 || (!coverage && Object.hasOwn(metric.details ?? {}, "execution_coverage"))) {
+    return "—";
+  }
+  return metricDisplayValue(metric);
+}
+
+function MetricStatus({ metric, succeeded }: { metric: MetricValueView; succeeded: boolean }) {
+  const { locale } = useI18n();
+  if (!executionMetricInfo(metric.name, locale)) {
+    return <StatusBadge status={metric.status} tone={succeeded ? undefined : "neutral"} />;
+  }
+  if (metric.status !== "AVAILABLE") return <StatusBadge status={metric.status} tone="neutral" />;
+  if (executionScore(metric) === "—") return <StatusBadge status="UNKNOWN" tone="neutral" />;
+  const coverage = executionCoverage(metric.details);
+  return <StatusBadge status={metric.status} tone={!coverage || coverage.missing ? "warning" : "info"} />;
+}
+
+function CoverageCell({ metric }: { metric: MetricValueView }) {
+  const { locale } = useI18n();
+  const zh = locale === "zh-CN";
+  const coverage = executionCoverage(metric.details);
+  if (!coverage) return <span className="state-hint">{zh ? "覆盖未知" : "Coverage unknown"}</span>;
+  return <div className="state-hint">
+    {coverage.missing > 0 && <strong>{zh ? "证据不全。" : "Incomplete evidence. "}</strong>}
+    {zh
+      ? `可评 ${coverage.available}/${coverage.planned} 次，缺证 ${coverage.missing} 次，不适用 ${coverage.not_applicable} 次`
+      : `Assessable ${coverage.available}/${coverage.planned} attempts, missing evidence ${coverage.missing}, not applicable ${coverage.not_applicable}`}
+  </div>;
+}
+
 function MetricReading({ metric, paired = false }: { metric: MetricValueView; paired?: boolean }) {
   const { locale } = useI18n();
   const zh = locale === "zh-CN";
-  const value = metricDisplayValue(metric);
   if (!executionMetricInfo(metric.name, locale)) {
+    const value = metricDisplayValue(metric);
     return <>{value}{!paired && value !== "—" && metric.numerator != null && metric.denominator != null &&
       <span className="muted"> ({metric.numerator}/{metric.denominator})</span>}</>;
   }
-  const coverage = executionCoverage(metric.details);
-  const score = coverage?.available === 0 ? "—" : value;
+  const score = executionScore(metric);
   return <>
     {score}
     {score !== "—" && !paired && <div className="state-hint">{zh ? "按题等权宏平均" : "Item macro-average"}</div>}
-    {coverage && <div className="state-hint">
-      {coverage.missing > 0 && <strong>{zh ? "证据不全。" : "Incomplete evidence. "}</strong>}
-      {zh
-        ? `可评 ${coverage.available}/${coverage.planned} 次，缺证 ${coverage.missing} 次，不适用 ${coverage.not_applicable} 次`
-        : `Assessable ${coverage.available}/${coverage.planned} attempts, missing evidence ${coverage.missing}, not applicable ${coverage.not_applicable}`}
-    </div>}
+    {paired && <CoverageCell metric={metric} />}
   </>;
+}
+
+function comparisonTone(comparison: EvaluationComparison, succeeded: boolean, locale: "zh-CN" | "en-US") {
+  if (!succeeded) return "neutral";
+  // A completed comparison says nothing about the completeness of execution evidence.
+  if (comparison.status === "COMPLETE" &&
+      Object.keys(comparison.metrics ?? {}).some(name => executionMetricInfo(name, locale))) return "info";
+  return undefined;
 }
 
 function isDeprecated(metric: MetricValueView): boolean {
@@ -182,7 +217,9 @@ export default function RunWorkflow({
     setGateError(null);
   }, [input.sessionId, run.id]);
 
-  const gateEligible = run.purpose === "RELEASE_GATE" && run.split === "HOLDOUT";
+  const succeeded = terminal && run.status === "SUCCEEDED";
+  const gateRun = run.purpose === "RELEASE_GATE" && run.split === "HOLDOUT";
+  const gateEligible = gateRun && succeeded;
 
   const loadMetrics = useCallback(async () => {
     const requestSessionId = input.sessionId;
@@ -396,7 +433,7 @@ export default function RunWorkflow({
   }, [selectedComparisonId, gateEligible, loadDecisions]);
 
   async function runGate() {
-    if (!canManageRelease) return;
+    if (!gateEligible || !canManageRelease) return;
     if (!selectedComparisonId || !policyId) return;
     const requestSessionId = input.sessionId;
     const requestRunId = run.id;
@@ -450,7 +487,7 @@ export default function RunWorkflow({
           <ErrorState code={metrics.error.code} message={metrics.error.message || t("evaluation.metrics.loadError")} onRetry={() => void loadMetrics()} />
         )}
         {terminal && metrics.kind === "ready" && (
-          <MetricsView payload={metrics.payload} variantLabel={variantLabel} />
+          <MetricsView payload={metrics.payload} variantLabel={variantLabel} succeeded={succeeded} />
         )}
       </Panel>
 
@@ -511,14 +548,14 @@ export default function RunWorkflow({
                     onClick={() => setSelectedComparisonId(comparison.id)}
                   >
                     {variantLabel(comparison.baseline_variant_id)} → {variantLabel(comparison.candidate_variant_id)}
-                    <StatusBadge status={comparison.status} />
+                    <StatusBadge status={comparison.status} tone={comparisonTone(comparison, succeeded, locale)} />
                   </button>
                 ))}
               </div>
             )}
             {comparisons && comparisons.length === 0 && <EmptyState title={t("evaluation.comparison.empty")} />}
 
-            {selectedComparison && <ComparisonView comparison={selectedComparison} variantLabel={variantLabel} />}
+            {selectedComparison && <ComparisonView comparison={selectedComparison} variantLabel={variantLabel} succeeded={succeeded} />}
             {selectedComparison && (
               <PairedSuccess key={`${input.sessionId}:${run.id}:${selectedComparison.id}`}
                 input={input} runId={run.id} comparisonId={selectedComparison.id} />
@@ -560,7 +597,9 @@ export default function RunWorkflow({
             ? "PASS 为通过，FAIL 为未通过；INCONCLUSIVE 表示证据不足，不能当作通过。请核对后端返回的配对数量、覆盖范围、区间和具体原因。"
             : "PASS passes and FAIL fails. INCONCLUSIVE means insufficient evidence and does not pass. Check the backend's pair counts, coverage, intervals and reasons."}
         </p>
-        {!gateEligible && <p className="state-hint">{t("evaluation.gate.eligibilityNotice")}</p>}
+        {!gateEligible && <p className="state-hint">{!gateRun ? t("evaluation.gate.eligibilityNotice") :
+          locale === "zh-CN" ? "本次运行尚未成功完成，发布门禁不可用。" :
+          "Release checks require a successful parent run."}</p>}
         {gateEligible && !selectedComparison && <p className="state-hint">{t("evaluation.gate.needsComparison")}</p>}
         {gateEligible && selectedComparison && (
           <>
@@ -650,8 +689,10 @@ export default function RunWorkflow({
 export function MetricsView({
   payload,
   variantLabel,
+  succeeded,
 }: {
   payload: MetricSnapshotPayload;
+  succeeded: boolean;
   variantLabel: (id: string) => string;
 }) {
   const { t, formatNumber, locale } = useI18n();
@@ -659,6 +700,8 @@ export function MetricsView({
 
   function MetricRows({ metrics }: { metrics: MetricValueView[] }) {
     if (metrics.length === 0) return null;
+    const showCoverage = metrics.some(m => executionMetricInfo(m.name, locale));
+    const coverageLabel = locale === "zh-CN" ? "执行证据覆盖" : "Execution evidence coverage";
     return (
       <div className="data-table">
         <table>
@@ -667,6 +710,7 @@ export function MetricsView({
               <th scope="col">{t("evaluation.metrics.columns.metric")}</th>
               <th scope="col">{t("evaluation.metrics.columns.status")}</th>
               <th scope="col">{t("evaluation.metrics.columns.value")}</th>
+              {showCoverage && <th scope="col">{coverageLabel}</th>}
               <th scope="col">{t("evaluation.metrics.columns.samples")}</th>
             </tr>
           </thead>
@@ -681,11 +725,14 @@ export function MetricsView({
                     {isDeprecated(metric) && <span className="deprecated-tag">{t("evaluation.metrics.deprecated")}</span>}
                   </td>
                   <td data-label={t("evaluation.metrics.columns.status")}>
-                    <StatusBadge status={metric.status} />
+                    <MetricStatus metric={metric} succeeded={succeeded} />
                   </td>
                   <td data-label={t("evaluation.metrics.columns.value")}>
                     <MetricReading metric={metric} />
                   </td>
+                  {showCoverage && <td data-label={coverageLabel}>
+                    {executionMetricInfo(metric.name, locale) ? <CoverageCell metric={metric} /> : "—"}
+                  </td>}
                   <td data-label={t("evaluation.metrics.columns.samples")}>{t("evaluation.metrics.samples", { count: formatNumber(metric.sample_count) })}</td>
                 </tr>
               ))}
@@ -761,18 +808,20 @@ export function MetricsView({
 export function ComparisonView({
   comparison,
   variantLabel,
+  succeeded,
 }: {
   comparison: EvaluationComparison;
+  succeeded: boolean;
   variantLabel: (id: string) => string;
 }) {
-  const { t, statusLabel } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <div className="comparison-detail">
       <p className="comparison-variant-line">
         <strong>{variantLabel(comparison.baseline_variant_id)}</strong>
         {" → "}
         <strong>{variantLabel(comparison.candidate_variant_id)}</strong>
-        <StatusBadge status={comparison.status} />
+        <StatusBadge status={comparison.status} tone={comparisonTone(comparison, succeeded, locale)} />
       </p>
       <div className="data-table">
         <table>
@@ -790,7 +839,7 @@ export function ComparisonView({
           </thead>
           <tbody>
             {comparableMetricEntries(comparison).map(([name, paired]) => (
-              <PairedMetricRow key={name} name={name} paired={paired} />
+              <PairedMetricRow key={name} name={name} paired={paired} succeeded={succeeded} />
             ))}
           </tbody>
         </table>
@@ -811,19 +860,26 @@ export function ComparisonView({
   );
 }
 
-function PairedMetricRow({ name, paired }: { name: string; paired: PairedMetricView }) {
+function PairedMetricRow({ name, paired, succeeded }: {
+  name: string; paired: PairedMetricView; succeeded: boolean;
+}) {
   const { t, formatPercent, locale } = useI18n();
   const outcome = executionMetricInfo(name, locale);
+  const unavailable = outcome && (
+    !["COMPLETE", "INCOMPLETE"].includes(paired.status) ||
+    !Number.isSafeInteger(paired.applicable_pairs) || paired.applicable_pairs <= 0 ||
+    executionScore(paired.baseline) === "—" || executionScore(paired.candidate) === "—"
+  );
   const directionKey =
     paired.direction === "HIGHER_IS_BETTER" || paired.direction === "LOWER_IS_BETTER"
       ? paired.direction
       : "UNKNOWN";
   const delta =
-    paired.absolute_delta === null || paired.absolute_delta === undefined
+    unavailable || paired.absolute_delta === null || paired.absolute_delta === undefined
       ? "—"
       : String(paired.absolute_delta);
   const relative =
-    paired.relative_delta === null || paired.relative_delta === undefined
+    unavailable || paired.relative_delta === null || paired.relative_delta === undefined
       ? t("evaluation.comparison.notAvailable")
       : formatPercent(paired.relative_delta);
   return (
@@ -839,7 +895,7 @@ function PairedMetricRow({ name, paired }: { name: string; paired: PairedMetricV
       <td data-label={t("evaluation.comparison.metricColumns.delta")}>{delta}</td>
       <td data-label={t("evaluation.comparison.metricColumns.relativeDelta")}>{relative}</td>
       <td data-label={t("evaluation.comparison.metricColumns.pairs")}>
-        {outcome && (paired.status === "NOT_COMPARABLE" || !paired.applicable_pairs) ? "—" :
+        {unavailable ? "—" :
           t("evaluation.comparison.winsTiesLosses", {
             wins: paired.paired_win,
             ties: paired.paired_tie,
@@ -847,7 +903,9 @@ function PairedMetricRow({ name, paired }: { name: string; paired: PairedMetricV
           })}
       </td>
       <td data-label={t("evaluation.comparison.metricColumns.status")}>
-        <StatusBadge status={paired.status} />
+        <StatusBadge status={unavailable && paired.status === "COMPLETE" ? "UNKNOWN" : paired.status}
+          tone={!succeeded || unavailable ? "neutral" :
+          outcome && paired.status === "COMPLETE" ? "info" : undefined} />
       </td>
     </tr>
   );

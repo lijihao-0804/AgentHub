@@ -11,9 +11,8 @@ test("persisted metrics and same-run comparisons render the API projection witho
   let locale = "zh-CN";
   const mocks = {
     "@/i18n/provider": { useI18n: () => ({
-      locale, t: String, formatNumber: String, formatPercent: String,
+      locale, t: String, formatNumber: String, formatPercent: String, formatDateTime: String, statusLabel: String,
     }) },
-    "@/components/ui/status-badge": { default: ({ status }) => status },
     "@/components/ui/technical-details": { default: () => null },
     "@/components/ui/states": { EmptyState: () => null },
   };
@@ -28,6 +27,8 @@ test("persisted metrics and same-run comparisons render the API projection witho
     return mod;
   }
 
+  mocks["@/components/ui/badge-tones"] = load("components/ui/badge-tones.ts");
+  mocks["@/components/ui/status-badge"] = load("components/ui/status-badge.tsx");
   mocks["@/lib/evaluation-results"] = load("lib/evaluation-results.ts");
 
   // Item rates 1/1 and 1/4 give a persisted macro mean of 0.625, not a pooled 2/5.
@@ -65,7 +66,7 @@ test("persisted metrics and same-run comparisons render the API projection witho
   const input = { workspaceId: "w/1", accessToken: "" };
   const variantLabel = String;
   const render = async (id) => renderToStaticMarkup(createElement(MetricsView, {
-    payload: await api.getExperimentRunMetrics(input, id), variantLabel,
+    payload: await api.getExperimentRunMetrics(input, id), variantLabel, succeeded: true,
   }));
   const old = await render("old");
   assert.match(old, /executed_tool_recall.*1<span.*2\/2/);
@@ -96,4 +97,103 @@ test("persisted metrics and same-run comparisons render the API projection witho
   assert.equal(unavailable.match(/Assessable/g)?.length, 1);
   assert.doesNotMatch(unavailable, /100%|>1</);
   assert.equal(replies.size, 0);
+  assert.match(old, /tone-success/);
+  assert.doesNotMatch(old, /执行证据覆盖/);
+  assert.match(html, /执行证据覆盖.*覆盖未知.*tone-info.*tone-warning/);
+  assert.doesNotMatch(html, /tone-success/);
+
+  for (locale of ["zh-CN", "en-US"]) {
+    const mixed = renderToStaticMarkup(createElement(MetricsView, {
+      variantLabel, succeeded: true, payload: { variants: {}, overall: {
+        old: legacy, incomplete: partial, unknown: { ...met, status: "UNKNOWN", value: 0.88 },
+        invalid: { ...subsequent, status: "AVAILABLE", value: 0.77, details: coverage(1, 2, 0) },
+      } },
+    }));
+    assert.match(mixed, locale === "zh-CN" ? /执行证据覆盖.*覆盖未知.*证据不全/ :
+      /Execution evidence coverage.*Coverage unknown.*Incomplete evidence/);
+    assert.equal(mixed.match(/tone-success/g)?.length, 1); // Only the legacy availability badge.
+    assert.match(mixed, /executed_tool_recall.*tone-success.*2\/2/);
+    assert.doesNotMatch(mixed, /0\.88|0\.77/);
+
+    const unknown = renderToStaticMarkup(createElement(ComparisonView, {
+      variantLabel, succeeded: true, comparison: { ...comparison, status: "COMPLETE", metrics: {
+        [met.name]: { baseline: met, candidate: met, status: "UNKNOWN", direction: "HIGHER_IS_BETTER", applicable_pairs: 1,
+          absolute_delta: 0.94, relative_delta: 0.95, paired_win: 1, paired_loss: 0, paired_tie: 0 },
+      } },
+    }));
+    assert.match(unknown, /UNKNOWN/);
+    assert.doesNotMatch(unknown, /tone-success|winsTiesLosses|0\.94|0\.95/);
+  }
+
+  const pair = { direction: "HIGHER_IS_BETTER", status: "COMPLETE", applicable_pairs: 1,
+    absolute_delta: 1, relative_delta: null, paired_win: 1, paired_loss: 0, paired_tie: 0 };
+  const compare = candidate => renderToStaticMarkup(createElement(ComparisonView, {
+    variantLabel, succeeded: true, comparison: { ...comparison, status: "COMPLETE", metrics: {
+      [recall.name]: { ...pair, baseline: { ...met, name: recall.name }, candidate },
+    } },
+  }));
+  const known = compare({ ...partial, details: coverage(1, 0, 1) });
+  assert.match(known, /metricColumns.delta">1<.*winsTiesLosses/);
+  assert.doesNotMatch(known, /tone-success|UNKNOWN/);
+  const noEvidence = compare({ ...partial, details: coverage(0, 2, 0) });
+  assert.match(noEvidence, /metricColumns.delta">—<.*UNKNOWN/);
+  assert.doesNotMatch(noEvidence, /tone-success|winsTiesLosses/);
+
+  // Drive the real workflow through the asynchronous list loaders, then change
+  // the parent status while a previous PASS is still held in component state.
+  const state = [], effects = [];
+  let index = 0;
+  function memo(fn, deps) {
+    const slot = index++;
+    if (!state[slot] || deps.some((value, i) => value !== state[slot].deps[i])) {
+      state[slot] = { fn, deps };
+    }
+    return state[slot].fn;
+  }
+  mocks.react = {
+    useState(value) {
+      const slot = index++;
+      if (!(slot in state)) state[slot] = value;
+      return [state[slot], next => { state[slot] = typeof next === "function" ? next(state[slot]) : next; }];
+    },
+    useRef: value => state[index++] ??= { current: value },
+    useCallback: memo,
+    useEffect(fn, deps) { if (memo(fn, deps) === fn) effects.push(fn); },
+  };
+  mocks["@/components/providers/session-provider"] = { useFrontendSession: () => ({ permissions: [] }) };
+  mocks["@/components/ui/states"] = { Panel: ({ children }) => children, EmptyState: () => null,
+    InlineError: () => null, LoadingState: () => null };
+  mocks["@/components/evaluation/paired-success"] = { default: () => null };
+  mocks["next/link"] = { default: "a" };
+  mocks["@/lib/api/evaluation"] = {
+    ...api,
+    getExperimentRunMetrics: async () => ({ variants: {}, overall: { legacy, partial } }),
+    listExperimentComparisons: async () => [{ ...comparison, status: "COMPLETE", id: "c" }],
+    getExperimentAblation: async () => null,
+    listReleaseGatePolicies: async () => [],
+    listReleaseGateDecisions: async () => [{ id: "gate", comparison_id: "c", status: "PASS",
+      reasons: [], rule_results: [] }],
+  };
+  const Workflow = load("app/evaluations/runs/[runId]/workflow-sections.tsx").default;
+  function view(status) {
+    index = 0;
+    return renderToStaticMarkup(createElement(Workflow, {
+      input, run: { id: "r", purpose: "RELEASE_GATE", split: "HOLDOUT", status },
+      terminal: true, variants: [{ id: "b", agent_id: "agent", agent_version_id: "version" }],
+    }));
+  }
+  for (let i = 0; i < 4; i++) {
+    view("SUCCEEDED");
+    for (const effect of effects.splice(0)) effect();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.match(view("SUCCEEDED"), /tone-success.*PASS.*playground\?version=version/);
+  for (locale of ["zh-CN", "en-US"]) {
+    for (const status of ["FAILED", "CANCELLED", "UNKNOWN"]) {
+      const blocked = view(status);
+      assert.match(blocked, locale === "zh-CN" ? /发布门禁不可用/ : /successful parent run/);
+      assert.match(blocked, /executed_tool_recall/);
+      assert.doesNotMatch(blocked, /tone-success|>PASS<|playground|testPassedVersion/);
+    }
+  }
 });
