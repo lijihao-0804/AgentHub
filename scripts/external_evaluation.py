@@ -16,11 +16,13 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
 from packages.evaluation.external import (
     MAX_TRIALS,
+    MILESTONES,
     REQUIRED,
     Check,
     Delivery,
     Digest,
     ExternalPlan,
+    Milestone,
     Receipt,
     ReviewBatch,
     Verdict,
@@ -75,6 +77,9 @@ class ReportRow(BaseModel):
     verdict: Verdict | None
     reason: str | None = Field(pattern=r"^[a-zA-Z0-9_.-]{1,100}$")
     latency_ms: int | None = Field(strict=True, ge=0)
+    milestones: dict[Milestone, Annotated[int, Field(strict=True, ge=0, le=86_400_000)]] = Field(
+        default_factory=dict
+    )
     cost_cny: str | None = Field(pattern=r"^[0-9]+(?:\.[0-9]+)?(?:E[+-]?[0-9]+)?$")
     evidence_hash: Digest | None
     checks: dict[Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.-]{1,100}$")], Verdict]
@@ -215,6 +220,21 @@ def report_summary(data):
         if key in summary:
             result[key] = summary[key]
     require(all(x is None or type(x) in (int, float) for x in result.values()))
+    if "milestones" in summary:
+        timings = summary["milestones"]
+        require(isinstance(timings, dict))
+        require(timings.keys() <= set(MILESTONES.get(data.get("channel"), ())))
+        result["milestones"] = {}
+        for name, values in timings.items():
+            n = values["count"]
+            require(type(n) is int and 0 <= n <= summary["planned"])
+            pair = [values["p50_ms"], values["p95_ms"]]
+            if n:
+                require(all(type(ms) is int and 0 <= ms <= 86_400_000 for ms in pair))
+                require(pair[0] <= pair[1])
+            else:
+                require(pair == [None, None])
+            result["milestones"][name] = {"count": n, "p50_ms": pair[0], "p95_ms": pair[1]}
     for key in ("cost_cny", "cost_per_pass_cny"):
         amount = summary[key]
         require(amount is None or re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:E[+-]?[0-9]+)?", amount))

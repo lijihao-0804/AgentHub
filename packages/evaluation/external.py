@@ -219,9 +219,10 @@ async def _rows(session, run):
 
 def _validate_receipt(case, version, spec, plan):
     """Never promote a stale cached verdict over the original check evidence."""
-    proof = case.observation.get("external")
+    observation = case.observation or {}
+    proof = observation.get("external")
     if proof is None:
-        if "external_review" in case.observation or case.status == "SUCCEEDED":
+        if "external_review" in observation or case.status == "SUCCEEDED":
             raise conflict()
         return
     try:

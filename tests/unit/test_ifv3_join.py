@@ -6,6 +6,8 @@ from uuid import uuid4
 
 import pytest
 
+from packages.evaluation.external import summarize
+from scripts.external_evaluation import report_summary
 from scripts.interviewforge_v3 import (
     Observation,
     Schedule,
@@ -14,6 +16,31 @@ from scripts.interviewforge_v3 import (
     join,
 )
 from tests.unit.test_ifv3_receipts import _sample
+
+
+def test_report_includes_only_channel_bound_measurements():
+    rows = [
+        dict(
+            status="FINAL",
+            verdict="PASS",
+            cost_cny="0",
+            latency_ms=90,
+            milestones={"first_text_ms": 0},
+        )
+    ]
+    summary = summarize(rows, milestones=["first_text_ms"])
+    summary["milestones"]["first_text_ms"]["secret"] = "excluded"
+    data = {"channel": "COACH", "summary": summary}
+    assert report_summary(data)["milestones"]["first_text_ms"] == {
+        "count": 1,
+        "p50_ms": 0,
+        "p95_ms": 0,
+    }
+    with pytest.raises(ValueError):
+        report_summary({**data, "channel": "VOICE"})
+    summary["milestones"]["first_text_ms"]["count"] = True
+    with pytest.raises(ValueError):
+        report_summary(data)
 
 
 def _pair(root, channel):
