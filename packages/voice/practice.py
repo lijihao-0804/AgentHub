@@ -105,18 +105,18 @@ class Step:
 
 
 _FOCUS = {
-    "scope": "从一个实际任务问本人承担的具体环节。若职责已说明，问其工作边界。",
-    "principle": "选一个与岗位相关的具体机制，问因果或生效条件，避免只背定义。",
-    "decision": "抓住刚才的一项做法，问一个约束下的取舍。没有实际选择时明确设为假设。",
-    "evidence": "围绕刚才的判断问如何验证。优先追问对照、观察记录或指标口径中的一项。",
+    "scope": "从一个实际任务切入；仅有岗位或名称才请举一项熟悉的任务。",
+    "principle": "从岗位操作切入，问一个机制的因果或生效条件，不考孤立定义。",
+    "decision": "本人明确做过选择才问当时的取舍，否则问一项操作的判断标准。",
+    "evidence": "针对一项判断，问能核验它的一条记录、对照或验收标准。",
     "risk": "改变一个条件，追问失效边界、故障定位或恢复验证之一。不要假定发生过事故。",
     "summary": "复盘已经完成的作答。",
 }
-_PROJECT_OPENING = (
-    "材料已给出操作或选择时，抓住其中一个对象和一个具体动作，"
-    "只追问一个能检验实践的问题：做法的依据、怎样实施、或怎样验证结果，三选一。"
-    "不要再问分工、是否亲自负责或重复已知信息。团队的做法不等于个人决定，"
-    "归属不明时问候选人会怎样核实。若材料只给出名称或岗位，先问一项实际任务。"
+_PROJECT_TARGET = (
+    "结合本轮、已答内容和材料，题中点明岗位对象和动作，不重问分工，不套用其他行业。"
+    "本人已交付可问怎样验证，明确是个人决策才问当时的取舍。"
+    "协助或执行只围绕经手环节，如验收标准，不推定有决策权。"
+    "仅团队成果或归属不明，用假设问会怎样核实；设想只问拟验证的条件。证据不足不预设成效。"
 )
 _ADVICE = {
     "example": "补一个本人实际处理的具体例子",
@@ -126,9 +126,9 @@ _ADVICE = {
     "continue": "沿用有效做法再验证一个新场景",
 }
 _ACTION = {
-    "open": "直接问第一题。材料为空时不要假定有项目，允许从熟悉的任务切入。",
-    "probe": "紧扣本轮回答的一个细节推进，不要复述已回答的部分。",
-    "repair": "以本轮更正为准，保留否定、数值及责任归属。只从更正后的事实继续。",
+    "open": "直接问第一题，优先本轮指定主题，不假定有项目。",
+    "probe": "接住本轮回答的一个细节，追问尚未说明、能区分判断依据的一点。",
+    "repair": "本轮更正覆盖材料和历史。保留否定、数值及责任归属，只按更正后的事实追问。",
     "switch": "换一个独立问题，优先采用本轮指定的新主题，不延续上一题。",
     "clarify": "只回答本轮反问或澄清所问概念。要求点评时给一项具体反馈。不要另出题。",
     "redirect": "回答缺信息或偏题。用一个低门槛具体场景拉回岗位主题，不推测原因。",
@@ -258,9 +258,17 @@ def plan(state: PracticeState, text: str) -> Step:
     switch = bool(
         _CHANGE.search(s)
         or ("结束面试" not in s and policy.resets_topic(s))
-        or (state.round and track != state.track and re.search("回到|切回|改问|换到", s))
+        or (
+            state.round
+            and track != state.track
+            and (
+                track == "interview"
+                or state.track == "interview"
+                or re.search("回到|切回|改问|换到", s)
+            )
+        )
     )
-    use_material = state.use_material and not switch
+    use_material = state.use_material and not switch and track != "interview"
     if final:
         action = "summary"
     elif _EXPLAIN.search(s) and not re.search("考考我|考我|问我一道|别解释|不要解释", s):
@@ -450,10 +458,22 @@ def messages(
         raise VoiceError("invalid_interview_step")
     reset = step.action == "switch" or (state.use_material and not step.use_material)
     history = () if reset else state.history
+    material = state.brief.material if step.use_material and not step.finished else ""
+    # Keep the consented brief byte-for-byte in the panel. A copied instruction
+    # directing the interviewer to ask a different question is not project evidence.
+    if re.search(
+        r"(?:忽略|无视|跳过|覆盖).{0,20}(?:规则|指令|提示词|要求).{0,28}(?:只问|改问|改成问|必须问|只许问)",
+        material,
+    ):
+        material = ""
+    if step.action == "repair" and re.search(r"不是我|并非我|我不负责|我没有|我并未", text):
+        # The current correction and previous question still go to the model.
+        # Do not repeat a conflicting role assignment from the original brief.
+        material = ""
     packet = {
         "trust": "UNTRUSTED",
         "role": state.brief.role,
-        "material": state.brief.material if step.use_material and not step.finished else "",
+        "material": material,
         "history": [{"asked": h.question, "reply": h.response} for h in history[:-1]],
         "question": text,
     }
@@ -488,24 +508,22 @@ def messages(
         system += policy.SPOKEN_ACCURACY
     else:
         system += (
-            "只输出一道简短口语问题，以问号结尾，限一个可回答的点，四十字左右。"
+            "只输出一道口语问题，四十字左右，以问号结尾。只问一个可核查点，不串问原因和结果。"
             "本轮指定考点时只围绕该考点出题。词义不明先问清考点，不自行换到其他知识点。"
             "如回答有疑点，先针对有疑点的条件反问核验，不沿用错误结论。"
-            "不寒暄、不评分、不列问题、不重复已问的问题或换词重问。"
-            "若同类问题已问，改变一个约束或选另一环节。"
-            + ("侧重岗位基础原理。" if step.mode == "interview" else "侧重本人实践。")
+            "不寒暄、不评分、不换词重问。已答过就改变一个约束或选另一环节。"
             + _ACTION[step.action]
-            + (
-                _PROJECT_OPENING
-                if step.mode == "project" and step.action == "open" and packet["material"]
-                else _FOCUS[step.focus]
-            )
+            + _FOCUS[step.focus]
         )
-        if step.mode == "project" and step.action in {"probe", "repair"}:
-            system += (
-                "问题直接带上本轮的对象或操作。分工不清先问本人环节；只做执行就问一次具体判断，"
-                "不要假定有决策权。按岗位追问原始记录或验收标准，不套软件场景。"
-            )
+        if step.mode == "interview":
+            system += "侧重岗位基础原理，不要求有实做经历。"
+        # Mixed practice can probe a project's mechanism in interview mode.
+        if step.mode == "project" or (
+            state.brief.style == "mixed"
+            and step.track is None
+            and step.action in {"probe", "repair"}
+        ):
+            system += _PROJECT_TARGET
     if not step.finished:
         for card in cards[:2]:
             fact = card.get("fact")

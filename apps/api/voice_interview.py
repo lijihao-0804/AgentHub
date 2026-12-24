@@ -39,6 +39,7 @@ class InterviewQuestions:
         panel = self._slots.pop(thread, None)
         if panel:
             panel.timer.cancel()
+            panel.cue = None
             panel.practice = None
 
     def close(self) -> None:
@@ -71,17 +72,20 @@ class InterviewQuestions:
         thread = grant.thread_id
         prior = self._slots.get(thread)
         loop = asyncio.get_running_loop()
+        deadline = loop.time() + _IDLE_SECONDS
         cue = None
         practice = None
         if prior and prior.owner == owner and self._current(thread, prior):
             cue = prior.cue
             practice = prior.practice
+            if practice is not None:
+                # Admission precedes brief validation. A rejected or interrupted
+                # attempt must not extend the last delivered practice state.
+                deadline = prior.timer.when()
         self.discard(thread)
         if len(self._slots) >= _MAX_PANELS:
             self.discard(next(iter(self._slots)))
-        panel = _Panel(
-            owner, loop.call_later(_IDLE_SECONDS, self.discard, thread), practice=practice
-        )
+        panel = _Panel(owner, loop.call_at(deadline, self.discard, thread), practice=practice)
         self._slots[thread] = panel
         return panel, cue
 

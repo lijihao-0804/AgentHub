@@ -50,6 +50,7 @@ def voice_profile_hash() -> str:
                     "practice.py",
                     "brief.py",
                     "practice_turn.py",
+                    "project_probes.py",
                     "coaching_signals.py",
                     "lexicon.py",
                     "ambiguity.py",

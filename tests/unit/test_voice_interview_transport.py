@@ -263,20 +263,24 @@ def test_cannot_replace_panel_configuration(panel, change):
 
 
 def test_question_answer_and_explicit_spoken_review(panel):
-    first = _practice(_done(panel), 1)
+    opened = _done(panel)
+    first = _practice(opened, 1)
     second = _practice(_done(panel, text=EXAMPLE, answer="如何验证重复投递？"), 2)
     done = _done(panel, text=END, answer=SUMMARY)
     final = _practice(done, 2, finished=True)
     assert first["evidence"] == 0
     assert final["evidence"] == second["evidence"] == 1
     assert done["text"] == SUMMARY
-    assert QUESTION in panel.prompts[1]
+    assert opened["text"] and opened["text"] != QUESTION
+    assert opened["text"] in panel.prompts[1] and QUESTION not in panel.prompts[1]
     assert ANSWER_MARKER in panel.prompts[-1]
     assert "如何验证重复投递" not in panel.prompts[-1]
     assert panel.ledger.finish.await_count == 3
     assert len({c.kwargs["request_key"] for c in panel.ledger.reserve.await_args_list}) == 3
     ledger = str(panel.ledger.finish.await_args_list)
-    assert not any(s in ledger for s in [BRIEF_MARKER, ANSWER_MARKER, QUESTION, done["text"]])
+    assert not any(
+        s in ledger for s in [BRIEF_MARKER, ANSWER_MARKER, QUESTION, opened["text"], done["text"]]
+    )
 
 
 @pytest.mark.parametrize(
@@ -342,7 +346,8 @@ def test_same_thread_different_subject_cannot_inherit_brief_or_question(panel):
 
 
 def test_interrupted_question_does_not_advance_the_panel(panel):
-    _practice(_done(panel), 1)
+    opened = _done(panel)
+    _practice(opened, 1)
     panel.provider.text = EXAMPLE
     panel.provider.answer = "你如何确认重复投递的次数？"
     with _request(panel) as ws:
@@ -356,7 +361,8 @@ def test_interrupted_question_does_not_advance_the_panel(panel):
     assert panel.ledger.finish.await_args.kwargs["status"] == "CANCELLED"
     done = _done(panel, text="我还没想好。", answer="什么是消息幂等？")
     assert _practice(done, 2)["evidence"] == 0
-    assert ANSWER_MARKER not in panel.prompts[-1] and QUESTION in panel.prompts[-1]
+    assert ANSWER_MARKER not in panel.prompts[-1] and opened["text"] in panel.prompts[-1]
+    assert opened["text"] and QUESTION not in panel.prompts[-1]
 
 
 def test_revocation_before_first_answer_blocks_text_and_audio(panel, monkeypatch):

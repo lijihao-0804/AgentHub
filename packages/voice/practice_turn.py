@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from packages.voice import interview_cards, policy, practice, public_cards
 from packages.voice.brief import guard_reply
 from packages.voice.contracts import VoiceError
+from packages.voice.project_probes import improve_probe
 
 _QUOTED = re.compile(r"""[“”「」『』‘’"《》]|(?<!\w)'|'(?!\w)""")
 _BLAME = re.compile(
@@ -133,7 +134,7 @@ class PracticeTurn:
         alternatives = {
             "scope": "其中哪一项是你亲自决定的？",
             "principle": "这个判断依赖的关键前提是什么？",
-            "decision": "你还考虑过什么替代做法，为什么没有选它？",
+            "decision": "当时还有什么可行的替代做法？",
             "evidence": "哪一条可观察的记录能验证你的判断？",
             "risk": "什么情况下这个做法会失效？",
         }
@@ -154,6 +155,30 @@ class PracticeTurn:
     def complete(self, text: str, answer: str, step: practice.Step) -> str:
         if self.state is None or self.result is not None:
             raise VoiceError("protocol")
+        # Check the original as well as the actual spoken version. A guard
+        # failure must not be hidden by shortening or substituting a question.
+        guard_reply(self.state.brief, answer)
+        answer = self._distinct(answer, step, text)
+        if (
+            (
+                step.mode == "project"
+                or (
+                    self.state.brief.style == "mixed"
+                    and step.mode == "interview"
+                    and step.track is None
+                    and step.action in {"probe", "repair"}
+                )
+            )
+            and step.use_material
+            and step.action in {"open", "probe", "repair"}
+        ):
+            answer = improve_probe(
+                answer,
+                material=self.state.brief.material,
+                candidate=practice._current_claim(text),
+                asked=tuple(item.question for item in self.state.history),
+                opening=step.action == "open",
+            )
         answer = self._distinct(answer, step, text)
         guard_reply(self.state.brief, answer)
         if step.finished:
