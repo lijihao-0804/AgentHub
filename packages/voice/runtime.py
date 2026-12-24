@@ -66,6 +66,12 @@ _WORD_END = re.compile(r"[a-zA-Z]{4,}$")
 _STOPS = "。！？；!?;\n"
 
 
+def _wildcard(text: str, index: int) -> bool:
+    # A generic type argument can end the current token before its closing '>'.
+    prefix = text[:index].rstrip()
+    return prefix.endswith("<") or (prefix.endswith(",") and prefix.rfind("<") > prefix.rfind(">"))
+
+
 def _boundary(text: str, first: bool, *, hard_only: bool = False) -> int:
     """Release clear stops immediately, and use lookahead for ambiguous ones.
 
@@ -80,6 +86,14 @@ def _boundary(text: str, first: bool, *, hard_only: bool = False) -> int:
         elif char in _PAIRS:
             stack.append(_PAIRS[char])
         elif not stack:
+            if char == "?" and _wildcard(text, i - 1):
+                continue
+            # Wait for lookahead on ASCII '!' (negation, !=, !==). A final
+            # exclamation still leaves with the tail at normal stream EOF.
+            if char == "!" and (
+                i == 1 or i == len(text) or text[i] == "=" or text[i - 2].isspace()
+            ):
+                continue
             # No lookahead needed for an unambiguous Mandarin full stop.
             # Batch short subsequent sentences to avoid tiny TTS commits.
             if char in _STOPS and i >= (2 if first else 12):
@@ -104,6 +118,36 @@ def _boundary(text: str, first: bool, *, hard_only: bool = False) -> int:
                 if prefix and "一" <= prefix[-1] <= "鿿" and not _DEPENDENT.search(prefix):
                     return i if comma else i - 1
     return 0
+
+
+def _checked_batch(
+    question: str, segment: str, cards: list[dict], held_cut: int, tentative: bool
+) -> str | None:
+    """Keep TTS batching separate from the guard's single-assertion scope.
+
+    None holds a provisional claim until a possible refutation arrives.
+    """
+    offset = 0
+    while offset < len(segment):
+        rest = segment[offset:]
+        end = _boundary(rest, True, hard_only=True) or len(rest)
+        clause = rest[:end]
+        replacement = check_answer(question, clause, cards)
+        if not replacement and "，" in clause:
+            # Short follow-up sentences may bypass the initial soft pause.
+            # Mark it only for the guard, retaining any qualification after it.
+            pause = held_cut - offset
+            if not 0 < pause < end:
+                pause = _boundary(clause, True)
+            if 0 < pause < end and clause[pause - 1] == "，":
+                marked = clause[: pause - 1] + "；" + clause[pause:]
+                replacement = check_answer(question, marked, cards)
+        if replacement:
+            if tentative and end == len(rest):
+                return None
+            return segment[:offset] + replacement
+        offset += end
+    return segment
 
 
 # Streaming references (no dependency): LiveKit's buffered context and
@@ -131,7 +175,7 @@ def _first_question(text: str, *, imperative: bool = False) -> str:
         elif char in _PAIRS:
             stack.append(_PAIRS[char])
         elif not stack:
-            if char in "?？":
+            if char in "?？" and not (char == "?" and _wildcard(text, i)):
                 return _trim_probe(text[: i + 1], "".join(outer[: i + 1]))
             if request and (char == "。" or char == "." and _boundary(text, True) == i + 1):
                 clause = text[:i].strip()
@@ -215,10 +259,11 @@ async def run_turn(
     synthesized = ""
     first_commit = True
     revoked = asyncio.Event()
+    owner = asyncio.current_task()
 
     def check_active() -> None:
         # A provider may finish a pending read even after cancellation.
-        if asyncio.current_task().cancelling():
+        if owner.cancelling() or asyncio.current_task().cancelling():
             raise asyncio.CancelledError
         if revoked.is_set():
             raise VoiceError("revoked")
@@ -237,6 +282,7 @@ async def run_turn(
 
     async def enqueue(segment: str) -> None:
         nonlocal first_commit
+        check_active()
         if first_commit:
             mark("first_phrase_ms")
         await segments.put(segment)
@@ -278,6 +324,7 @@ async def run_turn(
                 provider.generate(messages, purpose="classifier", max_tokens=4, usage=stats.usage)
             ) as stream:
                 async for part in stream:
+                    check_active()
                     label += part
                     if len(label) > 16:
                         raise VoiceError("invalid_intent")
@@ -343,6 +390,7 @@ async def run_turn(
             provider.generate(messages, purpose="expert", max_tokens=300, usage=stats.usage)
         ) as stream:
             async for part in stream:
+                check_active()
                 if not part:
                     continue
                 mark("expert_first_token_ms")
@@ -405,11 +453,21 @@ async def run_turn(
                 if not review.risk:
                     calculation = calculation_evidence(text)
                 stats.computed_check = calculation is not None
+            prior_question = previous.question if previous else ""
+            if (
+                not asking and practice.standalone_definition(text, prior_question)
+            ) or (
+                previous
+                and previous.mode == "project"
+                and stats.interview_mode == "interview"
+                and not policy.continue_project(text)
+            ):
+                prior_question = ""
             messages = policy.expert_messages(
                 text,
                 cards,
                 mode=stats.interview_mode,
-                previous_question=previous.question if previous else "",
+                previous_question=prior_question,
                 calculation=calculation,
             )
             stats.evidence_count = len(cards)
@@ -429,21 +487,12 @@ async def run_turn(
                 nonlocal answer, first, tts_count, tts_tail
                 # Check complete clauses before either text or audio leaves the
                 # process. Never splice a correction onto a known bad claim.
-                replacement = check_answer(text, segment, cards)
-                if not replacement and held_cut and segment[held_cut - 1] == "，":
-                    # The guard also accepts semicolon-delimited assertions.
-                    # Preserve the flagged clause boundary for its full-match
-                    # rules while letting it see refutations in the rest. The
-                    # punctuation in the output itself is never rewritten.
-                    marked = segment[: held_cut - 1] + "；" + segment[held_cut:]
-                    replacement = check_answer(text, marked, cards)
-                if replacement:
-                    # A provisional pause can precede a refutation such as
-                    # "这个说法不成立". Recheck at a full stop or EOF.
-                    if tentative:
-                        return False
+                checked = _checked_batch(text, segment, cards, held_cut, tentative)
+                if checked is None:
+                    return False
+                if checked != segment:
                     stats.fact_corrected = True
-                    segment = replacement
+                    segment = checked
                 policy.admit_speech(segment)
                 policy.admit_speech(answer + segment)
                 answer += segment
@@ -480,6 +529,7 @@ async def run_turn(
             )
             async with _stream(expert), _stream(relay):
                 async for opener, part in relay:
+                    check_active()
                     if opener:
                         policy.admit_speech(part)
                         stats.foreground_used = stats.introduction = True

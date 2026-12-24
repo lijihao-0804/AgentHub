@@ -44,6 +44,7 @@ def voice_profile_hash() -> str:
             "source_sha256": {
                 name: sha256((folder / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
                 for name in (
+                    "../core/definition_intent.py",
                     "public_cards.py",
                     "interview_cards.py",
                     "policy.py",

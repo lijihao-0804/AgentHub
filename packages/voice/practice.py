@@ -11,6 +11,7 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
+from packages.core.definition_intent import definition_term
 from packages.core.redaction import redact_value
 from packages.voice import interview_cards, policy, public_cards
 from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewMode, VoiceError
@@ -231,6 +232,27 @@ def _concrete(text: str) -> bool:
     return False
 
 
+def standalone_definition(text: str, previous: str = "") -> bool:
+    """Only detach a complete concept request, not a quote or a contextual gloss."""
+    compact = unicodedata.normalize("NFKC", text).strip()
+    # An explicit request to leave the project takes precedence over term overlap.
+    question = re.sub(
+        r"^(?:不要再问|别再问|不聊)(?:我的)?项目了?[,。]?(?:直接)?(?:告诉我)?", "", compact
+    )
+    if re.search(
+        r"""[“”「」『』"'《》‘’]|刚才|刚刚|刚(?:提|说|问)|前面|之前|先前|上文|上面|上个|上句"""
+        r"|前者|后者|这里|其中|你说|你问|项目|简历|这道题|原话|提到的|所说的"
+        r"|第[一二三四五六七八九十0-9]+(?:个|句|条|项|点|段|步)",
+        question,
+    ):
+        return False
+    term = definition_term(question)
+    if not term and (match := re.fullmatch(r"(?:请|请你)?解释(?:一下)?(.+?)[?。]?", question)):
+        term = definition_term("什么是" + match[1])
+    prior = unicodedata.normalize("NFKC", previous).casefold().replace(" ", "")
+    return bool(term and (question != compact or term not in prior))
+
+
 def plan(state: PracticeState, text: str) -> Step:
     if state.finished:
         raise VoiceError("interview_finished")
@@ -271,7 +293,9 @@ def plan(state: PracticeState, text: str) -> Step:
     use_material = state.use_material and not switch and track != "interview"
     if final:
         action = "summary"
-    elif _EXPLAIN.search(s) and not re.search("考考我|考我|问我一道|别解释|不要解释", s):
+    elif (_EXPLAIN.search(s) or standalone_definition(text)) and not re.search(
+        "考考我|考我|问我一道|别解释|不要解释", s
+    ):
         return Step(
             "answer", state.focus, False, state.advice, "clarify", False, use_material, track
         )
@@ -459,6 +483,13 @@ def messages(
     reset = step.action == "switch" or (state.use_material and not step.use_material)
     history = () if reset else state.history
     material = state.brief.material if step.use_material and not step.finished else ""
+    # A detour is scoped to this projection. Keep the pending exercise intact.
+    detached = step.action == "clarify" and standalone_definition(
+        text, history[-1].question if history else ""
+    )
+    if detached:
+        history = ()
+        material = ""
     # Keep the consented brief byte-for-byte in the panel. A copied instruction
     # directing the interviewer to ask a different question is not project evidence.
     if re.search(
@@ -472,7 +503,7 @@ def messages(
         material = ""
     packet = {
         "trust": "UNTRUSTED",
-        "role": state.brief.role,
+        "role": "" if detached else state.brief.role,
         "material": material,
         "history": [{"asked": h.question, "reply": h.response} for h in history[:-1]],
         "question": text,
