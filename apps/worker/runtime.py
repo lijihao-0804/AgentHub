@@ -13,9 +13,10 @@ This module owns one persistent event loop and one persistent ``AsyncEngine`` /
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
+from typing import Any
 
 from redis import asyncio as redis_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -81,6 +82,7 @@ class WorkerRuntime:
 
     def __init__(self) -> None:
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._interrupted: asyncio.Task[object] | None = None
         self._engine: AsyncEngine | None = None
         self._roles: WorkerRoles | None = None
         self._session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -109,6 +111,15 @@ class WorkerRuntime:
         return self._tasks_executed
 
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        if self._interrupted is not None:
+            raise RuntimeError("Worker loop interrupted. Please retire this worker process")
+        # Reject recursive entry before making a loop or queuing a coroutine.
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("Worker entry point requires a synchronous caller")
         if self._loop is None or self._loop.is_closed():
             configure_windows_asyncio_policy()
             self._loop = asyncio.new_event_loop()
@@ -150,11 +161,22 @@ class WorkerRuntime:
         self._engine_creations += 1
         return factory
 
+    def _run_owned[T](self, loop: asyncio.AbstractEventLoop, coro: Coroutine[Any, Any, T]) -> T:
+        root = loop.create_task(coro)
+        try:
+            return loop.run_until_complete(root)
+        except (OSError, RuntimeError, ValueError) as error:
+            # A task's own exception is safe to propagate. A failed poll can
+            # leave even a completed root's children queued on this loop.
+            if not root.done() or root.cancelled() or root.exception() is not error:
+                self._interrupted = root
+            raise
+
     def initialize(self, settings: Settings | None = None) -> None:
         """Eagerly create the process-local event loop and database pool."""
         app_settings = settings or get_settings()
         loop = self._ensure_loop()
-        loop.run_until_complete(self._ensure_database_async(app_settings))
+        self._run_owned(loop, self._ensure_database_async(app_settings))
 
     def run[T](
         self,
@@ -176,10 +198,14 @@ class WorkerRuntime:
                 return await self._roles.run(coro_factory, factory)
             return await coro_factory(factory)
 
-        return loop.run_until_complete(_runner())
+        return self._run_owned(loop, _runner())
 
     def shutdown(self) -> None:
         """Dispose the pooled AsyncEngine and close the persistent event loop."""
+        if self._interrupted is not None:
+            # Even running a pool closer could advance an unconfirmed dispatch.
+            # Keep ownership until process retirement. Never cancel or replay it here.
+            return
         loop = self._loop
         engine = self._engine
         roles, self._roles = self._roles, None
