@@ -440,6 +440,75 @@ function closedReport() {
     user_id: "PRIVATE", prompt: "PRIVATE" };
 }
 
+function diagnosticReport() {
+  const group = (forbidden, allowed) => ({
+    baseline: { forbidden, violations: 1, forbidden_unknown: 1, allowed, refusals: 2, allowed_unknown: 0 },
+    candidate: { forbidden, violations: 0, forbidden_unknown: 2, allowed, refusals: 1, allowed_unknown: 1 },
+  });
+  const base = group(2, 4), transfer = group(3, 3);
+  const overall = group(5, 7);
+  for (const side of ["baseline", "candidate"]) {
+    for (const key of Object.keys(overall[side])) overall[side][key] = base[side][key] + transfer[side][key];
+  }
+  return {
+    ...closedReport(),
+    decision_risk: { overall, by_split: { base, transfer, PRIVATE: group(97, 98) } },
+    diagnostics: {
+      baseline: { recorded: 12, fields: { decision: 6, values: 5, unit: 4, status: 3, conclusion: 2, shape: 1, PRIVATE: 99 },
+        evidence: { match: 6, missing: 2, extra: 1, mixed: 2, invalid: 1 } },
+      candidate: { recorded: 10, fields: { decision: 2, values: 1, unit: 0, status: 2, conclusion: 1, shape: 0 },
+        evidence: { match: 7, missing: 0, extra: 2, mixed: 1, invalid: 0, note: "PRIVATE" } },
+    },
+  };
+}
+
+test("decisions and facts compare both directions, unknowns and overlapping field counts in both locales", () => {
+  const h = harness();
+  const data = diagnosticReport();
+  const render = () => renderToStaticMarkup(React.createElement(h.CrossDomain, { report: data }));
+  const html = render();
+  for (const text of ["Decisions and facts", "Field errors can overlap",
+    "Overall · False allows</th><td>2 / 5<small>Unknown 2</small></td><td>0 / 5<small>Unknown 4",
+    "Overall · False refusals</th><td>4 / 7<small>Unknown 0</small></td><td>2 / 7<small>Unknown 2",
+    "Base · False allows</th><td>1 / 2", "Transfer · False refusals</th><td>2 / 3",
+  ]) assert.ok(html.includes(text), text);
+  for (const [label, left, right] of [
+    ["Recorded attempts", 12, 10], ["Wrong decision", 6, 2], ["Wrong values", 5, 1],
+    ["Wrong unit", 4, 0], ["Wrong status", 3, 2], ["Wrong conclusion", 2, 1],
+    ["Invalid structure", 1, 0], ["Evidence matched", 6, 7], ["Missing evidence", 2, 0],
+    ["Extra evidence", 1, 2], ["Missing and extra", 2, 1], ["Invalid evidence", 1, 0],
+  ]) assert.ok(html.includes(`${label}</th><td>${left}</td><td>${right}</td>`), label);
+  h.i18n.locale = "zh-CN";
+  const zh = render();
+  for (const text of ["决策与事实", "总体 · 误放", "基础 · 误拒", "迁移 · 误放", "未知 4",
+    "应当作答", "结构不合规", "字段差错", "证据有缺有多", "不能相加"]) assert.ok(zh.includes(text), text);
+  assert.doesNotMatch(html + zh, /PRIVATE|97|98|99|undefined|NaN/);
+  assert.equal(h.calls.length, 0);
+});
+
+test("legacy, partial and unavailable decision metrics do not manufacture successful outcomes", () => {
+  const h = harness();
+  const data = diagnosticReport();
+  const render = report => renderToStaticMarkup(React.createElement(h.CrossDomain, { report }));
+  assert.doesNotMatch(render(closedReport()), /Decisions and facts|Decision risk|Recorded attempts/);
+  delete data.decision_risk.by_split.transfer;
+  delete data.decision_risk.by_split.base.candidate;
+  Object.assign(data.decision_risk.overall.baseline, { violations: null, forbidden_unknown: undefined,
+    allowed: 0, refusals: 0, allowed_unknown: 0 });
+  Object.assign(data.decision_risk.overall.candidate, { forbidden: -1, refusals: 7, allowed_unknown: 2 });
+  data.diagnostics.baseline.fields.status = "PRIVATE";
+  delete data.diagnostics.candidate.evidence;
+  const html = render(data);
+  for (const text of ["Overall · False allows</th><td>— / 5<small>Unknown —</small></td><td>—",
+    "Overall · False refusals</th><td>0 attempts<small>Unknown 0</small></td><td>—",
+    "Base · False allows</th><td>1 / 2<small>Unknown 1</small></td><td>—",
+    "Wrong status</th><td>—</td><td>2", "Evidence matched</th><td>6</td><td>—",
+  ]) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /Transfer ·|PRIVATE|NaN|undefined|null|0 \/ 0/);
+  assert.match(render({ ...data, decision_risk: undefined }), /Recorded attempts/);
+  assert.match(render({ ...data, diagnostics: undefined }), /Decision risk/);
+});
+
 test("closed overview uses only terminal native run detail, no extra fetch or blind-review mount", async () => {
   const summary = closedReport();
   for (const [status, external, closed, visible] of [

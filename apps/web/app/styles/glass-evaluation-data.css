@@ -70,6 +70,22 @@
   box-shadow: var(--glass-shadow);
 }
 
+.cross-domain-heading {
+  margin: var(--space-2) 0 0;
+  font-size: 1rem;
+}
+
+.cross-domain-comparison > div {
+  min-width: 0;
+}
+
+.cross-domain-comparison td small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
 .cross-domain-comparison {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));

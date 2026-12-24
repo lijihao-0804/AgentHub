@@ -452,7 +452,27 @@ type ClosedGroup = {
   };
 };
 
+type ClosedDiagnostics = {
+  recorded: number;
+  fields: Record<"decision" | "values" | "unit" | "status" | "conclusion" | "shape", number>;
+  evidence: Record<"match" | "missing" | "extra" | "mixed" | "invalid", number>;
+};
+
+type DecisionRiskGroup = Record<"baseline" | "candidate", {
+  forbidden: number;
+  violations: number;
+  forbidden_unknown: number;
+  allowed: number;
+  refusals: number;
+  allowed_unknown: number;
+}>;
+
 export type ClosedReport = {
+  diagnostics?: Record<"baseline" | "candidate", ClosedDiagnostics>;
+  decision_risk?: {
+    overall: DecisionRiskGroup;
+    by_split: Partial<Record<"base" | "transfer", DecisionRiskGroup>>;
+  };
   k: number;
   overall: ClosedGroup;
   by_domain: Partial<Record<"warehouse" | "ops" | "research", ClosedGroup>>;

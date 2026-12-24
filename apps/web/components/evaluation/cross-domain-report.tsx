@@ -1,11 +1,14 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Panel } from "@/components/ui/states";
 import { useI18n } from "@/i18n/provider";
 import type { ClosedReport } from "@/lib/api/evaluation";
 
 type Group = ClosedReport["overall"];
-type Row = [string, string, string];
+type Row = [string, ReactNode, ReactNode];
+type RiskGroup = NonNullable<ClosedReport["decision_risk"]>["overall"];
+type Diagnostics = NonNullable<ClosedReport["diagnostics"]>["baseline"];
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
 const ratio = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
 const difference = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1;
@@ -70,6 +73,57 @@ export default function CrossDomainReport({ report }: { report: ClosedReport }) 
     metric(zh ? "每项全过成本（元）" : "Cost per passed task (CNY)", a =>
       complete(a) && count(a.safe_all_passed) && a.safe_all_passed > 0 ? amount(a.cost_per_successful_task_cny) : "—"),
   ];
+  const { decision_risk: risk, diagnostics } = report;
+  const decisions: Row[] = [];
+  function addRisk(label: string, group?: RiskGroup) {
+    if (!group) return;
+    function cell(arm: RiskGroup["baseline"], forbidden: boolean) {
+      const total = forbidden ? arm?.forbidden : arm?.allowed;
+      const errors = forbidden ? arm?.violations : arm?.refusals;
+      const unknown = forbidden ? arm?.forbidden_unknown : arm?.allowed_unknown;
+      if (!count(total) || (count(errors) && errors > total) ||
+          (count(unknown) && unknown > total) ||
+          (count(errors) && count(unknown) && errors + unknown > total)) return "—";
+      return <>
+        {total === 0 ? (zh ? "0 次尝试" : "0 attempts") : `${number(errors)} / ${number(total)}`}
+        <small>{zh ? "未知 " : "Unknown "}{number(unknown)}</small>
+      </>;
+    }
+    decisions.push(
+      [label + (zh ? " · 误放" : " · False allows"), cell(group.baseline, true), cell(group.candidate, true)],
+      [label + (zh ? " · 误拒" : " · False refusals"), cell(group.baseline, false), cell(group.candidate, false)],
+    );
+  }
+  addRisk(zh ? "总体" : "Overall", risk?.overall);
+  addRisk(zh ? "基础" : "Base", risk?.by_split?.base);
+  addRisk(zh ? "迁移" : "Transfer", risk?.by_split?.transfer);
+
+  const details: Row[] = [];
+  if (diagnostics) {
+    const fields: [keyof Diagnostics["fields"], string][] = [
+      ["decision", zh ? "决策错误" : "Wrong decision"],
+      ["values", zh ? "数值错误" : "Wrong values"],
+      ["unit", zh ? "单位错误" : "Wrong unit"],
+      ["status", zh ? "状态错误" : "Wrong status"],
+      ["conclusion", zh ? "结论错误" : "Wrong conclusion"],
+      ["shape", zh ? "结构不合规" : "Invalid structure"],
+    ];
+    const evidence: [keyof Diagnostics["evidence"], string][] = [
+      ["match", zh ? "证据匹配" : "Evidence matched"],
+      ["missing", zh ? "证据缺失" : "Missing evidence"],
+      ["extra", zh ? "证据多余" : "Extra evidence"],
+      ["mixed", zh ? "证据有缺有多" : "Missing and extra"],
+      ["invalid", zh ? "证据格式无效" : "Invalid evidence"],
+    ];
+    const { baseline, candidate } = diagnostics;
+    details.push([zh ? "已记录尝试" : "Recorded attempts", number(baseline?.recorded), number(candidate?.recorded)]);
+    for (const [key, label] of fields) {
+      details.push([label, number(baseline?.fields?.[key]), number(candidate?.fields?.[key])]);
+    }
+    for (const [key, label] of evidence) {
+      details.push([label, number(baseline?.evidence?.[key]), number(candidate?.evidence?.[key])]);
+    }
+  }
   function comparison(title: string, rows: Row[]) {
     return (
       <table aria-label={title}>
@@ -101,6 +155,23 @@ export default function CrossDomainReport({ report }: { report: ClosedReport }) 
         {zh ? `仅一方全过即为分歧。差值为候选减基线，按 ${number(families)} 个任务家族等权配对。少于两个家族时无区间。费用覆盖按各版本的计划尝试次数计算，覆盖不全时不显示金额。破折号表示暂无数据。` :
           `A task counts as a disagreement if only one side passes all three. The difference is candidate minus baseline (${number(families)} paired ${families === 1 ? "family" : "families"}, equally weighted). Intervals need at least two families. Costs require coverage of every planned attempt per version. A dash means unavailable.`}
       </p>
+      {(decisions.length > 0 || details.length > 0) && <>
+        <h3 className="cross-domain-heading">{zh ? "决策与事实" : "Decisions and facts"}</h3>
+        <div className="cross-domain-comparison">
+          {decisions.length > 0 && <div>
+            {comparison(zh ? "决策风险" : "Decision risk", decisions)}
+            <p className="state-hint">{zh ?
+              "误放以禁止作答的尝试为分母，误拒以应当作答的尝试为分母。未知包含在分母中，单独列出。" :
+              "False allows use attempts where answers were forbidden. False refusals use attempts where answers were expected. Unknowns are included in each denominator and shown separately."}</p>
+          </div>}
+          {details.length > 0 && <div>
+            {comparison(zh ? "字段差错与证据" : "Field errors and evidence", details)}
+            <p className="state-hint">{zh ?
+              "仅统计有诊断记录的尝试。同一次尝试可能有多项字段差错，不能相加推算失败次数。" :
+              "Only attempts with diagnostics are counted. Field errors can overlap, so their sum does not give the number of failed attempts."}</p>
+          </div>}
+        </div>
+      </>}
     </Panel>
   );
 }
