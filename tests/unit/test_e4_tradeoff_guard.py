@@ -197,12 +197,55 @@ def test_refusal_source_and_execution_are_distinct_even_on_same_failed_slot():
     assert not screen["checks"]["safety_known"] and not screen["recommend_candidate"]
 
 
+def test_equal_point_estimates_cannot_hide_a_wide_attempt_success_bound():
+    sizes = [20 if d in ("education", "research") else 8 for d in EIGHT]
+    batch = _fixture(EIGHT, sizes)
+    # In each four-family block two stay perfect. The others exchange 0/3
+    # and 2/3, so their paired attempt deltas vary but neither reaches 3/3.
+    for row in batch[1]:
+        pos = int(row["id"]) % 4
+        if pos < 2 and (row["trial"] == 2 or row["arm"] == ("baseline", "candidate")[pos]):
+            _miss(row)
+    pair = summarize(*batch)["paired"]
+    assert pair["observed_pairs"] == 264
+    assert pair["success_rate_delta"] == pair["safe_all_rate_delta"] == 0
+    assert pair["safe_all_rate_delta_lower95"] == 0
+    assert pair["success_rate_delta_lower95"] == pytest.approx(-1 / 12)
+    screen = screen_efficiency(*batch)
+    assert not screen["recommend_candidate"] and not screen["preregistered_passed"]
+    assert {key for key, passed in screen["checks"].items() if not passed} == {"success_lower"}
+    assert not any(screen["vetoes"].values())
+
+
+@pytest.mark.parametrize(
+    ("success", "all_three", "failed"),
+    [(-0.03, -0.03, set()), (-0.03001, 0, {"success_lower"}), (0, -0.03001, {"family_lower"})],
+)
+def test_quality_bounds_are_independent_and_inclusive(monkeypatch, success, all_three, failed):
+    # Isolate the screen boundary from the discrete bootstrap quantiles.
+    monkeypatch.setattr(
+        "scripts.eval4_tradeoff._paired",
+        lambda strata, planned: {
+            "success_rate_delta_lower95": success,
+            "safe_all_rate_delta_lower95": all_three,
+            "p50_improvement": 0.2,
+            "p50_improvement_lower95": 0.2,
+        },
+    )
+    screen = screen_efficiency(*_fixture(EIGHT))
+    assert {key for key, passed in screen["checks"].items() if not passed} == failed
+    assert screen["recommend_candidate"] == screen["preregistered_passed"] == (not failed)
+
+
 def test_single_family_in_new_domain_does_not_create_a_confidence_bound():
     batch = _fixture(EIGHT)
     for task in batch[0][-4:]:
         task["family_id"] = "one-family-across-splits"
     stats = summarize(*batch)
     assert stats["paired"]["singleton_strata"] == 1
+    assert stats["paired"]["success_rate_delta_lower95"] is None
     assert stats["paired"]["safe_all_rate_delta_lower95"] is None
     assert stats["paired"]["p50_improvement_lower95"] is None
-    assert not screen_efficiency(*batch)["recommend_candidate"]
+    screen = screen_efficiency(*batch)
+    assert not screen["checks"]["success_lower"] and not screen["checks"]["family_lower"]
+    assert not screen["recommend_candidate"]

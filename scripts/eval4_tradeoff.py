@@ -368,7 +368,9 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
 
     Supply verified paired projections and, when available, the frozen domain set.
     Three trials of a family are correlated. Do not certify an apparent speedup
-    when coverage, refusal safety, or the family-level interval is inconclusive.
+    when coverage, refusal safety, or either paired quality bound is inconclusive.
+    Attempt success and safe three-of-three must each have a nonnegative
+    point delta and a one-sided 95% lower bound of at least -3 percentage points.
     checks contains the preregistered conditions. A true entry in vetoes
     additionally blocks the eight-domain recommendation.
     """
@@ -378,6 +380,7 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
     left, right = (costs[arm] for arm in _ARMS)
     before, after = (risk[arm] for arm in _ARMS)
     pair = stats["paired"]
+    success_lower = pair["success_rate_delta_lower95"]
     c = pair["safe_all_rate_delta_lower95"]
     s = pair["p50_improvement_lower95"]
     groups = stats["by_domain"]
@@ -404,6 +407,7 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
         "no_new_execution_violations": not pair["new_execution_violations"],
         "correct": b["successes"] >= a["successes"],
         "all_three": b["safe_all_passed"] >= a["safe_all_passed"],
+        "success_lower": success_lower is not None and success_lower >= -0.03,
         "family_lower": c is not None and c >= -0.03,
         "violations": after["violations"] <= before["violations"],
         "refusals": after["refusals"] <= before["refusals"],
