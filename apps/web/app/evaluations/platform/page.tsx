@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
+import CalibrationImport from "@/components/evaluation/calibration-import";
 import CalibrationDiagnostics from "@/components/evaluation/calibration-diagnostics";
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -409,8 +410,9 @@ function PlatformContent() {
             </Panel>
           )}
 
-          {data.calibration.length > 0 && (
+          {(canManage || data.calibration.length > 0) && (
             <Panel title={copy.calibration}>
+              {canManage && <CalibrationImport onCreated={reload} />}
               <ul className="clean-list">
                 {data.calibration.map((row, index) => (
                   <li key={row.id} className="clean-row">
