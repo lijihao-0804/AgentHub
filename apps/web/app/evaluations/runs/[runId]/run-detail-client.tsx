@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import TechnicalDetails from "@/components/ui/technical-details";
+import Select from "@/components/ui/select";
 import StatusBadge from "@/components/ui/status-badge";
 import Breadcrumbs from "@/components/layout/breadcrumbs";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
@@ -12,6 +13,7 @@ import {
   EvaluationExperimentDetail,
   EvaluationExperimentRun,
   EvaluationExperimentRunProgress,
+  EvaluationProfileVersionOption,
   EvidenceAssessmentSummary,
   ScoringRunSummary,
   TERMINAL_RUN_STATUSES,
@@ -20,6 +22,7 @@ import {
   getExperiment,
   getExperimentRun,
   getExperimentRunProgress,
+  listEvaluationProfiles,
   listEvidenceAssessments,
 } from "@/lib/api/evaluation";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -55,7 +58,7 @@ export default function RunDetailClient({ runId, blindOnly = false }: { runId: s
 
 function RunDetailSession({ runId }: { runId: string }) {
   const { t, purposeLabel, formatDateTime, formatNumber, locale, errorText } = useI18n();
-  const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
+  const { workspaceId, accessToken, connected, sessionId, userId, permissions } = useFrontendSession();
   const canRun = permissions?.includes("evaluation_run") === true;
   const canManage = permissions?.includes("evaluation_manage") === true;
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -74,9 +77,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<ApiError | null>(null);
   const [assessment, setAssessment] = useState<EvidenceAssessmentSummary | null>(null);
-  const [rescoring, setRescoring] = useState(false);
   const [rescoreResult, setRescoreResult] = useState<ScoringRunSummary | null>(null);
-  const [rescoreError, setRescoreError] = useState<ApiError | null>(null);
 
   useEffect(() => {
     setRun(null);
@@ -89,9 +90,7 @@ function RunDetailSession({ runId }: { runId: string }) {
     setCancelling(false);
     setCancelError(null);
     setAssessment(null);
-    setRescoring(false);
     setRescoreResult(null);
-    setRescoreError(null);
   }, [sessionId]);
 
   const load = useCallback(async () => {
@@ -149,21 +148,6 @@ function RunDetailSession({ runId }: { runId: string }) {
         // Older runs without evidence assessments simply omit the card.
       });
   }, [connected, run, workspaceId, accessToken, sessionId]);
-
-  async function requestRescore() {
-    if (!canManage || !run || run.external_execution || rescoring || rescoreResult?.state === "PENDING") return;
-    setRescoreError(null);
-    const requestSessionId = sessionId;
-    setRescoring(true);
-    try {
-      const created = await createScoringRun({ workspaceId, accessToken }, run.id, { execute: true });
-      if (activeSessionRef.current === requestSessionId) setRescoreResult(created);
-    } catch (caught) {
-      if (activeSessionRef.current === requestSessionId) setRescoreError(toApiError(caught, ""));
-    } finally {
-      if (activeSessionRef.current === requestSessionId) setRescoring(false);
-    }
-  }
 
   // Poll run + progress while the run is active and the page is visible.
   useEffect(() => {
@@ -406,21 +390,13 @@ function RunDetailSession({ runId }: { runId: string }) {
             <Panel
               title={locale === "zh-CN" ? "证据核验" : "Evidence"}
               actions={
-                canManage ? (
-                  <button
-                    type="button"
-                    className="button button-ghost button-sm"
-                    onClick={() => void requestRescore()}
-                    disabled={rescoring || rescoreResult?.state === "PENDING"}
-                  >
-                    {rescoring || rescoreResult?.state === "PENDING"
-                      ? locale === "zh-CN"
-                        ? "重评分中…"
-                        : "Re-scoring…"
-                      : locale === "zh-CN"
-                        ? "重评分"
-                        : "Re-score"}
-                  </button>
+                canManage && run.id === runId && run.workspace_id === workspaceId ? (
+                  <RescoreActions
+                    key={JSON.stringify([sessionId, userId, workspaceId, run.id, assessment.id])}
+                    runId={run.id}
+                    pending={rescoreResult?.state === "PENDING"}
+                    onCreated={setRescoreResult}
+                  />
                 ) : undefined
               }
             >
@@ -443,11 +419,15 @@ function RunDetailSession({ runId }: { runId: string }) {
                   <div>
                     {locale === "zh-CN" ? "最新重评分" : "Latest re-score"}
                     <strong>v{rescoreResult.revision}</strong>
+                    {rescoreResult.profile_version_id && (
+                      <div className="state-hint" style={{ overflowWrap: "anywhere" }}>
+                        {locale === "zh-CN" ? "评分档案版本 ID" : "Scoring profile version ID"} {rescoreResult.profile_version_id}
+                      </div>
+                    )}
                     <ScoringRunStatus key={rescoreResult.id} run={rescoreResult} onChange={setRescoreResult} />
                   </div>
                 )}
               </div>
-              <InlineError error={rescoreError} fallback={t("errors.requestFailed")} />
             </Panel>
           )}
           {!run.external_execution && (
@@ -472,5 +452,104 @@ function RunDetailSession({ runId }: { runId: string }) {
         </>
       )}
     </div>
+  );
+}
+
+// Mounted only for managers, keyed by session, workspace and source evidence.
+function RescoreActions({ runId, pending, onCreated }: {
+  runId: string;
+  pending: boolean;
+  onCreated: (result: ScoringRunSummary) => void;
+}) {
+  const { connected, workspaceId, accessToken, permissions } = useFrontendSession();
+  const { locale, t } = useI18n();
+  const zh = locale === "zh-CN";
+  const allowed = connected && !!workspaceId && !!accessToken && permissions?.includes("evaluation_manage") === true;
+  const [versions, setVersions] = useState<EvaluationProfileVersionOption[] | null>(null);
+  const [loadError, setLoadError] = useState<ApiError | null>(null);
+  const [versionId, setVersionId] = useState("");
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const live = useRef(false);
+  const sending = useRef(false);
+
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!allowed) return;
+    // Keep this request separate from shared in-flight GETs across permission changes.
+    const controller = new AbortController();
+    setVersions(null);
+    setLoadError(null);
+    listEvaluationProfiles({ workspaceId, accessToken }, controller.signal)
+      .then(rows => {
+        if (controller.signal.aborted) return;
+        setVersions(rows.filter(row => row?.status === "PUBLISHED" &&
+          typeof row.id === "string" && row.id.trim() !== "" &&
+          typeof row.revision === "number" && Number.isSafeInteger(row.revision) && row.revision > 0 &&
+          (!("workspace_id" in row) || row.workspace_id === workspaceId)));
+      })
+      .catch(caught => {
+        if (!controller.signal.aborted) setLoadError(toApiError(caught, ""));
+      });
+    return () => controller.abort();
+  }, [allowed, workspaceId, accessToken, runId]);
+
+  const denied = [loadError, error].some(issue => issue?.status === 401 || issue?.status === 403);
+  const unavailable = !!versionId && !versions?.some(version => version.id === versionId);
+  const disabled = !allowed || denied || busy || pending || (!versions && !loadError);
+
+  async function submit() {
+    if (!live.current || sending.current || disabled || unavailable) return;
+    sending.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const body = versionId ? { execute: true, profile_version_id: versionId } : { execute: true };
+      const created = await createScoringRun({ workspaceId, accessToken }, runId, body);
+      if (live.current) onCreated(created);
+    } catch (caught) {
+      if (live.current) setError(toApiError(caught, ""));
+    } finally {
+      sending.current = false;
+      if (live.current) setBusy(false);
+    }
+  }
+
+  const label = zh ? "重评分 · 已发布档案版本" : "Published profile for re-scoring";
+  return (
+    <>
+      <div style={{ width: "min(100%, 21rem)", minWidth: 0 }}>
+        <div className="state-hint">{label}</div>
+        <Select
+          ariaLabel={label}
+          value={denied ? "" : versionId}
+          onChange={setVersionId}
+          disabled={disabled || (!versions?.length && !unavailable)}
+          placeholder={!denied && unavailable ? (zh ? "原选择不可用，请重新选择" : "Selection unavailable. Choose again.") : undefined}
+          options={[
+            { value: "", label: zh ? "沿用来源运行的评分配置" : "Use source run settings" },
+            ...(denied ? [] : versions ?? []).map(row => ({
+              value: row.id,
+              label: <span style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>v{row.revision} · {row.id}</span>,
+            })),
+          ]}
+        />
+        {loadError ? (
+          <p role="alert" className="state-hint">{zh ? "无法读取已发布的评分档案。" : "Could not load published profiles."}</p>
+        ) : !versions?.length && (
+          <p role="status" className="state-hint">{versions
+            ? (zh ? "暂无已发布版本。" : "No published versions.")
+            : (zh ? "正在读取已发布版本…" : "Loading published versions…")}</p>
+        )}
+      </div>
+      <button type="button" className="button button-ghost button-sm" disabled={disabled || unavailable} onClick={submit}>
+        {busy || pending ? (zh ? "重评分中…" : "Re-scoring…") : (zh ? "重评分" : "Re-score")}
+      </button>
+      <InlineError error={error} fallback={t("errors.requestFailed")} />
+    </>
   );
 }

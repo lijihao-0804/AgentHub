@@ -322,8 +322,9 @@ export function listExecutionPolicyVersions(
 
 export function listEvaluationProfiles(
   input: AuthInput,
+  signal?: AbortSignal,
 ): Promise<EvaluationProfileVersionOption[]> {
-  return get(input, "/profiles");
+  return apiRequest(`${evalBase(input.workspaceId)}/profiles`, input.accessToken, signal ? { signal } : undefined);
 }
 
 export function addExperimentVariant(
@@ -1131,6 +1132,7 @@ export type EnvironmentProfileSummary = {
 
 export type ScoringRunSummary = {
   id: string;
+  profile_version_id?: string | null;
   revision: number;
   state: string;
   method_version: string;
