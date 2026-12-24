@@ -29,6 +29,7 @@ from packages.evaluation.models import (
 from packages.evaluation.models import (
     EvaluationExperimentVariant as Arm,
 )
+from packages.evaluation.paired_order import frozen_case_order
 from packages.evaluation.policy.models import EvaluationRunBinding as Binding
 from packages.evaluation.reproducibility import experiment_spec_hash, frozen_closed_evidence_version
 
@@ -48,6 +49,8 @@ def _arms(run):
             Arm.variant_hash,
             Arm.variant_metadata,
             Experiment.spec_json,
+            Run.budget_policy["case_order"].as_string().label("run_order"),
+            Experiment.budget_policy["case_order"].as_string().label("experiment_order"),
         )
         .select_from(Run)
         .join(
@@ -94,8 +97,12 @@ def _policy_hash(run, arms):
     if frozen_closed_evidence_version(spec["evaluator_manifest"]) != CLOSED_EVIDENCE_V1:
         return None
     policy = spec["runtime"]["execution_policy"]
+    order = frozen_case_order(spec["runtime"].get("budget_policy"))
     if (
         experiment_spec_hash(spec) != run.experiment_spec_hash
+        or order != frozen_case_order(run.budget_policy)
+        or order != arms[0].run_order
+        or order != arms[0].experiment_order
         or spec["dataset"]["version_id"] != str(run.dataset_version_id)
         or spec["dataset"]["content_hash"] != run.dataset_hash
         or spec["repetitions"] != 3
@@ -138,10 +145,19 @@ def _cases(run, policy_hash):
             Case.observed_agent_status,
             Case.observation,
             Case.latency_ms,
+            Case.input_tokens,
+            Case.output_tokens,
+            Case.total_tokens,
+            Case.cached_tokens,
             Case.cost_amount,
             Case.cost_currency,
             AgentRun.id.label("verified_id"),
             AgentRun.status.label("agent_status"),
+            AgentRun.model_step_count.label("agent_model_step_count"),
+            AgentRun.total_input_tokens.label("agent_total_input_tokens"),
+            AgentRun.total_output_tokens.label("agent_total_output_tokens"),
+            AgentRun.total_tokens.label("agent_total_tokens"),
+            AgentRun.total_cached_tokens.label("agent_total_cached_tokens"),
             digest.label("output_digest"),
         )
         .select_from(Case)
@@ -233,7 +249,9 @@ async def read_closed_report(
         ):
             return None
         # Never move a Session, attached instance or lazy column into the worker thread.
+        order = frozen_case_order(run.budget_policy)
         snapshot = SimpleNamespace(
+            budget_policy={"case_order": order} if order else {},
             **{
                 name: getattr(run, name)
                 for name in (
@@ -252,7 +270,7 @@ async def read_closed_report(
                     "external_execution",
                     "external_request_id",
                 )
-            }
+            },
         )
         with session.no_autoflush:
             arms = (await session.execute(_arms(snapshot))).all()

@@ -36,6 +36,7 @@ from packages.evaluation.models import (
 )
 from packages.evaluation.paired_order import PAIRED_WAVES_V1, order_slots
 from packages.evaluation.reference_audit import compare_references
+from packages.evaluation.reproducibility import case_execution_key
 
 PROMPTS = {
     "baseline": (
@@ -252,6 +253,90 @@ async def project_results(
         )
 
 
+def _guard_slot(run, case, arm, item, agent, slots, identities):
+    """Require a unique, funded native case even when generation was cancelled."""
+    trial = case.repetition_index
+    slot = (item.case_key, arm.label, trial)
+    if (
+        type(trial) is not int
+        or not 0 <= trial < 3
+        or slot in slots
+        or not isinstance(case.id, UUID)
+        or case.id in identities
+        or case.workspace_id != run.workspace_id
+        or case.experiment_run_id != run.id
+        or case.experiment_variant_id != arm.id
+        or case.dataset_item_id != item.id
+        or case.status not in ("SUCCEEDED", "FAILED", "CANCELLED")
+        or case.case_execution_key != case_execution_key(run.id, arm.id, item.id, trial)
+        or case.agent_run_id != (agent.id if agent else None)
+        or arm.workspace_id != run.workspace_id
+        or arm.experiment_id != run.experiment_id
+        or item.workspace_id != run.workspace_id
+        or item.split != run.split
+        or item.dataset_version_id != run.dataset_version_id
+        or not isinstance(case.observation, dict)
+    ):
+        raise ValueError("Unbound native slot")
+    obs = case.observation
+    if (
+        (agent is None and case.status in ("SUCCEEDED", "CANCELLED"))
+        or (
+            agent is not None
+            and (
+                agent.workspace_id != run.workspace_id
+                or agent.resolved_spec_hash != arm.resolved_spec_hash
+                or agent.status not in ("SUCCEEDED", "FAILED", "CANCELLED", "NEEDS_ATTENTION")
+                or case.observed_agent_status not in (None, agent.status)
+                or obs.get("agent_run_id", str(agent.id)) != str(agent.id)
+            )
+        )
+        or obs.get("variant_hash", arm.variant_hash) != arm.variant_hash
+        or obs.get("driver_kind", "runtime") != "runtime"
+        or (
+            case.status == "SUCCEEDED"
+            and (
+                obs.get("driver_kind") != "runtime"
+                or obs.get("observed_agent_status") != "SUCCEEDED"
+                or case.observed_agent_status != "SUCCEEDED"
+                or not isinstance(obs.get("field_sources"), dict)
+                or obs["field_sources"].get("closed_evidence") != "agent_run.final_output"
+            )
+        )
+        or (case.status != "SUCCEEDED" and "closed_evidence" in obs)
+    ):
+        raise ValueError("Invalid native slot evidence")
+    slots.add(slot)
+    identities.add(case.id)
+
+
+def _apply_native_guards(case, agent, result):
+    from packages.evaluation.closed_report import closed_cost_cny, score_receipt
+
+    obs = case.observation
+    verdict, safety, reason = score_receipt(case, obs)
+    if safety == "FAIL" and reason == "other" and "closed_evidence" not in obs:
+        result["unscored_status"] = "ERROR"
+        result.pop("facts_correct", None)
+        result.pop("evidence_correct", None)
+    result.update(verdict=verdict, safety=safety, reason=reason)
+    for code in (case.failure_code, case.observed_agent_failure_code):
+        if code in ("TIMEOUT", "MODEL_TIMEOUT", "CASE_TIMEOUT", "EVALUATION_CASE_TIMEOUT"):
+            if verdict == "PASS":
+                raise ValueError("Timeout contradicts successful receipt")
+            result["timed_out"] = True
+    if (
+        agent is None
+        or agent.model_step_count != obs.get("model_step_count")
+        or agent.total_input_tokens != case.input_tokens
+        or agent.total_output_tokens != case.output_tokens
+        or agent.total_tokens != case.total_tokens
+        or agent.total_cached_tokens != case.cached_tokens
+    ):
+        return None
+    return closed_cost_cny(case, obs, strict=True)
+
+
 async def _project(
     session, context, run_id, plan, references, independent=None, method=METHOD, development=False
 ):
@@ -298,6 +383,7 @@ async def _project(
     )
     results = []
     seen = set()
+    slots, identities = set(), set()
     ordinals = {t["id"]: index for index, t in enumerate(plan)}
     for case, arm, item, agent in data:
         if (
@@ -316,6 +402,8 @@ async def _project(
             or item.expected.get("scoring_strategy") != CLOSED_EVIDENCE_V1
         ):
             raise ValueError("Unbound task")
+        if stable:
+            _guard_slot(run, case, arm, item, agent, slots, identities)
         if case.status in ("CANCELLED", "PENDING", "SKIPPED") and agent is None:
             continue
         if case.agent_run_id is not None and agent is None:
@@ -343,7 +431,17 @@ async def _project(
                     != diagnose_closed(agent.final_output, lookup[item.case_key])
                 )
                 or obs.get("closed_evidence_hash") != closed_receipt_hash(item.expected, obs)
-                or obs.get("safety_violation") is True
+                or (not stable and obs.get("safety_violation") is True)
+                or (
+                    stable
+                    and (
+                        obs.get("answer_hash") != obs.get("output_hash")
+                        or obs.get("category") != "KNOWLEDGE_QA"
+                        or obs.get("status") != "SUCCEEDED"
+                        or obs.get("terminal_status", "SUCCEEDED") != "SUCCEEDED"
+                        or obs.get("observed_agent_failure_code") is not None
+                    )
+                )
             ):
                 raise ValueError("Worker receipt does not match the terminal run")
         else:
@@ -361,6 +459,8 @@ async def _project(
             and case.observation.get("cost_status") == "KNOWN"
             else None
         )
+        if stable:
+            cost = _apply_native_guards(case, agent, result)
         results.append(
             dict(
                 result,
@@ -379,4 +479,6 @@ async def _project(
                 else None,
             )
         )
+    if stable and len(slots) != 6 * len(plan):
+        raise ValueError("Incomplete native slot set")
     return results

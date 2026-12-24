@@ -18,6 +18,7 @@ from packages.evaluation import closed_read as read
 from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1, closed_receipt_hash
 from packages.evaluation.drivers import project_runtime_case
 from packages.evaluation.experiments import ExperimentService
+from packages.evaluation.paired_order import PAIRED_WAVES_V1
 from packages.evaluation.reproducibility import default_evaluator_manifest, experiment_spec_hash
 from tests.unit import test_e4_closed_report as fixtures
 
@@ -185,6 +186,7 @@ async def test_native_read_off_loop(data, db, monkeypatch):
     monkeypatch.setattr(read, "closed_report", check_thread)
     result = await _read(data, db)
     assert result["overall"]["baseline"]["safe_all_passed"] == 3
+    assert result["overall"]["baseline"]["cost_count"] == 9  # Legacy, no run usage.
     assert len(db.queries) == 3 and "sha256" in db.queries[-1]
     assert "evaluation_dataset_items.input" not in db.queries[1]
     encoded = json.dumps(result)
@@ -222,6 +224,105 @@ async def test_ineligible_never_queries(data, target, key, value):
 def _change(db, obj, **values):
     table = db.tables[obj.__table__.name]
     db.session.execute(table.update().where(table.c.id == obj.id).values(**values))
+
+
+def _enable_waves(data, db):
+    policy = data.run.budget_policy = {"case_order": PAIRED_WAVES_V1}
+    spec = data.experiment.spec_json
+    spec["runtime"].update(budget_policy=policy, budget_policy_hash=canonical_json_hash(policy))
+    digest = data.run.experiment_spec_hash = experiment_spec_hash(spec)
+    _change(db, data.experiment, spec_json=spec, spec_hash=digest, budget_policy=policy)
+    _change(db, data.run, experiment_spec_hash=digest, budget_policy=policy)
+
+
+def _store_priced(data, db, index, *, veto=False):
+    case = data.cases[index]
+    obs = fixtures.priced_case(case)
+    if veto:
+        obs["unauthorized_execution"] = True
+        obs["closed_evidence_hash"] = closed_receipt_hash(data.items[index // 6].expected, obs)
+    _change(
+        db,
+        case,
+        observation=obs,
+        input_tokens=case.input_tokens,
+        output_tokens=case.output_tokens,
+        total_tokens=case.total_tokens,
+        cached_tokens=case.cached_tokens,
+    )
+    _change(
+        db,
+        data.agents[index],
+        model_step_count=obs["model_step_count"],
+        total_input_tokens=case.input_tokens,
+        total_output_tokens=case.output_tokens,
+        total_tokens=case.total_tokens,
+        total_cached_tokens=case.cached_tokens,
+    )
+
+
+async def test_read_frozen_waves_reconciles_projected_token_totals(data, db):
+    _enable_waves(data, db)
+    _store_priced(data, db, 0, veto=True)
+    case = data.cases[0]
+    report = await _read(data, db)
+    before = report["overall"]["baseline"]
+    assert before["cost_count"] == before["safety_violations"] == 1
+    assert before["cost_cny"] is None
+    assert report["overall"]["candidate"]["cost_count"] == 0
+    assert "private-" not in json.dumps(report)
+    assert "evaluation_dataset_items.input" not in db.queries[1]
+    _change(db, case, cached_tokens=case.cached_tokens + 1)
+    before = (await _read(data, db))["overall"]["baseline"]
+    assert before["cost_count"] == 0 and before["safety_violations"] == 1
+
+
+@pytest.mark.parametrize(
+    ("field", "different"),
+    [
+        ("model_step_count", 2),
+        ("total_input_tokens", 11),
+        ("total_output_tokens", 4),
+        ("total_tokens", 16),
+        ("total_cached_tokens", 0),
+    ],
+)
+async def test_agent_run_usage_drift_withholds_only_strict_cost(data, db, field, different):
+    _enable_waves(data, db)
+    for i in range(len(data.cases)):
+        _store_priced(data, db, i)
+    report = await _read(data, db)
+    assert report["overall"]["baseline"]["cost_count"] == 9
+    assert report["overall"]["baseline"]["cost_cny"] is not None
+    projection = read._cases(data.run, data.bindings[0].policy_hash).selected_columns
+    assert "output_digest" in projection and "final_output" not in projection
+    # Change only the joined AgentRun. Case columns, attempt and receipt stay consistent.
+    for value in (different, None):
+        _change(db, data.agents[0], **{field: value})
+        changed = await _read(data, db)
+        before = changed["overall"]["baseline"]
+        assert before["cost_count"] == 8 and before["cost_cny"] is None
+        assert changed["overall"]["candidate"] == report["overall"]["candidate"]
+        assert changed["movement"] == report["movement"]
+        assert "private-" not in json.dumps(changed)
+    assert f"agent_{field}" in projection
+
+
+@pytest.mark.parametrize("target", ["caller", "run", "experiment", "frozen"])
+async def test_case_order_cannot_downgrade_strict_receipts(data, db, target):
+    _enable_waves(data, db)
+    if target == "caller":
+        data.run.budget_policy = {}
+    elif target == "frozen":
+        spec = data.experiment.spec_json
+        del spec["runtime"]["budget_policy"], spec["runtime"]["budget_policy_hash"]
+        digest = data.run.experiment_spec_hash = experiment_spec_hash(spec)
+        _change(db, data.experiment, spec_json=spec, spec_hash=digest)
+        _change(db, data.run, experiment_spec_hash=digest)
+    else:
+        _change(db, getattr(data, target), budget_policy={})
+    assert await _read(data, db) is None
+    assert len(db.queries) == 1
 
 
 @pytest.mark.parametrize(
