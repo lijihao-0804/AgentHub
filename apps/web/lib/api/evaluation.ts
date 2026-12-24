@@ -468,6 +468,7 @@ type DecisionRiskGroup = Record<"baseline" | "candidate", {
 }>;
 
 export type ClosedReport = {
+  movement?: unknown;
   diagnostics?: Record<"baseline" | "candidate", ClosedDiagnostics>;
   decision_risk?: {
     overall: DecisionRiskGroup;

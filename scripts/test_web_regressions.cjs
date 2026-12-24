@@ -15,6 +15,8 @@ const frontendChecks = [
   ['runtime-api-integration', '../apps/web/api-integration.test.cjs'],
   ['external-results', 'test_external_run_results.cjs'],
   ['cross-domain-report', '../apps/web/cross-domain-report.test.cjs'],
+  ['closed-movement', '../apps/web/closed-movement.test.cjs'],
+  ['calibration-import', '../apps/web/calibration-import.test.cjs'],
   ['judge-ui', '../apps/web/judge-ui.test.cjs'],
   ['online-inbox', '../apps/web/app/evaluations/platform/online-inbox.test.cjs'],
   ['blind-review', '../apps/web/blind-review.test.cjs'],
