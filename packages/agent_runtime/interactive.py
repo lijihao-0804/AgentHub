@@ -2,10 +2,16 @@
 
 import json
 
+from packages.agent_runtime.visible_table import visible_table
 from packages.core.animation_catalog import show_animation
 from packages.core.interactive import normalize_view
 from packages.core.interactive_graph import graph_steps
-from packages.core.interactive_intent import matches_input
+from packages.core.interactive_intent import (
+    matches_input,
+    requested_data_component,
+    without_declined_format,
+)
+from packages.core.interactive_literal import literal_view
 from packages.core.presentation import PROBLEM_BY_KIND
 
 
@@ -43,6 +49,10 @@ def resolve_interactive(choice: str | None, problem: int | None, question: str =
     view = normalize_view(value)
     if view is None:
         return None
+    compact = "".join(question.split())
+    if without_declined_format(compact) != compact and (kind := requested_data_component(question)):
+        if any(block["type"] != kind for block in view["blocks"]):
+            return None
     for i, block in enumerate(view["blocks"]):
         if not matches_input(question, block):
             return None
@@ -58,6 +68,42 @@ def resolve_interactive(choice: str | None, problem: int | None, question: str =
             if problem is not None and PROBLEM_BY_KIND[block["kind"]] != problem:
                 return None
     return view
+
+
+def resolve_delivery(
+    choice: str | None,
+    problem: int | None,
+    question: str,
+    body: str,
+    *,
+    requested: str | None,
+    saw_control: bool,
+    declined: bool,
+    standalone: bool,
+) -> tuple[dict | None, str]:
+    """Persist a fixed outcome code, never the provider's private header."""
+    if requested is not None and problem is None:
+        # Bind an authored data layout to this exact turn again at delivery.
+        view = literal_view(question) if standalone else None
+        if not view or decode_envelope(requested) != view:
+            return None, "input_mismatch"
+        return view, "literal"
+    source = requested or choice
+    if source is not None:
+        view = resolve_interactive(source, problem, question)
+        if view is not None:
+            return view, "accepted"
+        # Reclassify errors only on the uncommon rejection path.
+        if normalize_view(decode_envelope(source)) is None:
+            return None, "schema_rejected"
+        return None, "input_mismatch"
+    if saw_control:
+        return None, "declined" if declined else "control_rejected"
+    if standalone and problem is None:
+        table = visible_table(question, body)
+        if table:
+            return table, "visible_table"
+    return None, "header_absent"
 
 
 def project_interactive(value: object) -> dict | None:

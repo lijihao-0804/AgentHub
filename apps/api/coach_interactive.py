@@ -8,7 +8,11 @@ from packages.agent_templates.interactive import rendering_task
 from packages.core.animation_catalog import ANIMATIONS, show_animation
 from packages.core.animation_methods import ANIMATION_METHODS
 from packages.core.interactive import normalize_view
-from packages.core.interactive_intent import matches_input, requested_data_component
+from packages.core.interactive_intent import (
+    matches_input,
+    requested_data_component,
+    without_declined_format,
+)
 
 # Resolve only literal requests with a unique focus. A renamed problem, an
 # omitted step, or an extra instruction still needs the general renderer.
@@ -93,7 +97,12 @@ _NOT_TEXT_ALONE = re.compile(
 def _declines_view(text: str) -> bool:
     compact = "".join(text.split())
     # Length can qualify the accompanying prose rather than the entire reply.
-    if _POSITIVE.search(compact) or requested_data_component(text):
+    kind = requested_data_component(text)
+    if kind:
+        # A separate negative clause can exclude one option without vetoing the
+        # requested one. Ambiguous or contradictory instructions keep the veto.
+        compact = without_declined_format(compact)
+    if _POSITIVE.search(compact) or kind:
         compact = _NOT_TEXT_ALONE.sub("", compact)
     elif "一句话" in compact:
         return True

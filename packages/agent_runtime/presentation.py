@@ -86,6 +86,7 @@ class _InteractiveParser:
         self._probe = ""
         self._suppress_tail = False
         self.saw_control = False
+        self.leading_control = False
 
     def _hold(self, char: str) -> None:
         if self._held.tell() < _UI_MAX_LINE:
@@ -138,6 +139,8 @@ class _InteractiveParser:
         spelling = "".join(token.getvalue() for token in self._prefix) + char
         if spelling != _UI_PREFIX:
             self._eligible = False
+        if not self.saw_control:
+            self.leading_control = output.tell() == 0
         self._begin_control()
         if char == "{":
             self._braces = 1
@@ -450,24 +453,65 @@ class CoachOutputParser:
             ("none",) if self._interactive else choices, guard_legacy=True
         )
         self._ui = _InteractiveParser()
+        self._after_ui: str | None = ""
+        self._mixed = False
         self._visible = False
         self._leading = ""
 
     @property
     def choice(self) -> str | None:
-        if not self._visible:
+        if not self._visible or self._mixed:
             return None
         if self._interactive:
             return None if self._legacy.saw_legacy else self._ui.choice
         return None if self._ui.saw_control else self._legacy.choice
 
     @property
+    def saw_control(self) -> bool:
+        """Do not recover a table after an explicit opt-out or a rejected control."""
+        return self._ui.saw_control or self._legacy.saw_legacy
+
+    @property
     def empty_reason(self) -> str:
-        if self._ui.saw_control or self._legacy.saw_legacy:
+        if self.saw_control:
             return "CONTROL_NO_BODY"
         return "NO_VISIBLE_TEXT"
 
-    def _publish(self, body: str) -> str:
+    def _strip_stacked_views(self, body: str, *, final: bool) -> str:
+        # The legacy first-line parser has already passed the UI header through.
+        # Check only the newly exposed leading lines, never scan prose or code.
+        if self._after_ui is None or (not body and not final):
+            return body
+        if not self._ui.leading_control:
+            self._after_ui = None
+            return body
+        text = self._after_ui + body
+        self._after_ui = None
+        pos = 0
+        while pos < len(text):
+            end = text.find("\n", pos, pos + _MAX_LINE)
+            line = text[pos : end if end >= 0 else pos + _MAX_LINE]
+            if end < 0:
+                if len(line) == _MAX_LINE:
+                    return text[pos:]
+                if not final and (_PREFIX.startswith(line) or line.startswith(_PREFIX)):
+                    self._after_ui = line
+                    return ""
+                if final and line.startswith(_PREFIX) and "]]" not in line:
+                    self._mixed = True
+                    return ""
+            if not _HEADER.fullmatch(line):
+                return text[pos:]
+            self._mixed = True
+            if end < 0:
+                return ""
+            pos = end + 1
+        if not final:
+            self._after_ui = ""
+        return ""
+
+    def _publish(self, body: str, *, final: bool = False) -> str:
+        body = self._strip_stacked_views(body, final=final)
         if self._visible:
             return body
         if not has_visible_content(body):
@@ -481,7 +525,7 @@ class CoachOutputParser:
         return self._publish(self._ui.feed(self._legacy.feed(chunk)))
 
     def finish(self) -> str:
-        body = self._publish(self._ui.feed(self._legacy.finish()) + self._ui.finish())
+        body = self._publish(self._ui.feed(self._legacy.finish()) + self._ui.finish(), final=True)
         # Whitespace is presentation, never a successful answer. Preserve the
         # existing whitespace transcript contract, without hidden glyphs.
         if not self._visible and self._leading.isspace():

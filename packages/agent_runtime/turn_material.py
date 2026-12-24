@@ -7,8 +7,10 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from uuid import UUID
 
+from packages.agent_runtime.interactive import decode_envelope
 from packages.agent_runtime.presentation import is_interactive_choices
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.interactive import normalize_view
 from packages.core.presentation import (
     MAX_CODE_CHOICES,
     PROBLEM_BY_KIND,
@@ -20,6 +22,15 @@ from packages.model_gateway.contracts import ModelMessage
 
 def _invalid() -> AgentHubError:
     return AgentHubError("TURN_MATERIAL_INVALID", "Turn material could not be verified.", 409)
+
+
+def _is_literal_view(raw: str) -> bool:
+    view = normalize_view(decode_envelope(raw))
+    return bool(
+        view
+        and len(view["blocks"]) == 1
+        and view["blocks"][0]["type"] in {"bars", "sequence", "graph", "table"}
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,9 +75,9 @@ class TurnMaterial:
             raise _invalid()
         if self.requested_view is not None and (
             not is_interactive_choices(choices)
-            or self.view_problem_id is None
             or type(self.requested_view) is not str
             or not 1 <= len(self.requested_view) <= 12280
+            or (self.view_problem_id is None and not _is_literal_view(self.requested_view))
         ):
             raise _invalid()
         if is_interactive_choices(choices):

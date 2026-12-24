@@ -28,7 +28,7 @@ from packages.agent_runtime.context_calibration import (
 )
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
-from packages.agent_runtime.interactive import resolve_interactive
+from packages.agent_runtime.interactive import resolve_delivery
 from packages.agent_runtime.micro_compact import micro_compact_tool_observations
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.paper_quotes import (
@@ -881,6 +881,7 @@ class _RuntimeGraphInferenceMixin:
         empty_reason = "NO_VISIBLE_TEXT"
         if choices:
             parser = CoachOutputParser(choices)
+            declined = response.content.startswith(("[[ui:none]]\n", "[[ui:none]]\r\n"))
             body = parser.feed(response.content) + parser.finish()
             choice = parser.choice
             empty_reason = parser.empty_reason
@@ -893,6 +894,7 @@ class _RuntimeGraphInferenceMixin:
             ):
                 if is_interactive_choices(choices):
                     material = current_turn_material()
+                    presentation = {"ui_delivery": "not_negotiated"}
                     if (
                         material is not None
                         and not material.redact_interactive
@@ -903,11 +905,17 @@ class _RuntimeGraphInferenceMixin:
                     ):
                         # A fully specified layout belongs to the current request.
                         # A provider header cannot replace it or append extra blocks.
-                        coach_view = resolve_interactive(
-                            material.requested_view or choice,
+                        coach_view, reason = resolve_delivery(
+                            choice,
                             material.view_problem_id,
                             getattr(self.run, "input_text", "") or "",
+                            body,
+                            requested=material.requested_view,
+                            saw_control=parser.saw_control,
+                            declined=declined,
+                            standalone=not material.text,
                         )
+                        presentation = {"ui_delivery": reason}
                 elif choice in choices:
                     presentation = {"presentation_v1": choice}
         messages = list(state["messages"])

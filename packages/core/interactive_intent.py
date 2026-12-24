@@ -11,34 +11,122 @@ _DATA_COMPONENT = re.compile(
     r"|(?P<table>表格|对照表|对比表)|(?P<bars>柱状图|条形图|柱图)"
 )
 _REQUEST_COMPONENT = re.compile(
-    r"(?:输出|给出|提供|生成|展示|制作|做成?|整理成|画出?|创建|绘制|列出|附上|使用|请用|用一|改用)"
-    r"[^,。;!?：:]{0,22}$"
+    r"(?:输出|给出|提供|生成|展示|制作|做成?|整理成|画出?|创建|绘制|列出|附上|使用|请用|用一|改用"
+    r"|给我|换成|改成|转成|制成|(?:^|再|并|先|请|然后|可以|能否|帮我)(?:用|以(?!前|往|后)))"
+    r"[^:]{0,22}$"
 )
-_VETO_COMPONENT = re.compile(
-    r"(?:不要|不用|不必|别|无需|不需要|禁止|拒绝|取消|不想|请勿)[^,。;!?]{0,26}$"
+_PRIVATE_SOURCE = re.compile(
+    r"私人|私有|隐私|个人材料|(?<![零一二两三四五六七八九十百千万几多\d])个人|本人"
+    r"|我的(?:笔记|成绩|历史|进度|数据|提交|学习|记录|账号|账户|信息|资料|掌握|通过率)"
+    r"|学情|附件|选区|上传|截图|简历|聊天记录|学习记录|学习进度|做题记录"
+    r"|(?:刷题|答题|练习|考试|训练|用户|对话)(?:历史|记录)|历史(?:消息|对话|记录)"
+    r"|错题|提交(?:时间|记录|历史|明细)|复习队列|学习画像|账号信息"
+    r"|我(?:最近|近|这|上|本|过去|昨天|今天|之前|做过|练过|提交过|答错|做错)"
+    r"[^,。;!?]{0,32}(?:题|练习|进度|记录|笔记|成绩|通过率|提交|掌握|学习)"
 )
+_DECLINE = re.compile(
+    r"不(?:要|用|必|需要|想|希望|允许|是要|打算|提供|展示|给|做|画|生成|显示|输出|使用)"
+    r"|不是让|不是请|并非|不能|不可|不准|不许|不再|不应"
+    r"|(?<![分特区识差个])别|无[需须]|禁止|拒绝|取消|撤回|勿|免了|算了"
+)
+_TEXT_ONLY = re.compile(
+    r"纯文本|纯文字|(?:只|仅)(?:需|用|给|要|以|使用|输出|提供|保留|想看){0,3}(?:文字|文本|代码)"
+    r"|(?:文字|文本)(?:即可|就好)|无图"
+)
+_RETRACTION = re.compile(
+    r"算了|撤回|取消|(?:不要|不用|不需要|不必|别画|别做|不做|不画|免)(?:了|吧|$)"
+    r"|改(?:为|成|用)(?:纯)?(?:文字|文本)|(?:图|表|组件|步骤|可视化)(?:就)?(?:别|不|无需)"
+)
+_DISCUSSION_BEFORE = re.compile(
+    r"如何|怎样|怎么|为什么|为何|是否|解释|翻译|转述|引用|复述|上次|之前|曾经"
+    r"|正在|已经|尝试过|学会|学习|研究|讨论|据说|写着|写道|原文|例句|他说|她说"
+    r"|用一句话(?:说明|描述|介绍|概括)|(?:文字|文本)(?:说明|描述|介绍)"
+)
+_DISCUSSION_AFTER = re.compile(
+    r"(?:组件)?(?:的)?(?:定义|概念|含义|原理|区别|源码|代码|实现方式|方法|教程|有什么|是什么"
+    r"|是怎么|怎么|如何|有何|意味着|这个词|这句话|这几个字)"
+)
+_QUOTES = {"“": "”", "‘": "’", "「": "」", "『": "』", "《": "》", '"': '"', "'": "'", "`": "`"}
+
+
+def _unquoted(text: str) -> str:
+    """Keep quoted labels opaque, including nested or unfinished quotations."""
+    result = []
+    ends = []
+    for char in text:
+        if ends and char == ends[-1]:
+            ends.pop()
+        elif char in _QUOTES:
+            if not ends:
+                result.append("…")
+            ends.append(_QUOTES[char])
+        elif not ends:
+            result.append(char)
+    return "".join(result)
+
+
+_EXCLUDED_FORMAT = re.compile(
+    r"(?:^|(?<=[,，;；。]))(?:请)?(?:不要|不用|不必|无需|不需要|别|禁止)"
+    r"(?:再|用|加|画|给|生成|展示|提供|使用){0,3}(?:一?[个张])?"
+    r"(?:(?:可?交互式?|动态|可操作)的?)?"
+    r"(?P<kind>表格|柱状图|柱图|条形图|步骤条|步骤序列)(?=[,，;；。]|$)"
+)
+
+
+def without_declined_format(compact: str) -> str:
+    """For a unique positive request, scope a separate veto to its named format."""
+    return _EXCLUDED_FORMAT.sub("", compact)
+
+
+def private_data_request(text: str) -> bool:
+    """Conservative routing veto. Inspect all sources, including quoted material."""
+    normalized = unicodedata.normalize("NFKC", text)
+    compact = "".join(c for c in normalized if not c.isspace() and unicodedata.category(c) != "Cf")
+    return bool(_PRIVATE_SOURCE.search(compact))
 
 
 def requested_data_component(text: str) -> str | None:
     """Hint at a single explicitly requested format, never grant a view or infer data."""
-    if len(text) > 2400 or "```" in text:
+    # Match the full CoachTurn budget. Neither truncate a late veto nor drop
+    # a short request just because it follows a long scenario.
+    if len(text) > 12_000 or private_data_request(text):
         return None
-    compact = "".join(unicodedata.normalize("NFKC", text).split())
-    compact = re.sub(r'“[^”]*”|「[^」]*」|"[^"]*"|《[^》]*》|『[^』]*』|`[^`]*`', "…", compact)
-    if re.search(r"私人|个人材料|我的(?:笔记|学情|进度|记录)|仅文字|纯文本|仅用文字", compact):
+    normalized = unicodedata.normalize("NFKC", text)
+    if "```" in normalized:
         return None
+    lines = (line for line in normalized.splitlines() if not line.lstrip().startswith(">"))
+    compact = "。".join("".join(line.split()) for line in _unquoted("\n".join(lines)).splitlines())
+    compact = re.sub(
+        r"(?:不要|别|不必|不用)(?:只|仅)(?:用|给我?|提供|输出)?(?:文字|文本)", "", compact
+    )
+    if _TEXT_ONLY.search(compact) or re.search(
+        r"如果|假如|若(?!干)|只有.{1,80}才|否则|视情况|除非|前提是|取决于|(?:需求|原文|例句|示例):",
+        compact,
+    ):
+        return None
+    # A shared verb may govern multiple nouns. Never pick just the first.
     kinds = set()
-    for match in _DATA_COMPONENT.finditer(compact):
-        prefix = compact[max(0, match.start() - 36) : match.start()]
-        if _VETO_COMPONENT.search(prefix):
-            return None
-        if re.search(r"(?:如何|怎样|怎么|为什么|为何)[^,。;!?]{0,18}$", prefix) or re.match(
-            r"(?:的)?(?:定义|概念|含义|原理|区别|源码|代码|实现方式)", compact[match.end() :]
-        ):
+    declined = set()
+    requested = False
+    for clause in re.split(r"[,。;!?]", compact):
+        mentions = list(_DATA_COMPONENT.finditer(clause))
+        if not mentions:
+            if requested and _RETRACTION.search(clause):
+                return None
             continue
-        if _REQUEST_COMPONENT.search(prefix):
-            kinds.add(match.lastgroup)
-    return kinds.pop() if len(kinds) == 1 else None
+        formats = {match.lastgroup for match in mentions}
+        if _DECLINE.search(clause):
+            declined.update(formats)
+            continue
+        if _DISCUSSION_BEFORE.search(clause[: mentions[0].start()]) or any(
+            _DISCUSSION_AFTER.match(clause, m.end()) for m in mentions
+        ):
+            return None
+        kinds.update(formats)
+        requested |= any(
+            _REQUEST_COMPONENT.search(clause, max(0, m.start() - 32), m.start()) for m in mentions
+        )
+    return kinds.pop() if requested and len(kinds) == 1 and not kinds & declined else None
 
 
 _NUMBERED = re.compile(
@@ -63,15 +151,39 @@ _ALIAS = re.compile(r"(?<![a-z0-9_])(?:lru|lfu)(?![a-z0-9_])", re.I)
 _TIE_BREAK = re.compile(r"(?:同频|频次相同|频率相同).{0,12}?(?:按|用|采用)\s*lru", re.I)
 
 
+def switched_problem(text: str) -> int | None:
+    """Resolve a single explicit switch to a name. Numeric destinations stay with the route."""
+    text = _unquoted(unicodedata.normalize("NFKC", text))
+    parts = _SWITCH.split(text)
+    if len(parts) != 2:
+        return None
+    before, destination = ("".join(part.split()).casefold() for part in parts)
+    if _NUMBERED.search(destination) or len(_NUMBERED.findall(before)) > 1:
+        return None
+    prefix = re.split(r"[,。;!?]", before)[-1]
+    if _DECLINE.search(prefix) or re.search(
+        r"不$|如何|怎么|是否|假如|如果|例如|写着|参数|数组|字符串|输入|目标值?|容量|标题|标签",
+        prefix,
+    ):
+        return None
+    title = _TITLE.match(destination)
+    if not title or _DECLINE.search(destination, title.end()):
+        return None
+    return _named_problem(destination)
+
+
 def intended_problem(text: str) -> int | None:
-    """Infer a single named exercise only. Explicit IDs belong to the route."""
+    """Infer a single named exercise only. Explicit destination IDs belong to the route."""
     text = unicodedata.normalize("NFKC", text)
+    if _SWITCH.search(text):
+        if (pid := switched_problem(text)) is not None:
+            return pid
+        # A rejected named switch must not be rediscovered by the title scan.
+        # Literal data substitutions still retain the original exercise.
+        if _TITLE.match("".join(_SWITCH.split(text)[-1].split()).casefold()):
+            return None
     if _NUMBERED.search(text):
         return None
-    # A named destination supersedes the source, but a data edit retains it.
-    destination = _SWITCH.split(text)[-1]
-    if destination != text and (pid := _named_problem(destination)):
-        return pid
     return _named_problem(text)
 
 
@@ -243,7 +355,7 @@ def matches_input(text: str, block: dict) -> bool:
         return False
     # An explicit ID is checked by the route, but cannot erase a conflicting
     # named cache policy. LFU itself uses LRU as a tie-breaker.
-    if actual in (146, 460) and _NUMBERED.search(text):
+    if actual in (146, 460) and _NUMBERED.search(text) and switched_problem(text) is None:
         policy = _TIE_BREAK.sub("", text) if actual == 460 else text
         if any(_NAMES[m[0].lower()] != actual for m in _ALIAS.finditer(policy)):
             return False

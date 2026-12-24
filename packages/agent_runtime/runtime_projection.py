@@ -745,6 +745,20 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
             }:
                 result[key] = value
             continue
+        if key == "ui_delivery":
+            if type(value) is str and value in {
+                "accepted",
+                "literal",
+                "visible_table",
+                "declined",
+                "control_rejected",
+                "schema_rejected",
+                "input_mismatch",
+                "header_absent",
+                "not_negotiated",
+            }:
+                result[key] = value
+            continue
         if key == "presentation_v1":
             if is_presentation_label_v1(value):
                 result[key] = value
