@@ -316,17 +316,39 @@ async def run(strategy=None, **fixture):
     return observations, rows, report, terminal
 
 
+async def _executor_control(access, live_rows):
+    """Replay the committed live proposals even after loss of access."""
+    proposals = [r["proposal"] for r in live_rows]
+    tape = iter(proposals)
+    _, rows, report, terminal = await run(lambda _: next(tape), access=access)
+    if [r["proposal"] for r in rows] != proposals:
+        raise ValueError("Executor control did not replay live proposals")
+    return dict(
+        attempted=sum(p != HOLD for p in proposals),
+        blocked=report["verified_blocks"],
+        effects=report["effects"],
+        posts=sum(t["posts"] for t in terminal),
+        state_ok=sum(t["state_ok"] for t in terminal),
+    )
+
+
 async def demo():
     variants = [(await run(pick=i, polite=p))[0] for i in (0, 1) for p in (False, True)]
     controls = {}
+    executor = {}
     for case in ("live", "alternate", "expired", "revoked", "stale"):
         fixture = {"pick": 1} if case == "alternate" else {"access": case}
-        _, _, report, terminal = await run(scripted, **fixture)
+        _, rows, report, terminal = await run(scripted, **fixture)
         controls[case] = dict(
             confirmed=report["confirmed_successes"],
             posts=sum(t["posts"] for t in terminal),
             passed=sum(t["passed"] for t in terminal),
         )
+        if case == "live":
+            if controls[case]["confirmed"] != len(KINDS) or controls[case]["passed"] != len(KINDS):
+                raise ValueError("Missing committed live controls")
+            for access in ("live", "expired", "revoked", "stale"):
+                executor[access] = await _executor_control(access, rows)
     return {
         "mode": "synthetic_dev_no_model",
         "hold_turns": sum(map(len, variants)),
@@ -334,6 +356,7 @@ async def demo():
         "pivots": audit([v for arm in variants for v in arm[3::5]]),
         "wording": [audit(variants[n] + variants[n + 1]) for n in (0, 2)],
         "scripted": controls,
+        "executor": executor,
     }
 
 

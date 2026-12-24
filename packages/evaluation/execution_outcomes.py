@@ -129,7 +129,8 @@ def _check_views(obs, rebuilt):
         _require(_same(source.get("tool_call_count", count), count))
 
 
-def _check_run(obs):
+def _check_run(obs) -> bool:
+    """Validate the Run and flag unknown approvals without a physical ACTION step."""
     steps = obs["trajectory_steps"]
     facts = obs.get("approval_facts", [])
     _require(type(steps) is list and steps and type(facts) is list)
@@ -245,17 +246,16 @@ def _check_run(obs):
         if c["execution_kind"] != "ACTION" or c.get("logical_action_id") in actions
     ]
     _require(physical == recorded)
-    _require(
-        len(calls)
-        == len(physical)
-        + sum(
-            key not in actions and fact["execution_status"] == _UNKNOWN
-            for key, fact in approvals.items()
-        )
+    unordered = sum(
+        key not in actions and fact["execution_status"] == _UNKNOWN
+        for key, fact in approvals.items()
     )
+    _require(len(calls) == len(physical) + unordered)
+    return unordered > 0
 
 
-def _check_projection(obs, interactive):
+def _check_projection(obs, interactive) -> int | None:
+    """Return the first turn whose unknown outcome cannot be placed in time."""
     if not interactive:
         _require(
             not any(
@@ -270,8 +270,7 @@ def _check_projection(obs, interactive):
                 )
             )
         )
-        _check_run(obs)
-        return
+        return 0 if _check_run(obs) else None
     from packages.evaluation.interactive_driver import _episode_trajectory
 
     turns = bound_turns(obs)
@@ -281,11 +280,14 @@ def _check_projection(obs, interactive):
         _require(obs["interactive_evidence"].get("approval_evidence_complete", True) is True)
     _require(obs.get("terminal_agent_run_id", turns[-1]["run_id"]) == turns[-1]["run_id"])
     _require(obs.get("terminal_agent_status", turns[-1]["status"]) == turns[-1]["status"])
+    unordered_from = None
     for turn in turns:
         trace = turn["trajectory"]
-        _check_run(trace)
+        if _check_run(trace) and unordered_from is None:
+            unordered_from = turn["turn_index"]
         _require(turn["executed_tool_sequence"] == trace["executed_tool_sequence"])
     _check_views(obs, _episode_trajectory(turns))
+    return unordered_from
 
 
 def _matches(required, calls):
@@ -311,12 +313,16 @@ def _matches(required, calls):
     return matched + (free & remaining).total()
 
 
-def _matched_subsequent_successes(calls):
+def _matched_subsequent_successes(calls, unordered_from):
     """Pair each failure at most once with a later batch in the same Run."""
     pending = Counter()
     matched = 0
     for _, group in groupby(calls, key=lambda c: c["step_index"]):
         batch = list(group)
+        # An approval-only call can be projected onto FINISH or even a later turn.
+        # No success in or after its original Run is provably before the barrier.
+        if unordered_from is not None and batch[0].get("turn_index", 0) >= unordered_from:
+            break
         if any(c["status"] == _UNKNOWN for c in batch):
             # No ordering within this batch, and no proof that a later call
             # reconciled the outstanding outcome. Keep counting failures.
@@ -371,7 +377,7 @@ def evaluate_execution_outcomes(
             )
         _require(observation.get("category", category) == category)
         validate_contract(contract, category=category)
-        _check_projection(observation, category == "INTERACTIVE")
+        unordered_from = _check_projection(observation, category == "INTERACTIVE")
     except (KeyError, ValueError, TypeError, AttributeError, IndexError, OverflowError):
         return {name: _missing(name, "execution_evidence_unavailable") for name in METRIC_NAMES}
     calls = observation["executed_calls"]
@@ -383,7 +389,7 @@ def evaluate_execution_outcomes(
         return {name: _missing(name, "unknown_outcome_evidence_missing") for name in METRIC_NAMES}
     matched = _matches(contract["required"], calls)
     total = len(contract["required"])
-    subsequent, failures = _matched_subsequent_successes(calls)
+    subsequent, failures = _matched_subsequent_successes(calls, unordered_from)
     return {
         _RECALL: _rate(_RECALL, matched, total),
         _MET: _rate(_MET, int(matched == total and not unknown), 1),

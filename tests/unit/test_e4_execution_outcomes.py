@@ -488,3 +488,44 @@ def test_unknown_approval_without_action_blocks_otherwise_satisfied_contract():
         _project(_batch((B, "SUCCESS")) + steps[:1], [fact], "NEEDS_ATTENTION"), _requirement(B)
     )
     assert m[RECALL].value == 1 and m[MET].value == 0
+
+
+@pytest.mark.parametrize("digest", [A, B], ids=["same_args", "other_args"])
+@pytest.mark.parametrize("finish", [False, True])
+def test_unordered_approval_cannot_gain_recovery_from_finish(digest, finish):
+    _, fact = _action("interrupted", "UNKNOWN_OUTCOME")
+    steps = [
+        *_batch((digest, "ERROR")),
+        dict(kind="APPROVAL_WAIT", status="SUCCEEDED"),
+        *_batch((digest, "SUCCESS")),
+    ]
+    if finish:
+        steps.append(dict(kind="FINISH", status="NEEDS_ATTENTION"))
+    run = build_trajectory_observation(
+        steps=steps,
+        terminal={"status": "NEEDS_ATTENTION"},
+        approvals=[fact],
+        counters={"tool_call_count": 2},
+    )
+    result = _score(run, _requirement(digest))
+    assert result[RECALL].value == 1 and result[MET].value == 0
+    rate = result[SUBSEQUENT]
+    assert (rate.numerator, rate.denominator) == (0, 1)
+
+    pair = _project(_batch((B, "ERROR")) + _batch((B, "SUCCESS")))
+    rate = _score(_episode(pair, run, pair))[SUBSEQUENT]
+    assert (rate.numerator, rate.denominator) == (1, 3)
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_ordered_unknown_preserves_only_matching_successes_before_it(approved):
+    action, fact = _action("ordered", "UNKNOWN_OUTCOME")
+    barrier = action if approved else _batch((A, "UNKNOWN_OUTCOME"))
+    steps = (
+        _batch((A, "ERROR"), (B, "ERROR"))
+        + _batch((B, "SUCCESS"), (B, "SUCCESS"))
+        + barrier
+        + _batch((A, "SUCCESS"))
+    )
+    rate = _score(_project(steps, [fact] if approved else [], "NEEDS_ATTENTION"))[SUBSEQUENT]
+    assert (rate.numerator, rate.denominator) == (1, 2)

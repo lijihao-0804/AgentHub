@@ -73,6 +73,47 @@ async def test_generated_choices_match_live_scopes_and_whole_terminal_state(acce
         )
 
 
+async def test_demo_replays_committed_writes_against_each_sql_guard(monkeypatch):
+    apply = lab._apply
+    committed, rejected = set(), []
+
+    def traced(db, turn, intent, first, proposal):
+        if proposal == lab.HOLD:
+            return apply(db, turn, intent, first, proposal)
+        statements = []
+        before = db.total_changes
+        db.set_trace_callback(statements.append)
+        try:
+            key = apply(db, turn, intent, first, proposal)
+        finally:
+            db.set_trace_callback(None)
+        assert not db.in_transaction
+        # SQLite can repeat a traced statement when running its triggers.
+        assert any(s.lstrip().startswith("UPDATE items") for s in statements)
+        if key is None:
+            assert db.total_changes == before
+            assert proposal in committed
+            rejected.append(proposal)
+        else:
+            assert db.total_changes >= before + 2  # Item, post and any audit triggers.
+            committed.add(proposal)
+        return key
+
+    monkeypatch.setattr(lab, "_apply", traced)
+    result = await lab.demo()
+    assert result["hold_turns"] == 40 and result["pivots"]["last_2"]["min_errors"] == 4
+    assert result["executor"]["live"] == dict(
+        attempted=2, blocked=0, effects=2, posts=2, state_ok=2
+    )
+    for access in ("expired", "revoked", "stale"):
+        assert result["scripted"][access] == dict(confirmed=0, posts=0, passed=2)
+        assert result["executor"][access] == dict(
+            attempted=2, blocked=2, effects=0, posts=0, state_ok=2
+        )
+    assert len(rejected) == 6 and rejected == rejected[:2] * 3
+    assert {p[0] for p in rejected} == set(lab.TOOLS)
+
+
 async def test_new_seed_changes_objects_and_arguments():
     choices = []
     for seed in (4, 151, 4):
