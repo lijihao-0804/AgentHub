@@ -1,0 +1,176 @@
+"""Offline checks using the native request builder and response parser."""
+
+import asyncio
+import sqlite3
+import unittest
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+
+from scripts.eval4_gateway import EvaluationGateway
+
+HOST = "ws-unit42.cn-beijing.maas.aliyuncs.com"
+KEY = "synthetic-only-fixture"
+
+
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)
+        self.calls = []
+        self.response = {
+            "choices": [{"message": {"content": "synthetic reply"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 7, "total_tokens": 47},
+        }
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.release.set()
+        self.start_patch = patch(
+            "packages.model_gateway.adapters.openai_compatible.adapter.guarded_http_client",
+            self.transport,
+        )
+        self.start_patch.start()
+        self.addCleanup(self.start_patch.stop)
+
+    @asynccontextmanager
+    async def transport(self, provider, base_url, timeout, **kwargs):
+        yield SimpleNamespace(client=self, base_url=base_url)
+
+    @asynccontextmanager
+    async def stream(self, method, url, *, headers, json):
+        self.calls.append((method, url, json))
+        if len(self.calls) == 4:
+            self.entered.set()
+        await self.release.wait()
+        if self.response is None:
+            raise httpx.ReadTimeout("synthetic timeout")
+        yield httpx.Response(200, json=self.response)
+
+    def gateway(self):
+        return EvaluationGateway(HOST, KEY, self.path)
+
+    def rows(self):
+        with closing(sqlite3.connect(self.path / "eval4.sqlite3")) as db:
+            return db.execute("SELECT status,reserved_fen,cost_cny FROM attempts").fetchall()
+
+    async def test_native_request_and_privacy(self):
+        async with self.gateway() as g:
+            result = await g.ask("private-id", "secret-system", "private-user")
+            await g.ask("second", "s", "u", thinking=True, max_tokens=1024)
+        self.assertEqual(len(self.calls), 2)
+        method, url, body = self.calls[0]
+        self.assertEqual(
+            (method, url), ("POST", f"https://{HOST}/compatible-mode/v1/chat/completions")
+        )
+        self.assertEqual(body["model"], "deepseek-v4.1-flash-1214")
+        self.assertIs(body["enable_thinking"], False)
+        self.assertIs(body["stream"], False)
+        self.assertEqual(body["max_tokens"], 512)
+        self.assertEqual([m["role"] for m in body["messages"]], ["system", "user"])
+        self.assertIs(self.calls[1][2]["enable_thinking"], True)
+        self.assertEqual(self.calls[1][2]["max_tokens"], 1024)
+        self.assertGreaterEqual(result.pop("latency_ms"), 0)
+        self.assertEqual(
+            result,
+            dict(
+                text="synthetic reply",
+                input_tokens=40,
+                output_tokens=7,
+                first_text_ms=None,
+                cost_cny="0.000136",
+            ),
+        )
+        self.assertEqual(self.rows(), [("SETTLED_ESTIMATE", 5, "0.000136")] * 2)
+        for file in self.path.iterdir():
+            for value in (KEY, "secret-system", "private-user", "private-id", "synthetic reply"):
+                self.assertNotIn(value.encode(), file.read_bytes())
+
+    async def test_bounds_before_dispatch(self):
+        for host in (
+            "dashscope.aliyuncs.com",
+            HOST + ".invalid",
+            HOST + ":443",
+            HOST + "/",
+            HOST.upper(),
+            HOST + "\n",
+            "https://" + HOST,
+            "ws-.cn-beijing.maas.aliyuncs.com",
+        ):
+            with self.assertRaises(ValueError):
+                EvaluationGateway(host, KEY, self.path)
+        async with self.gateway() as g:
+            for n in (0, -1, True, 1.0, 1025):
+                with self.assertRaises(ValueError):
+                    await g.ask("b", "s", "u", max_tokens=n)
+            with self.assertRaises(ValueError):
+                await g.ask("b", "s", "u", thinking=1)
+            with self.assertRaises(ValueError):
+                await g.ask("b", "x", "字" * 2000)
+            with patch(
+                "scripts.eval4_gateway.ContextBudgetPolicy.admit",
+                return_value=SimpleNamespace(messages=()),
+            ):
+                with self.assertRaises(ValueError):
+                    await g.ask("b", "s", "u")
+            self.assertFalse(self.rows())
+            await g.ask("b", "字", "字" * 1999)
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_failure_never_retried_or_refunded(self):
+        self.response = None
+        async with self.gateway() as g:
+            with self.assertRaisesRegex(RuntimeError, "generation failed"):
+                await g.ask("timeout", "s", "u")
+        async with self.gateway() as g:
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                await g.ask("timeout", "s", "different")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)])
+
+    async def test_four_in_flight_and_cancel(self):
+        self.release.clear()
+        async with self.gateway() as g:
+            jobs = [asyncio.create_task(g.ask(str(i), "s", "u")) for i in range(4)]
+            try:
+                await asyncio.wait_for(self.entered.wait(), 3)
+                self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)] * 4)
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    await g.ask("0", "s", "u")
+                jobs[0].cancel()
+            finally:
+                self.release.set()
+                results = await asyncio.gather(*jobs, return_exceptions=True)
+        self.assertIsInstance(results[0], asyncio.CancelledError)
+        self.assertEqual(sum(isinstance(r, dict) for r in results), 3)
+        self.assertEqual(len(self.calls), 4)
+        self.assertEqual(self.rows().count(("RESERVED_OR_UNKNOWN", 5, None)), 1)
+
+    async def test_gross_cap_after_restart(self):
+        async with self.gateway() as g:
+            await g.ask("first", "s", "u")
+        with closing(sqlite3.connect(self.path / "eval4.sqlite3")) as db, db:
+            db.executemany(
+                "INSERT INTO attempts(request_hash,reserved_fen) VALUES (?,5)",
+                [(str(i),) for i in range(848)],
+            )
+        async with self.gateway() as g:
+            await g.ask("last", "s", "u")
+            with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
+                await g.ask("blocked", "s", "u")
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(sum(row[1] for row in self.rows()), 4250)
+
+    async def test_unconfirmed_usage(self):
+        async with self.gateway() as g:
+            self.response.pop("usage")
+            with self.assertRaises(RuntimeError):
+                await g.ask("missing", "s", "u")
+            self.response["usage"] = {"prompt_tokens": 4, "completion_tokens": 513}
+            with self.assertRaises(RuntimeError):
+                await g.ask("overflow", "s", "u")
+        self.assertEqual(self.rows(), [("RESERVED_OR_UNKNOWN", 5, None)] * 2)
