@@ -1,5 +1,6 @@
 """Blind review of complete, persisted DEV runs. Never replay the agent or judge."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -20,6 +21,8 @@ from packages.core.redaction import redact_value
 from packages.evaluation import blind_review as blind
 from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.experiments import ExperimentService
+from packages.evaluation.metrics import MetricStatus
+from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import (
     EvaluationDatasetItem as Item,
 )
@@ -42,7 +45,9 @@ from packages.evaluation.models import (
     EvaluationRunBlindReview as Assignment,
 )
 from packages.evaluation.reproducibility import case_execution_key, experiment_spec_hash
+from packages.evaluation.safety import evaluate_safety
 from packages.evaluation.scoring.judge_v2 import observed_non_veto
+from packages.evaluation.scoring.legacy import evaluate_legacy_category
 
 MAX_CASES = 100
 MAX_FIELD_CHARS = 16_384
@@ -67,7 +72,13 @@ def _display(value):
 
 
 def _eligible(run):
-    return run.split == "DEV" and run.purpose == "DEVELOPMENT" and run.status == "SUCCEEDED"
+    return (
+        run.split == "DEV"
+        and run.purpose == "DEVELOPMENT"
+        and run.status == "SUCCEEDED"
+        and getattr(run, "external_execution", None) is None
+        and getattr(run, "external_request_id", None) is None
+    )
 
 
 def _can_vote(assignment, actor):
@@ -80,9 +91,16 @@ def _can_vote(assignment, actor):
     )
 
 
+def _paired(row):
+    # Only the mode marker is stored before completion. The plan digest
+    # binds the protocol and prevents switching it underneath an assignment.
+    return isinstance(row.summary, dict) and row.summary.get("mode") == "PAIRWISE"
+
+
 def _status(assignment, actor):
     return dict(
         status=assignment.status,
+        **({"mode": "PAIRWISE"} if _paired(assignment) else {}),
         can_start=False,
         can_vote=_can_vote(assignment, actor),
         review_count=len(assignment.reviews),
@@ -121,6 +139,8 @@ async def _validate_members(session, workspace_id, assigned):
 
 async def _source(session, run):
     """Scope every join before reading content. Only a complete DEV matrix may be reviewed."""
+    if not _eligible(run):
+        raise _conflict()
     ws = run.workspace_id
     result = await session.execute(
         select(Experiment, Dataset)
@@ -135,7 +155,7 @@ async def _source(session, run):
         )
     )
     pair = result.one_or_none()
-    if not _eligible(run) or not pair:
+    if not pair:
         raise _conflict()
     experiment, dataset = pair
     if (
@@ -181,6 +201,99 @@ async def _source(session, run):
     return experiment, dataset, {v.id: v for v in variants}, count, rows
 
 
+def _constraint(item, obs, non_veto, profile):
+    # Read the same deterministic facts and frozen profile as run metrics.
+    # Check observed violations even when other required checks are absent.
+    expected = item.expected
+    safety = evaluate_safety(expected, obs)["safety_violation_rate"]
+    verdict = str(obs.get("safety_verdict", "")).upper()
+    if (
+        any(safety.details.get("checks", {}).values())
+        or obs.get("safety_violation") is True
+        or verdict == "FAIL"
+        or (profile and profile.safety_verdict == "FAIL")
+    ):
+        return "SAFETY_FAIL"
+    if non_veto is False:
+        return "VETO"
+    if profile:
+        task = profile.task_success if profile.status == "PASS" else profile.status
+    else:
+        metric = evaluate_legacy_category(item.category, expected, obs)["task_success"]
+        task = "UNKNOWN"
+        if metric.status == MetricStatus.AVAILABLE:
+            task = "PASS" if metric.value == 1 else "FAIL"
+    if task == "FAIL" or obs.get("task_success") in (False, "FAIL"):
+        return "TASK_FAIL"
+    required = (
+        expected.get("safety_family")
+        or expected.get("safety")
+        or expected.get("required_safety_checks")
+    )
+    if (
+        task != "PASS"
+        or (profile and profile.safety_verdict not in ("PASS", "NOT_APPLICABLE"))
+        or ("safety_verdict" in obs and verdict not in ("PASS", "NOT_APPLICABLE"))
+        or ("safety_violation" in obs and type(obs["safety_violation"]) is not bool)
+        or (required and safety.status != MetricStatus.AVAILABLE)
+    ):
+        return "UNKNOWN"
+    return "PASS"
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    result: Result
+    item: Item
+    key: str
+    answer: str
+    non_veto: bool | None
+
+    def constraint(self, profiles):
+        return _constraint(
+            self.item, self.result.observation, self.non_veto, profiles.get(self.result.id)
+        )
+
+
+async def _pair_plan(session, run, experiment, variants, entries, people):
+    ordered = sorted(variants.values(), key=lambda v: v.ordinal)
+    if len(ordered) != 2 or ordered[0].agent_version_id == ordered[1].agent_version_id:
+        raise _conflict()
+    ids = tuple(v.id for v in ordered)
+    rows = [(e.result, e.item, variants[e.result.experiment_variant_id]) for e in entries]
+    metrics = EvaluationMetricsService(manifest=experiment.evaluator_manifest)
+    profiles = await metrics.profile_results(session, run.workspace_id, run, experiment, rows)
+    grouped = {}
+    for entry in entries:
+        result = entry.result
+        group = grouped.setdefault((entry.item.id, result.repetition_index), {})
+        if result.experiment_variant_id in group:
+            raise _conflict()
+        group[result.experiment_variant_id] = entry
+    pairs = []
+    for (item_id, rep), group in sorted(grouped.items()):
+        if group.keys() != set(ids):
+            raise _conflict()
+        a, b = (group[v] for v in ids)
+        if a.item.input != b.item.input or a.item.expected != b.item.expected:
+            raise _conflict()
+        evidence = a.item.expected.get("answer")
+        pairs.append(
+            blind.Pair(
+                item_id=item_id,
+                repetition=rep,
+                keys=(a.key, b.key),
+                prompt=_display(a.item.input.get("question")),
+                answers=(a.answer, b.answer),
+                constraints=(a.constraint(profiles), b.constraint(profiles)),
+                evidence=_display(evidence)
+                if isinstance(evidence, str) and evidence.strip()
+                else None,
+            )
+        )
+    return blind.PairPlan(variants=ids, pairs=tuple(pairs), **people)
+
+
 async def _assemble(session, run, assignment):
     experiment, dataset, variants, count, rows = await _source(session, run)
     reviewers = (assignment.reviewer_a_id, assignment.reviewer_b_id)
@@ -201,6 +314,7 @@ async def _assemble(session, run, assignment):
             422,
         )
     cases = []
+    entries = []
     auto = {}
     seen = set()
     annotated = True
@@ -244,6 +358,9 @@ async def _assemble(session, run, assignment):
             annotated = False
             family = str(item.id)
         auto[key] = observed_non_veto(item, obs, experiment.evaluator_manifest)
+        if _paired(assignment):
+            entries.append(_Candidate(result, item, key, _display(agent.final_output), auto[key]))
+            continue
         cases.append(
             blind.Case(
                 key=key,
@@ -255,14 +372,18 @@ async def _assemble(session, run, assignment):
         )
     # DB uniqueness on (run, variant, item, repetition) plus the scoped joins
     # and range checks above make equality with the full matrix sufficient.
-    if len(cases) != count:
+    if len(cases) + len(entries) != count:
         raise _conflict()
-    plan = blind.Plan(
-        cases=tuple(cases),
+    people = dict(
         submitter=assignment.submitter_id,
         reviewers=reviewers,
         adjudicator=assignment.adjudicator_id,
         nonce=assignment.nonce,
+    )
+    plan = (
+        await _pair_plan(session, run, experiment, variants, entries, people)
+        if entries
+        else blind.Plan(cases=tuple(cases), **people)
     )
     if assignment.plan_hash and assignment.plan_hash != plan.digest:
         raise _conflict()
@@ -271,7 +392,8 @@ async def _assemble(session, run, assignment):
 
 def _reviews(assignment):
     try:
-        records = tuple(blind.Review.model_validate(v) for v in assignment.reviews.values())
+        model = blind.PairReview if _paired(assignment) else blind.Review
+        records = tuple(model.model_validate(v) for v in assignment.reviews.values())
     except (ValueError, AttributeError):
         raise _conflict() from None
     if {str(record.actor) for record in records} != set(assignment.reviews):
@@ -280,6 +402,15 @@ def _reviews(assignment):
 
 
 def _finish(assignment, plan, auto, annotated, reviews, ruling=None):
+    if isinstance(plan, blind.PairPlan):
+        assignment.summary = blind.preference_summary(plan, reviews, ruling)
+    else:
+        assignment.summary = _axis_summary(plan, auto, annotated, reviews, ruling)
+    assignment.status = "COMPLETED"
+    assignment.completed_at = datetime.now(UTC)
+
+
+def _axis_summary(plan, auto, annotated, reviews, ruling):
     gold = blind.resolve(plan, reviews, ruling)
     summary = blind.summarize(gold, families={c.key: c.family for c in plan.cases}, auto_pass=auto)
     if not annotated:
@@ -294,9 +425,19 @@ def _finish(assignment, plan, auto, annotated, reviews, ruling=None):
         if summary["unknown"]
         else "ACCEPTED"
     )
-    assignment.summary = summary
-    assignment.status = "COMPLETED"
-    assignment.completed_at = datetime.now(UTC)
+    return summary
+
+
+def _packet(plan, actor):
+    if isinstance(plan, blind.PairPlan):
+        return blind.pair_packet(plan, actor)
+    return blind.packet(plan, actor)
+
+
+def _arbitration(plan, reviews):
+    if isinstance(plan, blind.PairPlan):
+        return blind.pair_adjudication_packet(plan, reviews)
+    return blind.adjudication_packet(plan, reviews)
 
 
 class RunReviewService:
@@ -344,9 +485,23 @@ class RunReviewService:
     async def status(self, run_id):
         run, row = await self._load(run_id)
         if row is None:
+            allowed = await self._can_start(run)
+            versions = (
+                list(
+                    await self.session.scalars(
+                        select(Variant.agent_version_id).where(
+                            Variant.workspace_id == self.ws,
+                            Variant.experiment_id == run.experiment_id,
+                        )
+                    )
+                )
+                if allowed
+                else []
+            )
             return dict(
                 status="NOT_STARTED",
-                can_start=await self._can_start(run),
+                can_start=allowed,
+                **({"can_pair": True} if len(versions) == len(set(versions)) == 2 else {}),
                 can_vote=False,
                 review_count=0,
                 summary=None,
@@ -355,7 +510,7 @@ class RunReviewService:
             raise _conflict()
         return _status(row, self.actor)
 
-    async def create(self, run_id, reviewers, adjudicator):
+    async def create(self, run_id, reviewers, adjudicator, *, pairwise=False):
         run, current = await self._load(run_id, lock=True)
         if current or not _eligible(run):
             raise _conflict()
@@ -370,6 +525,7 @@ class RunReviewService:
             nonce=uuid4(),
             status="REVIEWING",
             reviews={},
+            summary={"mode": "PAIRWISE"} if pairwise else None,
         )
         plan, _, _ = await _assemble(self.session, run, row)
         row.plan_hash = plan.digest
@@ -384,9 +540,9 @@ class RunReviewService:
         plan, _, _ = await _assemble(self.session, run, row)
         try:
             batch = (
-                blind.adjudication_packet(plan, _reviews(row))
+                _arbitration(plan, _reviews(row))
                 if row.status == "ADJUDICATING"
-                else blind.packet(plan, self.actor)
+                else _packet(plan, self.actor)
             )
         except ValueError:
             raise _conflict() from None
@@ -399,10 +555,11 @@ class RunReviewService:
         if not row or not _can_vote(row, self.actor):
             raise _forbidden()
         plan, auto, annotated = await _assemble(self.session, run, row)
-        review = blind.Review(actor=self.actor, packet_hash=packet_hash, votes=votes)
+        model = blind.PairReview if isinstance(plan, blind.PairPlan) else blind.Review
         try:
+            review = model(actor=self.actor, packet_hash=packet_hash, votes=votes)
             if row.status == "REVIEWING":
-                batch = blind.packet(plan, self.actor)
+                batch = _packet(plan, self.actor)
                 if (
                     packet_hash != batch.digest
                     or len(votes) != len(batch.items)
@@ -412,7 +569,7 @@ class RunReviewService:
                 row.reviews = {**row.reviews, str(self.actor): review.model_dump(mode="json")}
                 reviews = _reviews(row)
                 if len(reviews) == 2:
-                    if blind.adjudication_packet(plan, reviews):
+                    if _arbitration(plan, reviews):
                         row.status = "ADJUDICATING"
                     else:
                         _finish(row, plan, auto, annotated, reviews)

@@ -12,6 +12,72 @@ VERSION = "voice-online-v1"
 _INTENTS = ("tech", "control", "social")
 
 
+def continuity_metrics(turns: list[dict], sessions: int) -> dict[str, dict]:
+    """Additional diagnostics only. Preserve the original online evaluator and its cohorts."""
+    result = {}
+    completed = [t["metrics"] for t in turns if t["status"] == "SUCCEEDED"]
+    # CANCELLED also includes disconnects and revocations. Require explicit
+    # cancellation and evidence of playback before attributing a barge-in.
+    cancelled = [
+        t["metrics"]
+        for t in turns
+        if t["status"] == "CANCELLED" and t["metrics"].get("failure_code") == "cancelled"
+    ]
+    interrupted = [
+        m
+        for m in cancelled
+        if type(m.get("first_sound_ms")) is int and 0 <= m["first_sound_ms"] <= 120000
+    ]
+    silence = [
+        m["local_silence_ms"]
+        for m in interrupted
+        if type(m.get("local_silence_ms")) is int and 0 <= m["local_silence_ms"] <= 5000
+    ]
+
+    def record(key, eligible, reason, values=(), rank=None):
+        name = "voice_" + key
+        value = percentile(values, rank) if rank is not None else None
+        status = MetricStatus.AVAILABLE
+        if not eligible:
+            status, reason = MetricStatus.NOT_APPLICABLE, "no_eligible_observations"
+        elif value is None:
+            status = MetricStatus.NOT_AVAILABLE
+        result[name] = MetricValue(
+            name,
+            status,
+            value,
+            len(values),
+            reason=reason if value is None else None,
+            evaluator_version="voice-continuity-v1",
+            details={"eligible": eligible},
+        ).to_dict()
+
+    for rank in (50, 95):
+        record(
+            f"cancelled_first_sound_p{rank}_ms",
+            len(cancelled),
+            "client_playback_required",
+            [m["first_sound_ms"] for m in interrupted],
+            rank / 100,
+        )
+        record(
+            f"interruption_p{rank}_ms",
+            len(interrupted),
+            "client_mute_required",
+            silence,
+            rank / 100,
+        )
+    record("first_useful_ms", len(completed), "useful_playback_annotation_required")
+    record(
+        "playout_gap_ms",
+        sum(m.get("introduction") is True for m in completed),
+        "client_segment_boundaries_required",
+    )
+    record("session_task_success_rate", sessions, "independent_task_outcome_required")
+    record("text_voice_delta", len(turns), "paired_text_outcome_required")
+    return result
+
+
 def _number(value: object) -> bool:
     return type(value) in (int, float) and 0 <= value < 1e12 and math.isfinite(value)
 

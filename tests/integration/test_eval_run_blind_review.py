@@ -9,7 +9,7 @@ from sqlalchemy import select
 from packages.agent_runtime.models import AgentRun
 from packages.control_plane.models import OrganizationMembership, User, WorkspaceMembership
 from packages.evaluation.judge import REQUIRED_FACTS_RUBRIC
-from packages.evaluation.models import EvaluationRunBlindReview
+from packages.evaluation.models import EvaluationExperimentRun, EvaluationRunBlindReview
 from tests.integration import test_eval_strict_judge as fixture
 
 db_factory = fixture.db_factory
@@ -151,4 +151,74 @@ async def test_production_review(db_factory, monkeypatch, dispute):
         assert row.summary == summary and row.completed_at and bool(row.adjudication) == dispute
         stored = json.dumps([row.reviews, row.adjudication, row.summary])
         assert "marker" not in stored and "worker@example" not in stored
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("assigned", [False, True], ids=["unassigned", "existing-assignment"])
+async def test_external_run_blocks_native_blind_review(db_factory, monkeypatch, assigned):
+    """Even a complete native matrix must not make an external run reviewable."""
+    app, settings, base, run_id, _, calls = await fixture.execute_judged_case(
+        db_factory, monkeypatch, REQUIRED_FACTS_RUBRIC, None
+    )
+    owner = base["user"].id
+    a, b, judge, *_ = await _participants(db_factory, base)
+    root = f"/api/v1/workspaces/{base['workspace_id']}/evaluation/runs/{run_id}/blind-review"
+    config = dict(reviewers=[str(a), str(b)], adjudicator=str(judge))
+    async with fixture.api._client(app, owner, settings) as client:
+        assert (await client.get(root)).json()["can_start"] is True
+        if assigned:
+            assert (await client.post(root, json=config)).status_code == 201
+    if assigned:
+        async with fixture.api._client(app, a, settings) as client:
+            packet = await client.get(root + "/packet")
+            assert packet.status_code == 200
+            ballot = _ballot(packet.json(), False)
+
+    # Keep every native binding intact to isolate the external marker. An
+    # empty JSON object is still non-NULL and must fail closed.
+    request_id = uuid4()
+    async with db_factory() as session:
+        run = await session.get(EvaluationExperimentRun, run_id)
+        run.external_request_id = request_id
+        run.external_execution = {} if assigned else {"plan_hash": "a" * 64}
+        await session.commit()
+
+    def conflict(response):
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "EVALUATION_BLIND_REVIEW_CONFLICT"
+        assert "marker" not in response.text and "worker@example" not in response.text
+
+    async with fixture.api._client(app, owner, settings) as client:
+        status = await client.get(root)
+        if assigned:
+            conflict(status)
+        else:
+            assert status.status_code == 200
+            assert status.json() == {
+                "status": "NOT_STARTED",
+                "can_start": False,
+                "can_vote": False,
+                "review_count": 0,
+                "summary": None,
+            }
+        conflict(await client.post(root, json=config))
+        conflict(await client.post(root, json=dict(config, pairwise=True)))
+    if assigned:
+        async with fixture.api._client(app, a, settings) as client:
+            conflict(await client.get(root + "/packet"))
+            conflict(await client.post(root + "/votes", json=ballot))
+
+    async with db_factory() as session:
+        run = await session.get(EvaluationExperimentRun, run_id)
+        assert run.external_request_id == request_id and run.external_execution is not None
+        row = await session.scalar(
+            select(EvaluationRunBlindReview).where(
+                EvaluationRunBlindReview.experiment_run_id == run_id
+            )
+        )
+        if assigned:
+            assert row.status == "REVIEWING" and row.reviews == {}
+            assert row.summary is None and row.adjudication is None
+        else:
+            assert row is None
     assert len(calls) == 2

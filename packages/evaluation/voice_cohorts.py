@@ -3,12 +3,59 @@
 import math
 import re
 from collections import Counter
+from collections.abc import Iterable
+from datetime import datetime
 from uuid import UUID
 
 from packages.evaluation.metrics import percentile
 
 _MAX_COHORTS = 12
 _TERMINAL = ("SUCCEEDED", "FAILED", "UNKNOWN_OUTCOME", "CANCELLED")
+
+
+def session_evidence(rows: Iterable[tuple[tuple, datetime, dict]]) -> dict[str, int]:
+    """Count observed fragments only. Private join keys never leave this function."""
+    groups: dict[tuple, list[tuple[datetime, dict]]] = {}
+    covered = 0
+    for key, created, turn in rows:
+        if turn["status"] not in _TERMINAL or None in key:
+            continue
+        groups.setdefault(key, []).append((created, turn))
+        covered += 1
+
+    counts = dict(
+        covered_turns=covered,
+        sessions=len(groups),
+        multi_turn=0,
+        with_non_success=0,
+        practice=0,
+        practice_to_review=0,
+        repeat_checked=0,
+        repeat_detected=0,
+    )
+    for group in groups.values():
+        counts["multi_turn"] += len(group) > 1
+        counts["with_non_success"] += any(t["status"] != "SUCCEEDED" for _, t in group)
+        probes, reviews, repeats = [], [], []
+        for created, turn in group:
+            if turn["status"] != "SUCCEEDED":
+                continue
+            metrics = turn["metrics"]
+            finished = metrics.get("practice_finished")
+            if finished is False:
+                probes.append(created)
+            elif finished is True:
+                reviews.append(created)
+            if finished is not True and metrics.get("interview_mode") in ("project", "interview"):
+                verdict = metrics.get("coaching_repeat")
+                if type(verdict) is bool:
+                    repeats.append(verdict)
+        counts["practice"] += bool(probes or reviews)
+        if probes and reviews and min(probes) < max(reviews):
+            counts["practice_to_review"] += 1
+        counts["repeat_checked"] += bool(repeats)
+        counts["repeat_detected"] += any(repeats)
+    return counts
 
 
 def _number(value: object) -> bool:

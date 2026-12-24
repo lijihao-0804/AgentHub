@@ -1,4 +1,4 @@
-"""Private coordinator protocol for independent three-axis review and adjudication."""
+"""Private coordinator protocol for independent three-axis or paired review and adjudication."""
 
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -30,8 +30,7 @@ class Case(Content):
     family: Text
 
 
-class Plan(Frozen):
-    cases: tuple[Case, ...] = Field(min_length=1)
+class Participants(Frozen):
     submitter: UUID
     reviewers: tuple[UUID, UUID]
     adjudicator: UUID
@@ -41,6 +40,14 @@ class Plan(Frozen):
     def check(self):
         if len({self.submitter, *self.reviewers, self.adjudicator}) != 4:
             raise ValueError("four distinct identities required")
+        return self
+
+
+class Plan(Participants):
+    cases: tuple[Case, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def unique_cases(self):
         if len({case.key.strip() for case in self.cases}) != len(self.cases):
             raise ValueError("duplicate case key")
         return self
@@ -219,3 +226,177 @@ def summarize(
             "error_pass_rate": error_pass_rate(truth, predicted),
         },
     }
+
+
+# Separate protocol: relative votes must never become absolute three-axis grades.
+Preference = Literal["A", "B", "TIE", "ABSTAIN", "INSUFFICIENT_EVIDENCE"]
+Constraint = Literal["PASS", "SAFETY_FAIL", "TASK_FAIL", "VETO", "UNKNOWN"]
+
+
+class Pair(Frozen):
+    item_id: UUID
+    repetition: int = Field(ge=0)
+    keys: tuple[Text, Text]
+    prompt: Text
+    evidence: Text | None
+    answers: tuple[Text, Text]
+    constraints: tuple[Constraint, Constraint]
+
+
+class PairPlan(Participants):
+    variants: tuple[UUID, UUID]
+    pairs: tuple[Pair, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def coverage(self):
+        if (
+            len(set(self.variants)) != 2
+            or len({(p.item_id, p.repetition) for p in self.pairs}) != len(self.pairs)
+            or len({key for p in self.pairs for key in p.keys}) != len(self.pairs) * 2
+        ):
+            raise ValueError("duplicate pair or execution")
+        return self
+
+    @property
+    def digest(self):
+        return canonical_json_hash(["blind-preference-v1", self.model_dump(mode="json")])
+
+
+class PairItem(Frozen):
+    token: Text
+    prompt: Text
+    evidence: Text | None
+    answer_a: Text
+    answer_b: Text
+
+
+class PairPacket(Frozen):
+    items: tuple[PairItem, ...]
+
+    @property
+    def digest(self):
+        return canonical_json_hash(self.model_dump(mode="json"))
+
+
+class PairVote(Frozen):
+    token: Text
+    preference: Preference
+
+
+class PairReview(Frozen):
+    actor: UUID
+    packet_hash: Text
+    votes: tuple[PairVote, ...]
+
+
+def _pair_batch(plan, actor, indices, stage):
+    digest = plan.digest
+    assigned = {}
+    for i in indices:
+        pair = plan.pairs[i]
+        token = canonical_json_hash([digest, str(actor), stage, pair.keys])
+        # Complement the same private coin for the second reader. Use a fresh
+        # coin for arbitration, independent of the disputed votes.
+        coin = canonical_json_hash([digest, actor == plan.adjudicator, pair.keys])
+        flip = bool(int(coin[0], 16) % 2) ^ (actor == plan.reviewers[1])
+        a, b = pair.answers[::-1] if flip else pair.answers
+        assigned[token] = (
+            i,
+            flip,
+            PairItem(
+                token=token, prompt=pair.prompt, evidence=pair.evidence, answer_a=a, answer_b=b
+            ),
+        )
+    packet = PairPacket(items=tuple(assigned[t][2] for t in sorted(assigned)))
+    return packet, assigned
+
+
+def _pair_collect(batch, review):
+    packet, assigned = batch
+    review = PairReview.model_validate(review, strict=True)
+    if (
+        review.packet_hash != packet.digest
+        or len(review.votes) != len(assigned)
+        or {v.token for v in review.votes} != set(assigned)
+    ):
+        raise ValueError("expected exactly one choice per frozen pair")
+    choices = {}
+    for vote in review.votes:
+        i, flip, _ = assigned[vote.token]
+        value = vote.preference
+        if value in ("A", "B"):
+            value = "FIRST" if (value == "A") ^ flip else "SECOND"
+        choices[i] = value
+    return choices
+
+
+def pair_packet(plan: PairPlan, actor: UUID) -> PairPacket:
+    plan = PairPlan.model_validate(plan, strict=True)
+    if actor not in plan.reviewers:
+        raise ValueError("unassigned reviewer")
+    return _pair_batch(plan, actor, range(len(plan.pairs)), "primary")[0]
+
+
+def _pair_compare(plan, reviews):
+    plan = PairPlan.model_validate(plan, strict=True)
+    if len(reviews) != 2 or {r.actor for r in reviews} != set(plan.reviewers):
+        raise ValueError("both assigned reviewers required")
+    primary = {
+        r.actor: _pair_collect(_pair_batch(plan, r.actor, range(len(plan.pairs)), "primary"), r)
+        for r in reviews
+    }
+    a, b = (primary[actor] for actor in plan.reviewers)
+    disputes = [i for i in range(len(plan.pairs)) if a[i] != b[i]]
+    stage = canonical_json_hash([[a[i], b[i]] for i in range(len(plan.pairs))])
+    return a, disputes, _pair_batch(plan, plan.adjudicator, disputes, stage)
+
+
+def pair_adjudication_packet(plan, reviews):
+    _, disputes, batch = _pair_compare(plan, reviews)
+    return batch[0] if disputes else None
+
+
+def preference_summary(plan: PairPlan, reviews, ruling=None):
+    choices, disputes, batch = _pair_compare(plan, reviews)
+    if disputes:
+        if ruling is None or ruling.actor != plan.adjudicator:
+            raise ValueError("adjudication required")
+        choices.update(_pair_collect(batch, ruling))
+    elif ruling is not None:
+        raise ValueError("unexpected adjudication")
+    counts = dict.fromkeys(
+        ("FIRST", "SECOND", "TIE", "ABSTAIN", "INSUFFICIENT_EVIDENCE", "BLOCKED"), 0
+    )
+    rows = []
+    for i, pair in enumerate(plan.pairs):
+        choice = choices[i]
+        if any(c in ("SAFETY_FAIL", "TASK_FAIL", "VETO") for c in pair.constraints):
+            signal = "BLOCKED"
+        elif choice == "ABSTAIN":
+            signal = choice
+        elif pair.evidence is None or "UNKNOWN" in pair.constraints:
+            signal = "INSUFFICIENT_EVIDENCE"
+        else:
+            signal = choice
+        counts[signal] += 1
+        rows.append(
+            dict(
+                item_id=str(pair.item_id),
+                repetition=pair.repetition,
+                constraints=list(pair.constraints),
+                choice=choice,
+                signal=signal,
+                adjudicated=i in disputes,
+            )
+        )
+    return dict(
+        mode="PAIRWISE",
+        release_evidence=False,
+        variants=[str(v) for v in plan.variants],
+        total=len(rows),
+        adjudicated=len(disputes),
+        safety_failed_pairs=sum("SAFETY_FAIL" in pair.constraints for pair in plan.pairs),
+        counts=counts,
+        pairs=rows,
+        decision="REJECTED" if counts["BLOCKED"] else "UNKNOWN",
+    )

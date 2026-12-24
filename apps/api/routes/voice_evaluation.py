@@ -18,8 +18,8 @@ from packages.control_plane.rbac import EVALUATION_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.core.workspace_rls import workspace_scope
-from packages.evaluation.online.voice import summarize_voice
-from packages.evaluation.voice_cohorts import build_cohorts
+from packages.evaluation.online.voice import continuity_metrics, summarize_voice
+from packages.evaluation.voice_cohorts import build_cohorts, session_evidence
 from packages.evaluation.voice_snapshot import read_benchmarks
 from packages.voice.ledger import safe_metrics
 from packages.voice.models import VoiceTurn
@@ -140,6 +140,22 @@ async def voice_summary(
             continue
         benchmarks.append(row)
     turns = [_view(t) for t in result[:_MAX_TURNS]]
+    # Keep the private grouping identity out of _view, including recent turns.
+    continuity = session_evidence(
+        (
+            (
+                row.workspace_id,
+                row.subject_id,
+                row.conversation_id,
+                row.thread_id,
+                row.agent_version_id,
+                turn["profile_hash"],
+            ),
+            row.created_at,
+            turn,
+        )
+        for row, turn in zip(result[:_MAX_TURNS], turns, strict=True)
+    )
     # Keep failures in overall metrics even when the profile cannot identify a valid turn.
     identified = [turn for turn in turns if turn["profile_hash"] is not None]
     response.headers["Cache-Control"] = "private, no-store"
@@ -157,7 +173,8 @@ async def voice_summary(
             intents=dict(
                 Counter(t["metrics"]["intent"] for t in turns if "intent" in t["metrics"])
             ),
-            metrics=summarize_voice(turns),
+            continuity=continuity,
+            metrics=summarize_voice(turns) | continuity_metrics(turns, continuity["sessions"]),
             turns=identified[:50],
         )
     )

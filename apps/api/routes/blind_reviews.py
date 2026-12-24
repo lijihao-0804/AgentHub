@@ -3,10 +3,10 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 from apps.api.routes.judge_calibration import Actor, Session
-from packages.evaluation.blind_review import Frozen, Vote
+from packages.evaluation.blind_review import Frozen, PairVote, Vote
 from packages.evaluation.run_reviews import MAX_CASES, RunReviewService
 
 router = APIRouter(
@@ -18,11 +18,12 @@ router = APIRouter(
 class Assign(Frozen):
     reviewers: tuple[UUID, UUID]
     adjudicator: UUID
+    pairwise: StrictBool = False
 
 
 class Ballot(Frozen):
     packet_hash: str = Field(pattern="^[0-9a-f]{64}$")
-    votes: tuple[Vote, ...] = Field(min_length=1, max_length=MAX_CASES)
+    votes: tuple[Vote, ...] | tuple[PairVote, ...] = Field(min_length=1, max_length=MAX_CASES)
 
 
 @router.get("")
@@ -36,7 +37,7 @@ async def status(
 @router.post("", status_code=201)
 async def assign(workspace_id: UUID, run_id: UUID, payload: Assign, actor: Actor, session: Session):
     result = await RunReviewService(session, workspace_id, actor).create(
-        run_id, payload.reviewers, payload.adjudicator
+        run_id, payload.reviewers, payload.adjudicator, pairwise=payload.pairwise
     )
     await session.commit()
     return result
