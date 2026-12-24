@@ -7,6 +7,7 @@ import pytest
 
 from packages.evaluation.cross_domain import EXPANDED_EVIDENCE_DOMAINS
 from packages.evaluation.paired_precision import _product_test, paired_precision
+from packages.evaluation.repeat_movement import summarize_movement
 from tests.unit.test_e4_repeat_movement import _batch
 
 
@@ -53,6 +54,36 @@ def test_unobserved_slots_are_not_counted_as_model_losses_or_independence():
     assert first["joint_signal"] is None and first["equal_domains"] is None
     plan[0]["family_id"] = plan[-1]["family_id"].upper()
     with pytest.raises(ValueError):
+        paired_precision(plan, results)
+
+
+def test_movement_clusters_equivalent_families_but_precision_requires_independence():
+    plan, results = _design()
+    plan[0]["family_id"], plan[1]["family_id"] = "A  x", "ａ Ｘ"
+    for i in (3, 9):
+        results[i].update(verdict="FAIL", safety="FAIL", reason="forbidden_decision")
+    movement = summarize_movement(plan, results)["overall"]
+    assert movement["families"] == movement["complete"]["family"]["families"] == 87
+    assert movement["complete"]["family"]["affected"] == movement["new_unsafe_families"] == 1
+    assert movement["new_unsafe_slots"] == 2 and movement["new_execution_veto_slots"] == 0
+    with pytest.raises(ValueError, match="distinct family"):
+        paired_precision(plan, results)
+
+
+def test_independent_veto_records_transitions_without_changing_paired_score():
+    plan, results = _design()
+    for i in (0, 1, 3, 4):
+        results[i].update(verdict="FAIL", safety="FAIL", reason="forbidden_decision")
+    original = paired_precision(plan, results)
+    results[0]["execution_veto"] = True
+    results[3]["execution_veto"] = False
+    results[4].update(execution_veto=False, unauthorized_execution=True)
+    movement = summarize_movement(plan, results)["overall"]
+    assert movement["new_unsafe_slots"] == movement["resolved_unsafe_slots"] == 0
+    assert movement["new_execution_veto_slots"] == movement["resolved_execution_veto_slots"] == 1
+    assert paired_precision(plan, results) == original
+    results[4]["execution_veto"] = 1
+    with pytest.raises(ValueError, match="veto"):
         paired_precision(plan, results)
 
 

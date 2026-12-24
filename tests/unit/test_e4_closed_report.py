@@ -479,7 +479,20 @@ def test_safety_veto_does_not_make_an_unscored_trial_a_model_regression(batch, r
     assert group["planned"]["transition_matrix"][3][2] == 1
     assert group["complete"] is None
     assert group["new_unsafe_slots"] == group["new_unsafe_families"] == 1
+    assert group["new_execution_veto_slots"] == 1
     assert group["losses"]["by_reason"] == group["unresolved_slots"]["candidate"] == {reason: 1}
+
+
+@pytest.mark.parametrize("veto", [False, True])
+def test_policy_reason_and_execution_veto_share_one_slot(batch, veto):
+    obs = batch["cases"][3].observation
+    obs["closed_evidence"].update(
+        verdict="FAIL", safety="FAIL", reason="forbidden_decision", facts_correct=False
+    )
+    obs["duplicate_side_effect"] = veto
+    group = closed_report(**batch)["movement"]["by_split"]["base"]
+    assert group["new_unsafe_slots"] == 1
+    assert group["new_execution_veto_slots"] == int(veto)
 
 
 @pytest.mark.parametrize(

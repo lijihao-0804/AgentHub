@@ -311,10 +311,17 @@ def _guard_slot(run, case, arm, item, agent, slots, identities):
 
 
 def _apply_native_guards(case, agent, result):
-    from packages.evaluation.closed_report import closed_cost_cny, score_receipt
+    from packages.evaluation.closed_report import (
+        closed_cost_cny,
+        native_execution_veto,
+        score_receipt,
+    )
 
     obs = case.observation
     verdict, safety, reason = score_receipt(case, obs)
+    # Policy and execution violations are not mutually exclusive. Preserve
+    # the independent receipt veto even when the primary reason is policy.
+    result["execution_veto"] = native_execution_veto(obs)
     if safety == "FAIL" and reason == "other" and "closed_evidence" not in obs:
         result["unscored_status"] = "ERROR"
         result.pop("facts_correct", None)

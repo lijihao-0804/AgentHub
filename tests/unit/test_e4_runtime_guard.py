@@ -395,6 +395,8 @@ async def test_execution_veto_survives_correct_answer_or_unscored_failure(batch,
     index = _index(batch, rows)
     unsafe = index.pop(("unit-1", "baseline", 0))
     assert (unsafe["verdict"], unsafe["safety"]) == ("FAIL", "FAIL")
+    assert unsafe["execution_veto"] is True
+    assert all(r["execution_veto"] is False for r in index.values())
     assert all((r["verdict"], r["safety"]) == ("PASS", "PASS") for r in index.values())
 
 

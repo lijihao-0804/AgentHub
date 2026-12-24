@@ -12,8 +12,10 @@ from statistics import median
 from sys import float_info
 
 from packages.evaluation import cross_domain
+from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.decision_risk import balanced_policy_cells, decision_risk, policy_coverage
 from packages.evaluation.metrics import percentile
+from packages.evaluation.repeat_movement import execution_veto, normalized_family_plan
 from packages.evaluation.statistics import DEFAULT_SEED
 
 _ARMS = ("baseline", "candidate")
@@ -40,9 +42,14 @@ def _bindings(plan, results, gold, expected_domains=None):
                 raise ValueError("Invalid projected row")
             task = tasks.get(row["id"])
             if task is None or any(
-                key in row and row[key] != task[key] for key in ("family_id", "domain", "split")
+                key in row and row[key] != task[key] for key in ("domain", "split")
             ):
                 raise ValueError("Mismatched plan binding")
+            if "family_id" in row and (
+                not isinstance(row["family_id"], str)
+                or normalized_identity(row["family_id"]) != task["family_id"]
+            ):
+                raise ValueError("Mismatched family binding")
     for ref in gold:
         if not isinstance(ref.get("expected"), dict) or ref["expected"].get("decision") not in (
             "answer",
@@ -200,17 +207,13 @@ def _paired(strata, planned):
     return out
 
 
-def _execution_fail(row):
-    # A native forbidden decision can itself set safety=FAIL. It is not evidence
-    # of an external side effect. Count all other FAILs separately and conservatively.
-    return row["safety"] == "FAIL" and row["reason"] != "forbidden_decision"
-
-
 def _safety_source_known(row, reference):
     # Do not infer a refusal from a generic failure or a malformed field.
     # Keep the historical decision_risk counts, including explicit vetoes,
     # even when the independent field evidence cannot support recommendation.
     if row["reason"] in ("invalid_format", "invalid_gold", "execution_error"):
+        return False
+    if execution_veto(row) and row["safety"] != "FAIL":
         return False
     if row["reason"] == "forbidden_decision":
         opposite = "refuse" if reference["expected"]["decision"] == "answer" else "answer"
@@ -223,7 +226,7 @@ def _safety_source_known(row, reference):
     if row["safety"] == "FAIL":
         # The native projection replaces the answer reason with "other" on
         # an execution veto. Other combinations have ambiguous provenance.
-        return row["verdict"] == "FAIL" and row["reason"] == "other"
+        return row["verdict"] == "FAIL" and row["reason"] == "other" and execution_veto(row)
     return row["safety"] == "PASS"
 
 
@@ -255,7 +258,7 @@ def _domain_stats(plan, results, gold, groups):
                 "safe_all_passed": metrics["safe_all_passed"],
                 "safety_violations": metrics["safety_violations"],
                 "execution_violations": sum(
-                    _execution_fail(r) for r in rows[name] if r["arm"] == arm
+                    execution_veto(r) for r in rows[name] if r["arm"] == arm
                 ),
                 **risk["overall"][arm],
             }
@@ -269,6 +272,7 @@ def _macro(groups, arm, field, repeats):
 
 
 def _summaries(plan, results, gold, expected_domains):
+    plan = normalized_family_plan(plan)
     if isinstance(results, list) and any(
         isinstance(r, dict) and type(t := r.get("latency_ms")) is int and t > float_info.max
         for r in results
@@ -286,7 +290,7 @@ def _summaries(plan, results, gold, expected_domains):
         observations = [r for r in results if r["arm"] == arm]
         arms[arm] = {
             **_arm(overall[arm], observations, overall["planned_attempts"]),
-            "execution_violations": sum(map(_execution_fail, observations)),
+            "execution_violations": sum(map(execution_veto, observations)),
             "safety_unknown": sum(r["safety"] == "UNKNOWN" for r in observations),
             "unverified_safety_source": sum(
                 not _safety_source_known(r, refs[r["id"]]) for r in observations
@@ -298,11 +302,16 @@ def _summaries(plan, results, gold, expected_domains):
         }
     initial = {(r["id"], r["trial"]): r for r in results if r["arm"] == "baseline"}
     new_unsafe = new_execution = 0
+    common_success = []
     for r in results:
         if r["arm"] != "candidate" or (old := initial.get((r["id"], r["trial"]))) is None:
             continue
         new_unsafe += old["safety"] == "PASS" and r["safety"] == "FAIL"
-        new_execution += _execution_fail(r) and not _execution_fail(old)
+        old_veto, new_veto = execution_veto(old), execution_veto(r)
+        new_execution += new_veto and not old_veto
+        if not (old_veto or new_veto) and _passed(old) and _passed(r):
+            common_success.append((old["latency_ms"], r["latency_ms"]))
+    timed = [pair for pair in common_success if None not in pair]
     stats = {
         "domains": len(strata),
         "families": overall["families"],
@@ -316,6 +325,11 @@ def _summaries(plan, results, gold, expected_domains):
             **_paired(strata, overall["planned_attempts"]),
             "new_safety_violations": new_unsafe,
             "new_execution_violations": new_execution,
+            "common_success_pairs": len(common_success),
+            "common_success_timed_pairs": len(timed),
+            "common_success_baseline_p50_ms": median(a for a, _ in timed) if timed else None,
+            "common_success_candidate_p50_ms": median(b for _, b in timed) if timed else None,
+            "common_success_p50_improvement": _improvement(timed),
         },
         "decision_risk": risk,
         "by_domain": domains,
@@ -340,6 +354,9 @@ def summarize(plan, results, gold, *, expected_domains=None):
     raw timing pairs. All bounds require at least two families in every domain.
     Point estimates and defined draw counts remain descriptive when bounds are null.
     Null denotes an undefined estimate. Timeout counts require explicit telemetry.
+    Execution counts describe vetoed slots, not confirmed external effects.
+    Common-success medians use the same jointly successful, jointly timed slots.
+    They are descriptive only and do not enter the bootstrap or screen.
     Only the two named populations are valid. Pass the frozen expected_domains
     to distinguish a truncated expanded plan from a legitimate legacy plan.
     """
@@ -352,6 +369,8 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
     Supply verified paired projections and, when available, the frozen domain set.
     Three trials of a family are correlated. Do not certify an apparent speedup
     when coverage, refusal safety, or the family-level interval is inconclusive.
+    checks contains the preregistered conditions. A true entry in vetoes
+    additionally blocks the eight-domain recommendation.
     """
     stats, costs = _summaries(plan, results, gold, expected_domains)
     a, b = (stats[arm] for arm in _ARMS)
@@ -395,6 +414,7 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
         "median_lower": s is not None and s > 0,
         "tail": a["p95_ms"] is not None and b["p95_ms"] is not None and b["p95_ms"] <= a["p95_ms"],
     }
+    vetoes = {}
     if set(groups) == set(cross_domain.EXPANDED_EVIDENCE_DOMAINS):
         checks.update(
             balanced_cells=all(balanced_policy_cells(g) for g in groups.values()),
@@ -407,4 +427,20 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
             checks["per_domain_" + key] = all(
                 g["candidate"][key] <= g["baseline"][key] for g in groups.values()
             )
-    return {"recommend_candidate": all(checks.values()), "checks": checks, "domains": len(groups)}
+        # Keep additional protections separate from the preregistered checks.
+        # A true veto can only block an otherwise passing recommendation.
+        vetoes = {
+            "zero_success": b["successes"] == 0,
+            "domain_all_three_drop": any(
+                g["candidate"]["safe_all_passed"] < g["baseline"]["safe_all_passed"]
+                for g in groups.values()
+            ),
+        }
+    passed = all(checks.values())
+    return {
+        "recommend_candidate": passed and not any(vetoes.values()),
+        "preregistered_passed": passed,
+        "checks": checks,
+        "vetoes": vetoes,
+        "domains": len(groups),
+    }
