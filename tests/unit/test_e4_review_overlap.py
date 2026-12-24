@@ -161,3 +161,19 @@ def test_no_projection_before_adjudication_or_for_ambiguous_population():
     run.review_set["samples"].pop()
     run.review_set["samples"][0]["split"] = "OTHER"
     assert review_overlap(run) is None
+
+
+@pytest.mark.parametrize("pass_pass,expected", [(8, "REVIEW_ONLY"), (7, "LOW_AGREEMENT")])
+def test_exact_kappa_at_the_boundary(pass_pass, expected):
+    from packages.evaluation.calibration.confidence import review_advisory
+    from packages.evaluation.calibration.reviews import _pair_counts
+
+    pairs = [(P, P)] * pass_pass + [(P, R)] * (10 - pass_pass) + [(R, P)] * 6 + [(R, R)] * 54
+    votes = _pair_counts(pairs)
+    assert (
+        review_advisory(
+            {"HOLDOUT": {"total": 70, "reviewer_a_vs_b": votes, "model_vs_gold": votes}},
+            {"family_error_pass_diagnostics": {"reject_count": 60, "upper_95": 0.049}},
+        )
+        == expected
+    )

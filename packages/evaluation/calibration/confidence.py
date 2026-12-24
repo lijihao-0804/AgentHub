@@ -1,16 +1,18 @@
 """Opt-in, frozen family-level evidence policy for required judge projections."""
 
+from fractions import Fraction
 from typing import Any
 from uuid import UUID
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.calibration.admission import evaluate_admission
-from packages.evaluation.calibration.metrics import agreement, cohen_kappa
+from packages.evaluation.calibration.metrics import agreement
 from packages.evaluation.calibration.models import JudgeCalibrationRun as Run
 from packages.evaluation.calibration.reviews import (
     Sample,
     _holdout_metrics,
+    _pair_counts,
     _validate_families,
     conflicts,
     holdout,
@@ -34,6 +36,18 @@ def strict_policy(risk: str, *, mode: str = "strict-v1") -> dict[str, Any]:
     }
 
 
+def _sufficient_agreement(pair: dict, policy: dict) -> bool:
+    """Compare κ at the exact decimal threshold, independent of display rounding."""
+    matrix = pair["counts"]
+    n = pair["paired"]
+    same = sum(matrix[k][k] for k in matrix)
+    chance = sum(sum(matrix[k].values()) * sum(row[k] for row in matrix.values()) for k in matrix)
+    denominator = n * n - chance
+    return denominator > 0 and Fraction(n * same - chance, denominator) >= Fraction(
+        str(policy["min_holdout_reviewer_kappa"])
+    )
+
+
 def review_advisory(overlap: dict, metrics: dict) -> str:
     """A warning for the manager view, never a grant of REQUIRED status."""
     rows = overlap["HOLDOUT"]
@@ -41,8 +55,7 @@ def review_advisory(overlap: dict, metrics: dict) -> str:
     if not rows["total"] or blind["unpaired"] or rows["model_vs_gold"]["unpaired"]:
         return "MISSING_PAIRS"
     preset = strict_policy("HIGH", mode="strict-v2")
-    kappa = blind["cohen_kappa"]
-    if kappa is None or kappa < preset["min_holdout_reviewer_kappa"]:
+    if not _sufficient_agreement(blind, preset):
         return "LOW_AGREEMENT"
     evidence = metrics.get("family_error_pass_diagnostics") or {}
     if (
@@ -136,9 +149,9 @@ def _verify(run: Run, policy: dict[str, Any]) -> None:
     gold = holdout(data)
     _require(set(gold.values()) == {"PASS", "REJECT"}, "missing holdout class")
     if policy["mode"] == "strict-v2":
-        kappa = cohen_kappa([first[k] for k in gold], [second[k] for k in gold])
+        pair = _pair_counts([(first[k], second[k]) for k in gold])
         _require(
-            kappa is not None and kappa >= policy["min_holdout_reviewer_kappa"],
+            _sufficient_agreement(pair, policy),
             "insufficient independent holdout reviewer agreement",
         )
     predictions = {s.key: s.prediction for s in samples if s.split == "HOLDOUT"}
