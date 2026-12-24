@@ -99,10 +99,13 @@ class EvaluationProfileService:
 
     async def publish(self, *, workspace_id: UUID, version_id: UUID) -> EvaluationProfileVersion:
         version = await self._session.scalar(
-            select(EvaluationProfileVersion).where(
+            select(EvaluationProfileVersion)
+            .where(
                 EvaluationProfileVersion.workspace_id == workspace_id,
                 EvaluationProfileVersion.id == version_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if version is None:
             raise AgentHubError(
@@ -284,6 +287,20 @@ async def recheck_strict_run(
         raise failure
     if "semantic_confidence" not in (version.evidence_requirements or {}):
         # Removing the opt-in from a strict row must not bypass the frozen hash.
-        verify_profile_identity(version, require_published=False)
+        from packages.evaluation.calibration.prediction_origin import issuer_required
+        from packages.evaluation.scoring.registry import JUDGE_TYPES
+
+        identity = verify_profile_identity(version, require_published=False)
+        # Admission is a new decision. An older, unsigned v2 binding cannot
+        # satisfy a workspace that has since required an appointed panel.
+        if issuer_required(version.workspace_id) and any(
+            scorer.type in JUDGE_TYPES and scorer.role == "REQUIRED" and scorer.version == "v2"
+            for scorer in identity.scorers
+        ):
+            raise AgentHubError(
+                "EVALUATION_CALIBRATION_REQUIRED",
+                "A signed strict-v2 calibration is required in this workspace.",
+                409,
+            )
         return
     await require_calibrated_scorers(session, version, manifest=experiment.evaluator_manifest)

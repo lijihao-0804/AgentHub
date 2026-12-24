@@ -95,6 +95,13 @@ def conflict(message: str) -> AgentHubError:
     return AgentHubError("EVALUATION_CALIBRATION_CONFLICT", message, 409)
 
 
+def _appointment(panel: AssignedPanel, actor: UUID) -> dict:
+    try:
+        return assignment_fields(panel, actor)
+    except ValueError:
+        raise invalid("Invalid, expired or creator-held panel appointment.") from None
+
+
 def _validate_families(samples: list[Sample]) -> None:
     require_ids = any(s.family_id is not None for s in samples)
     families: dict[str, str] = {}
@@ -421,14 +428,14 @@ class ReviewService:
                 self.session, self.workspace, actor, config
             )
         if payload.assigned_panel is not None:
-            try:
-                data.update(assignment_fields(payload.assigned_panel, actor))
-            except ValueError:
-                raise invalid("Invalid, expired or creator-held panel appointment.") from None
+            appointment = _appointment(payload.assigned_panel, actor)
             if re.fullmatch(r"answer-quality-v2:[0-9a-f]{64}", payload.prompt_version):
                 from packages.evaluation.calibration.population import check_population
 
                 await check_population(self.session, self.workspace, payload, lock=lock)
+                # Lock contention or the scan may have outlived the appointment.
+                appointment = _appointment(payload.assigned_panel, actor)
+            data.update(appointment)
         return Run(
             workspace_id=self.workspace,
             rubric_version_id=rubric.id,

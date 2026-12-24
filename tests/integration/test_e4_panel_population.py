@@ -2,11 +2,13 @@
 
 import asyncio
 from copy import deepcopy
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select, text
 
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.calibration import assigned
 from packages.evaluation.calibration.models import JudgeCalibrationRun, RubricVersion
 from packages.evaluation.calibration.reviews import CalibrationSet, ReviewService
 from packages.evaluation.scoring.models import EvaluationProfile
@@ -126,3 +128,40 @@ async def test_first_insert_and_preview_visibility(db_factory, review, proposal,
             select(JudgeCalibrationRun.id).where(JudgeCalibrationRun.workspace_id == ws)
         )
         assert ids.all() == [expected_id]
+
+
+async def test_appointment_expires_while_waiting_for_population_lock(
+    db_factory, review, proposal, monkeypatch
+):
+    payload = await _empty_workspace_target(db_factory, review, proposal)
+    owner, ws = review.owner, review.sibling
+    deadline = payload.assigned_panel.expires_at
+    now = deadline - timedelta(seconds=1)
+    monkeypatch.setattr(assigned, "_now", lambda: now)
+    async with db_factory() as writer, db_factory() as waiter:
+        await ReviewService(writer, ws).create(owner, payload)
+        pid = await waiter.scalar(select(func.pg_backend_pid()))
+        attempt = asyncio.create_task(ReviewService(waiter, ws).create(owner, payload))
+        try:
+            await _wait_for_blocker(writer, pid, attempt)
+            now = deadline
+            # Remove the competing population so only expiry can refuse the waiter.
+            await writer.rollback()
+            async with asyncio.timeout(8):
+                with pytest.raises(AgentHubError, match="expired") as caught:
+                    await attempt
+            assert caught.value.code == "EVALUATION_CALIBRATION_INVALID"
+            assert caught.value.status_code == 422
+            await waiter.commit()
+        finally:
+            if not attempt.done():
+                attempt.cancel()
+            await asyncio.gather(attempt, return_exceptions=True)
+
+    async with db_factory() as db:
+        assert not await db.scalar(
+            select(JudgeCalibrationRun.id).where(JudgeCalibrationRun.workspace_id == ws)
+        )
+        payload.assigned_panel.expires_at = now + timedelta(hours=1)
+        renewed = await ReviewService(db, ws).create(owner, payload)
+        assert renewed.review_set["assigned_at"] == now.isoformat()

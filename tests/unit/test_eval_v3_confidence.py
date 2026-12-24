@@ -1,5 +1,6 @@
 """Strict admission against real blind reviews in isolated SQLite, synthetic labels only."""
 
+import json
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -233,9 +234,9 @@ async def test_frozen_risk_and_diagnostic_exemption(session):
     assert profile_config_hash(config) == profile_config_hash(config, {})
 
 
-async def live_binding(session, monkeypatch):
+async def live_binding(session, monkeypatch, policy=HIGH):
     report, publish, manifest = await calibration(session)
-    version = await publish()
+    version = await publish(policy)
     with pytest.raises(AgentHubError):
         await publish({**HIGH, "risk": "CRITICAL"})
     ws = version.workspace_id
@@ -277,6 +278,27 @@ async def live_binding(session, monkeypatch):
 
     monkeypatch.setattr(session, "scalar", query)
     return run, version, report, exp
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revision", [False, True])
+async def test_old_unsigned_judge_cannot_authorize_new_release_after_enrollment(
+    session, monkeypatch, revision
+):
+    key = "AGENTHUB_PANEL_PUBLIC_KEYS"
+    monkeypatch.delenv(key, raising=False)
+    run, version, _, _ = await live_binding(session, monkeypatch, policy=None)
+    original_hash = version.profile_hash
+    source = uuid4() if revision else None
+    await recheck_strict_run(session, run, scoring_run_id=source)
+    # A different workspace's enrollment must not implicitly upgrade this one.
+    monkeypatch.setenv(key, json.dumps({str(uuid4()): "1" * 64}))
+    await recheck_strict_run(session, run, scoring_run_id=source)
+    monkeypatch.setenv(key, json.dumps({str(run.workspace_id): "1" * 64}))
+    with pytest.raises(AgentHubError) as error:
+        await recheck_strict_run(session, run, scoring_run_id=source)
+    assert error.value.code == "EVALUATION_CALIBRATION_REQUIRED"
+    assert verify_profile_identity(version).profile_hash == original_hash
 
 
 @pytest.mark.asyncio
