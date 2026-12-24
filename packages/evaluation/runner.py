@@ -34,6 +34,7 @@ from packages.evaluation.build_identity import (
 )
 from packages.evaluation.cancellation import close_approval_wait, request_cancellation
 from packages.evaluation.case_budget_execution import reservation_unavailable
+from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
 from packages.evaluation.drivers import (
     AgentRuntimeEvaluationDriver,
     CaseExecutionDriver,
@@ -1280,6 +1281,14 @@ class ExperimentRunner:
             raise AgentHubError(
                 "EVALUATION_PLAN_INVALID", "The persisted evaluation plan is invalid.", 409
             )
+        if (
+            getattr(item, "category", None) == "KNOWLEDGE_QA"
+            and getattr(item, "expected", {}).get("scoring_strategy") == CLOSED_EVIDENCE_V1
+            and (item.dataset_version_id != run.dataset_version_id or item.split != run.split)
+        ):
+            raise AgentHubError(
+                "EVALUATION_PLAN_INVALID", "Closed case outside the frozen dataset split.", 409
+            )
         if stopped.is_set():
             raise _FenceLost
         prepared = await self._prepare_driver(
@@ -1478,11 +1487,15 @@ class ExperimentRunner:
                 )
             )
         )
-        from packages.evaluation.experiments import ExperimentService
+        from packages.evaluation.experiments import (
+            ExperimentService,
+            verify_closed_evidence_binding,
+        )
 
         await ExperimentService().verify_ready_bindings(
             session, experiment, variants=variants, run=run
         )
+        await verify_closed_evidence_binding(session, experiment)
         for variant in variants:
             await self._validate_variant(session, run.workspace_id, variant)
         if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:

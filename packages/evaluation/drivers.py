@@ -24,6 +24,13 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.evaluation.answer_normalization import normalized_answer_hash
 from packages.evaluation.business import inspect_support_outcome, support_condition_from_expected
+from packages.evaluation.closed_tasks import (
+    CLOSED_EVIDENCE_V1,
+    closed_receipt_hash,
+    parse_closed_gold,
+    score_closed,
+    validate_closed_profile,
+)
 from packages.evaluation.execution.contracts import (
     CaseExecutionDriver as CaseExecutionDriver,
 )
@@ -93,7 +100,10 @@ class DeterministicEvaluationDriver:
             observation["candidate_top_k"] = 20
             observation["final_top_k"] = 5
             observation["citation_ids"] = relevant
-        elif category == "KNOWLEDGE_QA":
+        elif (
+            category == "KNOWLEDGE_QA"
+            and item.expected.get("scoring_strategy") != CLOSED_EVIDENCE_V1
+        ):
             observation["citation_ids"] = list(item.expected.get("citations", []))
             observation["answer_hash"] = canonical_json_hash(item.expected.get("answer", ""))
         elif category == "TOOL":
@@ -157,6 +167,52 @@ async def cancel_unexpected_approval(agent_run_service, context, run_id) -> None
         await agent_run_service.force_cancel(context, run_id=run_id)
 
 
+async def _verify_closed_scoring(session: AsyncSession, run: EvaluationExperimentRun) -> None:
+    """Check the frozen scoring path before any model dispatch for a closed task."""
+    from packages.evaluation.reproducibility import experiment_spec_hash
+    from packages.evaluation.scoring.identity import verify_profile_identity
+    from packages.evaluation.scoring.models import EvaluationProfileVersion
+
+    spec = await session.scalar(
+        select(EvaluationExperiment.spec_json).where(
+            EvaluationExperiment.workspace_id == run.workspace_id,
+            EvaluationExperiment.id == run.experiment_id,
+        )
+    )
+    invalid = AgentHubError(
+        "EVALUATION_PROFILE_INTEGRITY_ERROR", "Missing or inconsistent closed scoring binding.", 409
+    )
+    if not isinstance(spec, dict) or experiment_spec_hash(spec) != run.experiment_spec_hash:
+        raise invalid
+    manifest = spec.get("evaluator_manifest")
+    versions = manifest.get("evaluator_versions") if isinstance(manifest, dict) else None
+    if not isinstance(versions, dict) or versions.get("citation-evaluator") not in ("v1", "v2"):
+        raise invalid
+    runtime = spec.get("runtime")
+    if not isinstance(runtime, dict):
+        raise invalid
+    if run.profile_version_id is None:
+        # Native-only experiments have no supplementary profile reducer.
+        if "profile" in runtime:
+            raise invalid
+        return
+    binding = runtime.get("profile")
+    if not isinstance(binding, dict) or binding.get("version_id") != str(run.profile_version_id):
+        raise invalid
+    version = await session.scalar(
+        select(EvaluationProfileVersion).where(
+            EvaluationProfileVersion.workspace_id == run.workspace_id,
+            EvaluationProfileVersion.id == run.profile_version_id,
+        )
+    )
+    if version is None:
+        raise invalid
+    identity = verify_profile_identity(version)
+    if binding.get("profile_hash") != identity.profile_hash:
+        raise invalid
+    validate_closed_profile(identity.config)
+
+
 class AgentRuntimeEvaluationDriver:
     """Production driver that delegates execution to the frozen Agent Runtime.
 
@@ -182,6 +238,11 @@ class AgentRuntimeEvaluationDriver:
 
     async def _score_answer(self, item, answer, observation):
         if self.judge is None or observation.get("observed_agent_status") != "SUCCEEDED":
+            return observation
+        if (
+            item.category == "KNOWLEDGE_QA"
+            and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+        ):
             return observation
         from packages.evaluation.judge_billing import KEY, collect_judge_attempts
 
@@ -253,6 +314,15 @@ class AgentRuntimeEvaluationDriver:
             raise AgentHubError(
                 "FORBIDDEN", "The evaluation context belongs to another workspace.", 403
             )
+        if (
+            item.category == "KNOWLEDGE_QA"
+            and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+        ):
+            from packages.evaluation.datasets.validation import _validate_knowledge_qa_scoring
+
+            _validate_knowledge_qa_scoring(item.expected)
+            async with self.agent_run_service.session_factory() as session:
+                await _verify_closed_scoring(session, run)
         # Formal policy-bound evaluation runs execute as EVALUATION so policy PEP +
         # evidence binding apply. Historical (pre-policy) runs keep legacy Runtime
         # semantics instead of failing closed on a binding they never had.
@@ -755,7 +825,17 @@ async def project_runtime_case(
     observation["failure_taxonomy"] = classify_failure(item.expected, observation)
     if evidence := _expected_tool_evidence(run, item):
         observation["scoring"] = {**observation.get("scoring", {}), **evidence}
-    if item.category == "KNOWLEDGE_QA" and isinstance(agent_run.final_output, str):
+    if (
+        item.category == "KNOWLEDGE_QA"
+        and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+    ):
+        if agent_run.status == "SUCCEEDED" and agent_run.final_output is not None:
+            observation["closed_evidence"] = score_closed(
+                agent_run.final_output, parse_closed_gold(item.expected["answer"])
+            )
+            observation["field_sources"]["closed_evidence"] = "agent_run.final_output"
+            observation["closed_evidence_hash"] = closed_receipt_hash(item.expected, observation)
+    elif item.category == "KNOWLEDGE_QA" and isinstance(agent_run.final_output, str):
         # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
         # the real runtime path while keeping answers out of the observation.
         observation["normalized_answer_hash"] = normalized_answer_hash(

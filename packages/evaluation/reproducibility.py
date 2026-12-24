@@ -10,6 +10,7 @@ from uuid import UUID
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
 from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
 from packages.evaluation.judge import (
     JUDGE_DISABLED_VERSION,
@@ -22,6 +23,7 @@ from packages.evaluation.judge import (
 from packages.evaluation.models import EvaluationExperimentVariant, PricingSnapshot
 
 EVALUATION_SCHEMA_VERSION = 1
+CLOSED_EVIDENCE_MANIFEST_KEY = "closed-evidence-evaluator"
 #: New experiments freeze the trajectory projection.  Manifests written before AE-1
 #: keep their stored ``observation_schema_version`` (2) and their evaluator set, so
 #: reading a historical experiment still produces exactly the metrics it produced.
@@ -46,6 +48,7 @@ def default_evaluator_manifest(
     judge_ensemble: FrozenJudgeEnsemble | None = None,
     *,
     interactive_version: str = "v2",
+    closed_evidence: bool = False,
 ) -> dict[str, Any]:
     """Freeze the evaluator identities for one experiment.
 
@@ -58,7 +61,13 @@ def default_evaluator_manifest(
         raise ValueError("use either judge_profile or judge_ensemble, not both")
     if interactive_version not in {"v2", *NATIVE_INTERACTIVE_EVALUATOR_VERSIONS}:
         raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
+    # Only experiments with closed items opt in. Other manifests (including
+    # interactive budget attestations) require their exact historical key set.
+    if type(closed_evidence) is not bool:
+        raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
     versions = dict(DEFAULT_EVALUATOR_VERSIONS)
+    if closed_evidence:
+        versions[CLOSED_EVIDENCE_MANIFEST_KEY] = CLOSED_EVIDENCE_V1
     versions["interactive-evaluator"] = interactive_version
     versions[JUDGE_MANIFEST_KEY] = (
         judge_ensemble_manifest_entry(judge_ensemble)
@@ -80,6 +89,16 @@ def default_evaluator_manifest(
         # existed -- and their hashes -- are untouched.
         manifest["judge_profile"] = judge_profile.projection()
     return manifest
+
+
+def frozen_closed_evidence_version(manifest: Mapping[str, Any] | None) -> str | None:
+    """Never infer closed scoring from the generic citation evaluator on replay."""
+    versions = manifest.get("evaluator_versions") if isinstance(manifest, Mapping) else None
+    if not isinstance(versions, Mapping) or CLOSED_EVIDENCE_MANIFEST_KEY not in versions:
+        return None
+    if versions[CLOSED_EVIDENCE_MANIFEST_KEY] != CLOSED_EVIDENCE_V1:
+        raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
+    return CLOSED_EVIDENCE_V1
 
 
 def frozen_judge_version(manifest: Mapping[str, Any] | None) -> str:
@@ -255,12 +274,14 @@ def _decimal_text(value: Decimal) -> str:
 
 
 __all__ = [
+    "CLOSED_EVIDENCE_MANIFEST_KEY",
     "DEFAULT_EVALUATOR_VERSIONS",
     "EVALUATION_SCHEMA_VERSION",
     "OBSERVATION_SCHEMA_VERSION",
     "case_execution_key",
     "default_evaluator_manifest",
     "experiment_spec_hash",
+    "frozen_closed_evidence_version",
     "frozen_judge_version",
     "frozen_variant_projection",
     "normalize_knowledge_snapshots",

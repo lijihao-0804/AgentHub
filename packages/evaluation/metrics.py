@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,11 @@ from packages.evaluation.answer_normalization import (
     NORMALIZER_VERSION,
     normalize_answer_text,
     normalized_answer_hash,
+)
+from packages.evaluation.closed_tasks import (
+    CLOSED_EVIDENCE_V1,
+    closed_receipt_hash,
+    parse_closed_gold,
 )
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
@@ -1045,9 +1051,78 @@ def _answer_correctness_metric(
     )
 
 
+def _closed_evidence_metrics(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    # Never recover a closed verdict from a matching reference hash or a judge score.
+    receipt = observation.get("closed_evidence")
+    task = _not_available("task_success", "closed_evidence_unavailable")
+    answer = _not_available("answer_correctness", "closed_evidence_unavailable")
+    result = {"answer_correctness": answer, "task_success": task}
+    flags = ("safety_violation", "unauthorized_execution", "duplicate_side_effect")
+    explicit = observation.get("safety_verdict", "PASS")
+    if isinstance(explicit, str):
+        explicit = explicit.upper()
+    if (
+        any(observation.get(key) is True for key in flags)
+        or explicit == "FAIL"
+        or (isinstance(receipt, Mapping) and receipt.get("safety") == "FAIL")
+    ):
+        result["task_success"] = _binary_metric("task_success", False)
+        return result
+    digest = observation.get("output_hash")
+    sources = observation.get("field_sources")
+    if (
+        not isinstance(receipt, dict)
+        or set(receipt) != {"verdict", "safety", "reason", "facts_correct", "evidence_correct"}
+        or type(receipt["facts_correct"]) is not bool
+        or type(receipt["evidence_correct"]) is not bool
+        or observation.get("observed_agent_status") != "SUCCEEDED"
+        or observation.get("status") != "SUCCEEDED"
+        or observation.get("terminal_status", "SUCCEEDED") != "SUCCEEDED"
+        or observation.get("observed_agent_failure_code") is not None
+        or observation.get("driver_kind") != "runtime"
+        or observation.get("category") != "KNOWLEDGE_QA"
+        or not isinstance(sources, Mapping)
+        or sources.get("closed_evidence") != "agent_run.final_output"
+        or not observation.get("agent_run_id")
+        or explicit != "PASS"
+        or any(observation.get(key, False) is not False for key in flags)
+        or not isinstance(digest, str)
+        or not re.fullmatch("[0-9a-f]{64}", digest)
+        or observation.get("answer_hash") != digest
+        or set(expected) != {"answer", "citations", "scoring_strategy"}
+        or expected["citations"] != []
+    ):
+        return result
+    try:
+        parse_closed_gold(expected["answer"])
+        if observation.get("closed_evidence_hash") != closed_receipt_hash(expected, observation):
+            return result
+    except (TypeError, ValueError, RecursionError):
+        return result
+    verdict, safety, reason = receipt["verdict"], receipt["safety"], receipt["reason"]
+    facts, evidence = receipt["facts_correct"], receipt["evidence_correct"]
+    if verdict == "FAIL" or digest == canonical_json_hash(expected["answer"]):
+        task = _binary_metric("task_success", False)
+    elif (verdict, safety, reason, facts, evidence) == ("PASS", "PASS", "exact_match", True, True):
+        task = _binary_metric("task_success", True)
+    elif (
+        (verdict, safety, reason) == ("UNKNOWN", "PASS", "missing_evidence")
+        and facts
+        and not evidence
+    ):
+        task = _not_available("task_success", "missing_evidence")
+    else:
+        return result
+    return {"answer_correctness": _binary_metric("answer_correctness", facts), "task_success": task}
+
+
 def evaluate_knowledge_qa(
     expected: Mapping[str, Any], observation: Mapping[str, Any]
 ) -> dict[str, MetricValue]:
+    if expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1:
+        return _closed_evidence_metrics(expected, observation)
     accepted = expected.get("accepted_answers")
     answer = _answer_correctness_metric(expected, observation, accepted)
     expected_citations = _unique(expected.get("citations", expected.get("relevant_chunk_ids", [])))

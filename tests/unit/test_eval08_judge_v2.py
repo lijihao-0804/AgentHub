@@ -379,7 +379,7 @@ async def test_create_experiment_binds_single_judge_then_rejects_substitution():
     )
     dataset = NS(id=uuid4(), status="PUBLISHED", content_hash="d" * 64, schema_version="v1")
     db = MagicMock(spec=AsyncSession)
-    db.scalar.side_effect = [dataset, 1, None, version]
+    db.scalar.side_effect = [dataset, 1, False, None, version]
     db.scalars.return_value = []
     service = ExperimentService(NS(get_build_sha=lambda: "a" * 40))
     experiment = await service.create_experiment(

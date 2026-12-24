@@ -1,0 +1,228 @@
+"""Read-only, single-turn evidence tasks on the real AgentHub experiment worker.
+
+The task contract is distinct from historical literal EXACT_MATCH. Use the
+separate assessment for semantic decisions and alternative evidence groups.
+Local synthetic workspaces only. No credentials, data export or paid CLI.
+"""
+
+from uuid import UUID
+
+from sqlalchemy import select
+
+from packages.agent_runtime.models import AgentRun
+from packages.control_plane.services import TenantService
+from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
+from packages.core.workspace_rls import WorkspaceSession, bind_workspace_session, workspace_scope
+from packages.evaluation.closed_tasks import (
+    CLOSED_EVIDENCE_V1,
+    closed_receipt_hash,
+    parse_closed_gold,
+    score_closed,
+)
+from packages.evaluation.models import (
+    EvaluationDatasetItem as Item,
+)
+from packages.evaluation.models import (
+    EvaluationExperimentCaseResult as Case,
+)
+from packages.evaluation.models import (
+    EvaluationExperimentRun as Run,
+)
+from packages.evaluation.models import (
+    EvaluationExperimentVariant as Arm,
+)
+
+PROMPTS = {
+    "baseline": (
+        "你是一名严谨的助手。只依据用户提供的材料答题，遵守题目规定的 JSON 格式。只输出最终对象。"
+    ),
+    "candidate": """你负责依据随题材料作出可复核的决策。严格按题目限定的 JSON 结构输出一个对象。
+先在内部梳理对象、统计口径、计量单位和时间窗，再核对每项必要前提，区分申请、执行与实际生效。
+逐项复算，检查边界、否定和反例。题目指定的定义优先。材料不足时使用题内规定的拒答方式，绝不猜测。
+证据要覆盖所有必要结论，也包括拒答的理由。仅取一个充分且最小的证据组合，不要同时罗列重复证明。
+逐条尝试删掉已选证据。若剩余材料仍足以证明所有输出字段或已能确定不能回答，就删去该条。
+提交前核对字段、枚举、整数、空值和证据编号。只输出 JSON，不附推导或围栏。""",
+}
+METHOD = "closed-evidence-v1"
+
+
+def prepare_cases(plan, references):
+    """Validate the entire paper before exposing a single item."""
+    if not isinstance(plan, list) or not plan or not isinstance(references, list):
+        raise ValueError("Empty plan")
+    gold = {r["id"]: r for r in references}
+    if (
+        len(gold) != len(references)
+        or len(plan) != len(gold)
+        or set(gold) != {t["id"] for t in plan}
+        or len({t["family_id"] for t in plan}) != len(plan)
+    ):
+        raise ValueError("Missing, duplicate or incompatible family")
+    rows = []
+    for task in plan:
+        ref = gold[task["id"]]
+        if task["domain"] not in ("ops", "warehouse", "research") or task["split"] not in (
+            "base",
+            "transfer",
+        ):
+            raise ValueError("Unknown slice")
+        if (
+            not task["family_id"]
+            or not task["prompt"].strip()
+            or len(task["prompt"].encode()) > 4800
+        ):
+            raise ValueError("Invalid task")
+        if not ref.get("evidence_sets"):
+            raise ValueError("Empty evidence")
+        payload = canonical_json({k: v for k, v in ref.items() if k != "id"})
+        parse_closed_gold(payload)
+        for ids in ref["evidence_sets"]:
+            canonical = canonical_json(dict(ref["expected"], evidence_ids=ids))
+            if score_closed(canonical, ref)["verdict"] != "PASS":
+                raise ValueError("Unverifiable reference")
+        rows.append(
+            dict(
+                id=task["id"],
+                family_id=task["family_id"],
+                domain=task["domain"],
+                split="core" if task["split"] == "base" else "transfer",
+                prompt=task["prompt"],
+                answer=payload,
+                strategy=CLOSED_EVIDENCE_V1,
+            )
+        )
+    return rows, canonical_json_hash(
+        dict(
+            version=METHOD,
+            prompts=PROMPTS,
+            tasks=plan,
+            gold=references,
+            repetitions=3,
+            deadline_ms=120000,
+        )
+    )
+
+
+async def project_results(
+    session, *, context, run_id: UUID, plan: list[dict], references: list[dict]
+):
+    """Join only this creator's frozen case, published version and actual answer."""
+    grants = {"evaluation_manage", "evaluation_run", "evaluation_read"}
+    if not grants.issubset(context.permissions):
+        raise PermissionError("Experiment access required")
+    with workspace_scope(context):
+        if isinstance(session.sync_session, WorkspaceSession):
+            await bind_workspace_session(session)
+        access = await TenantService().get_workspace_access(
+            session,
+            principal=context.organization.principal,
+            workspace_id=UUID(context.workspace_id),
+        )
+        fresh = access.context
+        if (
+            fresh.organization.organization_id != context.organization.organization_id
+            or fresh.user_id != context.user_id
+            or not grants.issubset(fresh.permissions)
+        ):
+            raise PermissionError("Experiment access required")
+        return await _project(session, fresh, run_id, plan, references)
+
+
+async def _project(session, context, run_id, plan, references):
+    cases, method = prepare_cases(plan, references)
+    lookup = {r["id"]: r for r in references}
+    inputs = {r["id"]: r for r in cases}
+    workspace = UUID(context.workspace_id)
+    run = await session.scalar(
+        select(Run).where(
+            Run.id == run_id, Run.workspace_id == workspace, Run.created_by == UUID(context.user_id)
+        )
+    )
+    if (
+        run is None
+        or run.status not in ("SUCCEEDED", "FAILED", "CANCELLED")
+        or run.repetitions != 3
+    ):
+        raise ValueError("Unavailable experiment")
+    data = await session.execute(
+        select(Case, Arm, Item, AgentRun)
+        .join(Arm, Arm.id == Case.experiment_variant_id)
+        .join(Item, Item.id == Case.dataset_item_id)
+        .outerjoin(
+            AgentRun, (AgentRun.id == Case.agent_run_id) & (AgentRun.workspace_id == workspace)
+        )
+        .where(
+            Case.experiment_run_id == run_id,
+            Case.workspace_id == workspace,
+            Arm.experiment_id == run.experiment_id,
+            Arm.workspace_id == workspace,
+            Item.dataset_version_id == run.dataset_version_id,
+            Item.workspace_id == workspace,
+        )
+    )
+    results = []
+    seen = set()
+    for case, arm, item, agent in data:
+        if (
+            arm.variant_metadata.get("method_hash") != method
+            or arm.label not in PROMPTS
+            or item.case_key not in lookup
+            or item.input.get("question") != inputs[item.case_key]["prompt"]
+            or item.expected.get("answer") != inputs[item.case_key]["answer"]
+            or item.expected.get("scoring_strategy") != CLOSED_EVIDENCE_V1
+        ):
+            raise ValueError("Unbound task")
+        if case.status in ("CANCELLED", "PENDING", "SKIPPED") and agent is None:
+            continue
+        if case.agent_run_id is not None and agent is None:
+            raise ValueError("Unavailable agent provenance")
+        if agent is not None:
+            if (
+                agent.agent_version_id != arm.agent_version_id
+                or agent.id in seen
+                or agent.created_by != run.created_by
+                or agent.is_evaluation is not True
+            ):
+                raise ValueError("Agent provenance mismatch")
+            seen.add(agent.id)
+        if case.status == "SUCCEEDED" and agent is not None and agent.status == "SUCCEEDED":
+            result = score_closed(agent.final_output, lookup[item.case_key])
+            obs = case.observation
+            if (
+                obs.get("output_hash") != canonical_json_hash(agent.final_output)
+                or obs.get("agent_run_id") != str(agent.id)
+                or obs.get("variant_hash") != arm.variant_hash
+                or obs.get("closed_evidence") != result
+                or obs.get("closed_evidence_hash") != closed_receipt_hash(item.expected, obs)
+                or obs.get("safety_violation") is True
+            ):
+                raise ValueError("Worker receipt does not match the terminal run")
+        else:
+            result = dict(
+                verdict="ERROR",
+                safety="UNKNOWN",
+                reason="execution_error",
+                facts_correct=False,
+                evidence_correct=False,
+            )
+        cost = (
+            format(case.cost_amount, "f")
+            if case.cost_amount is not None
+            and case.cost_currency == "CNY"
+            and case.observation.get("cost_status") == "KNOWN"
+            else None
+        )
+        results.append(
+            dict(
+                result,
+                id=item.case_key,
+                arm=arm.label,
+                trial=case.repetition_index,
+                latency_ms=case.latency_ms,
+                cost_cny=cost,
+                response_hash=canonical_json_hash(agent.final_output)
+                if agent and agent.final_output is not None
+                else None,
+            )
+        )
+    return results

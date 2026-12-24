@@ -139,7 +139,7 @@ async def test_create_experiment_leaves_ordinary_manifest_unchanged() -> None:
     workspace_id = uuid4()
     user_id = uuid4()
     dataset_version = _published_dataset_version()
-    session = _ScalarSession(dataset_version, 1, None, [])
+    session = _ScalarSession(dataset_version, 1, False, None, [])
 
     experiment = await ExperimentService(StaticBuildIdentityProvider("b" * 40)).create_experiment(
         session,  # type: ignore[arg-type]
@@ -168,6 +168,7 @@ async def test_create_experiment_adds_protocol_only_for_interactive_split() -> N
     session = _ScalarSession(
         dataset_version,
         1,
+        False,
         None,
         [{"environment_ref": "support_customer", "simulator": {"triggers": {}}}],
     )

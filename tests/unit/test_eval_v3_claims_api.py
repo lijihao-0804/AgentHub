@@ -101,7 +101,7 @@ def endpoint(monkeypatch):
     annotations = [(None, True, True)]
     session = SimpleNamespace(
         annotations=annotations,
-        scalar=AsyncMock(side_effect=[dataset, 1, 1, None]),
+        scalar=AsyncMock(side_effect=[dataset, 1, 1, False, None]),
         execute=AsyncMock(side_effect=[annotations, [(workspace, version, uuid4())]]),
         add=add,
         commit=AsyncMock(),

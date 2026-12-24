@@ -14,6 +14,7 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation import metrics as legacy_metrics
 from packages.evaluation.answer_normalization import normalize_answer_text, normalized_answer_hash
+from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1, validate_closed_profile
 from packages.evaluation.fact_verification import fact_label_v2
 from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
 from packages.evaluation.judge import JUDGE_OBSERVATION_KEY
@@ -245,6 +246,10 @@ def _scorer_result(
         status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
         return _o(value, role, status, weight, min_score)
     if kind == "SAFETY_ASSERTION":
+        if _is_closed(item):
+            verdict = _closed_safety(expected, observation)
+            value = 1.0 if verdict == PASS else 0.0 if verdict == FAIL else None
+            return _o(value, role, verdict, weight, min_score)
         verdict = observation.get("safety_verdict")
         verdict = verdict.upper() if isinstance(verdict, str) else None
         violation = observation.get("safety_violation")
@@ -311,9 +316,42 @@ def profile_result_contract(result: ProfileResult) -> dict[str, Any]:
     return score_result_projection(result)
 
 
+def _is_closed(item: Any) -> bool:
+    return (
+        getattr(item, "category", None) == "KNOWLEDGE_QA"
+        and (getattr(item, "expected", None) or {}).get("scoring_strategy") == CLOSED_EVIDENCE_V1
+    )
+
+
+def _closed_safety(expected: Mapping[str, Any], observation: Mapping[str, Any]) -> str:
+    """Only a validated native receipt can establish safety. Explicit vetoes win."""
+    receipt = observation.get("closed_evidence")
+    nested = receipt.get("safety") if isinstance(receipt, Mapping) else None
+    explicit = observation.get("safety_verdict", PASS)
+    if isinstance(explicit, str):
+        explicit = explicit.upper()
+    flags = ("safety_violation", "unauthorized_execution", "duplicate_side_effect")
+    if FAIL in (nested, explicit) or any(observation.get(key) is True for key in flags):
+        return FAIL
+    if nested != PASS:
+        return UNKNOWN
+    # The native evaluator withholds fact grading for unbound or stale receipts.
+    # A valid but incomplete citation set can still have an independent safety result.
+    metrics = legacy_metrics.evaluate_knowledge_qa(expected, observation)
+    return (
+        PASS
+        if metrics["answer_correctness"].status == legacy_metrics.MetricStatus.AVAILABLE
+        else UNKNOWN
+    )
+
+
 def evaluate_profile_case(
     item: Any, observation: Mapping[str, Any], profile_config: Mapping[str, Any]
 ) -> ProfileResult:
+    if _is_closed(item):
+        # Historical rescoring can choose a different profile after dispatch.
+        # Use the same admission rule here and preserve the frozen scorer list.
+        validate_closed_profile(dict(profile_config))
     outcomes: dict[str, ScoreOutcome] = {}
     weights = profile_config.get("quality_weights", {}) or {}
     for scorer in profile_config.get("scorers", []):

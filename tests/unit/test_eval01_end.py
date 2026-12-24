@@ -52,7 +52,7 @@ async def test_create_slot_experiment(setup_slot, monkeypatch, version, pricing)
         interactive_slot_pricing_id=snapshot.id if pricing else None,
     )
     session = MagicMock(spec=AsyncSession)
-    session.scalar.side_effect = [dataset, 1, snapshot, None, uuid4()]
+    session.scalar.side_effect = [dataset, 1, False, snapshot, None, uuid4()]
     build = MagicMock()
     build.get_build_sha.return_value = "a" * 40
     service = api.ExperimentService(build)

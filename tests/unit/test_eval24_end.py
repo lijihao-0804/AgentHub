@@ -85,7 +85,7 @@ async def test_api_freezes_per_ref_and_separate_simulator(args, monkeypatch):
         schema_version="v1",
         content_hash="b" * 64,
     )
-    session.scalar.side_effect = [dataset, 3, None, price]
+    session.scalar.side_effect = [dataset, 3, False, None, price]
     refs = ["ops_service", "analytics_warehouse", "support_customer"]
     session.execute.return_value = [
         (

@@ -22,6 +22,7 @@ from packages.evaluation.build_identity import (
     EnvironmentBuildIdentityProvider,
 )
 from packages.evaluation.cancellation import request_cancellation
+from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
 from packages.evaluation.datasets import validate_variant_metadata
 from packages.evaluation.interactive_protocol import (
     INTERACTIVE_PROTOCOL_KEY,
@@ -62,6 +63,7 @@ from packages.evaluation.reproducibility import (
     EVALUATION_SCHEMA_VERSION,
     default_evaluator_manifest,
     experiment_spec_hash,
+    frozen_closed_evidence_version,
     frozen_variant_projection,
     normalize_knowledge_snapshots,
     normalize_wiki_publications,
@@ -71,6 +73,40 @@ from packages.knowledge.models import KnowledgeSnapshot
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.wiki.models import WikiCompilation
 from packages.wiki.service import WikiService
+
+
+async def _split_has_closed_evidence(
+    session: AsyncSession, workspace_id: UUID, dataset_version_id: UUID, split: str
+) -> bool:
+    """Project only existence, never the reference answer or any row from another split."""
+    item = EvaluationDatasetItem
+    matching = select(item.id).where(
+        item.workspace_id == workspace_id,
+        item.dataset_version_id == dataset_version_id,
+        item.split == split,
+        item.category == "KNOWLEDGE_QA",
+        item.expected["scoring_strategy"].astext == CLOSED_EVIDENCE_V1,
+    )
+    return await session.scalar(select(matching.exists()))
+
+
+async def verify_closed_evidence_binding(
+    session: AsyncSession, experiment: EvaluationExperiment
+) -> None:
+    """Require the exact scorer for this split before exposure or live dispatch."""
+    selected = await _split_has_closed_evidence(
+        session, experiment.workspace_id, experiment.dataset_version_id, experiment.split
+    )
+    try:
+        version = frozen_closed_evidence_version(experiment.spec_json.get("evaluator_manifest"))
+        if version != (CLOSED_EVIDENCE_V1 if selected else None):
+            raise ValueError
+    except ValueError:
+        raise AgentHubError(
+            "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+            "The frozen closed evidence scorer does not match the selected split.",
+            409,
+        ) from None
 
 
 async def _freeze_interactive(
@@ -312,11 +348,15 @@ class ExperimentService:
                 "A formal experiment requires a validated build identity.",
                 422,
             )
+        closed_evidence = await _split_has_closed_evidence(
+            session, workspace_id, dataset_version.id, split
+        )
         try:
             evaluator_manifest = default_evaluator_manifest(
                 judge_profile,
                 judge_ensemble,
                 interactive_version=interactive_version,
+                closed_evidence=closed_evidence,
             )
         except ValueError as exc:
             raise AgentHubError(
@@ -1028,6 +1068,7 @@ class ExperimentService:
                 409,
             )
         await self.verify_ready_bindings(session, experiment)
+        await verify_closed_evidence_binding(session, experiment)
         await self.check_support_pilot_plan(session, experiment, check_available=True)
         run = EvaluationExperimentRun(
             workspace_id=experiment.workspace_id,

@@ -17,6 +17,7 @@ from packages.control_plane.rbac import EVALUATION_READ, EVALUATION_RUN
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
 from packages.evaluation.foundation_metrics import foundation_metrics
 from packages.evaluation.interactive_layer2 import persisted_observation
 from packages.evaluation.metrics import (
@@ -691,6 +692,7 @@ class EvaluationMetricsService:
         scope_by_variant: bool,
     ) -> dict[str, Any]:
         by_item_metric: dict[tuple[Any, str], list[MetricValue]] = defaultdict(list)
+        closed_items = set()
         by_category: dict[str, list[tuple[Any, Any, Any]]] = defaultdict(list)
         latencies: dict[Any, list[float]] = defaultdict(list)
         usage = {"input_tokens": [], "output_tokens": [], "total_tokens": [], "cached_tokens": []}
@@ -704,6 +706,8 @@ class EvaluationMetricsService:
                 item.category, item.expected, persisted_observation(case, item, self._manifest)
             )
             item_key = (variant.id, item.id) if scope_by_variant else item.id
+            if _closed_item(item):
+                closed_items.add(item_key)
             for name, metric in evaluated.items():
                 by_item_metric[(item_key, name)].append(metric)
             if include_categories:
@@ -727,10 +731,12 @@ class EvaluationMetricsService:
                 loop_guard_observations.append(bool(case.observation["loop_guard_triggered"]))
 
         by_metric: dict[str, list[MetricValue]] = defaultdict(list)
-        for (_item_key, name), values in by_item_metric.items():
-            by_metric[name].append(_aggregate_repetitions(name, values))
+        for (item_key, name), values in by_item_metric.items():
+            by_metric[name].append(
+                _aggregate_repetitions(name, values, closed=item_key in closed_items)
+            )
         output = {
-            name: aggregate_metric_values(
+            name: _aggregate_items(
                 name, values, version=self.registry.version_for_metric(name)
             ).to_dict()
             for name, values in sorted(by_metric.items())
@@ -828,7 +834,9 @@ class EvaluationMetricsService:
         successful_dataset_item_costs: dict[str, list[Decimal]] = defaultdict(list)
         for (item_key, currency), amounts in item_costs.items():
             item_task_success = _aggregate_repetitions(
-                "task_success", by_item_metric.get((item_key, "task_success"), [])
+                "task_success",
+                by_item_metric.get((item_key, "task_success"), []),
+                closed=item_key in closed_items,
             )
             if item_task_success.status == MetricStatus.AVAILABLE and item_task_success.value == 1:
                 successful_dataset_item_costs[currency].append(
@@ -1009,9 +1017,12 @@ class EvaluationMetricsService:
         metric_name: str,
     ) -> list[tuple[float | None, float | None]]:
         by_item: dict[UUID, dict[UUID, list[MetricValue]]] = defaultdict(lambda: defaultdict(list))
+        closed_items = set()
         for case, item, variant in rows:
             if variant.id not in {baseline_variant_id, candidate_variant_id}:
                 continue
+            if _closed_item(item):
+                closed_items.add(item.id)
             if metric_name.startswith("profile_"):
                 metric = profile_trials.get(case.id, {}).get(metric_name)
             else:
@@ -1025,13 +1036,21 @@ class EvaluationMetricsService:
         return [
             (
                 _float_metric(
-                    _aggregate_repetitions(metric_name, values.get(baseline_variant_id, []))
+                    _aggregate_repetitions(
+                        metric_name,
+                        values.get(baseline_variant_id, []),
+                        closed=item_id in closed_items,
+                    )
                 ),
                 _float_metric(
-                    _aggregate_repetitions(metric_name, values.get(candidate_variant_id, []))
+                    _aggregate_repetitions(
+                        metric_name,
+                        values.get(candidate_variant_id, []),
+                        closed=item_id in closed_items,
+                    )
                 ),
             )
-            for values in by_item.values()
+            for item_id, values in by_item.items()
         ]
 
     def _approval_metric_records(
@@ -2105,7 +2124,57 @@ class EvaluationMetricsService:
         raise AgentHubError(code, "The evaluation artifact integrity check failed.", 409)
 
 
-def _aggregate_repetitions(name: str, values: Sequence[MetricValue]) -> MetricValue:
+def _closed_item(item: EvaluationDatasetItem) -> bool:
+    return (
+        item.category == "KNOWLEDGE_QA"
+        and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+    )
+
+
+def _aggregate_items(name: str, values: Sequence[MetricValue], *, version: str) -> MetricValue:
+    closed = [v for v in values if v.details.get("scoring_strategy") == CLOSED_EVIDENCE_V1]
+    if not closed:
+        return aggregate_metric_values(name, values, version=version)
+
+    # The case-set integrity check supplies every planned repetition, including
+    # failed and cancelled slots. Keep even wholly unknown items in the plan.
+    planned = sum(v.details["repetition_count"] for v in closed)
+    known = sum(v.details["known_repetition_count"] for v in closed)
+    confirmed = sum(v.details["confirmed_count"] for v in closed)
+    details = {
+        "scoring_strategy": CLOSED_EVIDENCE_V1,
+        "planned_count": planned,
+        "known_count": known,
+        "confirmed_count": confirmed,
+        "unknown_count": planned - known,
+        "missing_evidence_count": sum(v.details["missing_evidence_count"] for v in closed),
+        "completeness": known / planned,
+    }
+    numerator, denominator = confirmed, planned
+    if len(closed) != len(values):
+        # Mixed dimensions retain one vote per item and legacy availability rules.
+        legacy = [v for v in values if v.details.get("scoring_strategy") != CLOSED_EVIDENCE_V1]
+        available = [v for v in legacy if v.status == MetricStatus.AVAILABLE]
+        numerator = sum(float(v.value or 0) for v in [*closed, *available])
+        denominator = len(closed) + len(available)
+        details = {"closed_evidence": details, "unit": "dataset_item"}
+        known += len(available)
+    return MetricValue(
+        name,
+        MetricStatus.AVAILABLE if known else MetricStatus.NOT_AVAILABLE,
+        numerator / denominator if known else None,
+        denominator,
+        numerator,
+        denominator,
+        reason=None if known else "no_available_repetitions",
+        evaluator_version=version,
+        details=details,
+    )
+
+
+def _aggregate_repetitions(
+    name: str, values: Sequence[MetricValue], *, closed: bool = False
+) -> MetricValue:
     if not values:
         return MetricValue(name, MetricStatus.NOT_AVAILABLE, None, 1, reason="no_observation")
     available = [value for value in values if value.status == MetricStatus.AVAILABLE]
@@ -2117,6 +2186,23 @@ def _aggregate_repetitions(name: str, values: Sequence[MetricValue]) -> MetricVa
         "not_available_repetition_count": not_available,
         "not_applicable_repetition_count": not_applicable,
     }
+    if closed and name in {"task_success", "answer_correctness"}:
+        confirmed = sum(v.value == 1 for v in available)
+        return MetricValue(
+            name,
+            MetricStatus.AVAILABLE if available else MetricStatus.NOT_AVAILABLE,
+            confirmed / len(values) if available else None,
+            len(values),
+            confirmed,
+            len(values),
+            reason=None if available else "no_available_repetitions",
+            details={
+                **details,
+                "scoring_strategy": CLOSED_EVIDENCE_V1,
+                "confirmed_count": confirmed,
+                "missing_evidence_count": sum(v.reason == "missing_evidence" for v in values),
+            },
+        )
     if not available:
         status = MetricStatus.NOT_APPLICABLE if not_available == 0 else MetricStatus.NOT_AVAILABLE
         return MetricValue(
@@ -2137,6 +2223,12 @@ def _aggregate_repetitions(name: str, values: Sequence[MetricValue]) -> MetricVa
 
 
 def _metric_from_row(row: EvaluationMetricResult) -> MetricValue:
+    details = row.details
+    inner = details.get("details") if isinstance(details, dict) else None
+    # Only unwrap the new closed-plan details. Preserve the historical read shape.
+    plan = inner.get("closed_evidence", inner) if isinstance(inner, dict) else None
+    if isinstance(plan, dict) and plan.get("scoring_strategy") == CLOSED_EVIDENCE_V1:
+        details = inner
     return MetricValue(
         row.metric_name,
         MetricStatus(row.status),
@@ -2146,7 +2238,7 @@ def _metric_from_row(row: EvaluationMetricResult) -> MetricValue:
         float(row.denominator) if row.denominator is not None else None,
         row.reason,
         row.evaluator_version,
-        row.details,
+        details,
     )
 
 

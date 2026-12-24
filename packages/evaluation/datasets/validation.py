@@ -8,6 +8,7 @@ from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1, parse_closed_gold
 from packages.evaluation.datasets.families import (
     normalized_identity,
     validate_family_splits,
@@ -701,6 +702,22 @@ def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:
     ):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "normalized_match must be boolean.", 422)
     strategy = expected_value.get("scoring_strategy")
+    if strategy == CLOSED_EVIDENCE_V1:
+        if (
+            set(expected_value) != {"answer", "citations", "scoring_strategy"}
+            or expected_value["citations"] != []
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "Conflicting closed evidence settings.", 422
+            )
+        try:
+            gold = parse_closed_gold(expected_value["answer"])
+        except ValueError:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "Invalid closed evidence reference.", 422
+            ) from None
+        _reject_secret_keys(gold)
+        return
     if "scoring_strategy" in expected_value and (
         not isinstance(strategy, str) or strategy not in {"EXACT_MATCH", "NORMALIZED_MATCH"}
     ):
