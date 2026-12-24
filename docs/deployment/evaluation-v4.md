@@ -211,6 +211,10 @@ HIGH 仍需至少 59 个含拒绝样本的独立家族、误放率单侧 95% 上
 
 ### 如何选择先覆盖证据的实验策略
 
+**预演务必使用独立 DEV 题族。** 在 `prepare_layout`、`prepare_cases` 和 `project_results` 三处统一传 `development=True`，建批传 `split="DEV"`。仅用模拟提供方并不能免除正式曝光。建成 HOLDOUT 实验会登记曝光，并阻止同一工作区再次使用该题族或同一题面。开发卷也不能改名后用作正式卷。
+
+下例是准备正式对比的片段。一次实验只有一个基线和一个候选。更换候选应使用全新的独立题族。保留顺序、版本和方法摘要，先完成平台绑定与读回核验，再将**整卷**交给离线统计。离线函数不了解外部原始清单，不能识别计划、参考和答复同时被裁掉的情况。
+
 只有显式指定 `decision-coverage-v1` 才会使用这个候选。先按 `method_config(COVERAGE)` 为两侧准备各自的发布快照。已有的 `STABLE` 结果、版本和方法摘要不能沿用到新实验。每域都要覆盖基础和迁移两类规则，各包含可办与禁止。独立复核须列出所有可替换的最小证明，不能只交其中一套。
 
 ```python
@@ -226,6 +230,8 @@ ordered_gold = [gold[row["id"]] for row in ordered_plan]
 ordered_reviews = [reviews[row["id"]] for row in ordered_plan]
 options = dict(method=COVERAGE, independent=ordered_reviews, development=False)
 cases, method_hash = prepare_cases(ordered_plan, ordered_gold, **options)
+if method_hash != preflight["method"]:
+    raise ValueError("Case split or order changed after preflight")
 ```
 
 创建、派发和结算按上面的正式流程进行。事后用 `await project_results(session, context=context, run_id=run_id, plan=ordered_plan, references=ordered_gold, **options)` 读回同一顺序与方法。保留执行缺口、失败与未知结果，禁止用补跑填满已曝光的试卷。[二十题单次对照](../reviews/evaluation-v4-stability.md)只提供新方向，不满足原生八域三次验收。
