@@ -6,6 +6,41 @@ import unicodedata
 from packages.core.animation_catalog import ANIMATIONS
 from packages.core.presentation import PROBLEM_BY_KIND
 
+_DATA_COMPONENT = re.compile(
+    r"(?P<sequence>步骤序列|步骤条|步骤导航|阶段切换器)"
+    r"|(?P<table>表格|对照表|对比表)|(?P<bars>柱状图|条形图|柱图)"
+)
+_REQUEST_COMPONENT = re.compile(
+    r"(?:输出|给出|提供|生成|展示|制作|做成?|整理成|画出?|创建|绘制|列出|附上|使用|请用|用一|改用)"
+    r"[^,。;!?：:]{0,22}$"
+)
+_VETO_COMPONENT = re.compile(
+    r"(?:不要|不用|不必|别|无需|不需要|禁止|拒绝|取消|不想|请勿)[^,。;!?]{0,26}$"
+)
+
+
+def requested_data_component(text: str) -> str | None:
+    """Hint at a single explicitly requested format, never grant a view or infer data."""
+    if len(text) > 2400 or "```" in text:
+        return None
+    compact = "".join(unicodedata.normalize("NFKC", text).split())
+    compact = re.sub(r'“[^”]*”|「[^」]*」|"[^"]*"|《[^》]*》|『[^』]*』|`[^`]*`', "…", compact)
+    if re.search(r"私人|个人材料|我的(?:笔记|学情|进度|记录)|仅文字|纯文本|仅用文字", compact):
+        return None
+    kinds = set()
+    for match in _DATA_COMPONENT.finditer(compact):
+        prefix = compact[max(0, match.start() - 36) : match.start()]
+        if _VETO_COMPONENT.search(prefix):
+            return None
+        if re.search(r"(?:如何|怎样|怎么|为什么|为何)[^,。;!?]{0,18}$", prefix) or re.match(
+            r"(?:的)?(?:定义|概念|含义|原理|区别|源码|代码|实现方式)", compact[match.end() :]
+        ):
+            continue
+        if _REQUEST_COMPONENT.search(prefix):
+            kinds.add(match.lastgroup)
+    return kinds.pop() if len(kinds) == 1 else None
+
+
 _NUMBERED = re.compile(
     r"(?:#|力扣|题号|(?<![a-z])(?:lc|leetcode|problem|exercise))\s*[:#]?\s*\d"
     r"|(?:第\s*|(?<!\d))\d+\s*(?:道|号)?题",

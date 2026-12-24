@@ -8,7 +8,11 @@ from apps.api.coach_input import CoachTurn, scan_variants
 from apps.api.coach_interactive import interactive_task, requested_composition
 from apps.api.coach_lesson import evidence_task
 from packages.agent_templates.teaching import KIND_BY_PROBLEM, PROBLEM_BY_KIND
-from packages.core.interactive_intent import custom_requested, intended_problem
+from packages.core.interactive_intent import (
+    custom_requested,
+    intended_problem,
+    requested_data_component,
+)
 from packages.core.measurement_intent import measurement_audit
 from packages.core.presentation import code_choices
 
@@ -1004,6 +1008,7 @@ def _scenario_prose(payload: CoachTurn) -> bool:
         topic = re.sub(r"(?:经得住|应对|面对|面试官的?)追问", "", topic)
     if (
         _PROBLEM.search(text)
+        or requested_data_component(text)
         or _VIEW_ACTION.search(text)
         or _VIEW_ACTION.search(compact)
         or _LESSON_OR_FOLLOWUP.search(topic)

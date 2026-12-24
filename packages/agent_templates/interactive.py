@@ -6,7 +6,11 @@ import re
 from packages.agent_templates.animation_tool import animation_menu
 from packages.core.animation_catalog import ANIMATIONS, show_animation
 from packages.core.animation_methods import ANIMATION_METHODS
-from packages.core.interactive_intent import custom_requested, intended_problem
+from packages.core.interactive_intent import (
+    custom_requested,
+    intended_problem,
+    requested_data_component,
+)
 
 _CATALOG = re.compile(r"动画|动图|演示|图解|可视化|播放|展示|看一遍|animate|visuali[sz]e", re.I)
 
@@ -22,6 +26,7 @@ _COMPOSITION = (
     "只提供用户所需的数据，不能照抄格式示范或杜撰事实。混排时每块只解释用户要求的内容。"
     '表格 {"type":"table","title":"成本","columns":["项目","元"],"rows":[["材料",3],["运输",5]]}，'
     "1到5列，1到8行，行宽等于列数，单元格为文本或整数。"
+    '小数、比例、百分数、带单位的结果用字符串，例如"2.5"、"3/4"、"75%"，不要写浮点数。'
     '柱图 {"type":"bars","title":"增减","labels":["东","西"],"values":[-2,4]}，'
     "一一对应1到10项，values为整数。"
     '步骤条 {"type":"sequence","title":"阶段","items":["准备","复核"],"active":1}，'
@@ -95,6 +100,24 @@ def rendering_task(question: str, text: str, problem: int | None) -> str:
             menu += f"目标 #{problem} {ANIMATIONS.get(problem, '')}。"
     else:
         menu = _menu(text, problem)
+    focus = requested_data_component(text) if problem is None else None
+    if focus == "table":
+        sample = {
+            "type": "table",
+            "title": "测量",
+            "columns": ["批次", "均值"],
+            "rows": [["甲", "2.5"]],
+        }
+    elif focus == "bars":
+        sample = {"type": "bars", "title": "增减", "labels": ["甲", "乙"], "values": [2, -3]}
+    direction = (
+        f"本轮指定了{focus}。若数据充分且符合限制，首行必须包含这个类型的组件，"
+        "不能用正文、Markdown 或其他示例代替。行点击、选中切换由界面提供，"
+        "不添加事件、样式等字段。先复核派生值、单位、先后与高亮位置，确保和正文一致。"
+        "只借用示例结构，按本轮实际数据重写全部内容。\n"
+        if focus
+        else ""
+    )
     example = sample or {
         "type": "sequence",
         "title": "阶段",
@@ -108,7 +131,7 @@ def rendering_task(question: str, text: str, problem: int | None) -> str:
         "先判断用户意图。仅当用户请求直观演示或确实有助于理解时生成交互视图。"
         "普通聊天、拒绝配图、信息不足或不匹配时首行写 [[ui:none]]。"
         "其他情况用一行紧凑JSON，格式须严格满足，不用围栏或注解。"
-        f"完整首行示例 [[ui:{header}]]\n"
+        f"{direction}完整首行示例 [[ui:{header}]]\n"
         "只替换blocks数组内的对象。检查JSON闭合后还要写两个右方括号，立即换行写正文。"
         "blocks含1到4个对象，animation、example、graph、trace四类合计最多一块。\n"
         "已有题解优先调用 show_animation，使用animation并将problem_id填为该题的整数编号。"
