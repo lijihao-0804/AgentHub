@@ -148,7 +148,9 @@ async def test_formal_script_requires_origin_even_with_grant(monkeypatch):
     actor = _actor(workspace, {"evaluation_run"})
     driver.context_factory = AsyncMock(return_value=actor)
     driver.fixture_factory = AsyncMock()
-    run = SimpleNamespace(workspace_id=workspace, execution_policy_version_id=uuid4())
+    run = SimpleNamespace(
+        workspace_id=workspace, created_by=actor.user_id, execution_policy_version_id=uuid4()
+    )
     with pytest.raises(AgentHubError, match="Evaluation origin"):
         await driver.prepare(run=run, variant=None, item=None)
     driver.fixture_factory.assert_not_awaited()

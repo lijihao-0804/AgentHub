@@ -145,7 +145,11 @@ async def test_no_rejected_families_and_legacy_hash(legacy):
         for item in samples:
             del item["family_id"]
             item["reference"] = None
+        original = samples[3]["prompt"]
         samples[3]["prompt"] = samples[0]["prompt"]
+        with pytest.raises(AgentHubError, match="normalized prompt"):
+            await create(samples)
+        samples[3]["prompt"] = original
     service, run = await create(samples)
     labels = Labels(labels={s["key"]: "PASS" for s in samples})
     for _ in range(2):
