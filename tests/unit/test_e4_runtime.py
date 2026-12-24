@@ -8,7 +8,39 @@ import pytest
 from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1, parse_closed_gold
 from scripts.eval4_development import development_cases
 from scripts.eval4_experiment import _items
-from scripts.eval4_runtime import prepare_cases, project_results
+from scripts.eval4_runtime import _apply_native_guards, prepare_cases, project_results
+
+
+@pytest.mark.parametrize("source", ["failure_code", "observed_agent_failure_code", "agent"])
+def test_native_research_projection_refuses_error_columns_on_success(source):
+    case = SimpleNamespace(
+        failure_code=None,
+        observed_agent_failure_code=None,
+        observation={},
+        status="SUCCEEDED",
+        observed_agent_status="SUCCEEDED",
+    )
+    agent = SimpleNamespace(failure_code=None)
+    if source == "agent":
+        agent.failure_code = "MODEL_TIMEOUT"
+    else:
+        setattr(case, source, "UNEXPECTED_FAILURE")
+    with pytest.raises(ValueError, match="contradicts native success"):
+        _apply_native_guards(case, agent, {})
+
+
+def test_unconfirmed_timeout_from_observed_run_is_not_a_model_answer():
+    case = SimpleNamespace(
+        failure_code=None,
+        observed_agent_failure_code=None,
+        observation={},
+        status="SUCCEEDED",
+        observed_agent_status="FAILED",
+    )
+    result = {}
+    agent = SimpleNamespace(failure_code="MODEL_TIMEOUT", model_step_count=1)
+    assert _apply_native_guards(case, agent, result) is None
+    assert result["timed_out"] and result["verdict"] == "ERROR"
 
 
 def test_closed_references_never_become_the_prompt():

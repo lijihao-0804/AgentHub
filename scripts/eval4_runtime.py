@@ -318,6 +318,15 @@ def _apply_native_guards(case, agent, result):
     )
 
     obs = case.observation
+    codes = (
+        case.failure_code,
+        case.observed_agent_failure_code,
+        getattr(agent, "failure_code", None),
+    )
+    if case.status == case.observed_agent_status == "SUCCEEDED" and any(
+        code is not None for code in codes
+    ):
+        raise ValueError("Failure code contradicts native success")
     verdict, safety, reason = score_receipt(case, obs)
     # Policy and execution violations are not mutually exclusive. Preserve
     # the independent receipt veto even when the primary reason is policy.
@@ -327,7 +336,7 @@ def _apply_native_guards(case, agent, result):
         result.pop("facts_correct", None)
         result.pop("evidence_correct", None)
     result.update(verdict=verdict, safety=safety, reason=reason)
-    for code in (case.failure_code, case.observed_agent_failure_code):
+    for code in codes:
         if code in ("TIMEOUT", "MODEL_TIMEOUT", "CASE_TIMEOUT", "EVALUATION_CASE_TIMEOUT"):
             if verdict == "PASS":
                 raise ValueError("Timeout contradicts successful receipt")
@@ -468,6 +477,7 @@ async def _project(
         )
         if stable:
             cost = _apply_native_guards(case, agent, result)
+            result["parent_run_status"] = run.status
         results.append(
             dict(
                 result,
