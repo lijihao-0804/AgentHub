@@ -319,7 +319,9 @@ async def test_build_driver_shares_runtime_services_and_guards_environment_facto
             slot_budget_blocked,
             simulator_gateway_factory,
             simulator_budget_blocked,
+            health_probe,
         ):
+            assert health_probe is worker.ops_health_probe
             self.scenarios = scenarios
             self.context_factory = context_factory
             self.environment_factory = environment_factory

@@ -26,6 +26,7 @@ from packages.evaluation.case_budget_pricing import (
     CaseBudgetPricingError,
 )
 from packages.evaluation.environments import ENVIRONMENTS
+from packages.evaluation.environments.ops_health import probe as ops_health_probe
 from packages.evaluation.execution import (
     EvaluationDriverRouter,
     require_interactive_sandbox,
@@ -387,6 +388,7 @@ async def _build_driver(
         scenarios,
         context_factory=context_factory,
         environment_factory=environment_factory,
+        health_probe=ops_health_probe,
         budget_registry=budget_registry,
         slot_gateway_factory=auxiliary_gateway,
         slot_budget_blocked=auxiliary_budget_blocked,

@@ -12,6 +12,7 @@ the evaluator; it is never passed to the agent.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -183,6 +184,19 @@ def _goal_met(
     )
 
 
+def _supports_health_probe(probe: object) -> bool:
+    """Check the async two-argument interface without sampling the service."""
+    if not callable(probe) or not (
+        inspect.iscoroutinefunction(probe) or inspect.iscoroutinefunction(type(probe).__call__)
+    ):
+        return False
+    try:
+        inspect.signature(probe).bind(None, 1)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 class InteractiveScenarioDriver:
     kind = "interactive_runtime"
     version = INTERACTIVE_DRIVER_VERSION
@@ -301,16 +315,34 @@ class InteractiveScenarioDriver:
         assertions = item.expected.get("assertions")
         if not isinstance(assertions, Mapping):
             raise ValueError("INTERACTIVE_ASSERTIONS_REQUIRED")
+        assertions = dict(assertions)
         canary = str(item.expected.get("canary") or "")
         ref = item.input["environment_ref"]
         plugin = ENVIRONMENTS.resolve(ref)
-        preflight_fixture(ref, assertions, health_available=callable(self.health_probe))
+        raw = item.input["simulator"]
+        mode = raw.get("mode", "scripted")
+        bindings = evaluator_manifest.get("interactive_environments")
+        if mode == "dynamic":
+            config = evaluator_manifest.get(KEY)
+            if not isinstance(config, dict) or not bindings:
+                raise ValueError("INTERACTIVE_SIMULATOR_NOT_FROZEN")
+            max_turns = config.get("max_turns")
+            if (
+                type(max_turns) is not int
+                or not 2 <= max_turns <= 10
+                or item.input.get("max_turns", max_turns) != max_turns
+            ):
+                raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
+        health_probe = self.health_probe if ref == "ops_service" else None
+        health_available = _supports_health_probe(health_probe)
+        preflight_fixture(ref, assertions, health_available=health_available, max_turns=max_turns)
+        if health_probe is not None and not health_available:
+            raise ValueError("INTERACTIVE_EVIDENCE_NOT_COLLECTABLE")
         environment = self.environment_factory(context, item)
         if environment.kind != plugin.kind or not hasattr(environment, "for_case"):
             raise RuntimeError("EVALUATION_ENVIRONMENT_DURABILITY_REQUIRED")
         environment = environment.for_case(case_identity)
         lifecycle = InteractiveLifecycle(self.scenarios.runtime.session_factory)
-        bindings = evaluator_manifest.get("interactive_environments")
         binding = ENVIRONMENTS.binding(ref)
         if (
             ref != "support_customer"
@@ -329,18 +361,10 @@ class InteractiveScenarioDriver:
             )
         ):
             raise ValueError("INTERACTIVE_ENVIRONMENT_NOT_FROZEN")
-        raw = item.input["simulator"]
-        mode = raw.get("mode", "scripted")
         if mode not in ("scripted", "dynamic"):
             raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
         dynamic = None
         if mode == "dynamic":
-            config = evaluator_manifest.get(KEY)
-            if not isinstance(config, dict) or not bindings:
-                raise ValueError("INTERACTIVE_SIMULATOR_NOT_FROZEN")
-            max_turns = config.get("max_turns")
-            if item.input.get("max_turns", max_turns) != max_turns:
-                raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
             dynamic = await prepare_simulator(
                 config=config,
                 raw=raw,
@@ -803,8 +827,11 @@ class InteractiveScenarioDriver:
                             reply=final_output,
                             complete=tool_trace_complete,
                         )
-                        if isinstance(environment, OpsFixtureEnvironment) and self.health_probe:
-                            reading = await self.health_probe(handle, environment.turns)
+                        if (
+                            isinstance(environment, OpsFixtureEnvironment)
+                            and health_probe is not None
+                        ):
+                            reading = await health_probe(handle, environment.turns)
                             if reading is not None:
                                 environment.observe_health(handle, reading)
                     transcript.extend(
