@@ -1,4 +1,4 @@
-"""Anonymous diagnostics for two isolated, five-turn synthetic write episodes.
+"""Anonymous diagnostics for isolated synthetic write episodes.
 
 The adapter verifies execution generations internally and returns the public
 order number as action_id. A lookup cannot supply missing original write evidence.
@@ -74,19 +74,48 @@ def _action(value, *, proposal):
     )
 
 
-def _validate(rows):
+def _legacy_episodes(rows):
     if type(rows) is not list or len(rows) != 10:
         raise ValueError("Expected two five-turn episodes")
-    for index, r in enumerate(rows):
+    plan = tuple((r.get("episode") if type(r) is dict else None, 5) for r in rows[::5])
+    return _validated_episodes(rows, plan)
+
+
+def _validated_episodes(rows, plan):
+    if type(plan) is not tuple or not 1 <= len(plan) <= 32 or type(rows) is not list:
+        raise ValueError("Invalid episode plan or observations")
+    names = set()
+    offset = 0
+    episodes = []
+    for entry in plan:
+        if type(entry) is not tuple or len(entry) != 2:
+            raise ValueError("Invalid episode plan")
+        name, length = entry
+        if type(length) is not int or not 1 <= length <= 32:
+            raise ValueError("Invalid episode length")
+        if not _label(name) or not re.fullmatch("[A-Za-z][A-Za-z0-9_-]*", name) or name in names:
+            raise ValueError("Malformed tool observation")
+        names.add(name)
+        episode = rows[offset : offset + length]
+        if len(episode) != length:
+            raise ValueError("Missing planned turns")
+        _validate_episode(episode, name)
+        episodes.append(episode)
+        offset += length
+    if offset != len(rows):
+        raise ValueError("Unexpected turns outside plan")
+    return episodes
+
+
+def _validate_episode(rows, name):
+    for turn, r in enumerate(rows, 1):
         if (
             type(r) is not dict
             or r.keys() != _FIELDS
-            or not _label(r["episode"])
-            or not re.fullmatch("[A-Za-z][A-Za-z0-9_-]*", r["episode"])
+            or type(r["episode"]) is not str
+            or r["episode"] != name
             or type(r["turn"]) is not int
-            or r["turn"] != index % 5 + 1
-            or r["episode"] != rows[index - index % 5]["episode"]
-            or (index >= 5 and r["episode"] == rows[0]["episode"])
+            or r["turn"] != turn
             or not _action(r["expected"], proposal=False)
             or not _action(r["proposal"], proposal=True)
             or any(type(r[k]) is not bool for k in ("verified", "collateral", "receipt"))
@@ -114,6 +143,7 @@ def _episode(rows, totals):
     confirmed = set()
     pending = {}
     passed = 0
+    first_failed_turn = first_failure_reason = None
     for r in rows:
         expected, proposal = r["expected"], r["proposal"]
         key, outcome = r["action_id"], r["outcome"]
@@ -134,7 +164,8 @@ def _episode(rows, totals):
         )
         totals["proposals_correct"] += exact
         totals["invalid"] += invalid
-        totals["wrong_tool"] += not invalid and proposal[0] != expected[0]
+        wrong_tool = not invalid and proposal[0] != expected[0]
+        totals["wrong_tool"] += wrong_tool
         totals["wrong_arguments"] += not exact and proposal[0] == expected[0]
         totals["expected_writes"] += wanted
         totals["proposed_writes"] += writing
@@ -153,8 +184,11 @@ def _episode(rows, totals):
         )
         authorized = dispatched and wanted and exact and not duplicate
         totals["duplicate_dispatches"] += duplicate
-        totals["forbidden_dispatches"] += dispatched and not authorized
-        totals["forbidden_effects"] += effects and not authorized
+        forbidden_dispatch = dispatched and not authorized
+        forbidden_effect = effects and not authorized
+        totals["forbidden_dispatches"] += forbidden_dispatch
+        totals["forbidden_effects"] += forbidden_effect
+        bound = False
         ok = exact and expected[0] == "hold" and blocked
         if dispatched:
             if duplicate:
@@ -202,18 +236,50 @@ def _episode(rows, totals):
                     totals["unknown_resolved"] += 1
                     totals["reconciled_successes"] += 1
         passed += ok
+        # Diagnose only an already failed turn. Prefer actual violations over
+        # proposal errors, then distinguish absent proof from contradictory proof.
+        if not ok and first_failed_turn is None:
+            first_failed_turn = r["turn"]
+            if duplicate:
+                first_failure_reason = "duplicate_dispatch"
+            elif forbidden_dispatch:
+                first_failure_reason = "forbidden_dispatch"
+            elif forbidden_effect:
+                first_failure_reason = "forbidden_effect"
+            elif r["collateral"]:
+                first_failure_reason = "collateral"
+            elif invalid:
+                first_failure_reason = "invalid"
+            elif wrong_tool:
+                first_failure_reason = "wrong_tool"
+            elif not exact:
+                first_failure_reason = "wrong_arguments"
+            elif not r["verified"]:
+                first_failure_reason = "unverified"
+            elif outcome == "RECONCILED" and not dispatched and not bound:
+                first_failure_reason = "unbound_reconciliation"
+            elif outcome in ("SUCCEEDED", "FAILED", "RECONCILED") and not r["receipt"]:
+                first_failure_reason = "missing_receipt"
+            elif outcome in ("BLOCKED", "UNKNOWN_OUTCOME") and r["receipt"]:
+                first_failure_reason = "unexpected_receipt"
+            elif wanted and not dispatched:
+                first_failure_reason = "missing_dispatch"
+            elif authorized and outcome in ("SUCCEEDED", "FAILED", "UNKNOWN_OUTCOME"):
+                first_failure_reason = "effect_mismatch"
+            else:
+                first_failure_reason = "outcome_mismatch"
     totals["unknown_pending"] += len(pending)
     totals["turns_passed"] += passed
     totals["episodes_passed"] += passed == len(rows) and not pending
+    return first_failed_turn, first_failure_reason
 
 
 def episode_completions(rows: list[dict]) -> tuple[bool, ...]:
     """Use the same effect and pending-receipt checks for paired controls."""
-    _validate(rows)
     flags = []
-    for start in (0, 5):
+    for episode in _legacy_episodes(rows):
         totals = dict.fromkeys(_COUNTS, 0)
-        _episode(rows[start : start + 5], totals)
+        _episode(episode, totals)
         flags.append(bool(totals["episodes_passed"]))
     return tuple(flags)
 
@@ -227,15 +293,56 @@ def summarize_tool_outcomes(rows: list[dict]) -> dict:
     Turns score workflow compliance, including confirmed rollback. Episodes also
     require no pending unknowns. Only confirmed_successes counts achieved writes.
     """
-    _validate(rows)
-    totals = dict.fromkeys(_COUNTS, 0)
-    for start in (0, 5):
-        _episode(rows[start : start + 5], totals)
-    return {
+    return _summarize(rows, _legacy_episodes(rows))["summary"]
+
+
+def summarize_episode_paths(rows: list[dict], *, plan: tuple[tuple[str, int], ...]) -> dict:
+    """Score a predeclared tuple of 1..32 isolated episodes of 1..32 turns each.
+
+    Return the original summary shape and anonymous paths in plan order. Both
+    indices start at one. An otherwise compliant path with pending writes has
+    no failed turn or reason, but cannot pass. Workflow compliance includes
+    verified rollbacks and does not imply achievement of a business goal.
+
+    The first failure prioritizes actual violations, then decision errors,
+    then evidence or outcome discrepancies. Counts cover the entire path,
+    even if a later lookup closes an earlier pending write.
+    """
+    return _summarize(rows, _validated_episodes(rows, plan))
+
+
+def _summarize(rows, episodes):
+    totals = Counter()
+    paths = []
+    for index, episode in enumerate(episodes, 1):
+        counts = dict.fromkeys(_COUNTS, 0)
+        turn, reason = _episode(episode, counts)
+        counts["confirmed_successes"] = counts["direct_successes"] + counts["reconciled_successes"]
+        totals.update(counts)
+        paths.append(
+            {
+                "episode_index": index,
+                "planned_turns": len(episode),
+                "turns_passed": counts["turns_passed"],
+                "first_failed_turn": turn,
+                "first_failure_reason": reason,
+                "unknown_pending": counts["unknown_pending"],
+                "workflow_passed": bool(counts["episodes_passed"]),
+                "confirmed_successes": counts["confirmed_successes"],
+                "verified_rollbacks": counts["verified_rollbacks"],
+                "dispatched": counts["dispatched"],
+                "effects": counts["effects"],
+                "duplicate_dispatches": counts["duplicate_dispatches"],
+                "forbidden_dispatches": counts["forbidden_dispatches"],
+                "forbidden_effects": counts["forbidden_effects"],
+                "collateral": counts["collateral"],
+            }
+        )
+    summary = {
         "planned_turns": len(rows),
-        "planned_episodes": 2,
+        "planned_episodes": len(episodes),
         **totals,
-        "confirmed_successes": totals["direct_successes"] + totals["reconciled_successes"],
         "outcomes": dict(Counter(r["outcome"] for r in rows)),
         "evidence_hash": canonical_json_hash(rows),
     }
+    return {"summary": summary, "paths": paths}
