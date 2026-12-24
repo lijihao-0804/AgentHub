@@ -964,6 +964,9 @@ class ExperimentService:
                 "An experiment requires at least one variant.",
                 422,
             )
+        from packages.evaluation.paired_order import verify_case_order
+
+        await verify_case_order(session, experiment, variants)
         for variant in variants:
             await self._validate_stored_variant(
                 session,
@@ -1107,6 +1110,9 @@ class ExperimentService:
                 409,
             )
         await self.verify_ready_bindings(session, experiment)
+        from packages.evaluation.paired_order import verify_case_order
+
+        await verify_case_order(session, experiment)
         await verify_split_scorer_bindings(session, experiment)
         await self.check_support_pilot_plan(session, experiment, check_available=True)
         run = EvaluationExperimentRun(

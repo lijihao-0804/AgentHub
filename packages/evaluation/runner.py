@@ -61,6 +61,12 @@ from packages.evaluation.models import (
     EvaluationExperimentVariant,
     PricingSnapshot,
 )
+from packages.evaluation.paired_order import (
+    BLOCK_SIZE,
+    PAIRED_WAVES_V1,
+    frozen_case_order,
+    verify_case_order,
+)
 from packages.evaluation.pricing import (
     PricingChainError,
     load_pricing_snapshots,
@@ -105,6 +111,7 @@ class _RunExecutionPolicy:
     max_cost_amount: Decimal | None = None
     max_tokens: int | None = None
     max_wall_seconds: float | None = None
+    case_order: str | None = None
 
 
 def _parse_run_execution_policy(
@@ -169,7 +176,22 @@ def _parse_run_execution_policy(
         max_cost_amount=max_cost_amount,
         max_tokens=max_tokens,
         max_wall_seconds=finite_seconds("max_wall_seconds"),
+        case_order=frozen_case_order(policy),
     )
+
+
+def _claim_order(order: str | None) -> tuple:
+    """Pending-row priority only. Locks and parallel workers can change arrival order."""
+    item = EvaluationDatasetItem.ordinal
+    arm = EvaluationExperimentVariant.ordinal
+    wave = EvaluationExperimentCaseResult.repetition_index
+    if order is None:
+        return item, arm, wave
+    if order != PAIRED_WAVES_V1:
+        raise ValueError("Unsupported evaluation case_order")
+    # Invert order_slots: the leading arm has the same parity as item + wave.
+    visit = (arm + item + wave) % 2
+    return wave, item // BLOCK_SIZE, visit, item
 
 
 def _now() -> datetime:
@@ -534,20 +556,32 @@ class ExperimentRunner:
         run_id: UUID,
         owner: str,
         generation: int | None = None,
+        _policy: _RunExecutionPolicy | None = None,
     ) -> EvaluationExperimentCaseResult | None:
-        if generation is None:
-            generation = await session.scalar(
-                select(EvaluationExperimentRun.lease_generation).where(
-                    EvaluationExperimentRun.id == run_id,
-                    EvaluationExperimentRun.lease_owner == owner,
-                    EvaluationExperimentRun.status == EvaluationExperimentRunStatus.RUNNING,
+        run = EvaluationExperimentRun
+        # Standalone callers have no dispatch preflight. Read the same frozen
+        # policy without making every worker do a second round trip per case.
+        if _policy is not None and generation is not None:
+            order = _policy.case_order
+        else:
+            lease = await session.execute(
+                select(run.lease_generation, run.budget_policy).where(
+                    run.id == run_id,
+                    run.lease_owner == owner,
+                    run.status == EvaluationExperimentRunStatus.RUNNING,
+                    run.lease_expires_at > _now(),
                 )
             )
-        if generation is None:
-            await session.rollback()
-            return None
-        row = await session.scalar(
-            select(EvaluationExperimentCaseResult)
+            current = lease.one_or_none()
+            if current is None or (
+                generation is not None and generation != current.lease_generation
+            ):
+                await session.rollback()
+                return None
+            generation = current.lease_generation
+            order = frozen_case_order(current.budget_policy)
+        result = await session.execute(
+            select(EvaluationExperimentCaseResult, run.budget_policy)
             .where(
                 EvaluationExperimentCaseResult.experiment_run_id == run_id,
                 EvaluationExperimentCaseResult.status == EvaluationCaseResultStatus.PENDING,
@@ -583,17 +617,29 @@ class ExperimentRunner:
                 ),
             )
             .order_by(
-                EvaluationDatasetItem.ordinal,
-                EvaluationExperimentVariant.ordinal,
-                EvaluationExperimentCaseResult.repetition_index,
+                *_claim_order(order),
                 EvaluationExperimentCaseResult.id,
             )
             .limit(1)
             .with_for_update(of=EvaluationExperimentCaseResult, skip_locked=True)
         )
-        if row is None:
+        claimed = result.one_or_none()
+        if claimed is None:
             await session.rollback()
             return None
+        row, budget = claimed
+        try:
+            stored_order = frozen_case_order(budget)
+        except ValueError:
+            await session.rollback()
+            raise
+        if stored_order != order:
+            await session.rollback()
+            raise AgentHubError(
+                "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                "The evaluation case order changed during dispatch.",
+                409,
+            )
         row.status = EvaluationCaseResultStatus.RUNNING
         row.started_at = _now()
         row.lease_owner = owner
@@ -1101,7 +1147,7 @@ class ExperimentRunner:
                 if reason:
                     return reason
                 async with self.session_factory() as session:
-                    case = await self.claim_case(session, **fence)
+                    case = await self.claim_case(session, **fence, _policy=policy)
                     if case is None:
                         counts = await self.progress(session, run_id=run.id)
                         if not counts.pending:
@@ -1500,6 +1546,7 @@ class ExperimentRunner:
         await ExperimentService().verify_ready_bindings(
             session, experiment, variants=variants, run=run
         )
+        await verify_case_order(session, experiment, variants)
         await verify_split_scorer_bindings(session, experiment)
         for variant in variants:
             await self._validate_variant(session, run.workspace_id, variant)
