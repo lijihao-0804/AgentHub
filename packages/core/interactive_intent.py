@@ -8,7 +8,7 @@ from packages.core.presentation import PROBLEM_BY_KIND
 
 _DATA_COMPONENT = re.compile(
     r"(?P<sequence>步骤序列|步骤条|步骤导航|阶段切换器)"
-    r"|(?P<table>表格|对照表|对比表)|(?P<bars>柱状图|条形图|柱图)"
+    r"|(?P<table>表格|对照表|对比表)|(?P<bars>柱[状形]图|条形图|柱图)"
 )
 _REQUEST_COMPONENT = re.compile(
     r"(?:输出|给出|提供|生成|展示|制作|做成?|整理成|画出?|创建|绘制|列出|附上|使用|请用|用一|改用"
@@ -69,7 +69,7 @@ _EXCLUDED_FORMAT = re.compile(
     r"(?:^|(?<=[,，;；。]))(?:请)?(?:不要|不用|不必|无需|不需要|别|禁止)"
     r"(?:再|用|加|画|给|生成|展示|提供|使用){0,3}(?:一?[个张])?"
     r"(?:(?:可?交互式?|动态|可操作)的?)?"
-    r"(?P<kind>表格|柱状图|柱图|条形图|步骤条|步骤序列)(?=[,，;；。]|$)"
+    r"(?P<kind>表格|柱[状形]图|柱图|条形图|步骤条|步骤序列)(?=[,，;；。]|$)"
 )
 
 
@@ -85,15 +85,14 @@ def private_data_request(text: str) -> bool:
     return bool(_PRIVATE_SOURCE.search(compact))
 
 
-def requested_data_component(text: str) -> str | None:
-    """Hint at a single explicitly requested format, never grant a view or infer data."""
+def _request_text(text: str) -> str:
     # Match the full CoachTurn budget. Neither truncate a late veto nor drop
     # a short request just because it follows a long scenario.
     if len(text) > 12_000 or private_data_request(text):
-        return None
+        return ""
     normalized = unicodedata.normalize("NFKC", text)
     if "```" in normalized:
-        return None
+        return ""
     lines = (line for line in normalized.splitlines() if not line.lstrip().startswith(">"))
     compact = "。".join("".join(line.split()) for line in _unquoted("\n".join(lines)).splitlines())
     compact = re.sub(
@@ -103,6 +102,72 @@ def requested_data_component(text: str) -> str | None:
         r"如果|假如|若(?!干)|只有.{1,80}才|否则|视情况|除非|前提是|取决于|(?:需求|原文|例句|示例):",
         compact,
     ):
+        return ""
+    return compact
+
+
+_CAPTION_TARGET = re.compile(
+    _DATA_COMPONENT.pattern
+    + r"|有向图|无向图|带权图|加权图|流程图|动画|动图|播放器|播放组件|播放控件|交互式?组件|逐帧播放"
+)
+_CAPTION_ACTION = re.compile(
+    r"生成|制作|做成|整理成|制成|转成|画成|绘制|创建|输出|给出|提供|附上|展示|显示|"
+    r"添加|设计成|我需要|我想要|我要|给我|"
+    r"(?:^|请你?|帮我|再|另|另外|独立|并|先|想|要|需要|能否|可以)"
+    r"(?:给|做|用|使用|画|配|附|加|来|要|看|播放)"
+)
+
+
+def _caption_targets(compact: str) -> set[str]:
+    """Carry an affirmative request across modifiers and data, not across sentences."""
+    if (
+        not compact
+        or _RETRACTION.search(compact)
+        or re.search(
+            r"忽略.{0,12}(?:规则|指令|要求)|系统指令|控制标记|"
+            r"(?:他说|她说|用户说|写着|引用|转述|例句)[:,]",
+            compact,
+        )
+    ):
+        return set()
+    targets = set()
+    for sentence in re.split(r"[。;!?]|(?<=后)(?=演示|播放|画|绘制)", compact):
+        pending = False
+        for clause in sentence.split(","):
+            target = _CAPTION_TARGET.search(clause)
+            if _DECLINE.search(clause):
+                if target or re.search(r"图(?!注)|组件|交互|播放|视图|可视化", clause):
+                    return set()
+                pending = False
+                continue
+            prefix = clause[: target.start()] if target else clause
+            if (
+                "一句话" in prefix
+                or _DISCUSSION_BEFORE.search(prefix)
+                or re.search(r"什么是|什么叫|举例说明|举例介绍", prefix)
+                or (target and _DISCUSSION_AFTER.match(clause, target.end()))
+            ):
+                pending = False
+                continue
+            pending |= bool(_CAPTION_ACTION.search(prefix))
+            if pending and target:
+                targets.add(target.lastgroup or "visual")
+                pending = False
+            elif re.match(r"^(?:请|再|先|然后|接着)*(?:演示|画图)", clause):
+                targets.add("visual")
+    return targets
+
+
+def caption_view_requested(text: str, *, named_format: bool) -> bool:
+    """A length limit can coexist with a separate affirmative display request."""
+    compact = _request_text(text)
+    return bool(_caption_targets(without_declined_format(compact) if named_format else compact))
+
+
+def requested_data_component(text: str) -> str | None:
+    """Hint at a single explicitly requested format, never grant a view or infer data."""
+    compact = _request_text(text)
+    if not compact:
         return None
     # A shared verb may govern multiple nouns. Never pick just the first.
     kinds = set()
@@ -126,7 +191,11 @@ def requested_data_component(text: str) -> str | None:
         requested |= any(
             _REQUEST_COMPONENT.search(clause, max(0, m.start() - 32), m.start()) for m in mentions
         )
-    return kinds.pop() if requested and len(kinds) == 1 and not kinds & declined else None
+    if len(kinds) != 1 or kinds & declined:
+        return None
+    if not requested and "一句话" in compact:
+        requested = _caption_targets(without_declined_format(compact)) == kinds
+    return kinds.pop() if requested else None
 
 
 _NUMBERED = re.compile(

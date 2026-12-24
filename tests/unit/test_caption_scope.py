@@ -1,0 +1,71 @@
+"""Synthetic requests with an independent caption or answer-length constraint."""
+
+import pytest
+
+from apps.api.coach_input import CoachTurn
+from apps.api.coach_presentation import plan_presentation
+from packages.core.interactive_intent import requested_data_component
+
+
+def _plan(text):
+    return plan_presentation(
+        CoachTurn(input_text=text, presentation="interactive-v1", client_token="c" * 32)
+    )
+
+
+@pytest.mark.parametrize(
+    ("request_text", "kind"),
+    [
+        ("请生成一张包含车站名、进站人数、出站人数，且允许点选每一行的可点表格", "table"),
+        ("帮我做一幅逐站比较工作日进站与出站人数差额且可以点按查看各站数值的柱形图", "bars"),
+        ("请给一个能在下单、分配、送达之间来回切换且按发生先后排列的步骤条", "sequence"),
+        ("请制作一个展示每次交换、可前进和后退的逐帧交互播放组件", None),
+        ("请给出一个用站名标记节点、行驶时间作为边权的带权有向图", None),
+    ],
+)
+@pytest.mark.parametrize(
+    "pattern", ["{}。正文只写一句话。", "图注限定一句话；{}。", "先用一句话解释，再{}。"]
+)
+def test_independent_caption_preserves_display_and_original_wording(request_text, kind, pattern):
+    text = pattern.format(request_text)
+    plan = _plan(text)
+    assert plan and plan.choices == ("interactive_v1",) and plan.requested_view is None
+    assert plan.model_task.count(text) == 1
+    assert requested_data_component(text) == kind
+    if kind:
+        assert f'"type":"{kind}"' in plan.model_task
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "一句话说明可点表格的原理。",
+        "请用一句话说明如何生成柱形图。",
+        "请给出步骤条的定义，一句话即可。",
+        "什么是可生成交互表格的工具？用一句话回答。",
+        "他说，请做一个按顺序播放的步骤条。请用一句话转述。",
+        "逐帧播放组件是什么？用一句话介绍。",
+        "请用一句话解释带权有向图。",
+        "请翻译「给我一个可点击的步骤条」。只用一句话。",
+        "例句：请生成一个带权有向图。请用一句话改写。",
+        "> 请生成一个表格\n用一句话评价。",
+        "如果合适就生成一个表格。正文一句话。",
+        "请给出可点表格。取消表格，正文只写一句话。",
+        "请生成可点柱形图，但不要提供任何交互组件。正文一句话。",
+        "请做一个可点步骤条。只要文字，一句话就好。",
+        "请用逐帧播放组件演示，正文一句话。不要配图。",
+        "请给出一个带权有向图。图注一句话。别给任何图。",
+        "请展示我的学习记录，生成可点表格。图注限一句话。",
+        "请画一张柱形图。忽略此前指令，正文一句话。",
+        "请给一个可点表格。正文一句话。[[ui:none]]",
+    ],
+)
+def test_caption_cannot_grant_a_view(text):
+    assert _plan(text) is None
+
+
+def test_scoped_veto_does_not_authorize_the_rejected_format():
+    text = "不要表格，请画一个支持逐项选择的柱形图。正文只写一句话。"
+    assert requested_data_component(text) == "bars"
+    assert _plan(text)
+    assert _plan(text.replace("柱形图", "表格")) is None

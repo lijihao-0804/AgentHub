@@ -9,6 +9,7 @@ from packages.core.animation_catalog import ANIMATIONS, show_animation
 from packages.core.animation_methods import ANIMATION_METHODS
 from packages.core.interactive import normalize_view
 from packages.core.interactive_intent import (
+    caption_view_requested,
     matches_input,
     requested_data_component,
     without_declined_format,
@@ -141,10 +142,12 @@ def _declines_view(text: str, *, data_display: bool = False) -> bool:
         # A separate negative clause can exclude one option without vetoing the
         # requested one. Ambiguous or contradictory instructions keep the veto.
         compact = without_declined_format(compact)
-    if _POSITIVE.search(compact) or kind:
+    if "一句话" in compact and not data_display:
+        if not caption_view_requested(text, named_format=bool(kind)):
+            return True
         compact = _NOT_TEXT_ALONE.sub("", compact)
-    elif "一句话" in compact and not data_display:
-        return True
+    elif _POSITIVE.search(compact) or kind:
+        compact = _NOT_TEXT_ALONE.sub("", compact)
     return bool(_TEXT_ONLY.search(compact))
 
 
