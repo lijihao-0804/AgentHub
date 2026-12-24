@@ -216,10 +216,28 @@ def report_summary(data):
     )
     result = {key: summary[key] for key in fields}
     # Older reports have no review projection. Never infer votes or counts locally.
-    for key in ("reviewed", "confirmed_passed", "confirmed_strict_rate", "disagreements"):
+    for key in (
+        "reviewed",
+        "confirmed_passed",
+        "confirmed_strict_rate",
+        "disagreements",
+        "unreviewed",
+        "review_differences",
+        "one_inconclusive",
+        "both_inconclusive",
+    ):
         if key in summary:
             result[key] = summary[key]
     require(all(x is None or type(x) in (int, float) for x in result.values()))
+    if "review_matrix" in summary:
+        matrix = summary["review_matrix"]
+        labels = {"PASS", "FAIL", "INCONCLUSIVE"}
+        require(isinstance(matrix, dict) and matrix.keys() == labels)
+        require(all(isinstance(v, dict) and v.keys() == labels for v in matrix.values()))
+        counts = [n for row in matrix.values() for n in row.values()]
+        require(all(type(n) is int and n >= 0 for n in counts))
+        require(sum(counts) == result.get("reviewed") and sum(counts) <= result["planned"])
+        result["review_matrix"] = matrix
     if "milestones" in summary:
         timings = summary["milestones"]
         require(isinstance(timings, dict))
@@ -235,7 +253,9 @@ def report_summary(data):
             else:
                 require(pair == [None, None])
             result["milestones"][name] = {"count": n, "p50_ms": pair[0], "p95_ms": pair[1]}
-    for key in ("cost_cny", "cost_per_pass_cny"):
+    for key in ("cost_cny", "cost_per_pass_cny", "cost_per_confirmed_pass_cny"):
+        if key == "cost_per_confirmed_pass_cny" and key not in summary:
+            continue
         amount = summary[key]
         require(amount is None or re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:E[+-]?[0-9]+)?", amount))
         result[key] = amount

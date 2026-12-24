@@ -28,6 +28,21 @@ def write(path, data):
     return path
 
 
+@pytest.mark.parametrize("bad", [True, -1, "PRIVATE", 2, {"answer": "PRIVATE"}])
+def test_review_matrix_rejects_invalid_or_unaccounted_counts(bad):
+    summary = summarize(
+        [dict(verdict="PASS", review_verdict="PASS", cost_cny="0", latency_ms=1, status="FINAL")]
+    )
+    assert cli.report_summary({"summary": summary}) == summary
+    summary["review_matrix"]["PASS"]["PASS"] = bad
+    with pytest.raises(ValueError):
+        cli.report_summary({"summary": summary})
+    summary["review_matrix"]["PASS"]["PASS"] = 1
+    summary["review_matrix"]["PASS"]["PRIVATE"] = 0
+    with pytest.raises(ValueError):
+        cli.report_summary({"summary": summary})
+
+
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
     monkeypatch.setenv("AGENTHUB_API_ORIGIN", "http://127.0.0.1:18084/")

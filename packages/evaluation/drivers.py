@@ -240,8 +240,8 @@ class AgentRuntimeEvaluationDriver:
         if self.judge is None or observation.get("observed_agent_status") != "SUCCEEDED":
             return observation
         if (
-            item.category == "KNOWLEDGE_QA"
-            and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+            item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+            and item.category == "KNOWLEDGE_QA"
         ):
             return observation
         from packages.evaluation.judge_billing import KEY, collect_judge_attempts
