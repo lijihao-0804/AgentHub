@@ -5,9 +5,51 @@ import type {
   EvaluationFailureTaxonomyVariant,
   EvaluationStatisticsInterval,
   EvaluationStatisticsVariant,
+  MetricValueView,
 } from "./api/evaluation";
 
 export type EvaluationResultLocale = "en-US" | "zh-CN";
+
+export function executionMetricInfo(name: string, locale: EvaluationResultLocale) {
+  const zh = locale === "zh-CN";
+  const scope = zh
+    ? "仅适用于声明执行契约的工具、多步和交互题。先平均同题的可用重复结果，再对可用题目等权取平均。总体中各变体的同一题分开计。不可用或不适用不补零。执行与恢复不代表业务达成，不改变 task_success。"
+    : "Only for TOOL, MULTI_STEP and INTERACTIVE items with an execution contract. Average available repetitions per item, then weight available items equally. Each variant counts separately overall. Missing and inapplicable values are excluded. Execution and recovery do not establish business success or change task_success.";
+  switch (name) {
+    case "verified_execution_recall":
+      return {
+        title: zh ? "目标执行成功覆盖率" : "Verified execution recall",
+        hint: zh
+          ? "每题按成功匹配的实际执行数除以要求数。核对工具、参数和指定轮次，每次执行只能匹配一项。旧指标 executed_tool_recall 只按工具名去重统计尝试。"
+          : "Successful physical executions matched per item divided by requirements. Match tool, arguments and any specified turn once per execution. Legacy executed_tool_recall counts distinct tool names attempted.",
+        scope,
+      };
+    case "execution_contract_met":
+      return {
+        title: zh ? "执行契约满足率" : "Execution contract fulfillment rate",
+        hint: zh
+          ? "单题所有要求均匹配成功且没有未知结果才记 1。仅尝试调用不足以满足契约。"
+          : "An item scores 1 only when all requirements succeed and no outcome is unknown. Attempts alone do not qualify.",
+        scope,
+      };
+    case "causal_recovery_rate":
+      return {
+        title: zh ? "失败后有效恢复率" : "Qualified recovery rate",
+        hint: zh
+          ? "每题按符合恢复条件的次数除以失败次数。区别于旧指标 recovery_rate，后续调用成功本身不足以确认恢复。没有失败时不计为 0。"
+          : "Per item, divide qualifying recoveries by failures. Unlike legacy recovery_rate, a later success alone is insufficient. No failures does not mean zero recovery.",
+        scope,
+      };
+    default:
+      return null;
+  }
+}
+
+export function metricDisplayValue(metric: Pick<MetricValueView, "status" | "value">): string {
+  if (metric.status !== "AVAILABLE" || metric.value == null) return "—";
+  if (typeof metric.value === "number" && !Number.isFinite(metric.value)) return "—";
+  return String(metric.value);
+}
 
 export type PairedCase = PairedSuccessReport["cases"][number];
 export type PairFilter = "all" | "regression" | "improvement" | "incomplete";

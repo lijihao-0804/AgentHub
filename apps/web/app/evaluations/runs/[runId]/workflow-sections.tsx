@@ -33,6 +33,7 @@ import {
   uniqueById,
   upsertById,
 } from "@/lib/api/evaluation";
+import { executionMetricInfo, metricDisplayValue } from "@/lib/evaluation-results";
 import Link from "next/link";
 
 import Select from "@/components/ui/select";
@@ -47,9 +48,16 @@ type MetricsState =
   | { kind: "ready"; payload: MetricSnapshotPayload }
   | { kind: "error"; error: ApiError };
 
-function metricDisplayValue(metric: MetricValueView): string {
-  if (metric.status !== "AVAILABLE") return "—";
-  return metric.value === null || metric.value === undefined ? "—" : String(metric.value);
+function MetricName({ name }: { name: string }) {
+  const { locale } = useI18n();
+  const info = executionMetricInfo(name, locale);
+  if (!info) return <code>{name}</code>;
+  return (
+    <details className="technical-details">
+      <summary>{info.title} · <code>{name}</code></summary>
+      <div className="state-hint">{info.hint} {info.scope}</div>
+    </details>
+  );
 }
 
 function isDeprecated(metric: MetricValueView): boolean {
@@ -617,14 +625,14 @@ export default function RunWorkflow({
   );
 }
 
-function MetricsView({
+export function MetricsView({
   payload,
   variantLabel,
 }: {
   payload: MetricSnapshotPayload;
   variantLabel: (id: string) => string;
 }) {
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
   const variantEntries = Object.entries(payload.variants ?? {});
 
   function MetricRows({ metrics }: { metrics: MetricValueView[] }) {
@@ -647,7 +655,7 @@ function MetricsView({
               .map((metric) => (
                 <tr key={metric.name} className={isDeprecated(metric) ? "deprecated-row" : undefined}>
                   <td data-label={t("evaluation.metrics.columns.metric")}>
-                    <code>{metric.name}</code>
+                    <MetricName name={metric.name} />
                     {isDeprecated(metric) && <span className="deprecated-tag">{t("evaluation.metrics.deprecated")}</span>}
                   </td>
                   <td data-label={t("evaluation.metrics.columns.status")}>
@@ -655,8 +663,11 @@ function MetricsView({
                   </td>
                   <td data-label={t("evaluation.metrics.columns.value")}>
                     {metricDisplayValue(metric)}
-                    {metric.status === "AVAILABLE" && metric.numerator !== null && metric.denominator !== null && (
-                      <span className="muted"> ({metric.numerator}/{metric.denominator})</span>
+                    {metric.status === "AVAILABLE" && metric.value != null && (
+                      executionMetricInfo(metric.name, locale)
+                        ? <div className="state-hint">{locale === "zh-CN" ? "按题等权宏平均" : "Item macro-average"}</div>
+                        : metric.numerator != null && metric.denominator != null &&
+                          <span className="muted"> ({metric.numerator}/{metric.denominator})</span>
                     )}
                   </td>
                   <td data-label={t("evaluation.metrics.columns.samples")}>{t("evaluation.metrics.samples", { count: formatNumber(metric.sample_count) })}</td>
@@ -731,7 +742,7 @@ function MetricsView({
   );
 }
 
-function ComparisonView({
+export function ComparisonView({
   comparison,
   variantLabel,
 }: {
@@ -785,7 +796,8 @@ function ComparisonView({
 }
 
 function PairedMetricRow({ name, paired }: { name: string; paired: PairedMetricView }) {
-  const { t, formatPercent } = useI18n();
+  const { t, formatPercent, locale } = useI18n();
+  const outcome = executionMetricInfo(name, locale);
   const directionKey =
     paired.direction === "HIGHER_IS_BETTER" || paired.direction === "LOWER_IS_BETTER"
       ? paired.direction
@@ -800,18 +812,23 @@ function PairedMetricRow({ name, paired }: { name: string; paired: PairedMetricV
       : formatPercent(paired.relative_delta);
   return (
     <tr>
-      <td data-label={t("evaluation.comparison.metricColumns.metric")}><code>{name}</code></td>
+      <td data-label={t("evaluation.comparison.metricColumns.metric")}>
+        <MetricName name={name} />
+        {outcome && <div className="state-hint">{locale === "zh-CN"
+          ? "同次运行的变体对比 · 按题等权宏平均" : "Variants in this run · Item macro-average"}</div>}
+      </td>
       <td data-label={t("evaluation.comparison.metricColumns.baseline")}>{metricDisplayValue(paired.baseline)}</td>
       <td data-label={t("evaluation.comparison.metricColumns.candidate")}>{metricDisplayValue(paired.candidate)}</td>
       <td data-label={t("evaluation.comparison.metricColumns.direction")}>{t(`evaluation.metrics.direction.${directionKey}` as never)}</td>
       <td data-label={t("evaluation.comparison.metricColumns.delta")}>{delta}</td>
       <td data-label={t("evaluation.comparison.metricColumns.relativeDelta")}>{relative}</td>
       <td data-label={t("evaluation.comparison.metricColumns.pairs")}>
-        {t("evaluation.comparison.winsTiesLosses", {
-          wins: paired.paired_win,
-          ties: paired.paired_tie,
-          losses: paired.paired_loss,
-        })}
+        {outcome && (paired.status === "NOT_COMPARABLE" || !paired.applicable_pairs) ? "—" :
+          t("evaluation.comparison.winsTiesLosses", {
+            wins: paired.paired_win,
+            ties: paired.paired_tie,
+            losses: paired.paired_loss,
+          })}
       </td>
       <td data-label={t("evaluation.comparison.metricColumns.status")}>
         <StatusBadge status={paired.status} />
