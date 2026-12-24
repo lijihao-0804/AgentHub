@@ -14,6 +14,7 @@ from packages.evaluation.scoring import (
     get_template,
     score_legacy_case,
 )
+from tests.integration.test_eval_scoring_runs_v25 import _completed_dev_source
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
     TEST_DATABASE_URL,
@@ -79,15 +80,15 @@ async def test_v2_multi_scenario_chain(db_factory) -> None:
         assert consumed.used_exposures == 1
 
         # 4. Re-score is append-only and requires evidence.
-        source_run = uuid4()
+        source_run, digest = await _completed_dev_source(db_factory, session, base)
         rescore = ScoringRunService(session)
         first = await rescore.create_rescore(
             workspace_id=ws, source_experiment_run_id=source_run,
-            method_version="scoring-v1", created_by=user, evidence_snapshot_hash="a" * 64,
+            method_version="scoring-v1", created_by=user, evidence_snapshot_hash=digest,
         )
         second = await rescore.create_rescore(
             workspace_id=ws, source_experiment_run_id=source_run,
-            method_version="scoring-v2", created_by=user, evidence_snapshot_hash="a" * 64,
+            method_version="scoring-v2", created_by=user, evidence_snapshot_hash=digest,
         )
         assert first.revision == 1 and second.revision == 2
         assert second.supersedes_scoring_run_id == first.id

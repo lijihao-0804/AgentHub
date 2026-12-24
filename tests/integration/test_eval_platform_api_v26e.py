@@ -13,6 +13,7 @@ from packages.evaluation.env_registry import EnvironmentRegistryService
 from packages.evaluation.history import ScoringRunService
 from packages.evaluation.online import OnlineEvaluationService
 from tests.integration.test_ae10_evidence_view import _client
+from tests.integration.test_eval_scoring_runs_v25 import _completed_dev_source
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
     TEST_DATABASE_URL,
@@ -53,10 +54,10 @@ async def test_platform_readonly_endpoints(db_factory) -> None:
             workspace_id=ws, rubric_version_id=rubric.id, judge_config={},
             dataset_hash="d" * 64, human_labels_version="l1",
         )
-        source_run = uuid4()
+        source_run, digest = await _completed_dev_source(db_factory, session, base)
         await ScoringRunService(session).create_rescore(
             workspace_id=ws, source_experiment_run_id=source_run,
-            method_version="scoring-v1", created_by=user, evidence_snapshot_hash="a" * 64,
+            method_version="scoring-v1", created_by=user, evidence_snapshot_hash=digest,
         )
         await session.commit()
 
