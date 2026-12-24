@@ -169,6 +169,42 @@ class TimingCapture:
 _capture: ContextVar[TimingCapture | None] = ContextVar("agenthub_timing_capture", default=None)
 
 
+@dataclass
+class _ModelStage:
+    starts: int = 0
+    fields: dict[str, float | str] = field(default_factory=dict)
+
+    def record(self, attributes: Mapping[str, Any]) -> None:
+        # Read only stage evidence. In particular, never copy the evaluation
+        # projection (which may include a gateway signature) into a model step.
+        fields = _gateway_fields(
+            {key: attributes.get(key) for key in ("operation", *_STAGE_FIELDS)}
+        )
+        self.fields = {key: fields[key] for key in _STAGE_FIELDS if key in fields}
+
+
+_model_stage: ContextVar[_ModelStage | None] = ContextVar("agenthub_model_stage", default=None)
+_STAGE_FIELDS = ("response_headers_ms", "first_reasoning_ms", "first_content_ms", "reasoning_mode")
+
+
+@contextmanager
+def capture_model_stage_timing() -> Iterator[dict[str, float | str]]:
+    """Snapshot one logical gateway call on exit, leaving any evaluation capture intact.
+
+    Scope each invocation separately, including a fresh scope for a compacted retry.
+    Durations are relative to gateway start. Missing or ambiguous evidence stays absent.
+    """
+    stage = _ModelStage()
+    result: dict[str, float | str] = {}
+    token = _model_stage.set(stage)
+    try:
+        yield result
+    finally:
+        _model_stage.reset(token)
+        if stage.starts == 1:
+            result.update(stage.fields)
+
+
 @contextmanager
 def capture_timings() -> Iterator[TimingCapture]:
     capture = TimingCapture()
@@ -186,9 +222,12 @@ def mark_visible_text() -> None:
 
 
 class _TimedSpan:
-    def __init__(self, span: TraceSpan, name: str, capture: TimingCapture) -> None:
+    def __init__(
+        self, span: TraceSpan, name: str, capture: TimingCapture | None, stage: _ModelStage | None
+    ) -> None:
         self.span, self.name, self.capture = span, name, capture
-        self.started = time.perf_counter()
+        self.stage = stage
+        self.started = time.perf_counter() if capture is not None else 0.0
         self.ended = False
 
     async def end(
@@ -198,8 +237,11 @@ class _TimedSpan:
         status: str = "ok",
         failure_code: str | None = None,
     ) -> None:
-        if not self.ended:
-            self.ended = True
+        first_end = not self.ended
+        self.ended = True
+        if first_end and self.stage is not None:
+            self.stage.record(attributes or {})
+        if first_end and self.capture is not None:
             if self.name == "model.generate":
                 call = _gateway_fields(attributes or {}, status=status, failure_code=failure_code)
                 # The safe log keeps exact Decimal text. Metrics consume JSON numbers.
@@ -227,4 +269,9 @@ class _TimedSpan:
 
 def timed_span(span: TraceSpan, name: str) -> TraceSpan:
     capture = _capture.get()
-    return _TimedSpan(span, name, capture) if capture is not None else span
+    stage = _model_stage.get() if name == "model.generate" else None
+    if stage is not None:
+        stage.starts += 1
+    if capture is None and stage is None:
+        return span
+    return _TimedSpan(span, name, capture, stage)

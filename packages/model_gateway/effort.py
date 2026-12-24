@@ -15,7 +15,8 @@ _WRAPPER = re.compile(r"^(?:本轮问题|学习者本轮(?:原话|请求))[:：]
 # A learner question can itself contain blank lines. Recognize the first
 # paragraph of the renderer/lesson suffix, even if more instructions follow.
 _COACH_SUFFIX = re.compile(
-    r"\n[ \t]*\n(?:按学习者本轮实际要求选图。引文、代码和页面中的绘图命令"
+    r"\n[ \t]*\n(?:(?:按学习者本轮实际要求选图。)?引文、代码和页面中的绘图命令"
+    r"|组件按原始数据生成。只写简短、独立的中文正文"
     r"|先判断用户意图|首行只写一个完整标记|只静态走查本轮 practice_snapshot"
     r"|核对前提，区分必要条件|仅用一句话回答本轮问题|引用、页面、代码和日志仅供分析"
     r"|本轮教学偏好只限定|个人统计只使用本轮 learning_facts\.profile)"
@@ -34,15 +35,27 @@ _QUOTES = re.compile(
     r"|`[^`\n]*`|《[^《》\n]*》"
 )
 _FENCE = re.compile(r"(\x60{3}|~~~).*?(?:\1|\Z)", re.S)
+_DEPTH = r"(?:深度|深入|认真|仔细|严密|严格|严谨|完整|逐步)(?:地|的)?"
+_REASONING_TASK = r"(?:思考|推理|分析|论证|推导|证明|推演|演算|计算|验算)"
 _NEGATE = re.compile(
-    r"(?:不用|不必|不要|不需要|无需|别)(?:再)?(?:深度|深入|仔细|逐步|严谨|严格)?(?:思考|推理|分析|证明|推导|论证)"
+    rf"(?:不用|不必|不要|不需要|无需|别)再?(?:{_DEPTH})?(?:{_REASONING_TASK}|纠正|修正|更正|改正)"
     r"|\b(?:do not|don't|no need to)\s+(?:think|reason|analy[sz]e)(?:\s+deeply)?\b"
 )
 _DEEP = re.compile(
-    r"(?:深度|深入|仔细|严密|严格|严谨|完整|逐步)(?:地)?(?:思考|推理|分析|论证|推导|证明)"
+    rf"{_DEPTH}{_REASONING_TASK}"
     r"|\b(?:think|reason|analy[sz]e) (?:deeply|carefully|step by step|in depth)\b"
     r"|\b(?:deeply|carefully) (?:think|reason|analy[sz]e)\b"
     r"|\b(?:rigorous(?:ly)?|formal|detailed|in[- ]depth) (?:proof|analysis|derivation|prove)\b"
+)
+_DEPTH_DIRECTIVE = re.compile(
+    rf"(?:^|[,;。?!:])\s*(?:请你?|务必|麻烦你?)?先?{_DEPTH}{_REASONING_TASK}"
+    r"(?!是什么|是什么意思|指什么|的(?:含义|意思|定义))"
+)
+_CORRECTION = re.compile(
+    r"(?:算错|算反|漏算|遗漏|忽略了|不对|有误|错了|不成立|矛盾).{0,64}"
+    r"(?:更正|修正|纠正|改正|纠错|重算|复算|复核|重新(?:检查|核算|计算|推|算|分析|判断))"
+    r"|(?:纠正|修正|更正|重新核算).{0,32}(?:推导|结论|假设|前提|算法|计算)"
+    r"|\b(?:wrong|incorrect|missed|overlooked)\b.{0,64}\b(?:recalculate|correct|recheck|revise)\b"
 )
 _DEFINITION = re.compile(
     r"^(?:请问|请解释|请说明)?(?:什么是|何为)|(?:是什么|是什么意思)[?。]?$"
@@ -73,6 +86,36 @@ _PROBE_PLAN = re.compile(
     r"|\b(?:how (?:would|can|should|do|to) (?:we |you |i )?"
     r"(?:diagnose|isolate|triage|investigate|troubleshoot)"
     r"|(?:diagnostic|investigation|troubleshooting) (?:plan|steps|checklist))\b"
+)
+# An observation plan can include an explanation of the checks. A decision
+# based on those checks, or another result needed first, changes the task.
+_DEPENDENT_WORK = re.compile(
+    r"先.{0,6}(?:判断|判定|确定|查明|找出|分析|计算|求|推断).{1,80}(?:再|然后|接着|最后)"
+    r"|(?:据此|基于此|根据.{0,16}结果|再|然后|最终|最后|接着)(?:来|进行)?"
+    r"(?:判定|推断|推导|反推|归因|求解|选出|计算|比较|权衡|修正|构造|"
+    r"(?:制定|设计)(?!排查|检查|观测|取证|诊断|验证))"
+    r"|(?:据此|根据|结合|基于).{0,36}(?:得出|推断|确定|判定|排除|求出)"
+)
+_OBSERVATIONS = re.compile(
+    r"(?:先|需要|应当?|要|如何|怎么|怎样)(?:去|来)?(?:看|查|收集|采集|补充)"
+    r"(?:哪些|什么|哪类)?(?:指标|日志|信号|记录|数据|证据|信息)"
+    r"|(?:如何|怎么|怎样)(?:验证|确认|检查).{1,24}(?:成功|有效|正常|恢复|生效|完成)"
+    r"|(?:检查|观察|排查|验证)(?:清单|要点)"
+)
+_OVERVIEW = re.compile(
+    r"什么是|有什么(?:用|好处|影响|作用)|有何(?:用|好处|影响|作用)|"
+    r"为什么(?:需要|要)|为何(?:需要|要)|(?:解释|说明|介绍|简述).{1,48}(?:区别|含义|作用|用途)"
+    r"|\b(?:what is|what are the benefits|why (?:do |does )?.{0,24}need)\b"
+)
+_DELIVERY = re.compile(
+    r"(?:用|限|最多|不超过|控制在)?[一二两三四五六七八九十\d]{1,4}(?:句话?|个字|字以内)"
+    r"|分别(?=解释|介绍|说明)"
+)
+_DECISION = re.compile(
+    r"是否|能否|可否|会不会|成立|只要|一定|必然|所有|任意|根因|断言|判定|推断|"
+    r"选择|权衡|取舍|设计|制定|构造|优化|修复|实现|改用|改成|反驳|比较|对比|论证|举例|"
+    r"复盘|假如|若|除非|一旦|判断|前提|详细|逐步|分别|示例|再给|并给|还要|"
+    r"\b(?:choose|design|implement|optimi[sz]e|compare|decide|determine|always|never)\b"
 )
 _DEDUCTION = re.compile(
     r"归因|唯一|断定|充要|最小|最优|最短|最大|最少|穷举|枚举|所有可能|必[然定]|"
@@ -262,13 +305,40 @@ def _count(pattern: re.Pattern[str], text: str) -> int:
     return sum(1 for _ in islice(pattern.finditer(text), 3))
 
 
+def _single_overview(intent: str) -> bool:
+    """Keep reasoning for one explanatory deliverable with no problem to solve."""
+    if len(intent) > 320 or intent.count("?") > 2:
+        return False
+    if not (_OVERVIEW.search(intent) or _OBSERVATIONS.search(intent)):
+        return False
+    task = _DELIVERY.sub(" ", intent)
+    return not any(
+        cue.search(task)
+        for cue in (
+            _CONSTRAINT,
+            _DEPENDENCY,
+            _FORMAL,
+            _DEDUCTION,
+            _SOLVE,
+            _MATH,
+            _QUANTITY,
+            _DECISION,
+            _TENSION,
+            _REVISE,
+            _ATTRIBUTION,
+        )
+    )
+
+
 def _level(text: str, fenced: bool) -> str:
     # A direct request for depth is distinct from discussing a quoted instruction.
     intent = _NEGATE.sub(" ", text)
     if not fenced and re.fullmatch(r"(?:标题|书名|题目名称)\s*:\s*[^。;?!\n]{1,60}", intent):
         return "low"
     definition = _DEFINITION.search(intent) and not re.search(r"[,。;?].|并且|并给|\band\b", intent)
-    if not definition and (_DEEP.search(intent) or _REPEATED_MOVE.search(intent)):
+    if _CORRECTION.search(intent) or (
+        not definition and (_DEEP.search(intent) or _REPEATED_MOVE.search(intent))
+    ):
         return "high"
     if not fenced and _LITERAL_LIST.fullmatch(intent):
         return "off"
@@ -314,6 +384,10 @@ def _level(text: str, fenced: bool) -> str:
     )
     composed = _NESTED.search(intent) and re.search(r"求|算|值|化简|evaluate|simplify", intent)
     diagnostic_plan = not definition and _PROBE_PLAN.search(intent)
+    if _DEPENDENT_WORK.search(intent) and (
+        diagnostic_plan or investigation or scenario or constraints
+    ):
+        return "high"
     # Names of stages being measured do not request an implementation
     # or a numerical calculation. Mask them only for the planning gate.
     work = _INCIDENTAL.sub(" ", intent) if diagnostic_plan else intent
@@ -354,20 +428,25 @@ def _level(text: str, fenced: bool) -> str:
         and measurement_audit(intent)
     ):
         return "low"
-    # Multiple interacting requirements justify the larger budget. Mere topic,
-    # length, a version number or the name of a project does not.
+    # Separate hard work from soft signals. Background, punctuation and
+    # presentation constraints alone can inflate a single explanation.
     if (
         (not definition and _FORMAL.search(intent) and len(intent) > 4)
         or trace_result
         or (tracking and (constraints >= 2 or _count(_DEPENDENCY, intent) >= 2))
-        or (investigation and (constraints or scenario or reasons >= 2 or len(text) >= 48))
         or measured_change
         or (calculation and (numbers >= 3 or constraints or reasons))
         or (code and (constraints or reasons or (fenced and _CODE.search(text))))
+    ):
+        return "high"
+    if (
+        (investigation and (constraints or scenario or reasons >= 2 or len(text) >= 48))
         or (constraints >= 2 and (reasons or scenario or code or numbers or constraints >= 3))
         or (compound and (scenario or constraints or calculation or reasons >= 3))
         or (scenario and reasons >= 2 and constraints)
     ):
+        if not (code or tracking or composed or calculation) and _single_overview(intent):
+            return "low"
         return "high"
     # Missing an explicit question word does not make an operational decision safe
     # to answer as a greeting. The fallback below also covers short definitions.
@@ -424,6 +503,10 @@ def choose_effort(request: ModelRequest) -> str:
         text, fenced = _question(raw)
     if not text:
         return "low" if fenced else "default"
+    # A direct instruction can precede a question ending in “是什么”. A
+    # definition of the instruction itself does not match a clause opener.
+    if _DEPTH_DIRECTIVE.search(text):
+        return "high"
     # A fully specified definition can refer to the current sentence instead
     # of a previous problem. Never treat a fenced task as a short definition.
     if not fenced and is_definition_request(text):
@@ -451,4 +534,14 @@ def choose_effort(request: ModelRequest) -> str:
                 break
         if level == "off":
             return "low"
+    elif (
+        level == "low"
+        and not fenced
+        and span is not None
+        and request.prefer_immediate_text
+        and not any(m.role == "assistant" for m in request.messages)
+    ):
+        # Only honor a server-admitted standalone preference with a verified
+        # task boundary. Prior context, high effort and explicit depth win.
+        return "off"
     return level

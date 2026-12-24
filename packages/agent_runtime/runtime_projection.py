@@ -736,6 +736,23 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     }
     result: dict[str, Any] = {}
     for key, value in metadata.items():
+        if key in {"response_headers_ms", "first_reasoning_ms", "first_content_ms"}:
+            # No coercion of user strings, bools, infinities or negative clocks.
+            if type(value) in (int, float) and 0 <= value < 86_400_000:
+                result[key] = round(value, 3)
+            continue
+        if key == "reasoning_mode":
+            if type(value) is str and value in {"default", "off", "low", "high", "auto"}:
+                result[key] = value
+            continue
+        if key == "control_diagnostic":
+            if (
+                metadata.get("empty_reason") == "CONTROL_NO_BODY"
+                and type(value) is str
+                and value in {"no_body", "incomplete", "ambiguous", "other"}
+            ):
+                result[key] = value
+            continue
         if key == "empty_reason":
             if type(value) is str and value in {
                 "GATEWAY_EMPTY",

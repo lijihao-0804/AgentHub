@@ -87,6 +87,7 @@ from packages.model_gateway.errors import (
 )
 from packages.model_gateway.gateway import ModelGatewayService, capture_rejected_model_responses
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
+from packages.observability.timing import capture_model_stage_timing
 from packages.support.structured_state import MODEL_STATE_MARKER
 from packages.tools.contracts import ToolDefinition, ToolSourceKind
 
@@ -300,7 +301,6 @@ class _RuntimeGraphInferenceMixin:
         material = current_turn_material()
         if not (
             material is not None
-            and (material.prefer_immediate_text is True or material.prefer_balanced_text is True)
             and isinstance(self.run, AgentRun)
             and material.run_id == self.run.id
             and state.get("run_id", str(self.run.id)) == str(self.run.id)
@@ -321,7 +321,35 @@ class _RuntimeGraphInferenceMixin:
             )
         ):
             return None
-        return "immediate" if material.prefer_immediate_text is True else "balanced"
+        if material.prefer_immediate_text:
+            return "immediate"
+        if material.prefer_balanced_text:
+            return "balanced"
+        # Only the server can bind an exact view. Revalidate the entire input
+        # before treating this as a caption, including on a provider fallback.
+        if (
+            material.requested_view
+            and material.view_problem_id is None
+            and not material.text
+            and not any(m.role == "assistant" for m in request.messages)
+        ):
+            view, reason = resolve_delivery(
+                None,
+                None,
+                self.run.input_text,
+                "",
+                requested=material.requested_view,
+                saw_control=False,
+                declined=False,
+                standalone=True,
+            )
+            if (
+                reason == "literal"
+                and view
+                and view["blocks"][0]["type"] in {"bars", "table", "sequence"}
+            ):
+                return "immediate"
+        return None
 
     def _presentation_choices(self) -> tuple[str, ...]:
         material = current_turn_material()
@@ -701,7 +729,8 @@ class _RuntimeGraphInferenceMixin:
                         )
 
                     try:
-                        response = await invoke_model(request, context_build_ms)
+                        with capture_model_stage_timing() as gateway_stage:
+                            response = await invoke_model(request, context_build_ms)
                     except Exception as error:
                         # Only replay inference. Selectors and frozen quote contracts
                         # require exactly the original set of passages. A pilot
@@ -778,7 +807,10 @@ class _RuntimeGraphInferenceMixin:
                         await _safe_end_span(
                             retry_span, retry_trace, status="ok", failure_code=None
                         )
-                        response = await invoke_model(retry_request, retry_build_ms)
+                        # A compacted request is a distinct call. Do not join
+                        # its timings with the rejected attempt's observations.
+                        with capture_model_stage_timing() as gateway_stage:
+                            response = await invoke_model(retry_request, retry_build_ms)
                 except EmptyModelResponseError as error:
                     if error.response is not None and all(
                         receipt is not error.response for receipt in rejected_responses
@@ -879,12 +911,17 @@ class _RuntimeGraphInferenceMixin:
         coach_view = None
         choices = self._presentation_choices()
         empty_reason = "NO_VISIBLE_TEXT"
+        control_diagnostic = None
+        # Only this run's Coach projection carries these scalar observations.
+        # Gateway content can be an invisible header, never a browser TTFT.
+        delivery_timing = gateway_stage if choices else {}
         if choices:
             parser = CoachOutputParser(choices)
             declined = response.content.startswith(("[[ui:none]]\n", "[[ui:none]]\r\n"))
             body = parser.feed(response.content) + parser.finish()
             choice = parser.choice
             empty_reason = parser.empty_reason
+            control_diagnostic = parser.control_diagnostic
             response = replace(response, content=body)
             if (
                 has_visible_content(body)
@@ -1062,6 +1099,12 @@ class _RuntimeGraphInferenceMixin:
                         if empty_code == "MODEL_PROVIDER_REFUSED"
                         else empty_reason
                     ),
+                    **(
+                        {"control_diagnostic": control_diagnostic}
+                        if empty_code == "AGENT_MODEL_EMPTY_RESPONSE" and control_diagnostic
+                        else {}
+                    ),
+                    **delivery_timing,
                     **_usage_step_metadata(response),
                     **memory_delivery,
                 },
@@ -1109,6 +1152,7 @@ class _RuntimeGraphInferenceMixin:
                 "model_round": next_round,
                 "tool_count": len(response.tool_calls),
                 **presentation,
+                **delivery_timing,
                 **({"model_purpose": "paper_sentence_selection"} if sentence_selection else {}),
                 **({"paper_sentence_selection_scheduled": True} if schedule_selector else {}),
                 "context_limit": usage.context_limit,
