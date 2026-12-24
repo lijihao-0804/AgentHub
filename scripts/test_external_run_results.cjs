@@ -206,8 +206,9 @@ test("refresh after missing report, null rate, empty rows, wrong plan and safe f
 
 test("late response is ignored after a workspace switch", async () => {
   const h = harness();
-  const deferred = Promise.withResolvers();
-  h.response = () => deferred.promise;
+  let resolvePrior;
+  const prior = new Promise(resolve => { resolvePrior = resolve; });
+  h.response = () => prior;
   h.render();
   h.start()[0]();
   h.session.workspaceId = "other";
@@ -215,7 +216,7 @@ test("late response is ignored after a workspace switch", async () => {
   h.render();
   h.start();
   await tick();
-  deferred.resolve(report);
+  resolvePrior(report);
   await tick();
   assert.match(h.calls[1][0], /workspaces\/other\//);
   assert.match(renderToStaticMarkup(h.render()), /No case results/);
