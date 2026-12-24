@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import fields
 from typing import Literal
 from uuid import UUID
 
@@ -33,16 +34,80 @@ from packages.evaluation.models import EvaluationDatasetItem
 from packages.evaluation.scoring.registry import profile_config_hash
 from packages.evaluation.scoring.service import EvaluationProfileService
 from packages.evaluation.service import EvaluationDatasetService
+from packages.model_gateway.capabilities import capabilities_from_mapping
+from packages.model_gateway.contracts import ModelCapabilities, ModelRequest, ProviderEgress
+from packages.model_gateway.errors import ModelGatewayError
+from packages.model_gateway.models import ModelProfile
+from packages.model_gateway.provider_policy import resolve_options
+from packages.model_gateway.repositories import ProviderRoute
 
 _SOURCE = "eval4-experiment-b"
 _GRANTS = {"evaluation_manage", "evaluation_run"}
+# Native _model_snapshot fields. Profile IDs may differ between the two arms.
+_STABLE_MODEL_FIELDS = {
+    "profile_id",
+    "credential_ref",
+    "provider",
+    "provider_egress",
+    "model",
+    "temperature",
+    "max_tokens",
+    "timeout_seconds",
+    "capabilities",
+    "retry_policy",
+    "fallback_chain",
+    "fallback_profiles",
+}
 
 
-def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None) -> None:
+def _stable_route(model: Mapping) -> str:
+    """Resolve the published native text route offline. No profile or secret lookup."""
+    if not isinstance(model, Mapping) or set(model) - _STABLE_MODEL_FIELDS:
+        raise ValueError
+    caps = model["capabilities"]
+    # The gateway ignores unknown capability keys. An undeclared effort override
+    # or retry extension must not silently become part of this comparison.
+    if (
+        not isinstance(caps, Mapping)
+        or set(caps) - {field.name for field in fields(ModelCapabilities)}
+        or model["retry_policy"] != {"max_attempts": 1}
+        or not isinstance(model["provider"], str)
+        or model["provider"].strip().lower().replace("_", "-") != "openai-compatible"
+    ):
+        raise ValueError
+    declared = capabilities_from_mapping(caps)
+    metadata = declared.context_metadata
+    if metadata is not None and metadata.resolved_model != model["model"]:
+        raise ValueError
+    egress = ProviderEgress(**model["provider_egress"])
+    route = ProviderRoute("openai-compatible", egress.base_url)
+    profile = ModelProfile(model=model["model"], max_tokens=model["max_tokens"], capabilities=caps)
+    # The native policy binds the exact Beijing endpoint, path and model snapshot.
+    # Even a request preserving high effort after compaction must resolve to fixed low.
+    for preserve in (False, True):
+        request = ModelRequest(messages=(), preserve_high_effort=preserve)
+        options = resolve_options(profile, route, request, stream=False)
+        if options != {"enable_thinking": True, "reasoning_effort": "low"}:
+            raise ValueError
+    return canonical_json_hash(
+        {
+            "endpoint": egress.base_url,
+            "deployment": metadata.deployment_id if metadata else None,
+        }
+    )
+
+
+def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None) -> str | None:
     """Check the method against a workspace-verified, published runtime snapshot."""
     from scripts.eval4_runtime import REVIEWED, STABLE, method_config
 
     config = method_config(REVIEWED if method is None else method)
+    binding = None
+    if method == STABLE:
+        try:
+            binding = _stable_route(spec["model"])
+        except (KeyError, TypeError, ValueError, ModelGatewayError):
+            raise ValueError(f"Reviewed {label} AgentVersion does not match the method.") from None
     model = spec["model"]
     caps = model["capabilities"]
     mode = config["modes"][label]
@@ -81,6 +146,7 @@ def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None
         or runtime.get("memory", {}).get("thread_history_search")
     ):
         raise ValueError(f"Reviewed {label} AgentVersion does not match the method.")
+    return binding
 
 
 def _items(
@@ -303,9 +369,12 @@ async def create_run(
                     pricing_snapshot_id,
                 ):
                     raise ValueError("Efficiency comparison requires identical pricing")
+                routes = set()
                 for label, agent_id, _ in arms:
                     agent = await service._load_agent_version(work, workspace_id, agent_id)
-                    _check_reviewed_version(label, agent.resolved_spec, version)
+                    routes.add(_check_reviewed_version(label, agent.resolved_spec, version))
+                if len(routes) != 1:
+                    raise ValueError("Reviewed variants must use the same frozen model route.")
             datasets = EvaluationDatasetService()
             name = f"{_SOURCE}-{split}-{canonical_json_hash(items)}"
             dataset = await datasets.create_dataset(work, context=context, name=name)
