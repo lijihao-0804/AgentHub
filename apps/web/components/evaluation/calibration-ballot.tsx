@@ -129,7 +129,7 @@ function Ballot({ runId }: { runId: string }) {
       <div className="ballot-rubric">
         <strong>{packet.rubric.name} · {packet.rubric.version}</strong>
         {Object.entries(packet.rubric.dimensions).map(([name, rule]) =>
-          <div key={name}><b>{name}</b> {rule}</div>)}
+          <div key={name}><b>{name}</b> {rule.trim() ? rule : tr("未提供", "Not provided")}</div>)}
       </div>
       {sample ? <>
         <div className="ballot-actions">

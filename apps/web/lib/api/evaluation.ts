@@ -1107,6 +1107,7 @@ export type CalibrationRunSummary = {
   rubric_version_id: string;
   status: string;
   report_hash: string | null;
+  blind_packet_available?: boolean;
 };
 
 export type OnlinePolicySummary = {
@@ -1195,7 +1196,7 @@ function validatePacket(packet: BlindPacket) {
   if (!["REVIEW", "RESOLVE", "WAIT", "DONE"].includes(stage) || !digest(packet_id) ||
       !nonempty(rubric.name) || !nonempty(rubric.version) || typeof rubric.reference_required !== "boolean" ||
       !rubric.dimensions || typeof rubric.dimensions !== "object" || Array.isArray(rubric.dimensions) ||
-      !Object.keys(rubric.dimensions).length || !Object.values(rubric.dimensions).every(nonempty) ||
+      !Object.keys(rubric.dimensions).length || !Object.values(rubric.dimensions).every(v => typeof v === "string") ||
       !Array.isArray(samples) || samples.length > 500 || (stage === "REVIEW" && !samples.length) ||
       ((stage === "WAIT" || stage === "DONE") && samples.length) ||
       !samples.every(s => digest(s.slot) && nonempty(s.prompt) && nonempty(s.answer) &&

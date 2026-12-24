@@ -12,6 +12,13 @@ const base = { workspace_id, enabled: true, model: "alpha", provider_credential_
 const price = { workspace_id, id: priceId, provider: "vendor", model: "alpha", name: "Dev" };
 const compiled = new Map();
 
+// CI runs Node 20, which predates Promise.withResolvers.
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 async function form(locale = "en-US", report, labeling = false, platformRows) {
   const session = { connected: true, workspaceId: workspace_id, sessionId: 1,
     permissions: ["evaluation_manage", "workspace_read"] };
@@ -422,7 +429,7 @@ function ballotPage(locale = "en-US") {
   return { wire, session, button, render,
     html: () => require("react-dom/server").renderToStaticMarkup(tree),
     reply(value, status = 200) { replies.push({ status, json: async () => value }); },
-    defer() { const pending = Promise.withResolvers(); replies.push(pending.promise); return pending.resolve; },
+    defer() { const pending = deferred(); replies.push(pending.promise); return pending.resolve; },
     leave() { events.dispatchEvent(new Event("pagehide")); render(); },
     expire() { timeout(); render(); },
     sleep() { now += 15 * 60_000; },
@@ -437,12 +444,16 @@ function ballotPage(locale = "en-US") {
 
 test("platform gates labeling and reports, dropping stale workspace lists even with the same session generation", async () => {
   const rows = [
-    { id: "active", status: "LABELING", report_hash: null },
+    { id: "active", status: "LABELING", report_hash: null, blind_packet_available: true },
     { id: "draft", status: "DRAFT", report_hash: null },
     { id: "final", status: "CALIBRATED", report_hash: "hash" },
     { id: "rejected", status: "REJECTED", report_hash: "hash2" },
+    { id: "legacy", status: "LABELING", report_hash: null, blind_packet_available: false },
+    { id: "missing", status: "LABELING", report_hash: null },
+    { id: "malformed", status: "LABELING", report_hash: null, blind_packet_available: "true" },
+    { id: "inactive", status: "DRAFT", report_hash: null, blind_packet_available: true },
   ];
-  const old = Promise.withResolvers();
+  const old = deferred();
   let current = rows;
   const p = await form("en-US", null, false, url => url.includes("/workspaces/B/") ? old.promise : current);
   assert.deepEqual(p.entries(), [["active", true], ["final", false], ["rejected", false]]);
@@ -511,6 +522,30 @@ test("blind ballot loads only on request, escapes text, revises votes and confir
   p.render();
   assert.match(p.html(), /Submitted/);
   assert.doesNotMatch(p.html(), /Question|Clarity|Confirm submission/);
+});
+
+test("blank historical rubric descriptions display a localized fallback without editing the packet", async () => {
+  for (const [locale, load, fallback] of [
+    ["zh-CN", "领取盲评题组", "未提供"], ["en-US", "Load blind ballot", "Not provided"],
+  ]) {
+    const p = ballotPage(locale);
+    const old = packet();
+    old.rubric.dimensions = { Logic: "", Detail: "  ", Other: "Check facts" };
+    p.reply(old);
+    await p.click(load);
+    const html = p.html();
+    assert.equal(html.split(fallback).length - 1, 2);
+    assert.match(html, /Check facts/);
+    assert.doesNotMatch(html, /<input|<textarea|contenteditable/i);
+    assert.deepEqual(old.rubric.dimensions, { Logic: "", Detail: "  ", Other: "Check facts" });
+    assert.equal(p.wire.length, 1);
+  }
+  const p = ballotPage();
+  const invalid = packet();
+  invalid.rubric.dimensions = { Logic: null };
+  p.reply(invalid);
+  await p.click("Load blind ballot");
+  assert.doesNotMatch(p.html(), /Question|Clarity/);
 });
 
 test("仲裁仅提交分歧，零分歧仍须确认，等待和结束均不可提交", async () => {

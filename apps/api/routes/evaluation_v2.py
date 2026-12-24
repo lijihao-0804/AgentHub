@@ -21,6 +21,7 @@ from packages.control_plane.rbac import EVALUATION_MANAGE, EVALUATION_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.calibration.models import JudgeCalibrationRun
+from packages.evaluation.calibration.reviews import METHOD as BLIND_METHOD
 from packages.evaluation.env_registry import EvaluationEnvironmentProfile
 from packages.evaluation.evidence.models import (
     EvaluationEvidenceAssessment,
@@ -524,6 +525,13 @@ async def list_calibration_runs(
             "rubric_version_id": str(row.rubric_version_id),
             "status": row.status,
             "report_hash": row.report_hash,
+            # The packet endpoint determines the actor's stage, including WAIT.
+            "blind_packet_available": (
+                EVALUATION_MANAGE in context.permissions
+                and row.status == "LABELING"
+                and row.method_version == BLIND_METHOD
+                and bool(row.review_set)
+            ),
         }
         for row in rows
     ]

@@ -54,7 +54,7 @@ Actor = Annotated[UUID, Depends(manager)]
 class Rubric(Input):
     name: str = Field(min_length=1, max_length=200)
     version: str = Field(min_length=1, max_length=32)
-    dimensions: dict[str, str] = Field(min_length=1, max_length=64)
+    dimensions: dict[str, Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=64)
     reference_required: bool = False
 
 
