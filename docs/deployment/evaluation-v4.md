@@ -208,3 +208,26 @@ HIGH 仍需至少 59 个含拒绝样本的独立家族、误放率单侧 95% 上
 5. 对工具对话先用 [`scripts.eval4_dialog_preflight`](../../scripts/eval4_dialog_preflight.py) 回放固定动作。观察相同而正确动作不同的冲突须先修业务投影。科研与教育合成环境用 `ActionDialog(..., require_source=True, goal_plan="base")` 或 `"contrast"` 检查业务终态，在 `compare_dialogs(..., include_goals=True)` 中分列两侧目标实际达成和全流程通过。配对采用不同批次号、相同实验条件和预先声明的 `pivots`。完整配对 `complete_pairs` 还要求边界决策正确，不能作为业务目标达成率。核账只能读，未知结果禁止重发。只有具备连续核验的本机合成回执才能支持跨轮变更结论，旧汇总不补签。
 
 [闭卷实验绑定逻辑](../../scripts/eval4_experiment.py) · [工具任务验收](../../packages/evaluation/execution_outcomes.py) · [独立回读](../../scripts/eval4_readback.py)
+
+### 如何选择先覆盖证据的实验策略
+
+只有显式指定 `decision-coverage-v1` 才会使用这个候选。先按 `method_config(COVERAGE)` 为两侧准备各自的发布快照。已有的 `STABLE` 结果、版本和方法摘要不能沿用到新实验。每域都要覆盖基础和迁移两类规则，各包含可办与禁止。独立复核须列出所有可替换的最小证明，不能只交其中一套。
+
+```python
+from scripts.eval4_casebook import prepare_layout
+from scripts.eval4_runtime import COVERAGE, method_config, prepare_cases, project_results
+
+config = method_config(COVERAGE)
+order, preflight = prepare_layout(plan, references, reviewed, previous=prior, method=COVERAGE)
+ordered_plan = [plan[i] for i in order]
+gold = {row["id"]: row for row in references}
+reviews = {row["id"]: row for row in reviewed}
+ordered_gold = [gold[row["id"]] for row in ordered_plan]
+ordered_reviews = [reviews[row["id"]] for row in ordered_plan]
+options = dict(method=COVERAGE, independent=ordered_reviews, development=False)
+cases, method_hash = prepare_cases(ordered_plan, ordered_gold, **options)
+```
+
+创建、派发和结算按上面的正式流程进行。事后用 `await project_results(session, context=context, run_id=run_id, plan=ordered_plan, references=ordered_gold, **options)` 读回同一顺序与方法。保留执行缺口、失败与未知结果，禁止用补跑填满已曝光的试卷。[二十题单次对照](../reviews/evaluation-v4-stability.md)只提供新方向，不满足原生八域三次验收。
+
+持久工作进程若报告 `Worker loop interrupted. Please retire this worker process`，先停止该进程接单，保存受影响任务的编号和结算线索，退役并替换该进程。逐项核对原始派发与实际效果。未确认结果只查原单，不能直接重投。父实验失败时保留该终态和曝光记录。
