@@ -28,7 +28,7 @@ def _case(strategy=CLOSED_EVIDENCE_V1):
     }
     return {
         "id": "synthetic-1",
-        "domain": "synthetic",
+        "domain": "warehouse",
         "split": "core",
         "prompt": "Synthetic count request",
         "answer": canonical_json(gold if strategy == CLOSED_EVIDENCE_V1 else {"count": 3}),
@@ -115,7 +115,7 @@ def env(monkeypatch):
     return state
 
 
-async def _create(env, *cases):
+async def _create(env, *cases, method_hash="a" * 64):
     return await binder.create_run(
         env.db,
         env.context,
@@ -124,7 +124,7 @@ async def _create(env, *cases):
         candidate_version_id=uuid4(),
         pricing_snapshot_id=uuid4(),
         split=env.split,
-        method_hash="a" * 64,
+        method_hash=method_hash,
     )
 
 
@@ -132,7 +132,23 @@ async def _create(env, *cases):
 @pytest.mark.parametrize("split", ["DEV", "HOLDOUT"])
 async def test_closed_profile_is_published_and_bound(env, split):
     env.split = split
-    assert await _create(env, _case()) == env.run.id
+    if split == "HOLDOUT":
+        from scripts.eval4_runtime import REVIEWED, prepare_cases
+        from tests.unit.test_e4_binding import _version
+        from tests.unit.test_e4_reference_audit import _batch
+
+        with pytest.raises(ValueError, match="manifest"):
+            await _create(env, _case())
+        env.db.connection.assert_not_awaited()
+        plan, refs, independent = _batch()
+        rows, method = prepare_cases(plan, refs, method=REVIEWED, independent=independent)
+        env.experiments._load_agent_version.side_effect = [
+            _version("baseline"),
+            _version("candidate"),
+        ]
+        assert await _create(env, *rows, method_hash=method) == env.run.id
+    else:
+        assert await _create(env, _case()) == env.run.id
     profile, version = env.rows
     assert isinstance(profile, EvaluationProfile)
     assert isinstance(version, EvaluationProfileVersion)

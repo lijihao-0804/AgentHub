@@ -26,6 +26,7 @@ from packages.evaluation.closed_tasks import (
     closed_evidence_profile_config,
     parse_closed_gold,
 )
+from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS
 from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.models import EvaluationDatasetItem
@@ -37,11 +38,11 @@ _SOURCE = "eval4-experiment-b"
 _GRANTS = {"evaluation_manage", "evaluation_run"}
 
 
-def _check_reviewed_version(label: str, spec: Mapping) -> None:
+def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None) -> None:
     """Check the method against a workspace-verified, published runtime snapshot."""
     from scripts.eval4_runtime import REVIEWED, method_config
 
-    config = method_config(REVIEWED)
+    config = method_config(REVIEWED if method is None else method)
     model = spec["model"]
     caps = model["capabilities"]
     mode = config["modes"][label]
@@ -78,18 +79,23 @@ def _items(
     families, prompts = set(), set()
     fields = {"id", "domain", "split", "prompt", "answer"}
     reviewed = any("reviewed_split" in row for row in cases)
+    if reviewed:
+        from scripts.eval4_runtime import REVIEWED, REVIEWED_METHODS
+
+        version = cases[0].get("reviewed_version", REVIEWED)
+        if version not in REVIEWED_METHODS:
+            raise ValueError("Reviewed version not supported")
     for ordinal, row in enumerate(cases):
         if reviewed:
-            from scripts.eval4_runtime import REVIEWED
-
             row = dict(row)
             digest = row.pop("reviewed_manifest", None)
             if (
                 not method_hash
                 or digest
                 != canonical_json_hash(
-                    {"row": row, "version": REVIEWED, "ordinal": ordinal, "size": len(cases)}
+                    {"row": row, "version": version, "ordinal": ordinal, "size": len(cases)}
                 )
+                or row.pop("reviewed_version", REVIEWED) != version
                 or row.pop("reviewed_split", None) != split
                 or row.pop("reviewed_method", None) != method_hash
                 or row.get("strategy") != CLOSED_EVIDENCE_V1
@@ -116,6 +122,10 @@ def _items(
             raise ValueError("Expected a single canonical JSON answer.")
         strategy = row.get("strategy", "EXACT_MATCH")
         if strategy == CLOSED_EVIDENCE_V1:
+            if row["domain"] not in CLOSED_EVIDENCE_DOMAINS:
+                raise ValueError("Unknown closed evidence domain")
+            if split == "HOLDOUT" and not reviewed:
+                raise ValueError("Reviewed manifest required for a closed holdout")
             parse_closed_gold(row["answer"])
         elif strategy != "EXACT_MATCH":
             raise ValueError("Unsupported task strategy.")
@@ -273,9 +283,15 @@ async def create_run(
             )
             if reviewed:
                 # Reuse add_variant's integrity checks before publishing any dataset.
+                version = cases[0].get("reviewed_version")
+                if version is not None and candidate_pricing_snapshot_id not in (
+                    None,
+                    pricing_snapshot_id,
+                ):
+                    raise ValueError("Efficiency comparison requires identical pricing")
                 for label, agent_id, _ in arms:
                     agent = await service._load_agent_version(work, workspace_id, agent_id)
-                    _check_reviewed_version(label, agent.resolved_spec)
+                    _check_reviewed_version(label, agent.resolved_spec, version)
             datasets = EvaluationDatasetService()
             name = f"{_SOURCE}-{split}-{canonical_json_hash(items)}"
             dataset = await datasets.create_dataset(work, context=context, name=name)

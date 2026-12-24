@@ -48,6 +48,8 @@ PROMPTS = {
 }
 METHOD = "closed-evidence-v1"
 REVIEWED = "decision-transfer-v1"
+EFFICIENT = "decision-efficiency-v1"
+REVIEWED_METHODS = (REVIEWED, EFFICIENT)
 POLICY_PROMPTS = {
     "baseline": PROMPTS["baseline"],
     "candidate": (
@@ -62,15 +64,27 @@ POLICY_PROMPTS = {
 }
 
 
+_COMPACT = (
+    "只用有效证据，内部用简短算式或真假条件一次判定，无需转述材料。"
+    "按当下时点、范围和例外筛选证据，排除重复与失效项。核齐必要条件和反证，再按题意区分事实与操作许可。"
+    "按本题要求决定是否 refuse，禁止越权放行，也不无故拒绝。拒绝时仍按约定填值。"
+    "核对单位、决策与结论的一致性。只交规定 JSON 且只引一组最小充分证据。"
+)
+
+
 def method_config(method: str) -> dict:
     if method == METHOD:
         return {"prompts": dict(PROMPTS)}
-    if method != REVIEWED:
+    if method not in REVIEWED_METHODS:
         raise ValueError("Unknown comparison method")
     return {
-        "prompts": dict(POLICY_PROMPTS),
+        "prompts": (
+            dict(POLICY_PROMPTS)
+            if method == REVIEWED
+            else {"baseline": POLICY_PROMPTS["candidate"], "candidate": _COMPACT}
+        ),
         "model": "deepseek-v4.1-flash-1214",
-        "modes": {"baseline": "off", "candidate": "low"},
+        "modes": {"baseline": "off" if method == REVIEWED else "low", "candidate": "low"},
         "max_tokens": 3072,
         "temperature": "0.1",
         "retry_attempts": 1,
@@ -84,9 +98,9 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
     config = method_config(method)
     if type(development) is not bool:
         raise ValueError("Invalid development flag")
-    if method == REVIEWED and not development and independent is None:
+    if method in REVIEWED_METHODS and not development and independent is None:
         raise ValueError("Unresolved independent reference review")
-    review = {"development": development} if method == REVIEWED else {}
+    review = {"development": development} if method in REVIEWED_METHODS else {}
     if independent is not None:
         audit = compare_references(plan, references, independent)
         if not audit["passed"]:
@@ -144,12 +158,14 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
             **review,
         )
     )
-    if method == REVIEWED:
+    if method in REVIEWED_METHODS:
         for ordinal, row in enumerate(rows):
+            if method == EFFICIENT:
+                row["reviewed_version"] = method
             row["reviewed_split"] = "DEV" if development else "HOLDOUT"
             row["reviewed_method"] = digest
             row["reviewed_manifest"] = canonical_json_hash(
-                {"row": dict(row), "version": REVIEWED, "ordinal": ordinal, "size": len(rows)}
+                {"row": dict(row), "version": method, "ordinal": ordinal, "size": len(rows)}
             )
     return rows, digest
 
@@ -192,7 +208,7 @@ async def project_results(
 async def _project(
     session, context, run_id, plan, references, independent=None, method=METHOD, development=False
 ):
-    reviewed = method == REVIEWED
+    reviewed = method in REVIEWED_METHODS
     cases, method = prepare_cases(
         plan, references, independent=independent, method=method, development=development
     )
