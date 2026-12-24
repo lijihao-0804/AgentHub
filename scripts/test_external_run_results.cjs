@@ -103,11 +103,112 @@ test("scoped GET, full-plan and conditional denominators, variants, redaction an
   }
   assert.doesNotMatch(html, /PRIVATE|Required checks missing|Multiple trials share/);
   assert.doesNotMatch(html, /Independent review|Review coverage|Not reviewed/);
+  assert.match(html, /End-to-end P50<\/dt><dd>0 ms/);
+  assert.doesNotMatch(html, /Response latency|Small sample|First sound/);
   h.i18n.locale = "zh-CN";
   const zh = renderToStaticMarkup(h.render());
   for (const value of ["无法判定", "外部自报", "非原生准入", "不能作为独立可信成绩", "证据摘要"]) {
     assert.ok(zh.includes(value), value);
   }
+});
+
+async function timingPage(channel, milestones, rowTimes, summary = {}) {
+  const h = harness();
+  const props = { runId: report.run_id, execution: { ...execution, channel }, status: report.status };
+  h.response = () => ({
+    ...report, channel,
+    summary: { ...report.summary, milestones, ...summary },
+    rows: report.rows.map((row, i) => i ? row : { ...row, milestones: rowTimes, latency_ms: 500 }),
+  });
+  h.render(h.External, props);
+  h.start();
+  await tick();
+  return (locale = "en-US") => {
+    h.i18n.locale = locale;
+    return renderToStaticMarkup(h.render(h.External, props));
+  };
+}
+
+function latencyRows(html) {
+  const table = html.match(/<table aria-label="(?:Response latency|响应时延)">([\s\S]*?)<\/table>/);
+  assert.ok(table, "latency summary table");
+  return Array.from(table[1].matchAll(/<tr>(.*?)<\/tr>/g), row =>
+    Array.from(row[1].matchAll(/<td [^>]*>(.*?)<\/td>/g), cell => cell[1].replace(/<[^>]+>/g, " "))
+  ).slice(1);
+}
+
+test("UI shows text and render separately, keeps server quantiles and full-plan coverage", async () => {
+  const render = await timingPage("INTERACTIVE_UI", {
+    first_text_ms: { count: 9, p50_ms: 0, p95_ms: 158.25, label: "PRIVATE" },
+    render_ms: { count: 2, p50_ms: 180, p95_ms: 252 },
+    first_sound_ms: { count: 5, p50_ms: 888, p95_ms: 888 },
+  }, { first_text_ms: 0, render_ms: 359, first_sound_ms: 888 }, { reviewed: 0 });
+  const html = render();
+  const rows = latencyRows(html);
+  assert.deepEqual(rows.map(row => row.slice(1)), [
+    ["9/12 (75.0%)", "0 ms", "158.25 ms"],
+    ["2/12 (16.7%)", "180 ms", "252 ms"],
+    ["10/12 (83.3%)", "0 ms", "45 ms"],
+  ]);
+  assert.match(rows[0][0], /First visible text.*Small sample/);
+  assert.match(rows[1][0], /Component visible/);
+  assert.match(html, /fewer than 20 observations/);
+  assert.match(html, /data-label="Independent review">Not reviewed/);
+  assert.match(html, /data-label="First visible text">0 ms<\/td><td data-label="Component visible">359 ms/);
+  assert.match(html, /data-label="Component visible">—/);
+  assert.match(html, /7\/12 \(58.3%\)/);
+  assert.doesNotMatch(html, /First sound|888 ms|PRIVATE/);
+  const zh = render("zh-CN");
+  for (const label of ["响应时延", "首字可见", "组件可见", "实测 / 全计划", "小样本", "不足 20 次", "独立复核"]) {
+    assert.ok(zh.includes(label), label);
+  }
+  assert.doesNotMatch(zh, /首声播放|First visible text/);
+});
+
+test("voice only shows playback and the small-sample warning ends at 20 observations", async () => {
+  for (const count of [19, 20]) {
+    const render = await timingPage("VOICE", {
+      first_sound_ms: { count, p50_ms: 190, p95_ms: 412 },
+      first_text_ms: { count, p50_ms: 777, p95_ms: 777 },
+      render_ms: { count, p50_ms: 777, p95_ms: 777 },
+    }, { first_sound_ms: 318, render_ms: 777, first_text_ms: 777 }, { planned: 25, latency_count: 20 });
+    const html = render();
+    const rows = latencyRows(html);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows[0].slice(1), [count === 19 ? "19/25 (76.0%)" : "20/25 (80.0%)", "190 ms", "412 ms"]);
+    assert.equal(html.includes("Small sample"), count === 19);
+    assert.equal(html.includes("fewer than 20"), count === 19);
+    assert.match(html, /data-label="First sound">318 ms/);
+    assert.match(render("zh-CN"), /data-label="首声播放">318 ms/);
+    assert.doesNotMatch(html, /First visible text|Component visible|777 ms/);
+  }
+});
+
+test("coach distinguishes zero observed samples from zero milliseconds and absent coverage", async () => {
+  for (const planned of [12, 0]) {
+    const render = await timingPage("COACH", {
+      first_text_ms: { count: 0, p50_ms: null, p95_ms: null },
+      render_ms: { count: 1, p50_ms: 879, p95_ms: 879 },
+    }, { render_ms: 879 }, { planned, latency_count: 0, p50_ms: null, p95_ms: null });
+    const html = render();
+    assert.deepEqual(latencyRows(html)[0], ["First visible text", planned ? "0/12 (0.0%)" : "—", "—", "—"]);
+    assert.match(html, /data-label="First visible text">—/);
+    assert.doesNotMatch(html, /Small sample|Component visible|First sound|879 ms|NaN|Infinity|0\/0/);
+  }
+});
+
+test("partial or malformed milestone data never supplies fabricated timings or raw fields", async () => {
+  const render = await timingPage("INTERACTIVE_UI", {
+    first_text_ms: { count: 13, p50_ms: 44, p95_ms: 45 },
+    other: { count: 1, p50_ms: 654, p95_ms: 654 },
+  }, { render_ms: 211, first_text_ms: "PRIVATE", other: 654 });
+  const html = render();
+  assert.deepEqual(latencyRows(html).slice(0, 2).map(row => row.slice(1)), [
+    ["—", "—", "—"], ["—", "—", "—"],
+  ]);
+  assert.match(html, /data-label="First visible text">—/);
+  assert.match(html, /data-label="Component visible">211 ms/);
+  assert.doesNotMatch(html, /PRIVATE|654 ms|undefined|NaN|Infinity/);
 });
 
 test("independent review stays read-only, redacted and separate from reported scores", async () => {

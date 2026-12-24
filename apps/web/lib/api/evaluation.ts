@@ -357,11 +357,13 @@ export type ExternalExecution = {
 
 export type ExternalVerdict = "PASS" | "FAIL" | "INCONCLUSIVE";
 
+export type ExternalMilestone = "first_text_ms" | "render_ms" | "first_sound_ms";
+
 export type ExternalResults = {
   run_id: string;
   status: string;
   plan_hash: string;
-  channel: string;
+  channel: ExternalExecution["channel"];
   client_build: string;
   expires_at: string;
   summary: {
@@ -382,6 +384,11 @@ export type ExternalResults = {
     p50_ms: number | null;
     p95_ms: number | null;
     latency_count: number;
+    milestones?: Partial<Record<ExternalMilestone, {
+      count: number;
+      p50_ms: number | null;
+      p95_ms: number | null;
+    }>>;
     cost_cny: string | null;
     cost_per_pass_cny: string | null;
   };
@@ -396,6 +403,7 @@ export type ExternalResults = {
     review_hash?: string | null;
     reason: string | null;
     latency_ms: number | null;
+    milestones?: Partial<Record<ExternalMilestone, number>>;
     cost_cny: string | null;
     evidence_hash: string | null;
     checks: Record<string, ExternalVerdict>;

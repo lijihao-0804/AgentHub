@@ -7,10 +7,16 @@ import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 import { toApiError } from "@/lib/api/client";
 import {
-  getExternalResults, type ExternalExecution, type ExternalResults, type ExternalVerdict,
+  getExternalResults, type ExternalExecution, type ExternalMilestone, type ExternalResults, type ExternalVerdict,
 } from "@/lib/api/evaluation";
 
 type Props = { runId: string; execution: ExternalExecution; status: string };
+
+const milestonesByChannel: Record<ExternalExecution["channel"], ExternalMilestone[]> = {
+  COACH: ["first_text_ms"],
+  INTERACTIVE_UI: ["first_text_ms", "render_ms"],
+  VOICE: ["first_sound_ms"],
+};
 
 export default function ExternalRunResults({ runId, execution, status }: Props) {
   const { workspaceId, accessToken } = useFrontendSession();
@@ -72,7 +78,7 @@ export default function ExternalRunResults({ runId, execution, status }: Props) 
 }
 
 function Report({ data }: { data: ExternalResults }) {
-  const { locale, formatPercent } = useI18n();
+  const { locale, formatPercent, formatNumber } = useI18n();
   const zh = locale === "zh-CN";
   const s = data.summary;
   const required = ["correctness", "isolation", "safety"];
@@ -91,8 +97,34 @@ function Report({ data }: { data: ExternalResults }) {
   }
   const rate = (count: number, total: number, value: number | null) =>
     value == null || !total ? "—" : `${count}/${total} (${formatPercent(value)})`;
-  const ms = (value: number | null) => value == null ? "—" : `${value} ms`;
+  const ms = (value: number | null | undefined) =>
+    value != null && Number.isFinite(value) && value >= 0 ? `${formatNumber(value)} ms` : "—";
   const cost = (value: string | null) => value == null ? "—" : `${value} CNY`;
+  const labels = {
+    first_text_ms: zh ? "首字可见" : "First visible text",
+    render_ms: zh ? "组件可见" : "Component visible",
+    first_sound_ms: zh ? "首声播放" : "First sound",
+  };
+  const milestones = milestonesByChannel[data.channel].filter(key =>
+    s.milestones?.[key] != null || data.rows.some(row => row.milestones?.[key] != null)
+  );
+  const latencyTitle = zh ? "响应时延" : "Response latency";
+  const latencyHeaders = [zh ? "测量节点" : "Milestone", zh ? "实测 / 全计划" : "Measured / planned", "P50", "P95"];
+  // The report owns the quantiles. Never infer missing observations from completion or total time.
+  const timings = [
+    ...milestones.map(key => ({ ...s.milestones?.[key], label: labels[key] })),
+    { label: zh ? "端到端" : "End-to-end", count: s.latency_count, p50_ms: s.p50_ms, p95_ms: s.p95_ms },
+  ].map(({ label, count, p50_ms, p95_ms }) => {
+    const measured = count != null && Number.isInteger(count) && count >= 0 && count <= s.planned
+      ? count : null;
+    return {
+      label,
+      coverage: measured == null || !s.planned ? "—" : rate(measured, s.planned, measured / s.planned),
+      small: measured != null && measured > 0 && measured < 20,
+      p50: measured ? ms(p50_ms) : "—",
+      p95: measured ? ms(p95_ms) : "—",
+    };
+  });
   const facts = [
     [zh ? "严格通过率（全计划）" : "Strict pass rate (planned)", rate(s.passed, s.planned, s.strict_rate)],
     [zh ? "终稿完成率（全计划）" : "Completion (planned)", rate(s.finals, s.planned, s.completion_rate)],
@@ -101,9 +133,11 @@ function Report({ data }: { data: ExternalResults }) {
     [zh ? "失败" : "Failed", s.failed],
     [zh ? "未知" : "Unknown", s.unknown],
     [zh ? "缺失" : "Missing", s.missing],
-    [zh ? "端到端 P50" : "End-to-end P50", ms(s.p50_ms)],
-    [zh ? "端到端 P95" : "End-to-end P95", ms(s.p95_ms)],
-    [zh ? "耗时样本数" : "Latency samples", s.latency_count],
+    ...(!milestones.length ? [
+      [zh ? "端到端 P50" : "End-to-end P50", ms(s.p50_ms)],
+      [zh ? "端到端 P95" : "End-to-end P95", ms(s.p95_ms)],
+      [zh ? "耗时样本数" : "Latency samples", s.latency_count],
+    ] : []),
     [zh ? "总成本" : "Total cost", cost(s.cost_cny)],
     [zh ? "每次通过成本" : "Cost per pass", cost(s.cost_per_pass_cny)],
   ];
@@ -114,8 +148,9 @@ function Report({ data }: { data: ExternalResults }) {
       s.confirmed_passed == null ? "—" : rate(s.confirmed_passed, s.planned, s.confirmed_strict_rate ?? null)],
     [zh ? "判定分歧数" : "Disagreements", s.disagreements ?? "—"],
   ];
-  const headers = zh ? ["案例", "重复索引", "状态", "自报判定", "原因", "端到端耗时", "成本", "收据"] :
-    ["Case", "Repetition index", "Status", "Reported verdict", "Reason", "End-to-end latency", "Cost", "Receipt"];
+  const timeLabels = milestones.map(key => labels[key]);
+  const headers = zh ? ["案例", "重复索引", "状态", "自报判定", "原因", ...timeLabels, "端到端耗时", "成本", "收据"] :
+    ["Case", "Repetition index", "Status", "Reported verdict", "Reason", ...timeLabels, "End-to-end latency", "Cost", "Receipt"];
   if (reviewFacts) headers.splice(4, 0, zh ? "独立复核" : "Independent review");
   const statuses = {
     PENDING: "待上报", FINAL: "有终稿", NO_ANSWER: "无回答", ERROR: "错误", CANCELLED: "已取消", UNKNOWN: "未知",
@@ -152,6 +187,32 @@ function Report({ data }: { data: ExternalResults }) {
       <dl className="evaluation-facts">
         {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
+      {milestones.length > 0 && <>
+        <h3>{latencyTitle}</h3>
+        <div className="data-table">
+          <table aria-label={latencyTitle}>
+            <thead><tr>{latencyHeaders.map((label, index) => (
+              <th key={label} scope="col" className={index ? "numeric-cell" : undefined}>{label}</th>
+            ))}</tr></thead>
+            <tbody>{timings.map(({ label, coverage, small, p50, p95 }) => (
+              <tr key={label}>
+                <td data-label={latencyHeaders[0]}>{label}
+                  {small && <span className="state-hint">{zh ? "小样本" : "Small sample"}</span>}
+                </td>
+                {[coverage, p50, p95].map((value, i) => (
+                  <td className="numeric-cell" key={latencyHeaders[i + 1]} data-label={latencyHeaders[i + 1]}>{value}</td>
+                ))}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="state-hint">
+          {zh ? "各项分位数只计入该项实测值。破折号表示暂无数据。" :
+            "Percentiles use only observed timings for each milestone. A dash means no data."}
+          {timings.some(t => t.small) && (zh ? " 实测不足 20 次时，P95 容易受个别慢请求影响。" :
+            " With fewer than 20 observations, a single slow request can skew P95.")}
+        </p>
+      </>}
       {reviewFacts && <>
         <h3>{zh ? "独立复核" : "Independent review"}</h3>
         <dl className="evaluation-facts">
@@ -186,7 +247,8 @@ function Report({ data }: { data: ExternalResults }) {
                     {[
                       row.case_key, row.repetition_index, zh ? statuses[row.status] : row.status,
                       verdict(row.verdict), ...(reviewFacts ? [reviewLabel(row)] : []),
-                      row.reason, ms(row.latency_ms), cost(row.cost_cny), receipt(row),
+                      row.reason, ...milestones.map(key => ms(row.milestones?.[key])),
+                      ms(row.latency_ms), cost(row.cost_cny), receipt(row),
                     ].map((value, index) => (
                       <td key={headers[index]} data-label={headers[index]}>{value ?? "—"}</td>
                     ))}
