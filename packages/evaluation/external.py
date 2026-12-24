@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -610,20 +610,34 @@ def _milestone_stats(rows, name):
 def summarize(rows, *, milestones=()):
     n = len(rows)
     finals = sum(r["status"] == "FINAL" for r in rows)
-    passed = sum(r["verdict"] == "PASS" for r in rows)
-    failed = sum(r["verdict"] == "FAIL" for r in rows)
+    passed = sum(r.get("verdict") == "PASS" for r in rows)
+    failed = sum(r.get("verdict") == "FAIL" for r in rows)
     costs = [Decimal(r["cost_cny"]) for r in rows if r["cost_cny"] is not None]
     amount = sum(costs, Decimal(0)) if len(costs) == n else None
     times = [r["latency_ms"] for r in rows if r["latency_ms"] is not None]
-    missing = sum(r["verdict"] is None for r in rows)
-    confirmed = sum(r["verdict"] == r.get("review_verdict") == "PASS" for r in rows)
+    missing = sum(r.get("verdict") is None for r in rows)
+    verdicts = get_args(Verdict)
+    matrix = {primary: dict.fromkeys(verdicts, 0) for primary in verdicts}
+    reviewed = 0
+    for row in rows:
+        primary, secondary = row.get("verdict"), row.get("review_verdict")
+        if primary in verdicts and secondary in verdicts:
+            matrix[primary][secondary] += 1
+            reviewed += 1
+    confirmed = matrix["PASS"]["PASS"]
+    both_inconclusive = matrix["INCONCLUSIVE"]["INCONCLUSIVE"]
+    differences = reviewed - confirmed - matrix["FAIL"]["FAIL"] - both_inconclusive
+    disagreements = matrix["PASS"]["FAIL"] + matrix["FAIL"]["PASS"]
     return {
-        "reviewed": sum(r.get("review_verdict") is not None for r in rows),
+        "reviewed": reviewed,
+        "unreviewed": n - reviewed,
+        "review_matrix": matrix,
+        "review_differences": differences,
+        "one_inconclusive": differences - disagreements,
+        "both_inconclusive": both_inconclusive,
         "confirmed_passed": confirmed,
         "confirmed_strict_rate": confirmed / n,
-        "disagreements": sum(
-            {r["verdict"], r.get("review_verdict")} == {"PASS", "FAIL"} for r in rows
-        ),
+        "disagreements": disagreements,
         "planned": n,
         "reported": n - missing,
         "finals": finals,
@@ -641,6 +655,9 @@ def summarize(rows, *, milestones=()):
         "cost_cny": str(amount) if amount is not None else None,
         "cost_per_pass_cny": format(amount / passed, ".8f")
         if amount is not None and passed
+        else None,
+        "cost_per_confirmed_pass_cny": format(amount / confirmed, ".8f")
+        if amount is not None and confirmed
         else None,
     }
 

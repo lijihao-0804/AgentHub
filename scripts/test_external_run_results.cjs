@@ -233,6 +233,7 @@ test("independent review stays read-only, redacted and separate from reported sc
     assert.ok(html.includes(label), label);
   }
   assert.equal(html.match(/ · Disagreement/g)?.length, 2);
+  assert.doesNotMatch(html, /Review matrix|Any difference|Cost per confirmed pass/);
   assert.ok(html.indexOf("7/10 (70.0%)") < html.indexOf("Review coverage"));
   assert.ok(!html.includes(key) && !html.includes(hash));
   assert.doesNotMatch(html, /PRIVATE|<form|<input|<textarea/);
@@ -244,6 +245,84 @@ test("independent review stays read-only, redacted and separate from reported sc
   assert.equal(h.calls.length, 1);
   assert.ok(h.calls[0][0].endsWith("/external-results"));
   assert.equal(h.calls[0][2], undefined);
+});
+
+function reviewMatrix() {
+  const empty = { PASS: 0, FAIL: 0, INCONCLUSIVE: 0 };
+  return { PASS: { ...empty }, FAIL: { ...empty }, INCONCLUSIVE: { ...empty } };
+}
+
+test("review matrix uses reported rows, independent columns and the reviewed denominator", async () => {
+  const h = harness();
+  const matrix = reviewMatrix();
+  matrix.PASS.INCONCLUSIVE = 1;
+  matrix.INCONCLUSIVE.FAIL = 1;
+  matrix.PRIVATE = { PASS: 9 };
+  h.response = () => ({
+    ...report,
+    summary: {
+      ...report.summary, reviewed: 2, confirmed_passed: 0, confirmed_strict_rate: 0, disagreements: 0,
+      review_matrix: matrix, review_differences: 2, one_inconclusive: 2, both_inconclusive: 0,
+      unreviewed: 10, cost_per_confirmed_pass_cny: null,
+    },
+    rows: report.rows.map((row, i) => ({
+      ...row, review_verdict: i === 0 ? "INCONCLUSIVE" : i === 10 ? "FAIL" : null, review_comment: "PRIVATE",
+    })),
+  });
+  h.render();
+  h.start();
+  await tick();
+  const html = renderToStaticMarkup(h.render());
+  const table = html.match(/<table aria-label="Review matrix">(.*?)<\/table>/)[1];
+  assert.deepEqual(Array.from(table.matchAll(/<th scope="row">(.*?)<\/th>/g), m => m[1]),
+    ["PASS", "FAIL", "INCONCLUSIVE"]);
+  assert.deepEqual(Array.from(table.matchAll(/<td [^>]*>(.*?)<\/td>/g), m => Number(m[1])),
+    [0, 0, 1, 0, 0, 0, 0, 1, 0]);
+  for (const value of ["Any difference</dt><dd>2/2 (100.0%)", "Opposing verdicts</dt><dd>0/2 (0.0%)",
+    "One inconclusive</dt><dd>2", "Both inconclusive</dt><dd>0", "Unreviewed</dt><dd>10",
+    "Cost per confirmed pass</dt><dd>—", "INCONCLUSIVE · One inconclusive", "FAIL · One inconclusive"]) {
+    assert.ok(html.includes(value), value);
+  }
+  assert.doesNotMatch(html, /PRIVATE| · Opposing verdicts/);
+  h.i18n.locale = "zh-CN";
+  const zh = renderToStaticMarkup(h.render());
+  for (const label of ["复核交叉表", "自报 ↓ / 复核 →", "任意不一致", "直接对立", "单方无法判定",
+    "双方无法判定", "每次确认通过成本", "未复核", "未通过 · 单方无法判定"]) {
+    assert.ok(zh.includes(label), label);
+  }
+  assert.doesNotMatch(zh, /PRIVATE|One inconclusive|Review matrix/);
+});
+
+test("confirmed cost stays separate and inconclusive agreement is not a difference", async () => {
+  const matrix = reviewMatrix();
+  matrix.PASS.PASS = matrix.PASS.FAIL = matrix.INCONCLUSIVE.INCONCLUSIVE = 1;
+  const render = await timingPage("VOICE", {}, {}, {
+    reviewed: 3, confirmed_passed: 1, confirmed_strict_rate: 1/12, disagreements: 1,
+    review_matrix: matrix, review_differences: 1, one_inconclusive: 0, both_inconclusive: 1,
+    unreviewed: 9, cost_cny: "0.07000000", cost_per_pass_cny: "0.01000000", cost_per_confirmed_pass_cny: "0.07000000",
+  });
+  const html = render();
+  assert.match(html, /Cost per pass<\/dt><dd>0.01000000 CNY/);
+  assert.match(html, /Cost per confirmed pass<\/dt><dd>0.07000000 CNY/);
+  assert.match(html, /Both inconclusive<\/dt><dd>1/);
+  assert.match(html, /Any difference<\/dt><dd>1\/3 /);
+  assert.match(html, /Opposing verdicts<\/dt><dd>1\/3 /);
+});
+
+test("zero reviews and incomplete review data never invent counts or disclose text", async () => {
+  const matrix = reviewMatrix();
+  matrix.FAIL.PASS = "PRIVATE";
+  delete matrix.INCONCLUSIVE;
+  const render = await timingPage("VOICE", {}, {}, {
+    reviewed: 0, review_matrix: matrix, review_differences: 0, disagreements: 0, one_inconclusive: "PRIVATE",
+    cost_per_confirmed_pass_cny: "PRIVATE",
+  });
+  const html = render();
+  assert.match(html, /Any difference<\/dt><dd>—/);
+  assert.match(html, /Opposing verdicts<\/dt><dd>—/);
+  assert.match(html, /Unreviewed<\/dt><dd>—/);
+  assert.match(html, /data-label="PASS">—/);
+  assert.doesNotMatch(html, /PRIVATE|NaN|Infinity|undefined|0\/0/);
 });
 
 test("zero reviews differ from missing review data and empty plans have no denominator", async () => {

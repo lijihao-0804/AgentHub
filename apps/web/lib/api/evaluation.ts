@@ -379,6 +379,13 @@ export type ExternalResults = {
     confirmed_passed?: number;
     confirmed_strict_rate?: number | null;
     disagreements?: number;
+    /** Rows are reported verdicts, columns are independent reviews. */
+    review_matrix?: Record<ExternalVerdict, Record<ExternalVerdict, number>>;
+    review_differences?: number;
+    one_inconclusive?: number;
+    both_inconclusive?: number;
+    unreviewed?: number;
+    cost_per_confirmed_pass_cny?: string | null;
     completion_rate: number;
     conditional_rate: number | null;
     p50_ms: number | null;

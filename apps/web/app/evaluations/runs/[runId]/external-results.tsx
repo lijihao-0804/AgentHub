@@ -12,6 +12,8 @@ import {
 
 type Props = { runId: string; execution: ExternalExecution; status: string };
 
+const reviewOrder: ExternalVerdict[] = ["PASS", "FAIL", "INCONCLUSIVE"];
+
 const milestonesByChannel: Record<ExternalExecution["channel"], ExternalMilestone[]> = {
   COACH: ["first_text_ms"],
   INTERACTIVE_UI: ["first_text_ms", "render_ms"],
@@ -99,7 +101,8 @@ function Report({ data }: { data: ExternalResults }) {
     value == null || !total ? "—" : `${count}/${total} (${formatPercent(value)})`;
   const ms = (value: number | null | undefined) =>
     value != null && Number.isFinite(value) && value >= 0 ? `${formatNumber(value)} ms` : "—";
-  const cost = (value: string | null) => value == null ? "—" : `${value} CNY`;
+  const cost = (value?: string | null) =>
+    typeof value === "string" && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) ? `${value} CNY` : "—";
   const labels = {
     first_text_ms: zh ? "首字可见" : "First visible text",
     render_ms: zh ? "组件可见" : "Component visible",
@@ -141,12 +144,25 @@ function Report({ data }: { data: ExternalResults }) {
     [zh ? "总成本" : "Total cost", cost(s.cost_cny)],
     [zh ? "每次通过成本" : "Cost per pass", cost(s.cost_per_pass_cny)],
   ];
+  const matrix = s.review_matrix;
+  const validCount = (n?: number): n is number => n != null && Number.isSafeInteger(n) && n >= 0;
+  const countOrDash = (n?: number) => validCount(n) ? n : "—";
+  const reviewedShare = (n?: number) =>
+    validCount(n) && validCount(s.reviewed) && s.reviewed > 0 && n <= s.reviewed
+      ? rate(n, s.reviewed, n / s.reviewed) : "—";
   const reviewFacts = s.reviewed === undefined ? null : [
     [zh ? "复核覆盖率（全计划）" : "Review coverage (planned)",
       rate(s.reviewed, s.planned, s.planned ? s.reviewed / s.planned : null)],
     [zh ? "双方均通过（全计划）" : "Confirmed strict pass rate (planned)",
       s.confirmed_passed == null ? "—" : rate(s.confirmed_passed, s.planned, s.confirmed_strict_rate ?? null)],
-    [zh ? "判定分歧数" : "Disagreements", s.disagreements ?? "—"],
+    ...(matrix ? [
+      [zh ? "每次确认通过成本" : "Cost per confirmed pass", cost(s.cost_per_confirmed_pass_cny)],
+      [zh ? "未复核" : "Unreviewed", countOrDash(s.unreviewed)],
+      [zh ? "任意不一致" : "Any difference", reviewedShare(s.review_differences)],
+      [zh ? "直接对立" : "Opposing verdicts", reviewedShare(s.disagreements)],
+      [zh ? "单方无法判定" : "One inconclusive", countOrDash(s.one_inconclusive)],
+      [zh ? "双方无法判定" : "Both inconclusive", countOrDash(s.both_inconclusive)],
+    ] : [[zh ? "判定分歧数" : "Disagreements", s.disagreements ?? "—"]]),
   ];
   const timeLabels = milestones.map(key => labels[key]);
   const headers = zh ? ["案例", "重复索引", "状态", "自报判定", "原因", ...timeLabels, "端到端耗时", "成本", "收据"] :
@@ -164,6 +180,10 @@ function Report({ data }: { data: ExternalResults }) {
     if (review !== "PASS" && review !== "FAIL" && review !== "INCONCLUSIVE") return "—";
     const disagrees = (row.verdict === "PASS" && review === "FAIL") ||
       (row.verdict === "FAIL" && review === "PASS");
+    if (matrix && row.verdict && row.verdict !== review) {
+      const label = disagrees ? (zh ? "直接对立" : "Opposing verdicts") : (zh ? "单方无法判定" : "One inconclusive");
+      return <strong>{verdict(review)} · {label}</strong>;
+    }
     return disagrees ? <strong>{verdict(review)} · {zh ? "分歧" : "Disagreement"}</strong> : verdict(review);
   }
 
@@ -218,9 +238,31 @@ function Report({ data }: { data: ExternalResults }) {
         <dl className="evaluation-facts">
           {reviewFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
+        {matrix && <div className="data-table">
+          <table aria-label={zh ? "复核交叉表" : "Review matrix"}>
+            <thead><tr>
+              <th scope="col">{zh ? "自报 ↓ / 复核 →" : "Reported ↓ / Review →"}</th>
+              {reviewOrder.map(v => <th key={v} scope="col" className="numeric-cell">{verdict(v)}</th>)}
+            </tr></thead>
+            <tbody>{reviewOrder.map(primary => (
+              <tr key={primary}>
+                <th scope="row">{verdict(primary)}</th>
+                {reviewOrder.map(secondary => (
+                  <td key={secondary} className="numeric-cell" data-label={verdict(secondary)}>
+                    {countOrDash(matrix[primary]?.[secondary])}
+                  </td>
+                ))}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>}
         <p className="state-hint">
-          {zh ? "仅比较提交账号与另一账号的判定。双方均通过才计入确认通过，一方通过、另一方未通过才计为分歧。平台无法核实原始材料真伪，复核结果不进入原生发布门禁。" :
-            "This compares two accounts. Confirmation requires two passes. Only opposing PASS and FAIL verdicts count as disagreements. The platform cannot authenticate the source material. Reviews never count toward native release gates."}
+          {matrix
+            ? (zh ? "交叉表和分歧比例仅统计已复核的试次。任意不一致包括直接对立（通过与未通过）和单方无法判定。" :
+              "Among reviewed trials, differences include opposing PASS and FAIL verdicts and cases where only one verdict is inconclusive. ")
+            : (zh ? "仅通过与未通过相对时计为分歧。" : "Only opposing PASS and FAIL verdicts count as disagreements. ")}
+          {zh ? "两个账号均通过才计入确认通过。平台无法核实原始材料真伪，复核结果不进入原生发布门禁。" :
+            "Confirmation requires passes from both accounts. The platform cannot authenticate the source material. Reviews never count toward native release gates."}
         </p>
       </>}
       <p className="state-hint">
