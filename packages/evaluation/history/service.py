@@ -12,9 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.execution_snapshot import verify_execution_binding
 from packages.evaluation.history.models import EvaluationScoringRun
 from packages.evaluation.interactive_layer2 import persisted_observation
-from packages.evaluation.metrics_service import require_native_run
+from packages.evaluation.metrics_service import EvaluationMetricsService, require_native_run
 from packages.evaluation.models import EvaluationExperimentRun
 from packages.evaluation.scoring.judge_v2 import historical_judge_observation
 
@@ -161,6 +162,7 @@ class ScoringRunService:
             )
 
         source = await self._native_source(workspace_id, source_experiment_run_id)
+        await EvaluationMetricsService._load_experiment(self._session, workspace_id, source)
         frozen_profile = None
         if profile_version_id is not None:
             frozen_profile = await self._frozen_profile(
@@ -247,6 +249,8 @@ class ScoringRunService:
             )
         source = await self._native_source(workspace_id, scoring_run.source_experiment_run_id)
         if scoring_run.state == "COMPLETED":
+            if getattr(source, "experiment_id", None) is not None:
+                await EvaluationMetricsService._load_experiment(self._session, workspace_id, source)
             return scoring_run
         experiment = await self._session.scalar(
             select(EvaluationExperiment).where(
@@ -341,6 +345,13 @@ class ScoringRunService:
                 )
             )
             or 0
+        )
+        await verify_execution_binding(
+            self._session,
+            source,
+            experiment,
+            items=[item for _, item in rows],
+            planned=planned_item_count,
         )
         variant_ids = list(
             await self._session.scalars(

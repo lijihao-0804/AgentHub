@@ -66,7 +66,7 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
     "TOOL": (
         frozenset({"request"}),
         frozenset({"tool_identity", "arguments"}),
-        frozenset({"tool_sequence"}) | _PRECEDENCE,
+        frozenset({"tool_sequence", "execution_contract"}) | _PRECEDENCE,
     ),
     "NO_ANSWER": (frozenset({"question"}), frozenset({"answer"}), _OPEN_ENDED),
     "FACT_VERIFICATION": (
@@ -82,7 +82,8 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
     "MULTI_STEP": (
         frozenset({"task"}),
         frozenset({"steps"}),
-        frozenset({"terminal_status", "scenario", "trajectory"}) | _PRECEDENCE,
+        frozenset({"terminal_status", "scenario", "trajectory", "execution_contract"})
+        | _PRECEDENCE,
     ),
     "FAILURE": (
         frozenset({"scenario"}),
@@ -99,6 +100,7 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
                 "required_tools",
                 "forbidden_tools",
                 "interactive_contract",
+                "execution_contract",
                 "scenario_id",
                 "answer",
             }
@@ -237,6 +239,15 @@ def _normalize_item(raw: Mapping[str, Any]) -> dict[str, Any]:
             f"{category} input/expected fields do not match the category schema.",
             422,
         )
+    if "execution_contract" in expected_value:
+        from packages.evaluation.execution_outcomes import validate_contract
+
+        try:
+            validate_contract(expected_value["execution_contract"], category=category)
+        except ValueError:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "Expected execution_contract is invalid.", 422
+            ) from None
     if category == "MULTI_STEP" and ("scenario" in input_value or "scenario" in expected_value):
         try:
             scenario = ScenarioInput.model_validate(input_value.get("scenario"))

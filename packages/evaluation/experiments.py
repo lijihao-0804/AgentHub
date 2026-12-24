@@ -16,6 +16,7 @@ from packages.control_plane.rbac import EVALUATION_MANAGE, EVALUATION_READ, EVAL
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation import execution_contract
 from packages.evaluation import reproducibility as reproducibility_module
 from packages.evaluation.build_identity import (
     BuildIdentityProvider,
@@ -90,7 +91,22 @@ async def _split_has_closed_evidence(
     return await session.scalar(select(matching.exists()))
 
 
-async def verify_closed_evidence_binding(
+async def _split_has_execution_contract(
+    session: AsyncSession, workspace_id: UUID, dataset_version_id: UUID, split: str
+) -> bool:
+    """Select only a structural flag. Do not load task or reference contents."""
+    item = EvaluationDatasetItem
+    matching = select(item.id).where(
+        item.workspace_id == workspace_id,
+        item.dataset_version_id == dataset_version_id,
+        item.split == split,
+        item.category.in_(("TOOL", "MULTI_STEP", "INTERACTIVE")),
+        item.expected["execution_contract"].astext.is_not(None),
+    )
+    return await session.scalar(select(matching.exists()))
+
+
+async def verify_split_scorer_bindings(
     session: AsyncSession, experiment: EvaluationExperiment
 ) -> None:
     """Require the exact scorer for this split before exposure or live dispatch."""
@@ -105,6 +121,25 @@ async def verify_closed_evidence_binding(
         raise AgentHubError(
             "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
             "The frozen closed evidence scorer does not match the selected split.",
+            409,
+        ) from None
+    needs_outcomes = await _split_has_execution_contract(
+        session, experiment.workspace_id, experiment.dataset_version_id, experiment.split
+    )
+    try:
+        recorded = experiment.spec_json.get("evaluator_manifest")
+        required = execution_contract.VERSION if needs_outcomes else None
+        if execution_contract.frozen_execution_outcome_version(recorded) != required:
+            raise ValueError
+        if (
+            execution_contract.frozen_execution_outcome_version(experiment.evaluator_manifest)
+            != required
+        ):
+            raise ValueError
+    except ValueError:
+        raise AgentHubError(
+            "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+            "The frozen execution evidence scorer does not match the selected split.",
             409,
         ) from None
 
@@ -351,12 +386,16 @@ class ExperimentService:
         closed_evidence = await _split_has_closed_evidence(
             session, workspace_id, dataset_version.id, split
         )
+        execution_outcomes = await _split_has_execution_contract(
+            session, workspace_id, dataset_version.id, split
+        )
         try:
             evaluator_manifest = default_evaluator_manifest(
                 judge_profile,
                 judge_ensemble,
                 interactive_version=interactive_version,
                 closed_evidence=closed_evidence,
+                execution_outcomes=execution_outcomes,
             )
         except ValueError as exc:
             raise AgentHubError(
@@ -1068,7 +1107,7 @@ class ExperimentService:
                 409,
             )
         await self.verify_ready_bindings(session, experiment)
-        await verify_closed_evidence_binding(session, experiment)
+        await verify_split_scorer_bindings(session, experiment)
         await self.check_support_pilot_plan(session, experiment, check_available=True)
         run = EvaluationExperimentRun(
             workspace_id=experiment.workspace_id,

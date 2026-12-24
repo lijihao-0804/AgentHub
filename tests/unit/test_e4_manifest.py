@@ -12,6 +12,7 @@ from sqlalchemy.dialects import postgresql
 
 from packages.control_plane.rbac import EVALUATION_MANAGE, EVALUATION_RUN
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation import execution_contract
 from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
 from packages.evaluation.experiments import ExperimentService
@@ -66,6 +67,7 @@ def plan(monkeypatch):
         strategy=CLOSED_EVIDENCE_V1,
         workspace_id=workspace,
         version=dataset.id,
+        expected=None,
     ):
         db.execute(
             "INSERT INTO evaluation_dataset_items VALUES (NULL, ?, ?, ?, ?, ?)",
@@ -74,7 +76,7 @@ def plan(monkeypatch):
                 str(version),
                 split,
                 category,
-                json.dumps({"scoring_strategy": strategy}),
+                json.dumps(expected if expected is not None else {"scoring_strategy": strategy}),
             ),
         )
 
@@ -188,6 +190,75 @@ def test_only_selected_workspace_version_split_and_category_enable_closed(plan):
     assert plan.runner._validate_variant.await_count == 2
 
 
+def _requirement():
+    return {
+        "execution_contract": {
+            "version": execution_contract.VERSION,
+            "required": [{"tool": "read", "arguments_hash": "0" * 64}],
+        }
+    }
+
+
+@pytest.mark.parametrize("category", ["TOOL", "INTERACTIVE", "MULTI_STEP"])
+def test_only_selected_split_pins_execution_outcomes(plan, category):
+    plan.add(strategy="EXACT_MATCH")
+    plan.add(category=category, expected=_requirement(), workspace_id=uuid4())
+    plan.add(category=category, expected=_requirement(), version=uuid4())
+    plan.add(category=category, expected=_requirement(), split="HOLDOUT")
+    plan.add(split="HOLDOUT")  # A mixed split freezes both independent evaluators.
+    dev = plan.create()
+    assert execution_contract.MANIFEST_KEY not in dev.evaluator_manifest["evaluator_versions"]
+    plan.dispatch(dev)
+    held = plan.create("HOLDOUT")
+    assert held.evaluator_manifest == {
+        **default_evaluator_manifest(closed_evidence=True, execution_outcomes=True),
+        "legacy_runtime_semantics": True,
+    }
+    plan.dispatch(held)
+
+
+@pytest.mark.parametrize("replacement", [None, False, "execution-outcome-v2"])
+def test_unbound_execution_requirements_prevent_worker_dispatch(plan, replacement):
+    plan.add(category="TOOL", expected=_requirement())
+    experiment = plan.create()
+    versions = experiment.evaluator_manifest["evaluator_versions"]
+    if replacement is None:
+        del versions[execution_contract.MANIFEST_KEY]
+    else:
+        versions[execution_contract.MANIFEST_KEY] = replacement
+    with pytest.raises(AgentHubError) as error:
+        plan.dispatch(experiment)
+    assert error.value.code == "EXPERIMENT_EVALUATOR_VERSION_MISMATCH"
+    plan.runner._validate_variant.assert_not_called()
+
+
+def test_unbound_execution_requirements_prevent_holdout_exposure(plan):
+    plan.add(category="TOOL", split="HOLDOUT", expected=_requirement())
+    experiment = plan.create("HOLDOUT")
+    del experiment.evaluator_manifest["evaluator_versions"][execution_contract.MANIFEST_KEY]
+    plan.ready(experiment)
+    session = plan.session_for(experiment)
+    with pytest.raises(AgentHubError) as error:
+        asyncio.run(
+            plan.service.create_run(session, context=plan.context, experiment_id=experiment.id)
+        )
+    assert error.value.code == "EXPERIMENT_EVALUATOR_VERSION_MISMATCH"
+    session.add.assert_not_called()
+    session.execute.assert_not_called()
+    session.commit.assert_not_called()
+
+
+def test_unrequested_execution_binding_does_not_upgrade_legacy_split(plan):
+    plan.add(strategy="EXACT_MATCH")
+    experiment = plan.create()
+    experiment.evaluator_manifest["evaluator_versions"][execution_contract.MANIFEST_KEY] = (
+        execution_contract.VERSION
+    )
+    with pytest.raises(AgentHubError) as error:
+        plan.dispatch(experiment)
+    assert error.value.code == "EXPERIMENT_EVALUATOR_VERSION_MISMATCH"
+
+
 def test_default_policy_creation_freezes_closed_identity(plan, monkeypatch):
     policy_id = uuid4()
     monkeypatch.setattr(
@@ -254,13 +325,14 @@ def test_worker_rejects_unrelated_closed_identity(plan):
 
 
 @pytest.mark.parametrize("wrong_split", [True, False])
-def test_wrong_closed_case_binding_cannot_reach_driver(plan, wrong_split):
+@pytest.mark.parametrize("execution", [True, False])
+def test_wrong_closed_case_binding_cannot_reach_driver(plan, wrong_split, execution):
     plan.add()
     run = plan.ready(plan.create())
     item = SimpleNamespace(
         id=uuid4(),
-        category="KNOWLEDGE_QA",
-        expected={"scoring_strategy": CLOSED_EVIDENCE_V1},
+        category="TOOL" if execution else "KNOWLEDGE_QA",
+        expected=_requirement() if execution else {"scoring_strategy": CLOSED_EVIDENCE_V1},
         split="HOLDOUT" if wrong_split else run.split,
         dataset_version_id=run.dataset_version_id if wrong_split else uuid4(),
     )

@@ -25,6 +25,7 @@ from packages.agent_runtime.runtime_config import (
     DEFAULT_RUNTIME_LIMITS,
 )
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation import execution_contract
 from packages.evaluation.interactive_protocol import (
     INTERACTIVE_PROTOCOL_KEY,
     require_interactive_protocol,
@@ -69,6 +70,7 @@ _EXPECTED_KEYS = frozenset(
         "approval_decisions",
         "required_tools",
         "forbidden_tools",
+        "execution_contract",
     }
 )
 _REQUIRED_EXPECTED_KEYS = frozenset({"assertions"})
@@ -313,6 +315,25 @@ def validate_interactive_case_budget_support(
     )
     if tool_reason is not None:
         return _reject(tool_reason)
+    # An evaluation requirement never grants a capability. A split may also
+    # contain ordinary cases without the optional per-item contract.
+    if "execution_contract" in expected:
+        from packages.evaluation.execution_outcomes import validate_contract
+
+        if not execution_contract.frozen_execution_outcome_version(evaluator_manifest):
+            return _reject(CaseBudgetAdmissionReason.MANIFEST_INCOMPLETE)
+        contract = expected["execution_contract"]
+        try:
+            validate_contract(contract, category=category)
+        except ValueError:
+            return _reject(CaseBudgetAdmissionReason.INPUT_CONTRACT_INVALID)
+        available = {tool.identity for tool in resolved_tools or ()}
+        if any(entry["tool"] not in available for entry in contract["required"]):
+            return _reject(CaseBudgetAdmissionReason.TOOLS_UNSUPPORTED)
+        if any(
+            entry.get("turn_index", 0) >= input_result.max_turns for entry in contract["required"]
+        ):
+            return _reject(CaseBudgetAdmissionReason.INPUT_CONTRACT_INVALID)
     if expected.get("approval_decisions") and not any(
         tool.identity == "create_ticket" for tool in resolved_tools or ()
     ):
@@ -507,6 +528,12 @@ def _manifest_rejection(
     if not isinstance(versions, Mapping):
         return CaseBudgetAdmissionReason.MANIFEST_INCOMPLETE
     expected_versions = dict(DEFAULT_EVALUATOR_VERSIONS)
+    try:
+        outcome_version = execution_contract.frozen_execution_outcome_version(manifest)
+    except ValueError:
+        return CaseBudgetAdmissionReason.MANIFEST_VERSION_UNSUPPORTED
+    if outcome_version:
+        expected_versions[execution_contract.MANIFEST_KEY] = outcome_version
     version_keys = frozenset(versions)
     expected_version_keys = frozenset(expected_versions)
     if not expected_version_keys.issubset(version_keys):

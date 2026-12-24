@@ -10,6 +10,7 @@ from uuid import UUID
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation import execution_contract
 from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
 from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
 from packages.evaluation.judge import (
@@ -49,6 +50,7 @@ def default_evaluator_manifest(
     *,
     interactive_version: str = "v2",
     closed_evidence: bool = False,
+    execution_outcomes: bool = False,
 ) -> dict[str, Any]:
     """Freeze the evaluator identities for one experiment.
 
@@ -61,13 +63,15 @@ def default_evaluator_manifest(
         raise ValueError("use either judge_profile or judge_ensemble, not both")
     if interactive_version not in {"v2", *NATIVE_INTERACTIVE_EVALUATOR_VERSIONS}:
         raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
-    # Only experiments with closed items opt in. Other manifests (including
-    # interactive budget attestations) require their exact historical key set.
-    if type(closed_evidence) is not bool:
+    # Pin optional scorers only for splits that actually need them. Existing
+    # releases and budget attestations keep their exact historical key set.
+    if type(closed_evidence) is not bool or type(execution_outcomes) is not bool:
         raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
     versions = dict(DEFAULT_EVALUATOR_VERSIONS)
     if closed_evidence:
         versions[CLOSED_EVIDENCE_MANIFEST_KEY] = CLOSED_EVIDENCE_V1
+    if execution_outcomes:
+        versions[execution_contract.MANIFEST_KEY] = execution_contract.VERSION
     versions["interactive-evaluator"] = interactive_version
     versions[JUDGE_MANIFEST_KEY] = (
         judge_ensemble_manifest_entry(judge_ensemble)

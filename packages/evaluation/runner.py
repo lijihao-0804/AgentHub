@@ -1281,13 +1281,18 @@ class ExperimentRunner:
             raise AgentHubError(
                 "EVALUATION_PLAN_INVALID", "The persisted evaluation plan is invalid.", 409
             )
-        if (
+        expected = getattr(item, "expected", None) or {}
+        bound_case = "execution_contract" in expected or (
             getattr(item, "category", None) == "KNOWLEDGE_QA"
-            and getattr(item, "expected", {}).get("scoring_strategy") == CLOSED_EVIDENCE_V1
-            and (item.dataset_version_id != run.dataset_version_id or item.split != run.split)
+            and expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
+        )
+        if bound_case and (
+            item.dataset_version_id != run.dataset_version_id
+            or item.split != run.split
+            or variant.experiment_id != run.experiment_id
         ):
             raise AgentHubError(
-                "EVALUATION_PLAN_INVALID", "Closed case outside the frozen dataset split.", 409
+                "EVALUATION_PLAN_INVALID", "Case outside its frozen split or experiment.", 409
             )
         if stopped.is_set():
             raise _FenceLost
@@ -1489,13 +1494,13 @@ class ExperimentRunner:
         )
         from packages.evaluation.experiments import (
             ExperimentService,
-            verify_closed_evidence_binding,
+            verify_split_scorer_bindings,
         )
 
         await ExperimentService().verify_ready_bindings(
             session, experiment, variants=variants, run=run
         )
-        await verify_closed_evidence_binding(session, experiment)
+        await verify_split_scorer_bindings(session, experiment)
         for variant in variants:
             await self._validate_variant(session, run.workspace_id, variant)
         if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:

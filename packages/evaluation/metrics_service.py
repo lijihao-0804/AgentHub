@@ -18,6 +18,14 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.closed_tasks import CLOSED_EVIDENCE_V1
+from packages.evaluation.execution_contract import METRIC_NAMES as EXECUTION_METRICS
+from packages.evaluation.execution_contract import frozen_execution_outcome_version
+from packages.evaluation.execution_snapshot import (
+    verify_execution_binding,
+    verify_execution_comparison,
+    verify_execution_rows,
+    verify_execution_trial,
+)
 from packages.evaluation.foundation_metrics import foundation_metrics
 from packages.evaluation.interactive_layer2 import persisted_observation
 from packages.evaluation.metrics import (
@@ -91,17 +99,10 @@ class EvaluationMetricsService:
             .with_for_update()
         )
         if existing is not None:
-            return await self._read_snapshot(session, existing)
+            return await self._read_snapshot(session, existing, run)
 
         experiment = await self._load_experiment(session, workspace_id, run)
-        try:
-            registry = self.registry.for_manifest(experiment.evaluator_manifest)
-        except ValueError:
-            raise AgentHubError(
-                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
-                "The persisted evaluator manifest is not compatible.",
-                409,
-            ) from None
+        registry = self._validate_manifest(experiment)
         service = EvaluationMetricsService(registry, manifest=experiment.evaluator_manifest)
         rows = await self._load_and_validate_case_set(session, workspace_id, run, experiment)
         output = service._metrics_output(run_id, rows)
@@ -149,6 +150,7 @@ class EvaluationMetricsService:
             )
         )
 
+        verify_execution_rows(experiment.evaluator_manifest, rows, persisted_metric_records)
         snapshot = EvaluationMetricSnapshot(
             workspace_id=workspace_id,
             experiment_run_id=run_id,
@@ -187,7 +189,7 @@ class EvaluationMetricsService:
     ) -> dict[str, Any]:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
-        await self._load_run(session, workspace_id, run_id)
+        run = await self._load_run(session, workspace_id, run_id)
         snapshot = await session.scalar(
             select(EvaluationMetricSnapshot).where(
                 EvaluationMetricSnapshot.workspace_id == workspace_id,
@@ -200,7 +202,7 @@ class EvaluationMetricsService:
                 "Metrics have not been materialized for this experiment run.",
                 404,
             )
-        return await self._read_snapshot(session, snapshot)
+        return await self._read_snapshot(session, snapshot, run)
 
     async def compute_run_metrics(
         self,
@@ -235,18 +237,10 @@ class EvaluationMetricsService:
                 "Materialize metrics before creating a comparison.",
                 409,
             )
-        await self._read_snapshot(session, snapshot)
-        try:
-            comparison_service = EvaluationMetricsService(
-                self.registry.for_manifest(snapshot.evaluator_manifest),
-                manifest=snapshot.evaluator_manifest,
-            )
-        except ValueError:
-            raise AgentHubError(
-                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
-                "The persisted evaluator manifest is not compatible.",
-                409,
-            ) from None
+        output = await self._read_snapshot(session, snapshot, run)
+        comparison_service = EvaluationMetricsService(
+            self._validate_manifest(snapshot), manifest=snapshot.evaluator_manifest
+        )
         baseline, candidate = await self._load_comparison_variants(
             session, workspace_id, run, baseline_variant_id, candidate_variant_id
         )
@@ -260,7 +254,7 @@ class EvaluationMetricsService:
         )
         if existing is not None:
             self._verify_comparison_hash(existing)
-            self._verify_comparison_binding(existing, snapshot)
+            self._verify_comparison_binding(existing, snapshot, output)
             self._verify_comparison_variants(existing, baseline, candidate, snapshot)
             return existing
 
@@ -366,6 +360,7 @@ class EvaluationMetricsService:
                 status,
             )
         )
+        self._verify_comparison_binding(comparison, snapshot, output)
         session.add(comparison)
         try:
             await session.commit()
@@ -385,7 +380,7 @@ class EvaluationMetricsService:
             if existing is None:
                 raise
             self._verify_comparison_hash(existing)
-            self._verify_comparison_binding(existing, snapshot)
+            self._verify_comparison_binding(existing, snapshot, output)
             self._verify_comparison_variants(existing, baseline, candidate, snapshot)
             return existing
         return comparison
@@ -399,7 +394,7 @@ class EvaluationMetricsService:
     ) -> list[EvaluationExperimentComparison]:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
-        await self._load_run(session, workspace_id, run_id)
+        run = await self._load_run(session, workspace_id, run_id)
         snapshot = await session.scalar(
             select(EvaluationMetricSnapshot).where(
                 EvaluationMetricSnapshot.workspace_id == workspace_id,
@@ -412,7 +407,7 @@ class EvaluationMetricsService:
                 "No comparison artifact exists for this run.",
                 404,
             )
-        await self._read_snapshot(session, snapshot)
+        output = await self._read_snapshot(session, snapshot, run)
         comparisons = list(
             await session.scalars(
                 select(EvaluationExperimentComparison)
@@ -425,7 +420,7 @@ class EvaluationMetricsService:
         )
         for comparison in comparisons:
             self._verify_comparison_hash(comparison)
-            self._verify_comparison_binding(comparison, snapshot)
+            self._verify_comparison_binding(comparison, snapshot, output)
         return comparisons
 
     async def get_comparison(
@@ -438,7 +433,7 @@ class EvaluationMetricsService:
     ) -> EvaluationExperimentComparison:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
-        await self._load_native_run(session, workspace_id, run_id)
+        run = await self._load_native_run(session, workspace_id, run_id)
         snapshot = await session.scalar(
             select(EvaluationMetricSnapshot).where(
                 EvaluationMetricSnapshot.workspace_id == workspace_id,
@@ -451,7 +446,7 @@ class EvaluationMetricsService:
                 "No comparison artifact exists for this run.",
                 404,
             )
-        await self._read_snapshot(session, snapshot)
+        output = await self._read_snapshot(session, snapshot, run)
         comparison = await session.scalar(
             select(EvaluationExperimentComparison).where(
                 EvaluationExperimentComparison.workspace_id == workspace_id,
@@ -462,12 +457,24 @@ class EvaluationMetricsService:
         if comparison is None:
             self._not_found("EVALUATION_COMPARISON_NOT_FOUND")
         self._verify_comparison_hash(comparison)
-        self._verify_comparison_binding(comparison, snapshot)
+        self._verify_comparison_binding(comparison, snapshot, output)
         return comparison
 
     async def _read_snapshot(
-        self, session: AsyncSession, snapshot: EvaluationMetricSnapshot
+        self,
+        session: AsyncSession,
+        snapshot: EvaluationMetricSnapshot,
+        run: EvaluationExperimentRun | None = None,
     ) -> dict[str, Any]:
+        if run is None:
+            run = await self._load_native_run(
+                session, snapshot.workspace_id, snapshot.experiment_run_id
+            )
+        if run.id != snapshot.experiment_run_id or run.workspace_id != snapshot.workspace_id:
+            self._integrity_error("EVALUATION_METRICS_INTEGRITY_ERROR")
+        experiment = await self._load_experiment(session, snapshot.workspace_id, run)
+        if canonical_json_hash(experiment.evaluator_manifest) != snapshot.evaluator_manifest_hash:
+            self._integrity_error("EVALUATION_METRICS_INTEGRITY_ERROR")
         rows = list(
             await session.scalars(
                 select(EvaluationMetricResult)
@@ -484,11 +491,20 @@ class EvaluationMetricsService:
         )
         if canonical_json_hash(snapshot.evaluator_manifest) != snapshot.evaluator_manifest_hash:
             self._integrity_error("EVALUATION_METRICS_INTEGRITY_ERROR")
-        run_rows = await self._case_rows(session, snapshot.workspace_id, snapshot.experiment_run_id)
+        if frozen_execution_outcome_version(snapshot.evaluator_manifest):
+            self._validate_manifest(experiment)
+            run_rows = await self._load_and_validate_case_set(
+                session, snapshot.workspace_id, run, experiment
+            )
+        else:
+            run_rows = await self._case_rows(
+                session, snapshot.workspace_id, snapshot.experiment_run_id
+            )
         if self._case_result_set_hash(run_rows) != snapshot.case_result_set_hash:
             self._integrity_error("EVALUATION_METRICS_INTEGRITY_ERROR")
         if self._metric_rows_hash(rows) != snapshot.metrics_hash:
             self._integrity_error("EVALUATION_METRICS_INTEGRITY_ERROR")
+        verify_execution_rows(snapshot.evaluator_manifest, run_rows, rows)
         return self._payload(snapshot, _output_from_metric_rows(snapshot.experiment_run_id, rows))
 
     async def _load_and_validate_case_set(
@@ -628,12 +644,16 @@ class EvaluationMetricsService:
         from packages.evaluation.scoring.identity import verify_run_manifest
 
         verify_run_manifest(run, experiment)
+        await verify_execution_binding(session, run, experiment)
         return experiment
 
-    def _validate_manifest(self, experiment: EvaluationExperiment) -> None:
+    def _validate_manifest(
+        self, experiment: EvaluationExperiment | EvaluationMetricSnapshot
+    ) -> EvaluatorRegistry:
         try:
-            self.registry.validate_manifest(experiment.evaluator_manifest)
-        except ValueError as exc:
+            # for_manifest validates the isolated registry after binding optional versions.
+            return self.registry.for_manifest(experiment.evaluator_manifest)
+        except (ValueError, TypeError) as exc:
             raise AgentHubError(
                 "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
                 "The persisted evaluator manifest is not compatible.",
@@ -705,6 +725,7 @@ class EvaluationMetricsService:
             evaluated = self.registry.evaluate(
                 item.category, item.expected, persisted_observation(case, item, self._manifest)
             )
+            verify_execution_trial(item, evaluated)
             item_key = (variant.id, item.id) if scope_by_variant else item.id
             if _closed_item(item):
                 closed_items.add(item_key)
@@ -1017,6 +1038,7 @@ class EvaluationMetricsService:
         metric_name: str,
     ) -> list[tuple[float | None, float | None]]:
         by_item: dict[UUID, dict[UUID, list[MetricValue]]] = defaultdict(lambda: defaultdict(list))
+        attempts = defaultdict(dict)
         closed_items = set()
         for case, item, variant in rows:
             if variant.id not in {baseline_variant_id, candidate_variant_id}:
@@ -1026,13 +1048,32 @@ class EvaluationMetricsService:
             if metric_name.startswith("profile_"):
                 metric = profile_trials.get(case.id, {}).get(metric_name)
             else:
-                metric = self.registry.evaluate(
+                evaluated = self.registry.evaluate(
                     item.category, item.expected, persisted_observation(case, item, self._manifest)
-                ).get(metric_name)
+                )
+                verify_execution_trial(item, evaluated)
+                metric = evaluated.get(metric_name)
             if metric is None and self.registry.version_for("RETRIEVAL") == "v2":
                 metric = foundation_metrics([(case, item, variant)]).get(metric_name)
             if metric is not None:
+                if metric_name in EXECUTION_METRICS:
+                    # Retain repetition identity through matching. Two arms with
+                    # evidence on disjoint attempts cannot form a paired win.
+                    keys = attempts[(item.id, variant.id)]
+                    if case.repetition_index in keys:
+                        raise AgentHubError(
+                            "EVALUATION_PLAN_INVALID", "Repeated execution trial.", 409
+                        )
+                    keys[case.repetition_index] = metric.status
                 by_item[item.id][variant.id].append(metric)
+        if metric_name in EXECUTION_METRICS:
+            for item_id, values in by_item.items():
+                before = attempts[(item_id, baseline_variant_id)]
+                after = attempts[(item_id, candidate_variant_id)]
+                # Both NOT_APPLICABLE (e.g. no failure) can be excluded together.
+                # Never compare unlike subsets or make a lost observation vanish.
+                if before != after or MetricStatus.NOT_AVAILABLE in before.values():
+                    values.clear()
         return [
             (
                 _float_metric(
@@ -2044,7 +2085,9 @@ class EvaluationMetricsService:
 
     @staticmethod
     def _verify_comparison_binding(
-        comparison: EvaluationExperimentComparison, snapshot: EvaluationMetricSnapshot
+        comparison: EvaluationExperimentComparison,
+        snapshot: EvaluationMetricSnapshot,
+        output: dict[str, Any],
     ) -> None:
         if (
             comparison.metric_snapshot_id != snapshot.id
@@ -2055,6 +2098,7 @@ class EvaluationMetricsService:
                 "The comparison is not bound to the run metric snapshot.",
                 409,
             )
+        verify_execution_comparison(comparison, snapshot, output)
 
     @staticmethod
     def _verify_comparison_variants(

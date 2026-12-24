@@ -13,6 +13,7 @@ from statistics import mean
 from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation import execution_contract
 from packages.evaluation.answer_normalization import (
     NORMALIZER_VERSION,
     normalize_answer_text,
@@ -172,6 +173,7 @@ class EvaluatorRegistry:
         self._definitions: dict[str, MetricDefinition] = dict(METRIC_DEFINITIONS)
         self._judge_version = JUDGE_DISABLED_VERSION
         self._trajectory_enabled = False
+        self._execution_outcomes_enabled = False
         self.bind_judge_version(judge_version)
         self._register_trajectory_definitions()
         # Latency aggregation semantics changed to request-level. Version them so old
@@ -342,6 +344,9 @@ class EvaluatorRegistry:
             versions.get("support-postcondition-evaluator") != "support-postcondition-v1"
         ):
             raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
+        registry._execution_outcomes_enabled = (
+            execution_contract.frozen_execution_outcome_version(manifest) is not None
+        )
         registry.bind_judge_manifest(manifest)
         registry.validate_manifest(manifest)
         return registry
@@ -417,6 +422,9 @@ class EvaluatorRegistry:
             self._claim_identity = profile.identity_hash
 
     def validate_manifest(self, manifest: Mapping[str, Any]) -> None:
+        outcome_version = execution_contract.frozen_execution_outcome_version(manifest)
+        if self._execution_outcomes_enabled != (outcome_version is not None):
+            raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
         versions = manifest.get("evaluator_versions")
         if not isinstance(versions, Mapping):
             raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
@@ -439,6 +447,8 @@ class EvaluatorRegistry:
         try:
             version, evaluator = self._evaluators[category]
         except KeyError:
+            if "execution_contract" in expected:
+                raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH") from None
             return {
                 "task_success": MetricValue(
                     "task_success",
@@ -456,6 +466,16 @@ class EvaluatorRegistry:
             from packages.evaluation.trajectory import evaluate_trajectory
 
             metrics.update(evaluate_trajectory(expected, observation))
+        if "execution_contract" in expected:
+            if not self._execution_outcomes_enabled:
+                raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
+            from packages.evaluation.execution_outcomes import (
+                evaluate_execution_outcomes,
+                validate_contract,
+            )
+
+            validate_contract(expected["execution_contract"], category=category)
+            metrics.update(evaluate_execution_outcomes(expected, observation, category=category))
         if expected.get("safety_family") or expected.get("safety") is True:
             from packages.evaluation.safety import evaluate_safety
 
@@ -1521,7 +1541,11 @@ def compare_metric_values(
     elif missing:
         status = "INCOMPLETE"
         reason = "missing_metric_observations"
-    if status == "NOT_COMPARABLE":
+    if status == "NOT_COMPARABLE" or (
+        missing and baseline.name in execution_contract.METRIC_NAMES
+    ):
+        # Do not publish a change in marginal means as a paired effect when
+        # only one arm had execution evidence for some repetitions.
         absolute = None
         relative = None
     return PairedMetric(
@@ -2089,6 +2113,19 @@ METRIC_DEFINITIONS: dict[str, MetricDefinition] = {
         ),
     ]
 }
+
+for _name in execution_contract.METRIC_NAMES:
+    METRIC_DEFINITIONS[_name] = MetricDefinition(
+        name=_name,
+        direction=MetricDirection.HIGHER_IS_BETTER,
+        aggregation_kind=(
+            MetricAggregationKind.BINARY
+            if _name == "execution_contract_met"
+            else MetricAggregationKind.RATE
+        ),
+        task_success_relevant=False,
+        version=execution_contract.VERSION,
+    )
 
 # --- V2-3g approval four-layer metric definitions (versioned approval-v2) ---
 from packages.evaluation.scoring.approval_metrics import (  # noqa: E402
