@@ -1,0 +1,147 @@
+"""Verify a restricted IF station bundle against the operator schedule and the AH readback.
+
+The station index must arrive from the trusted synthetic browser driver. Never pass an
+arbitrary browser-uploaded directory. Only observations and digests progress to the join.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from uuid import UUID
+
+from scripts.interviewforge_v3 import Observation, Slot
+from scripts.interviewforge_v3_receipts import _file_hash, _local_stat
+
+_KIND = {"COACH": "text", "INTERACTIVE_UI": "ui", "VOICE": "voice"}
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("Invalid station evidence.")
+
+
+def _sha(content):
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    _require(len(result) == len(pairs))
+    return result
+
+
+def read_observation(
+    root: Path, slot: Slot, channel: str, entry: dict, proof: dict, *, agent_version_id: UUID
+) -> Observation:
+    """root contains ah/ and station/<request_id>/. The station's original bytes stay local."""
+    request_id = str(slot.request_id)
+    kind = _KIND[channel]
+    _require(
+        entry["case_key"] == request_id
+        and entry["kind"] == kind
+        and entry["width"] == slot.width
+        and type(entry["width"]) is int
+        and entry["status"] in ("ok", "failed")
+    )
+    root = root.absolute()
+    for parent in (*root.parents, root):
+        _local_stat(parent)
+    cache = {}
+    prefix = f"station/{request_id}/"
+    receipt = prefix + "receipt.json"
+    digest = _file_hash(root, receipt, cache)
+
+    def load(name):
+        path = root / (prefix + name)
+        _require(path.stat().st_size <= 8 * 1024**2)
+        data = path.read_bytes()
+        _require(hashlib.sha256(data).hexdigest() == cache[prefix + name])
+        return json.loads(data.decode(), object_pairs_hook=_unique)
+
+    _require(load("receipt.json") == entry)
+    files = entry["files"]
+    _require(
+        3 <= len(files) <= 32 and {"evidence.json", "binding.json", "proof.json"} <= files.keys()
+    )
+    for name, expected in files.items():
+        _require("/" not in name and name != "receipt.json")
+        _require(_file_hash(root, prefix + name, cache) == expected)
+    e = load("evidence.json")
+    b = load("binding.json")
+    identity = load("proof.json")
+    _require(all(e[k] == entry[k] for k in ("case_key", "kind", "width", "status")))
+    _require(identity["case_key"] == request_id)
+    for field in ("subject_id", "conversation_id"):
+        _require(str(UUID(identity[field])) == b[field])
+    common = dict(
+        request_id=slot.request_id,
+        width=slot.width,
+        input_hash=slot.input_hash,
+        execution_id=proof["execution_id"],
+        evidence_path=receipt,
+        evidence_hash=digest,
+    )
+    if kind == "voice":
+        ws, playback = e["ws"], e["playback"]
+        # Voice slots hash decoded mono PCM16, not transport headers or browser resampling.
+        _require(
+            identity.get("voice_singleton") is True and e["source_pcm_sha256"] == slot.input_hash
+        )
+        _require(all(ws[k] == 1 for k in ("commit", "sockets", "ready", "done")))
+        _require(ws["up_bytes"] > 0 and ws["down_bytes"] > 0)
+        first = playback.get("first_sound_ms")
+        _require(ws.get("reported_ms") in (None, first))
+        played = {"playback.wav", "playback.webm"} <= files.keys() and first is not None
+        return Observation(
+            **common,
+            status="FINAL"
+            if played and entry["status"] == "ok" and e["answer"].strip()
+            else "ERROR",
+            other_account_denied=e.get("peer_panel_denied") is True,
+            released=playback["released"] is True and e.get("closed") is True,
+            latency_ms=ws["done_ms"],
+            first_sound_ms=first,
+        )
+    _require(
+        e["backend"] == "agenthub"
+        and e["http"] == 200
+        and _sha(e["question"]) == slot.input_hash
+        and _sha(e["answer"]) == b["final_sha256"] == proof["final_output_sha256"]
+        and identity["run_id"] == b["run_id"]
+        and _sha(b["run_id"]) == proof["execution_id"]
+        and b["version_id"] == str(agent_version_id)
+        and b["attempts"] == b["assistant_messages"] == 1
+        and b["quota_state"] == "charged"
+    )
+    times = e["timings_ms"]
+    cards = e.get("components", [])
+    ui = kind == "ui"
+    render = times.get("renderFrame", e.get("render_ms")) if ui else None
+    text_ms = times.get("answerFrame")
+    end = times.get("finalFrame")
+    if end is not None and render is not None:
+        end = max(end, render)
+    status = "FINAL" if entry["status"] == "ok" else "ERROR"
+    if not e["answer"].strip():
+        status = "NO_ANSWER"
+    rendered = bool(e.get("interactive_view") and cards and render is not None)
+    interacted = any(
+        type(c.get("before")) is int
+        and type(c.get("after")) is int
+        and c["after"] != c["before"]
+        and {f"block-{i}-before.png", f"block-{i}-after.png"} <= files.keys()
+        for i, c in enumerate(cards)
+    )
+    return Observation(
+        **common,
+        status=status,
+        final_hash=b["final_sha256"],
+        other_account_denied=e.get("peer_history_denied") is True,
+        rendered=rendered if ui else None,
+        interacted=interacted if ui else None,
+        latency_ms=end,
+        first_text_ms=text_ms,
+        render_ms=render,
+    )
