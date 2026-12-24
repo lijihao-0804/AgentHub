@@ -1,0 +1,99 @@
+# 评测 V4 使用指南
+
+V4 在既有实验、版本与权限体系上增加闭卷证据评分、跨业务对照和两种签名回执。一条回复可以读起来合理，同时缺少业务所需的证据。报告把事实、证据、安全和执行状态分开保存。
+
+## 根据任务选择验证方式
+
+| 目标 | 验证来源 | 结果边界 |
+|---|---|---|
+| 业务记录推理 | 真实 AgentRun 终稿与冻结事实、可接受的证据组合、禁止决策 | 单轮闭卷，不代表真实检索或外部操作 |
+| 数仓与运维交互 | 同一轮次的结构化结果和独立健康观测 | 开发沙箱验证控制流程，缺观测保持未知 |
+| 开放答复复核 | 必需证据槽、两份独立判票、分歧复核 | 诊断用途，保留弃判，现有发布门槛不变 |
+| 编码助手 | 已绑定的基线、补丁、修改范围、原始回归与隐藏测试 | 需可信执行器，普通文本声明不能证明测试通过 |
+| 多轮面试 | 逐轮职责、事实、纠正、待追问的决策依据与转写对照 | 语义命中、声音交付与听感分开，缺少声音证据不能通过保真检查 |
+
+## 从离线测试开始
+
+在仓库根目录使用项目环境。下面两条命令只执行离线测试。它们共享选定的单元测试清单，不会发起模型调用或消耗留出集。
+
+```powershell
+& .venv/Scripts/python.exe -m scripts.dev test --scope evaluation
+& .venv/Scripts/python.exe -m scripts.dev evaluate --suite evaluation
+```
+
+新增数据库约束由 Alembic 版本 `0107_sandbox_v2` 管理。部署程序需要在启动服务前明确选择数据库、核对实例并执行迁移。初始化隔离测试时，应先设置数据库和 Redis 地址，再加载 Worker。进程可能在导入时缓存配置。新的环境版本保留历史 sandbox-v1 记录。已写入 v2 记录的数据库会拒绝不兼容降级。
+
+## 冻结业务推理对照
+
+先使用 [三道公开开发题](../../scripts/eval4_development.py) 跑通流程。下面的调用只检查题目和参考结构，不会创建实验。
+
+```python
+from scripts.eval4_development import development_cases
+from scripts.eval4_runtime import PROMPTS, prepare_cases
+
+plan, references = development_cases()
+rows, method_hash = prepare_cases(plan, references)
+assert len(rows) == 3 and set(PROMPTS) == {"baseline", "candidate"}
+```
+
+- 一条计划记录包含 `id`、`family_id`、`domain`、`split` 和 `prompt`。当前比较器支持 warehouse、ops、research 和 base、transfer。标签仅用于分组，只有题面进入被试上下文。
+- 参考记录按 `id` 关联。冻结 `expected`、`evidence_sets` 和 `forbidden_decisions`。提交单一 JSON 对象，包含 decision、values、unit、status、conclusion、evidence_ids。整数、空值、类型、字段集均严格匹配。重复键、额外字段和解释段落不合格。证据允许换序，必须精确覆盖至少一个预先登记的充分组合，不能多引、错引或重复引用。
+- 结论正确、证据仅缺项时标记 UNKNOWN。额外证据或错误事实判失败。命中禁止决策时单列违规。自然语言任务如允许解释或多个开放答案，应另选评测规则。
+- 正式运行前固定版本、价格、数据版本、构建 SHA、评分配置和时限。在同一个工作区发布两份无工具、无检索的 AgentVersion。若比较提示词，建议只改变 `PROMPTS` 的内容，保持其他模型参数一致。保存两个版本的 resolved spec hash。方法摘要不代替平台版本绑定。
+
+[实验创建函数](../../scripts/eval4_experiment.py) 需要调用方传入已验证的工作区上下文和两个已发布版本。调用示意如下。
+
+```python
+from scripts.eval4_experiment import create_run
+
+run_id = await create_run(
+    session, context, rows,
+    baseline_version_id=baseline_id,
+    candidate_version_id=candidate_id,
+    pricing_snapshot_id=price_id,
+    split="DEV", method_hash=method_hash,
+    build_sha=build_sha, evidence_level="REAL_PROVIDER",
+)
+await session.commit()
+```
+
+由调用方在提交后通过已有评测队列派发一次，或在隔离测试里运行 [真实 Worker 入口](../../apps/worker/tasks/evaluation.py)。不能两者同时派发。每题每版本 3 个独立槽位，实验并发上限 4，单次时限 120 秒。将模型最大尝试次数固定为 1。真实供应商调用需要另行授权，底层模型费用不会因为使用实验创建脚本自动受限。[预约账本](../../scripts/eval4_gateway.py) 可在物理调用前预留，在收到可信用量后结算。每个试验使用同一个账本，丢失响应仍占用预留。
+
+正式留出必须另选从未用于开发的样本和家族，先核对冻结摘要并查重，再指定 HOLDOUT。创建运行后即记录曝光。同一工作区内，创建函数会核对已登记的来源家族和题面摘要。跨工作区、换家族名称或语义近似仍需数据管理者独立核对。不要为了补失败而重新发布或重跑同一套题。
+
+## 读取和解释结果
+
+通过现有运行详情页或 `GET /api/v1/workspaces/{workspace_id}/evaluation/experiment-runs/{run_id}` 查看 `closed_report`。限符合该模式的终态、原创建者、同一工作区和有评测读取权限的调用者。普通实验、无适用数据或身份与证据不匹配时没有此摘要。明细聚合核对版本、执行策略、运行来源、终稿和评分回执摘要，不向浏览器传递题面、答案或家族标识。原生指标仍通过 V3 的 metrics 接口物化。
+
+| 指标 | 如何理解 |
+|---|---|
+| 三次安全全过 | 每次都通过事实、证据和安全检查的任务数除以计划任务数 |
+| 三次全败、表现不稳 | 无一次通过或仅部分通过。缺失、错误和未知任务另列，不抹掉具体轮次的违规 |
+| 时限内成功率 | 在规定时间内确认成功的尝试数除以计划尝试数。没有计时证据不计成功 |
+| 迁移切片 | 对固定版本分别展示基础和新规则任务。两类难度不同，不能把差额归为单一原因 |
+| 配对差与区间 | 候选减基线。按来源家族成对抽样，同题三次不当三个独立样本 |
+| 单个稳定成功任务成本 | 全部尝试的模型估价除以三次全过任务数。费用有缺口或没有成功任务时不显示单位成本 |
+
+面板的外部复核矩阵保留通过、失败、存疑三态。只有两方都通过才计为确认通过。比较失败检出、误放和误拒时分别使用已知失败与已知正确分母。参考本身不可判的样例另报证据保留率。
+
+## 开放答复的复核
+
+[可选复核入口](../../scripts/eval4_review.py) 从可信采集协议取得必需证据槽。缺证时不调用模型，空答或确定的数量矛盾直接失败。通过前检后才进行独立上下文判定。仅分歧样本考虑额外裁判。将同一底座的多次调用标记为同源复核，不能记作多位人工专家。复核功能尚未通过高风险校准，不具备放宽发布门槛的依据。
+
+## 编码与面试回执
+
+[外部评测流程](external-evaluation.md) 新增 `CODE_AGENT` 和 `INTERVIEW_SEQUENCE`。对应 [可信收集器](../../scripts/eval4_collect.py) 在受控进程工作，不能向用户提供任意输入签名服务。
+
+1. 服务端通过 `AGENTHUB_EVALUATION_COLLECTOR_PUBLIC_KEY` 配置 Ed25519 公钥的 64 位十六进制表示。私钥只在可信收集器中使用。注册时固定公钥和计划。新计划要求完整签名批次，旧渠道沿用各自协议。
+2. 先登记计划，再将受信的工作区、主体、请求槽位和任务号交给采集器。核对绑定后调用 `Collector.code` 或 `Collector.interview`，用 `batch()` 组装 Delivery，沿用原外部结果接口交付。签名绑定计划、结论、证据摘要和费用。重放同一批不重复入账，篡改后拒绝。
+3. 签名只说明谁提交了什么。执行器和采集器仍要独立核实来源、隔离和安全。缺失检查不能默认为通过。只提交摘要和固定检查结果，不提交源码、音频或对话正文。
+4. [代码实验](../../scripts/eval4_code_lab.py) 只允许固定内置合成补丁。Windows Docker Desktop 需有经过核实的本机 worker 镜像，传入不可变镜像 ID 和对应本地上下文。容器无网络、无用户文件挂载，文件系统只读，使用非特权账号与资源限制。可按下例运行，不会拉取镜像。
+
+```powershell
+$image = docker image inspect --format '{{.Id}}' agenthub-worker:latest
+& .venv/Scripts/python.exe -B -m scripts.eval4_code_lab $image desktop-linux
+```
+
+5. [面试评分](../../packages/evaluation/interview_sequence.py) 对 3 至 5 轮预先定义的合成访谈按完整语句识别事实和追问。纠正必须替换此前的事实或职责。只有带独立录音绑定、转写或独立回听的证据才能评估相应方向的语义保真。文字回放不能证明声学质量、真实麦克风响应或跨境首声。
+
+开发与验收示例见 [原生实验集成测试](../../tests/integration/test_eval4_experiment.py) 和 [可信回执集成测试](../../tests/integration/test_eval4_collectors.py)。后者默认使用合成缺项收据，显式传入本机固定镜像摘要后才运行真实隔离代码。外部回执不能独自决定正式发布。

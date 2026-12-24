@@ -48,6 +48,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[评测 V4 使用指南](docs/deployment/evaluation-v4.md)介绍如何核对业务事实与完整证据、比较跨领域稳定性，并接入编码回归和多轮面试的签名回执。[首轮验收](docs/reviews/evaluation-v4-first-run.md)记录了三领域 72 题、432 次真实模型调用的配对结果与未通过项。
+
 [评测 V3 使用指南](docs/deployment/evaluation-v3.md)涵盖裁判校准、逐条事实核验、成对盲审与线上反馈回流。[外部评测 CLI](docs/deployment/external-evaluation.md) 可将语音和交互界面的实际交付结果关联到冻结的实验计划。
 
 开发样例用于定位问题。正式留出集按发布版本记录曝光，保留失败与未确定结果。下表选自不同历史实验，每项结论只适用于对应的样本、配置和对照条件。
