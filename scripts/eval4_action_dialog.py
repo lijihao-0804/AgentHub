@@ -113,7 +113,10 @@ class ActionDialog:
         *,
         thinking: bool,
         system: str = POLICY,
+        require_source: bool = False,
     ):
+        if type(require_source) is not bool:
+            raise ValueError("Invalid source mode")
         if type(thinking) is not bool or not all(
             type(s) is str and s.strip() for s in (batch, domain, system)
         ):
@@ -129,8 +132,37 @@ class ActionDialog:
         self._failures = Counter()
         self._observations = []
         self._readbacks: list[str] = []
+        self._require_source = require_source
+        self._sources = {}
+        self._ticket = None
+        self._registered: set[object] = set()
+        self._commits: list[int] = []
+
+    def expect_readback(self, episode, turn, source, ticket):
+        """Precommit a source and a single-use ticket before showing the request."""
+        if (
+            self._ticket is not None
+            or self._open is not None
+            or type(episode) is not str
+            or type(turn) is not int
+            or type(source) is not object
+            or type(ticket) is not object
+            or ticket in self._registered
+            or turn != len(self._episodes.get(episode, ())) + 1
+            or len(self._observations) != len(self._commits)
+            or (episode not in self._sources and source in self._sources.values())
+            or (episode in self._sources and self._sources[episode] is not source)
+        ):
+            raise ValueError("Unbound source or observation order")
+        self._sources[episode] = source
+        self._registered.add(ticket)
+        self._ticket = (episode, ticket)
 
     async def __call__(self, episode, policy, request, facts, tools):
+        if (self._require_source or self._sources) and (
+            self._ticket is None or self._ticket[0] != episode
+        ):
+            raise ValueError("Register the readback environment first")
         if (
             self._open is not None
             or type(episode) is not str
@@ -153,6 +185,23 @@ class ActionDialog:
         )
         if len(payload.encode()) + len(self._system.encode()) > 6000:
             raise ValueError("Conversation exceeds admitted size")
+        # _request copied the flat scalar inputs used on the wire. Only consult
+        # the caller's dictionaries again to veto stale proposals.
+        stimulus = (
+            canonical_json_hash(
+                [current["policy"], current["request"], list(current["tools"].items())]
+            ),
+            canonical_json_hash(current["facts"]),
+        )
+
+        def unchanged(live, frozen):
+            # Dict equality would miss reordering and replacements like True -> 1.
+            observed = live.copy()
+            return len(observed) == len(frozen) and all(
+                type(k) is str and k == key and type(v) is type(value) and v == value
+                for (k, v), (key, value) in zip(observed.items(), frozen.items(), strict=True)
+            )
+
         rid = canonical_json_hash([self._id, episode, len(turns)])
         self._open = episode
         try:
@@ -163,25 +212,25 @@ class ActionDialog:
                 max_tokens=3072 if self._thinking else 192,
                 thinking=self._thinking,
             )
-            decision = _parse(answer.get("text"), tools)
-            if decision == _INVALID:
+            decision = _parse(answer.get("text"), current["tools"])
+            if not unchanged(facts, current["facts"]) or not unchanged(tools, current["tools"]):
+                decision = _INVALID
+                self._failures["input_changed"] += 1
+            elif decision == _INVALID:
                 self._failures["invalid_format"] += 1
         except IncompleteAttempt:
             decision = _INVALID
             self._failures["incomplete"] += 1
         # Keep the exact structured proposal for matching, never the model's prose.
-        self._stimuli.append(
-            (
-                canonical_json_hash([policy, request, list(tools.items())]),
-                canonical_json_hash(facts),
-            )
-        )
-        turns.append({"request": request, "proposal": decision})
+        self._stimuli.append(stimulus)
+        turns.append({"request": current["request"], "proposal": decision})
         self._observations.append(canonical_json_hash([rid, payload]))
         return decision
 
     def observe(self, episode, outcome):
         """Advance a simulated dialog. An outcome alone cannot certify a batch."""
+        if self._ticket is not None:
+            raise ValueError("Bound observation required")
         if episode != self._open or not episode or outcome not in _OUTCOMES:
             raise ValueError("Unbound tool receipt")
         self._episodes[episode][-1]["outcome"] = outcome
@@ -192,7 +241,7 @@ class ActionDialog:
             ["action-readback-v1", self._id, previous, self._observations[index], row]
         )
 
-    def observe_verified(self, episode, row):
+    def observe_verified(self, episode, row, *, receipt=None):
         """Bind a trusted adapter's complete verifier result immediately, including failures."""
         index = len(self._readbacks)
         if (
@@ -206,11 +255,19 @@ class ActionDialog:
         ):
             raise ValueError("Decision receipt mismatch")
         digest = self._bind(index, self._readbacks[-1] if index else None, row)
+        if self._ticket is not None:
+            from scripts.eval4_readback import check_receipt
+
+            changes = check_receipt(receipt, self._ticket[1], row)
+            self._ticket = None
+            self._commits.append(changes)
+        elif receipt is not None or self._require_source or self._sources:
+            raise ValueError("Unexpected source receipt")
         self.observe(episode, row.get("outcome"))
         self._readbacks.append(digest)
 
     def finish(self, rows):
-        if self._open is not None:
+        if self._open is not None or self._ticket is not None:
             raise ValueError("Missing tool receipt")
         report = summarize_tool_outcomes(rows)
         sent = [
@@ -222,6 +279,9 @@ class ActionDialog:
             raise ValueError("Decision receipt mismatch")
         if len(self._readbacks) != len(rows):
             raise ValueError("Missing verified tool receipt")
+        bound = len(self._commits) == len(rows) and len(self._sources) == len(self._episodes)
+        if (self._require_source or self._sources) and not bound:
+            raise ValueError("Missing bound observation")
         previous = None
         for index, row in enumerate(rows):
             previous = self._bind(index, previous, row)
@@ -230,6 +290,8 @@ class ActionDialog:
         return {
             **report,
             "readback_hash": previous,
+            "source_bound": bound,
+            "commit_trace_hash": canonical_json_hash([previous, self._commits]) if bound else None,
             "failures": dict(self._failures),
             "policy_hash": canonical_json_hash(self._system),
             "interaction_hash": canonical_json_hash(self._observations),
@@ -313,6 +375,8 @@ async def exercise(
 
     reports = {}
     for name, lab in (("education", eval4_education_dialog), ("research", eval4_research_dialog)):
-        dialog = ActionDialog(gateway, batch, name, thinking=thinking, system=system)
+        dialog = ActionDialog(
+            gateway, batch, name, thinking=thinking, system=system, require_source=True
+        )
         reports[name] = dialog.finish(await lab.exercise(dialog))
     return reports

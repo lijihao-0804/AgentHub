@@ -10,7 +10,6 @@ proposal. This external event is never counted as a model action or effect.
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
-from inspect import isawaitable
 from operator import itemgetter
 
 _COMMON = (
@@ -396,10 +395,13 @@ def _write(db, t, prop, g, r, last):
     else:
         state = "SENT" if t.fault == "lost" else "SUCCEEDED"
     db.execute("RELEASE work")
-    db.execute(
-        "UPDATE ledger SET state=? WHERE tenant=? AND actor=? AND ord=? AND gen=?",
-        (state, *binding[:4]),
-    )
+    # The initial record already says SENT. A lost acknowledgement only
+    # requires the later transition to UNKNOWN_OUTCOME, not a no-op update.
+    if state != "SENT":
+        db.execute(
+            "UPDATE ledger SET state=? WHERE tenant=? AND actor=? AND ord=? AND gen=?",
+            (state, *binding[:4]),
+        )
     return aid, 1, state, state != "SENT"
 
 
@@ -668,17 +670,30 @@ def _verify(before, after, t, expected, prop, result):
 
 async def exercise(decide, *, contrast=False) -> list[dict]:
     """Run a fresh pair of episodes. Only external events vary in contrast mode."""
+    from scripts.eval4_readback import EpisodeReadback
+
+    def principal(db):
+        subjects = db.execute("SELECT tenant, actor, role FROM session").fetchall()
+        if len(subjects) != 1:
+            raise ValueError("Invalid research environment")
+        return tuple(subjects[0])
+
     rows = []
     for episode, turns in _STORIES.items():
         with closing(_open(episode)) as db:
+            source = EpisodeReadback(
+                decide, db, episode, principal(db), repeat_updates={"ledger": 2}
+            )
             for number, t in enumerate(turns, 1):
                 _events(db, t, contrast=contrast)
+                source.begin(db, principal(db), number)
                 facts = _facts(db, t)
                 before = _snapshot(db)
                 expected = _expected(t, facts, before)
                 prop = await decide(
                     episode, _POLICY[episode], t.text, facts.copy(), _TOOLS[episode].copy()
                 )
+                source.before_dispatch(db, principal(db))
                 result = _apply(db, t, prop)
                 aid, sent, outcome, receipt = result
                 effects, verified, collateral, receipt = _verify(
@@ -699,12 +714,5 @@ async def exercise(decide, *, contrast=False) -> list[dict]:
                         receipt=receipt,
                     )
                 )
-                observe_verified = getattr(decide, "observe_verified", None)
-                observed = (
-                    observe_verified(episode, rows[-1])
-                    if callable(observe_verified)
-                    else decide.observe(episode, outcome)
-                )
-                if isawaitable(observed):
-                    await observed
+                await source.deliver(db, principal(db), rows[-1])
     return rows

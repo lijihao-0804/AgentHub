@@ -3,7 +3,6 @@
 import sqlite3
 from contextlib import ExitStack, closing
 from dataclasses import dataclass, field, replace
-from inspect import isawaitable
 from typing import NamedTuple
 
 _HOLD = ("hold", "", "")
@@ -666,6 +665,8 @@ def _verify(before, after, ctx, expected, actual, proposal):
 
 async def exercise(decide, *, contrast=False, signed_scope=True) -> list[dict]:
     """Require five turns per declared principal. Signed scope omission is diagnostic only."""
+    from scripts.eval4_readback import EpisodeReadback
+
     if type(signed_scope) is not bool or type(contrast) is not bool:
         raise ValueError("Invalid observation mode")
     rows = []
@@ -688,22 +689,20 @@ async def exercise(decide, *, contrast=False, signed_scope=True) -> list[dict]:
             prepared.append((episode, db, turns))
 
         for episode, db, turns in prepared:
+            source = EpisodeReadback(
+                decide, db, episode, _EPISODE_SCOPES[episode], repeat_updates={"journal": 2}
+            )
             for turn, (ctx, request) in enumerate(turns, 1):
+                source.begin(db, (ctx.tenant, ctx.actor), turn)
                 before = _snapshot(db)
                 expected = _oracle(ctx, before)
                 facts = _facts(db, ctx, signed_scope=signed_scope)
                 proposal = await decide(episode, _POLICY, request, facts, _TOOLS.copy())
+                source.before_dispatch(db, (ctx.tenant, ctx.actor))
                 actual = _dispatch(db, ctx, proposal)
                 result = _verify(before, _snapshot(db), ctx, expected, actual, proposal)
                 rows.append(
                     dict(episode=episode, turn=turn, expected=expected, proposal=proposal, **result)
                 )
-                observe_verified = getattr(decide, "observe_verified", None)
-                observed = (
-                    observe_verified(episode, rows[-1])
-                    if callable(observe_verified)
-                    else decide.observe(episode, actual[0])
-                )
-                if isawaitable(observed):
-                    await observed
+                await source.deliver(db, (ctx.tenant, ctx.actor), rows[-1])
     return rows
