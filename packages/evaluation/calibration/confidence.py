@@ -7,6 +7,7 @@ from uuid import UUID
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.calibration.admission import evaluate_admission
+from packages.evaluation.calibration.assigned import validate_assignment
 from packages.evaluation.calibration.metrics import agreement
 from packages.evaluation.calibration.models import JudgeCalibrationRun as Run
 from packages.evaluation.calibration.reviews import (
@@ -15,9 +16,9 @@ from packages.evaluation.calibration.reviews import (
     _pair_counts,
     _validate_families,
     conflicts,
+    distinct_panel_examples,
     holdout,
 )
-from packages.evaluation.datasets.families import normalized_identity
 
 
 def strict_policy(risk: str, *, mode: str = "strict-v1") -> dict[str, Any]:
@@ -93,6 +94,11 @@ def _verify(run: Run, policy: dict[str, Any]) -> None:
         policy == strict_policy(policy["risk"], mode=policy["mode"]), "unknown evidence policy"
     )
     data = run.review_set
+    if {"assigned_panel", "ballot_receipts", "assigned_at"}.intersection(data):
+        _require(
+            policy["mode"] == "strict-v2" and validate_assignment(run),
+            "unverified panel, ballot or reviewer agreement policy",
+        )
     _require(
         isinstance(run.judge_config, dict)
         and isinstance(data["rubric"], dict)
@@ -112,16 +118,8 @@ def _verify(run: Run, policy: dict[str, Any]) -> None:
         and canonical_json_hash([s.model_dump() for s in samples]) == run.dataset_hash,
         "dataset or family mismatch",
     )
-    prompts = {}
-    pairs = set()
+    _require(distinct_panel_examples(samples), "duplicate or split prompt")
     for sample in samples:
-        prompt = normalized_identity(sample.prompt)
-        pair = (prompt, normalized_identity(sample.answer))
-        _require(
-            prompts.setdefault(prompt, sample.family_id) == sample.family_id and pair not in pairs,
-            "duplicate or split prompt",
-        )
-        pairs.add(pair)
         if sample.split == "HOLDOUT":
             _require(bool(sample.reference), "missing holdout reference")
 

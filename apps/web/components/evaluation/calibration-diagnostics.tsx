@@ -17,7 +17,7 @@ export default function CalibrationDiagnostics({ runId, labeling = false }: { ru
   const zh = locale === "zh-CN";
   const [open, setOpen] = useState(false);
   const { data, loading, error, reload } = useWorkspaceData(
-    auth => getCalibrationDiagnostics(auth, runId, { includeOverlap: true }), open && !labeling ? `calibration:${runId}` : "",
+    auth => getCalibrationDiagnostics(auth, runId, { includeOverlap: true, includeReliability: true }), open && !labeling ? `calibration:${runId}` : "",
   );
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 4 });
   const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 4 });
@@ -29,6 +29,9 @@ export default function CalibrationDiagnostics({ runId, labeling = false }: { ru
   const agreement = (p: Pair) => paired(p) && p.paired > 0 ? rate(p.agreement) : "—";
   const kappa = (p: Pair) => paired(p) && p.paired > 0 && typeof p.cohen_kappa === "number" &&
     Math.abs(p.cohen_kappa) <= 1 ? decimal.format(p.cohen_kappa) : "—";
+  const panel = data?.panelReliability;
+  const recheck = data?.recheckMode;
+  const points = (value: number) => decimal.format(value * 100);
   const overlap = data?.reviewOverlap;
   const advisory = data?.reviewAdvisory;
   const advice = advisory === "MISSING_PAIRS" ? (zh ? "缺少成对评审结果。" : "Paired reviews are missing.")
@@ -57,7 +60,7 @@ export default function CalibrationDiagnostics({ runId, labeling = false }: { ru
       <div className="technical-details-content">
         {loading && <LoadingState />}
         {error && <ErrorState code={error.code} message={error.message || t("errors.loadEvaluation")} onRetry={reload} />}
-        {data && !overlap && !advice && !data.baseline && !data.baselineFamilies && !data.drift && !data.driftFamilies && (
+        {data && !recheck && !panel && !overlap && !advice && !data.baseline && !data.baselineFamilies && !data.drift && !data.driftFamilies && (
           <span>{zh ? "此报告未提供误放诊断。" : "No diagnostics available for this report."}</span>
         )}
         {(overlap || advice) && <>
@@ -99,6 +102,40 @@ export default function CalibrationDiagnostics({ runId, labeling = false }: { ru
               "Coverage shows valid pairs out of all samples in each split. Agreement and κ use valid pairs only. Model preferences cover disputed reviews only. Pass share excludes missing predictions. A dash means the metric is unavailable."}</div>
           </>}
         </>}
+        {panel && <section style={{ minWidth: 0, overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}>
+          <strong>{zh ? "HOLDOUT 基线独立初审 · 一致率差" : "HOLDOUT independent baseline reviews · Agreement gap"}{" "}
+            {points(panel.model_minus_human)} {zh ? "个百分点" : "pp"}</strong>{" · "}
+          <span>{zh ? "按题族配对的 95% 区间" : "Paired 95% CI by family"}{" "}
+            {panel.delta_ci95 === null ? "—" :
+              `[${points(panel.delta_ci95[0])}, ${points(panel.delta_ci95[1])}] ${zh ? "个百分点" : "pp"}`}</span>
+          <div>{zh ? "模型与单名评者" : "Model vs one reviewer"} {rate(panel.model_vs_single_agreement)}
+            {" − "}{zh ? "评者间" : "Between reviewers"} {rate(panel.human_pairwise_agreement)}</div>
+          <div>{zh ? `${panel.items} 题 · ${panel.families} 个留出题族 · ${panel.votes} 票` :
+            `${panel.items} items · ${panel.families} holdout families · ${panel.votes} votes`}
+            {" · "}Krippendorff α {panel.krippendorff_alpha === null ? "—" : decimal.format(panel.krippendorff_alpha)}
+            {" · "}{zh ? "基线预测覆盖率" : "Baseline prediction coverage"} {rate(panel.coverage)}</div>
+          <div className="state-hint">
+            {panel.source === "DECLARED_PANEL"
+              ? (zh ? "评审资质由具备评测管理权限的创建者声明，平台未独立核验身份或资质。" :
+                "The creator with evaluation management permission declared reviewer qualifications. The platform has not independently verified identity or qualifications.")
+              : (zh ? "仅按账号区分评者，未核验身份或资质。" : "Accounts only. Identity and qualifications are unverified.")}
+            {zh ? "仅供诊断。基线统计不反映最新漂移，也不证明校准当前有效。" :
+              " Diagnostics only. Baseline statistics do not establish current calibration validity or reflect the latest drift check."}
+          </div>
+          <div className="state-hint">
+            {zh ? "逐题等权，模型缺失或弃判计零。两名初审者意见相反时，模型选任一方都得半分。正差值不能证明模型优于专家。" :
+              "Each item has equal weight. Missing predictions and abstentions score zero. When two reviewers disagree, either binary choice earns half credit. A positive gap does not establish model superiority over experts."}
+            {panel.delta_ci95 !== null && (zh ?
+              "区间假设题族相互独立，仅重采样题族，评者固定，不能推广到其他评者。" :
+              " The interval assumes independent families and resamples only families, holding reviewers fixed. It cannot be generalized to other reviewers.")}
+          </div>
+        </section>}
+        {recheck && <div className="state-hint">
+          <strong>{zh ? "复查方式" : "Recheck method"}</strong>{" "}
+          {recheck === "RECREATE_AT_EXPIRY"
+            ? (zh ? "到期须新建校准批次。" : "Create a new calibration batch at expiry.")
+            : (zh ? "已绑定复查执行器，调度状态未知。" : "A recheck worker is bound. Scheduling status is unknown.")}
+        </div>}
         {data && (["baseline", "baselineFamilies", "drift", "driftFamilies"] as const).map(source => {
           const stats = data[source];
           if (!stats) return null;

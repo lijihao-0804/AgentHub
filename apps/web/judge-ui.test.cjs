@@ -54,7 +54,8 @@ async function form(locale = "en-US", report, labeling = false, platformRows) {
       requests.push(url);
       if (platformRows && url.endsWith("/calibration-runs")) return platformRows(url);
       if (url.endsWith("/calibration-runs/run%2F1/diagnostics") ||
-          url.endsWith("/calibration-runs/run%2F1/diagnostics?include_overlap=true")) return report;
+          url.endsWith("/calibration-runs/run%2F1/diagnostics?include_overlap=true") ||
+          url === reliabilityUrl) return report;
       if (url.endsWith("/model-profiles")) return [
         { ...base, id: modelId }, { ...base, id: otherId, model: "beta" },
         { ...base, id: "disabled", enabled: false }, { ...base, id: "bad", provider_credential_id: "off" },
@@ -120,7 +121,7 @@ async function form(locale = "en-US", report, labeling = false, platformRows) {
       .map(n => [n.props.runId, n.props.labeling]),
   };
   if (report) return { requests, text, posts,
-    legacy: () => mocks["@/lib/api/evaluation"].getCalibrationDiagnostics(session, "run/1"),
+    legacy: options => mocks["@/lib/api/evaluation"].getCalibrationDiagnostics(session, "run/1", options),
     markup: () => require("react-dom/server").renderToStaticMarkup(tree),
     ballotMounted: () => !!find(n => n.props.runId === "run/1"),
     async expand(open = true) {
@@ -208,6 +209,101 @@ test("workspace change without session change resets rubric, model and price", a
 
 const diagnosticsUrl = `/api/v1/workspaces/${workspace_id}/evaluation/calibration-runs/run%2F1/diagnostics`;
 
+const reliabilityUrl = diagnosticsUrl + "?include_overlap=true&include_reliability=true";
+const panel = {
+  source: "DECLARED_PANEL", items: 8, families: 4, votes: 16, coverage: 0.75,
+  krippendorff_alpha: -0.25, human_pairwise_agreement: 0.5, model_vs_single_agreement: 0.375,
+  model_minus_human: -0.125, delta_ci95: [-0.375, 0.125], extra: "PRIVATE",
+};
+
+test("overlap alone retains its exact URL and keys even with a newer response", async () => {
+  const report = { ...overlapReport(), panel_reliability: panel, recheck_mode: "BOUND_WORKER" };
+  const f = await form("en-US", report);
+  assert.deepEqual(await f.legacy({ includeOverlap: true }), {
+    baseline: undefined, drift: undefined, baselineFamilies: undefined, driftFamilies: undefined,
+    reviewOverlap: report.review_overlap, reviewAdvisory: report.review_advisory,
+  });
+  assert.deepEqual(f.requests, [diagnosticsUrl + "?include_overlap=true"]);
+});
+
+test("holdout comparison follows the table with signed percentage points and paired bounds", async () => {
+  const f = await form("zh-CN", { ...overlapReport(), panel_reliability: panel });
+  assert.deepEqual(f.requests, []);
+  await f.expand();
+  assert.deepEqual(f.requests, [reliabilityUrl]);
+  assert.match(f.text(), /缺少模型预测.*HOLDOUT 基线独立初审.*-12[.]5 个百分点.*按题族配对的 95% 区间/);
+  assert.ok(f.text().includes("[-37.5, 12.5] 个百分点"));
+  assert.match(f.text(), /模型与单名评者 37[.]5% − 评者间 50%.*8 题 · 4 个留出题族 · 16 票.*α -0[.]25.*75%/);
+  assert.match(f.text(), /评测管理权限的创建者声明.*未独立核验身份或资质.*仅供诊断.*不反映最新漂移.*不证明校准当前有效/);
+  assert.doesNotMatch(f.text(), /PRIVATE|未提供误放诊断/);
+  assert.deepEqual(f.posts, []);
+});
+
+test("account-only panel stands alone with zero agreement gap and unavailable estimates", async () => {
+  const f = await form("en-US", { panel_reliability: { ...panel, source: "ACCOUNT_ONLY", families: 1,
+    krippendorff_alpha: null, delta_ci95: null, model_minus_human: 0,
+    model_vs_single_agreement: 1, human_pairwise_agreement: 1, coverage: 1 } });
+  await f.expand();
+  assert.match(f.text(), /Agreement gap 0 pp.*Paired 95% CI by family —.*α —.*Accounts only.*Diagnostics only/);
+  assert.doesNotMatch(f.text(), /PRIVATE|No diagnostics|creator|resamples|Recheck method|null|NaN/);
+});
+
+test("positive gaps keep zero alpha and a zero interval endpoint visible", async () => {
+  const f = await form("zh-CN", { panel_reliability: { ...panel, source: "ACCOUNT_ONLY",
+    krippendorff_alpha: 0, model_vs_single_agreement: 0.625, model_minus_human: 0.125, delta_ci95: [0, 0.25] } });
+  await f.expand();
+  assert.ok(f.text().includes("一致率差 12.5 个百分点 · 按题族配对的 95% 区间 [0, 25] 个百分点"));
+  assert.match(f.text(), /Krippendorff α 0 .*仅按账号区分评者/);
+  assert.doesNotMatch(f.text(), /创建者声明|未提供误放诊断/);
+});
+
+test("a positive point interval from unanimous disagreement carries no superiority claim", async () => {
+  const f = await form("zh-CN", { panel_reliability: { ...panel, items: 4, families: 2, votes: 8,
+    coverage: 1, krippendorff_alpha: -0.75, human_pairwise_agreement: 0,
+    model_vs_single_agreement: 0.5, model_minus_human: 0.5, delta_ci95: [0.5, 0.5] } });
+  await f.expand();
+  assert.ok(f.text().includes("[50, 50] 个百分点"));
+  assert.match(f.text(), /基线预测覆盖率 100%.*半分.*正差值不能证明模型优于专家.*题族相互独立.*仅重采样题族.*评者固定/);
+  assert.doesNotMatch(f.text(), /复查方式|管理员声明/);
+});
+
+test("assigned recheck modes stand alone and never imply a scheduled check", async () => {
+  for (const [mode, zh, en] of [
+    ["RECREATE_AT_EXPIRY", "到期须新建校准批次", "Create a new calibration batch at expiry"],
+    ["BOUND_WORKER", "已绑定复查执行器，调度状态未知", "A recheck worker is bound. Scheduling status is unknown"],
+  ]) {
+    for (const [locale, expected] of [["zh-CN", zh], ["en-US", en]]) {
+      const f = await form(locale, { recheck_mode: mode });
+      await f.expand();
+      assert.ok(f.text().includes(expected));
+      assert.doesNotMatch(f.text(), /未提供误放诊断|No diagnostics|已调度|is scheduled|Krippendorff/);
+      assert.deepEqual(f.requests, [reliabilityUrl]);
+      assert.deepEqual(f.posts, []);
+    }
+  }
+});
+
+test("unassigned and historical reports never infer a recheck mode from panel source", async () => {
+  for (const recheck_mode of [undefined, null, "PRIVATE"]) {
+    const f = await form("en-US", { panel_reliability: panel, recheck_mode });
+    await f.expand();
+    assert.match(f.text(), /evaluation management permission.*current calibration validity.*positive gap.*independent families/);
+    assert.doesNotMatch(f.text(), /Recheck method|PRIVATE/);
+  }
+});
+
+test("invalid optional panels disappear without hiding the legacy review data", async () => {
+  for (const invalid of [null, { source: "PRIVATE" }, { items: 0 }, { families: 9 }, { votes: 15 },
+    { votes: 16.5 }, { coverage: 2 }, { krippendorff_alpha: NaN }, { model_minus_human: 0.125 },
+    { human_pairwise_agreement: "0.5" }, { model_vs_single_agreement: Infinity },
+    { delta_ci95: [0, -1] }, { delta_ci95: [0] }, { delta_ci95: [-2, 0] }, { delta_ci95: [null, 0] }]) {
+    const f = await form("en-US", { ...overlapReport(), panel_reliability: invalid && { ...panel, ...invalid } });
+    await f.expand();
+    assert.match(f.text(), /Reviewer agreement/);
+    assert.doesNotMatch(f.text(), /Agreement gap|Krippendorff|PRIVATE/);
+  }
+});
+
 test("unparameterized calibration diagnostics retain the legacy URL and projection", async () => {
   const stats = { reject_count: 2, error_pass_count: 0, upper_95: 0.8, evidence: "INSUFFICIENT_SAMPLE" };
   const f = await form("en-US", { metrics: { error_pass_diagnostics: stats }, drift: null });
@@ -224,7 +320,7 @@ test("calibration details load on demand and separate baseline from drift", asyn
     drift: { metrics: { error_pass_diagnostics: { ...stats, reject_count: 20, error_pass_count: 1, upper_95: 0.216106 } } } });
   assert.deepEqual(f.requests, []);
   await f.expand();
-  assert.deepEqual(f.requests, [diagnosticsUrl + "?include_overlap=true"]);
+  assert.deepEqual(f.requests, [reliabilityUrl]);
   assert.match(f.text(), /Baseline.*Human rejections 0.*False passes 0.*—.*INSUFFICIENT_SAMPLE.*Latest drift check.*Human rejections 20.*False passes 1.*21\.6106%/);
   assert.match(f.text(), /By family.*Families with rejections 1.*Families with false passes 1.*100%/);
   assert.doesNotMatch(f.text(), /private/);
@@ -256,7 +352,7 @@ test("blind review compares independent denominators, signed kappa and model pre
   const f = await form("en-US", overlapReport());
   assert.deepEqual(f.requests, []);
   await f.expand();
-  assert.deepEqual(f.requests, [diagnosticsUrl + "?include_overlap=true"]);
+  assert.deepEqual(f.requests, [reliabilityUrl]);
   const html = f.markup();
   for (const [label, dev, holdout] of [
     ["Reviewer agreement", "50%", "25%"], ["Reviewer κ", "0", "-0.5"],
@@ -548,12 +644,23 @@ test("blank historical rubric descriptions display a localized fallback without 
   assert.doesNotMatch(p.html(), /Question|Clarity/);
 });
 
-test("仲裁仅提交分歧，零分歧仍须确认，等待和结束均不可提交", async () => {
+test("WAIT reveals neither assignment nor whether another reviewer is pending", async () => {
+  const p = ballotPage("en-US");
+  p.reply(packet("WAIT", 0));
+  await p.click("Load blind ballot");
+  assert.match(p.html(), /No ballot is available to submit right now/);
+  assert.doesNotMatch(p.html(), /Waiting for|assigned|finished|Question|Clarity/);
+  assert.ok(p.button("Reload ballot"));
+});
+
+test("仲裁仅提交分歧，零分歧仍须确认，无任务和结束均不可提交", async () => {
   const p = ballotPage("zh-CN");
   for (const stage of ["WAIT", "DONE"]) {
     p.reply(packet(stage, 0));
     await p.click(stage === "WAIT" ? "领取盲评题组" : "重新加载题组");
-    assert.doesNotMatch(p.html(), /Question|Clarity|提交/);
+    assert.match(p.html(), stage === "WAIT" ? /当前无可提交的任务/ : /本轮校准已结束/);
+    assert.doesNotMatch(p.html(), /Question|Clarity|等待其他评审|核对提交|确认提交/);
+    assert.equal(Boolean(p.button("重新加载题组")), stage === "WAIT");
   }
   assert.equal(p.wire.length, 2);
   for (const n of [0, 1]) {

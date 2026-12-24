@@ -7,14 +7,17 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_agent_run_workspace_context
+from packages.control_plane.panel_access import can_assign_evaluation_panel
 from packages.control_plane.rbac import EVALUATION_MANAGE
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.calibration.ballots import Ballot, packet, submit
 from packages.evaluation.calibration.confidence import review_advisory
+from packages.evaluation.calibration.panel_report import panel_diagnostics
 from packages.evaluation.calibration.reviews import (
     CalibrationSet,
     Input,
@@ -23,6 +26,7 @@ from packages.evaluation.calibration.reviews import (
     conflict,
     conflicts,
     due_calibrations,
+    invalid,
     report_hash,
     review_overlap,
     summary,
@@ -78,6 +82,12 @@ async def create_rubric(
 async def create(
     workspace_id: UUID, payload: CalibrationSet, actor: Actor, session: Session
 ) -> dict:
+    if panel := payload.assigned_panel:
+        nominees = {seat.actor_id for seat in [*panel.reviewers, panel.adjudicator]}
+        if actor in nominees or not await can_assign_evaluation_panel(
+            session, workspace_id, nominees
+        ):
+            raise invalid("The assigned panel is not eligible for this workspace.")
     result = summary(await ReviewService(session, workspace_id).create(actor, payload))
     await session.commit()
     return result
@@ -90,7 +100,12 @@ async def due(workspace_id: UUID, actor: Actor, session: Session) -> list[UUID]:
 
 @router.get("/calibration-runs/{run_id}/diagnostics")
 async def diagnostics(
-    workspace_id: UUID, run_id: UUID, actor: Actor, session: Session, include_overlap: bool = False
+    workspace_id: UUID,
+    run_id: UUID,
+    actor: Actor,
+    session: Session,
+    include_overlap: bool = False,
+    include_reliability: bool = False,
 ) -> dict:
     """The platform summary needs aggregate evidence only, never sample or actor data."""
     run = await ReviewService(session, workspace_id).get(run_id)
@@ -111,6 +126,14 @@ async def diagnostics(
                 "review_overlap": overlap,
                 "review_advisory": review_advisory(overlap, run.metrics),
             }
+            if include_reliability:
+                reliability = await run_in_threadpool(panel_diagnostics, run)
+                if reliability is not None:
+                    extra["panel_reliability"] = reliability
+    if "assigned_panel" in (run.review_set or {}):
+        extra["recheck_mode"] = (
+            "BOUND_WORKER" if run.judge_config.get("execution_hash") else "RECREATE_AT_EXPIRY"
+        )
     return {
         **extra,
         "metrics": project(run.metrics),
@@ -125,6 +148,10 @@ async def detail(
     run = await ReviewService(session, workspace_id).get(run_id)
     data = run.review_set
     result = summary(run)
+    if "assigned_panel" in data:
+        # Members read assigned items through per-actor blind packets only.
+        # The legacy detail view exposes keys and the original split.
+        return result
     result.update(
         rubric=data["rubric"],
         reviewed=str(actor) in data["reviews"],
@@ -141,7 +168,9 @@ async def detail(
             rubric_version_id=run.rubric_version_id,
             human_labels_version=run.human_labels_version,
             method_version=run.method_version,
-            drift_checks=run.drift_checks,
+            drift_checks=[
+                {k: v for k, v in row.items() if k != "actor"} for row in run.drift_checks
+            ],
             holdout_keys=[s["key"] for s in data["samples"] if s["split"] == "HOLDOUT"],
         )
     return result

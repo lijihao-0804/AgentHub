@@ -160,6 +160,12 @@ async def require_calibrated_scorers(
             run = await service.get(UUID(str(binding["report_id"])), lock=True)
         except (ValueError, AgentHubError):
             raise failure from None
+        # Assigned panels are new evidence. Legacy unguarded admission must
+        # not let a matching adjudication conceal two opposed initial votes.
+        if policy is None and {"assigned_panel", "ballot_receipts", "assigned_at"}.intersection(
+            run.review_set or {}
+        ):
+            raise failure
         if policy is not None:
             if scorer.version != "v2" or run.report_hash != binding["report_hash"]:
                 raise failure

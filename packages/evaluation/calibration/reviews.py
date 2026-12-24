@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.calibration.admission import DEFAULT_THRESHOLDS, evaluate_admission
+from packages.evaluation.calibration.assigned import AssignedPanel, assignment_fields
 from packages.evaluation.calibration.metrics import (
     agreement,
     cohen_kappa,
@@ -61,6 +62,7 @@ class Sample(Input):
 
 class CalibrationSet(Input):
     opaque_keys: bool = Field(default=False, strict=True)
+    assigned_panel: AssignedPanel | None = None
     profile_id: UUID
     model_profile_id: UUID | None = None
     scorer_id: Key
@@ -104,6 +106,19 @@ def _validate_families(samples: list[Sample]) -> None:
             raise invalid("A family cannot span DEV and HOLDOUT.")
         if prompts.setdefault(normalized_identity(sample.prompt), sample.split) != sample.split:
             raise invalid("A normalized prompt cannot span DEV and HOLDOUT.")
+
+
+def distinct_panel_examples(samples: list[Sample]) -> bool:
+    """Use one prompt population for intake, blind reporting and strict admission."""
+    prompts: dict[str, str | None] = {}
+    pairs: set[tuple[str, str]] = set()
+    for sample in samples:
+        prompt = normalized_identity(sample.prompt)
+        pair = (prompt, normalized_identity(sample.answer))
+        if prompts.setdefault(prompt, sample.family_id) != sample.family_id or pair in pairs:
+            return False
+        pairs.add(pair)
+    return True
 
 
 def measure(gold: dict, predictions: dict) -> dict:
@@ -287,6 +302,11 @@ class ReviewService:
         self.workspace = workspace_id
 
     async def create(self, actor: UUID, payload: CalibrationSet) -> Run:
+        if payload.assigned_panel is not None and (
+            not payload.opaque_keys
+            or any(not s.reference or not s.family_id for s in payload.samples)
+        ):
+            raise invalid("Assigned batches require opaque keys, families and references.")
         rubric = await self.session.scalar(
             select(RubricVersion).where(
                 RubricVersion.workspace_id == self.workspace,
@@ -305,6 +325,8 @@ class ReviewService:
             )
         samples = sorted(payload.samples, key=lambda s: s.key)
         _validate_families(samples)
+        if payload.assigned_panel is not None and not distinct_panel_examples(samples):
+            raise invalid("Use one family per prompt and unique answers within each prompt.")
         if payload.opaque_keys and any(s.family_id is None for s in samples):
             raise invalid("Blind expert batches require source families.")
         if len({s.key for s in samples}) != len(samples) or len(
@@ -339,7 +361,9 @@ class ReviewService:
         if "family_id" in items[0]:
             data["families"] = {item["key"]: item.pop("family_id") for item in items}
         config = payload.model_dump(
-            mode="json", exclude={"samples", "rubric_version_id", "opaque_keys"}, exclude_none=True
+            mode="json",
+            exclude={"samples", "rubric_version_id", "opaque_keys", "assigned_panel"},
+            exclude_none=True,
         )
         config.update(domain=profile.domain, scorer_version="v1")
         if payload.model_profile_id:
@@ -348,6 +372,11 @@ class ReviewService:
             _, _, config["execution_hash"] = await resolve_prediction(
                 self.session, self.workspace, actor, config
             )
+        if payload.assigned_panel is not None:
+            try:
+                data.update(assignment_fields(payload.assigned_panel, actor))
+            except ValueError:
+                raise invalid("Invalid, expired or creator-held panel appointment.") from None
         run = Run(
             workspace_id=self.workspace,
             rubric_version_id=rubric.id,
@@ -377,7 +406,11 @@ class ReviewService:
 
     async def review(self, run_id: UUID, actor: UUID, payload: Labels) -> Run:
         run = await self.get(run_id, lock=True)
-        data = run.review_set
+        if "assigned_panel" in run.review_set:
+            raise conflict("Assigned batches require a blind ballot.")
+        return await self._review_locked(run, actor, payload, run.review_set)
+
+    async def _review_locked(self, run: Run, actor: UUID, payload: Labels, data: dict) -> Run:
         reviews = data["reviews"]
         if (
             run.status != "LABELING"
@@ -396,7 +429,11 @@ class ReviewService:
 
     async def adjudicate(self, run_id: UUID, actor: UUID, payload: Labels) -> Run:
         run = await self.get(run_id, lock=True)
-        data = run.review_set
+        if "assigned_panel" in run.review_set:
+            raise conflict("Assigned batches require a blind ballot.")
+        return await self._adjudicate_locked(run, actor, payload, run.review_set)
+
+    async def _adjudicate_locked(self, run: Run, actor: UUID, payload: Labels, data: dict) -> Run:
         reviews = data["reviews"]
         if (
             run.status != "LABELING"
@@ -445,6 +482,8 @@ class ReviewService:
         deadline = run.next_check_at
         if run.status != "CALIBRATED" or not deadline or deadline > datetime.now(UTC):
             return None
+        if "assigned_panel" in run.review_set and not run.judge_config.get("execution_hash"):
+            raise conflict("Start a new appointed calibration when the baseline expires.")
         if run.judge_config.get("execution_hash"):
             raise conflict("Bound calibrations require the authorized drift worker.")
         if report_hash(run) != run.report_hash:
@@ -468,6 +507,8 @@ class ReviewService:
         run = await self.get(run_id, lock=True)
         if run.judge_config.get("execution_hash"):
             raise conflict("Bound calibrations require the authorized drift worker.")
+        if "assigned_panel" in run.review_set:
+            raise conflict("Start a new appointed calibration when the baseline expires.")
         return await self.record_drift(run, actor, payload)
 
     async def record_drift(self, run: Run, actor: UUID, payload: Labels) -> Run:

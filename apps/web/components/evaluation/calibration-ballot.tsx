@@ -104,7 +104,7 @@ function Ballot({ runId }: { runId: string }) {
     failed: tr("无法确认当前状态，草稿已清空。请重新加载核对。", "Status unconfirmed. Draft cleared. Reload to check."),
     conflict: tr("当前题组已失效，草稿已清空。请重新加载。", "This ballot is no longer valid. Draft cleared. Reload to continue."),
     expired: tr("已超时并清空草稿，请重新加载核对。", "Session timed out. Draft cleared. Reload to check."),
-    WAIT: tr("当前无需你投票，请等待其他评审。", "No vote needed from you. Waiting for other reviewers."),
+    WAIT: tr("当前无可提交的任务。", "No ballot is available to submit right now."),
     DONE: tr("本轮校准已结束。", "This calibration has finished."),
     editing: "", confirm: "",
   };

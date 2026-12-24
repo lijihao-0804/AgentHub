@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.calibration.assigned import eligible, with_receipt
 from packages.evaluation.calibration.models import JudgeCalibrationRun
 from packages.evaluation.calibration.reviews import Labels, ReviewService, conflict, conflicts
 
@@ -18,6 +19,10 @@ class Ballot(Labels):
 
 def _eligibility(run: JudgeCalibrationRun, actor: UUID) -> tuple[Stage, set[str]]:
     data = run.review_set
+    if "assigned_panel" in data:
+        stage = "RESOLVE" if len(data["reviews"]) == 2 else "REVIEW"
+        if run.status != "LABELING" or not eligible(data, actor, stage):
+            return "WAIT", set()
     if run.status != "LABELING":
         return "DONE", set()
     if str(actor) in data["reviews"]:
@@ -34,11 +39,19 @@ def _eligibility(run: JudgeCalibrationRun, actor: UUID) -> tuple[Stage, set[str]
 
 def _project(run: JudgeCalibrationRun, actor: UUID) -> tuple[dict, dict]:
     stage, keys = _eligibility(run, actor)
+    return _render(run, actor, stage, keys)
+
+
+def _render(
+    run: JudgeCalibrationRun, actor: UUID, stage: Stage, keys: set[str]
+) -> tuple[dict, dict]:
     data = run.review_set
     rubric = {k: data["rubric"][k] for k in ("name", "version", "dimensions", "reference_required")}
     # Do not bind to the other reviewer's ballot. Its arrival may not
     # invalidate a still-independent in-progress review or disclose its votes.
     binding = [str(run.workspace_id), str(run.id), str(actor), run.dataset_hash, stage, rubric]
+    if "assigned_panel" in data:
+        binding.extend([data["assigned_panel"], data["assigned_at"], data["creator"]])
     mapping = {}
     rows = []
     for index, s in enumerate(data["samples"]):
@@ -69,5 +82,11 @@ async def submit(service: ReviewService, run_id: UUID, actor: UUID, payload: Bal
     ):
         raise conflict("This ballot cannot be submitted. Reload the current review.")
     labels = Labels(labels={slots[k]: v for k, v in payload.labels.items()})
-    apply = service.review if current["stage"] == "REVIEW" else service.adjudicate
-    await apply(run_id, actor, labels)
+    data = run.review_set
+    if "assigned_panel" in data:
+        try:
+            data = with_receipt(data, actor, current["stage"], payload.packet_id, labels.labels)
+        except (KeyError, TypeError, ValueError):
+            raise conflict("This ballot cannot be submitted. Reload the current review.") from None
+    apply = service._review_locked if current["stage"] == "REVIEW" else service._adjudicate_locked
+    await apply(run, actor, labels, data)

@@ -1241,16 +1241,45 @@ export async function submitBlindPacket(
   if (receipt?.accepted !== true) throw new Error("Unconfirmed blind vote");
 }
 
+type PanelReliability = {
+  source: "DECLARED_PANEL" | "ACCOUNT_ONLY";
+  items: number;
+  families: number;
+  votes: number;
+  coverage: number;
+  krippendorff_alpha: number | null;
+  human_pairwise_agreement: number;
+  model_vs_single_agreement: number;
+  model_minus_human: number;
+  delta_ci95: [number, number] | null;
+};
+
+function validPanel(panel: PanelReliability | null | undefined): panel is PanelReliability {
+  if (!panel || !["DECLARED_PANEL", "ACCOUNT_ONLY"].includes(panel.source)) return false;
+  const { items, families, votes, coverage, krippendorff_alpha: alpha, delta_ci95: ci,
+    human_pairwise_agreement: human, model_vs_single_agreement: model, model_minus_human: delta } = panel;
+  const signed = (v: number) => Number.isFinite(v) && Math.abs(v) <= 1;
+  return [items, families, votes].every(Number.isSafeInteger) && families > 0 && families <= items &&
+    votes >= 2 * items && [coverage, human, model].every(v => signed(v) && v >= 0) &&
+    (alpha === null || signed(alpha)) && signed(delta) && Math.abs(model - human - delta) < 1e-6 &&
+    (ci === null || (families > 1 && Array.isArray(ci) && ci.length === 2 &&
+      signed(ci[0]) && signed(ci[1]) && ci[0] <= ci[1]));
+}
+
 export async function getCalibrationDiagnostics(
-  input: AuthInput, runId: string, { includeOverlap = false }: { includeOverlap?: boolean } = {},
+  input: AuthInput, runId: string,
+  { includeOverlap = false, includeReliability = false }: { includeOverlap?: boolean; includeReliability?: boolean } = {},
 ) {
   const path = `/calibration-runs/${encodeURIComponent(runId)}/diagnostics`;
+  const query = includeOverlap ? "?include_overlap=true" + (includeReliability ? "&include_reliability=true" : "") : "";
   const report = await get<{
     metrics?: CalibrationMetrics | null;
     drift?: { metrics?: CalibrationMetrics | null } | null;
     review_overlap?: Record<"ALL" | "DEV" | "HOLDOUT", ReviewSlice> | null;
     review_advisory?: "MISSING_PAIRS" | "LOW_AGREEMENT" | "LOW_SUPPORT" | "REVIEW_ONLY" | null;
-  }>(input, includeOverlap ? `${path}?include_overlap=true` : path);
+    panel_reliability?: PanelReliability | null;
+    recheck_mode?: "RECREATE_AT_EXPIRY" | "BOUND_WORKER" | null;
+  }>(input, path + query);
   return {
     baseline: report.metrics?.error_pass_diagnostics,
     drift: report.drift?.metrics?.error_pass_diagnostics,
@@ -1259,6 +1288,10 @@ export async function getCalibrationDiagnostics(
     ...(includeOverlap ? {
       reviewOverlap: report.review_overlap,
       reviewAdvisory: report.review_advisory,
+      ...(includeReliability && (report.recheck_mode === "RECREATE_AT_EXPIRY" || report.recheck_mode === "BOUND_WORKER")
+        ? { recheckMode: report.recheck_mode } : {}),
+      ...(includeReliability && validPanel(report.panel_reliability)
+        ? { panelReliability: report.panel_reliability } : {}),
     } : {}),
   };
 }
