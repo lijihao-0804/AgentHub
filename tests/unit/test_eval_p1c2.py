@@ -82,7 +82,7 @@ async def test_ops_isolation_and_audit(status):
         events[1]["arguments_hash"] = "wrong"
     env.observe_turn(handle, evidence=events, reply="private", complete=True)
     expected = (
-        {"incident_status": "RESOLVED", "service_status": "HEALTHY", "rollback_count": 1}
+        {"incident_status": "UNKNOWN", "service_status": "UNKNOWN", "rollback_count": 1}
         if status == "SUCCEEDED"
         else {"rollback_count": 0}
     )
@@ -335,8 +335,14 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
     ]
     scenarios.runtime.prepare_run.return_value = SimpleNamespace(id=second)
     scenarios.threads.open_turn.return_value = SimpleNamespace(id=uuid4())
+    from packages.evaluation.environments.registry import HealthReading
+
+    async def observe_degraded(handle, turn):
+        return HealthReading(handle, turn, "checkout-api", False)
+
     driver = InteractiveScenarioDriver(
         scenarios,
+        health_probe=observe_degraded,
         context_factory=AsyncMock(
             return_value=SimpleNamespace(
                 workspace_id=str(workspace),

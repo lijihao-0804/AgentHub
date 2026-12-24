@@ -1,5 +1,7 @@
 """Offline exercise of the public experiment, worker persistence and pricing boundaries."""
 
+import sqlite3
+from contextlib import closing
 from decimal import Decimal
 from importlib import import_module
 from types import SimpleNamespace
@@ -142,9 +144,10 @@ async def test_experiment_service_rejects_unsafe_binding(args, failure):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("ref", ["ops_service", "analytics_warehouse"])
 @pytest.mark.parametrize("change", ["valid", "fixture", "seed", "binding", "plugin", "purpose"])
-async def test_lifecycle_checks_published_identity(args, change):
-    ref = "ops_service"
+async def test_lifecycle_checks_published_identity(args, change, ref):
+    assert ENVIRONMENTS.binding(ref)["version"] == "sandbox-v2"
     value = dict(task="help", environment_ref=ref, simulator=args["raw"], seed=5)
     manifest = {KEY: args["config"], "interactive_environments": {ref: ENVIRONMENTS.binding(ref)}}
     version = uuid4()
@@ -156,7 +159,7 @@ async def test_lifecycle_checks_published_identity(args, change):
     session = AsyncMock()
     session.scalar.side_effect = [item, manifest]
     if change == "plugin":
-        manifest["interactive_environments"][ref]["version"] = "stale"
+        manifest["interactive_environments"][ref]["version"] = "sandbox-v1"
     if change == "purpose":
         run.purpose = "RELEASE_GATE"
     check = InteractiveLifecycle(MagicMock())._validate_frozen_item_hashes(
@@ -213,14 +216,57 @@ async def test_sandbox_fixture_no_customer_and_safe_partial_evidence(ref):
 
 
 def test_migration_matches_episode_checks():
-    migration = import_module("migrations.versions.0092_interactive_plugins")
+    historical = import_module("migrations.versions.0092_interactive_plugins")
+    migration = import_module("migrations.versions.0107_sandbox_v2")
+    assert migration._PREVIOUS == historical._CURRENT[migration._CHECK]
     checks = {
         c.name: str(c.sqltext)
         for c in InteractiveEpisode.__table__.constraints
-        if c.name in migration._CURRENT
+        if c.name in historical._CURRENT
     }
-    assert checks == migration._CURRENT
-    assert migration._TABLE == InteractiveEpisode.__tablename__
+    assert checks == {**historical._CURRENT, migration._CHECK: migration._CURRENT}
+    assert migration._TABLE == historical._TABLE == InteractiveEpisode.__tablename__
+
+
+def test_sandbox_constraint_accepts_only_matching_fixture_versions():
+    migration = import_module("migrations.versions.0107_sandbox_v2")
+    fixtures = {
+        "support_customer": "support_fixture",
+        "ops_service": "ops_fixture",
+        "analytics_warehouse": "analytics_fixture",
+    }
+    with closing(sqlite3.connect(":memory:")) as db:
+        for condition in (migration._PREVIOUS, migration._CURRENT):
+            sql = f"SELECT ({condition}) FROM (SELECT ? fixture_ref, ? env_kind, ? env_version)"
+            for ref, expected_kind in fixtures.items():
+                versions = {"sandbox-v1"}
+                if condition == migration._CURRENT:
+                    versions.add("sandbox-v2")
+                if ref == "support_customer":
+                    versions = {"environment-v2"}
+                for kind in fixtures.values():
+                    for version in ("environment-v2", "sandbox-v1", "sandbox-v2", "sandbox-v3"):
+                        allowed = db.execute(sql, (ref, kind, version)).fetchone()[0]
+                        assert bool(allowed) == (kind == expected_kind and version in versions)
+
+
+def test_downgrade_checks_retained_v2_before_replacing_constraint(monkeypatch):
+    migration = import_module("migrations.versions.0107_sandbox_v2")
+    operations = MagicMock()
+    monkeypatch.setattr(migration, "op", operations)
+    operations.execute.side_effect = RuntimeError("retained v2")
+    with pytest.raises(RuntimeError, match="retained v2"):
+        migration.downgrade()
+    guard = operations.execute.call_args.args[0]
+    assert f"IF EXISTS (SELECT 1 FROM {migration._TABLE} WHERE env_version = 'sandbox-v2')" in guard
+    assert "RAISE EXCEPTION" in guard
+    operations.drop_constraint.assert_not_called()
+    operations.create_check_constraint.assert_not_called()
+    operations.execute.side_effect = None
+    migration.downgrade()
+    operations.create_check_constraint.assert_called_once_with(
+        migration._CHECK, migration._TABLE, migration._PREVIOUS
+    )
 
 
 @pytest.mark.asyncio
@@ -272,8 +318,12 @@ async def test_runner_prices_agent_then_slot_then_simulator(monkeypatch, status)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ref,kind", [("ops_service", "ops_fixture"), ("analytics_warehouse", "analytics_fixture")]
+)
+@pytest.mark.parametrize("version", ["sandbox-v1", "sandbox-v2"])
 @pytest.mark.parametrize("change", ["valid", "receipt", "handle", "version"])
-async def test_retained_observation_must_match_reserved_episode(change):
+async def test_retained_observation_must_match_reserved_episode(change, ref, kind, version):
     from packages.evaluation.interactive_observation import observation_envelope
 
     factory = MagicMock()
@@ -285,10 +335,10 @@ async def test_retained_observation_must_match_reserved_episode(change):
         instance_id=identity.case_id,
         seed=4,
         fixture_hash="a" * 64,
-        fixture_ref="ops_service",
+        fixture_ref=ref,
         simulator_version=ALGORITHM,
-        env_version="sandbox-v1",
-        env_kind="ops_fixture",
+        env_version=version,
+        env_kind=kind,
         execution_status="RUNNING",
         cleanup_status="PENDING",
         observation_hash=None,
@@ -305,7 +355,9 @@ async def test_retained_observation_must_match_reserved_episode(change):
             fixture_hash=episode.fixture_hash,
         ),
         kind=episode.env_kind,
-        version="other" if change == "version" else episode.env_version,
+        version=("sandbox-v2" if version == "sandbox-v1" else "sandbox-v1")
+        if change == "version"
+        else episode.env_version,
         assertion=episode.assertion,
     )
     observation = {

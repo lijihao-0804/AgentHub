@@ -1233,9 +1233,9 @@ class InteractiveEpisode(Base):
         CheckConstraint(
             "(fixture_ref = 'support_customer' AND env_kind = 'support_fixture' AND "
             "env_version = 'environment-v2') OR (fixture_ref = 'ops_service' AND env_kind ="
-            " 'ops_fixture' AND env_version = 'sandbox-v1') OR (fixture_ref = "
-            "'analytics_warehouse' AND env_kind = 'analytics_fixture' AND env_version = "
-            "'sandbox-v1')",
+            " 'ops_fixture' AND env_version IN ('sandbox-v1', 'sandbox-v2')) OR (fixture_ref = "
+            "'analytics_warehouse' AND env_kind = 'analytics_fixture' AND env_version IN "
+            "('sandbox-v1', 'sandbox-v2'))",
             name="ck_interactive_episodes_environment_kind",
         ),
         CheckConstraint(

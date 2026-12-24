@@ -49,6 +49,9 @@ from packages.evaluation.environments import (
     TaskEnvironment,
     Turn,
 )
+from packages.evaluation.environments.fixtures import EnvHandle
+from packages.evaluation.environments.preflight import preflight_fixture
+from packages.evaluation.environments.registry import HealthReading, OpsFixtureEnvironment
 from packages.evaluation.execution import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.interactive_lifecycle import (
     INTERACTIVE_DRIVER_VERSION,
@@ -203,6 +206,7 @@ class InteractiveScenarioDriver:
         slot_budget_blocked: Callable | None = None,
         simulator_gateway_factory: Callable | None = None,
         simulator_budget_blocked: Callable | None = None,
+        health_probe: Callable[[EnvHandle, int], Awaitable[HealthReading | None]] | None = None,
     ) -> None:
         self.scenarios = scenarios
         self.context_factory = context_factory
@@ -214,6 +218,7 @@ class InteractiveScenarioDriver:
         self.slot_budget_blocked = slot_budget_blocked
         self.simulator_gateway_factory = simulator_gateway_factory
         self.simulator_budget_blocked = simulator_budget_blocked
+        self.health_probe = health_probe
 
     async def _cancel_waiting_approval(
         self,
@@ -299,6 +304,7 @@ class InteractiveScenarioDriver:
         canary = str(item.expected.get("canary") or "")
         ref = item.input["environment_ref"]
         plugin = ENVIRONMENTS.resolve(ref)
+        preflight_fixture(ref, assertions, health_available=callable(self.health_probe))
         environment = self.environment_factory(context, item)
         if environment.kind != plugin.kind or not hasattr(environment, "for_case"):
             raise RuntimeError("EVALUATION_ENVIRONMENT_DURABILITY_REQUIRED")
@@ -797,6 +803,10 @@ class InteractiveScenarioDriver:
                             reply=final_output,
                             complete=tool_trace_complete,
                         )
+                        if isinstance(environment, OpsFixtureEnvironment) and self.health_probe:
+                            reading = await self.health_probe(handle, environment.turns)
+                            if reading is not None:
+                                environment.observe_health(handle, reading)
                     transcript.extend(
                         [
                             Turn("user", user_text),

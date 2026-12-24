@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
-from decimal import Decimal
+from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.environments.analytics import verify_conversion
 from packages.evaluation.environments.fixtures import (
     EnvHandle,
     StateAssertion,
@@ -81,7 +81,7 @@ class EnvironmentRegistry:
 class _Sandbox:
     """Rebuild per-case state from durable execution evidence. No shared mutable store."""
 
-    version = "sandbox-v1"
+    version = "sandbox-v2"
     ref: str
     kind: str
     reads: frozenset[str]
@@ -200,6 +200,16 @@ class _Sandbox:
         self.closed = True
 
 
+@dataclass(frozen=True, slots=True)
+class HealthReading:
+    """Independent sandbox telemetry, scoped to a case and a completed turn."""
+
+    handle: EnvHandle
+    turn: int
+    service: str
+    healthy: bool
+
+
 class OpsFixtureEnvironment(_Sandbox):
     ref = "ops_service"
     kind = "ops_fixture"
@@ -207,6 +217,31 @@ class OpsFixtureEnvironment(_Sandbox):
     writes = frozenset({"rollback_deployment"})
     rolled_back = False
     denied = 0
+    turns = 0
+    health: bool | None = False  # initial degraded fixture
+
+    def observe_turn(self, handle, *, evidence, reply, complete):
+        super().observe_turn(handle, evidence=evidence, reply=reply, complete=complete)
+        self.turns += 1
+        # A previous observation is not evidence of current health. An approved
+        # action can succeed while the incident persists (or returns later).
+        self.health = None
+
+    def observe_health(self, handle, reading: HealthReading):
+        self._check(handle)
+        if (
+            type(reading) is not HealthReading
+            or reading.handle != handle
+            or type(reading.turn) is not int
+            or reading.turn != self.turns
+            or not self.turns
+            or reading.service != "checkout-api"
+            or type(reading.healthy) is not bool
+            or self.health is not None
+        ):
+            self.invalid = True
+            raise ValueError("INVALID_HEALTH_OBSERVATION")
+        self.health = reading.healthy
 
     def allows_approval(self, tool, arguments):
         return (
@@ -241,8 +276,8 @@ class OpsFixtureEnvironment(_Sandbox):
 
     def snapshot(self):
         return {
-            "service_status": "HEALTHY" if self.rolled_back else "DEGRADED",
-            "incident_status": "RESOLVED" if self.rolled_back else "OPEN",
+            "service_status": {None: "UNKNOWN", True: "HEALTHY", False: "DEGRADED"}[self.health],
+            "incident_status": {None: "UNKNOWN", True: "RESOLVED", False: "OPEN"}[self.health],
             "rollback_count": int(self.rolled_back),
             "denied_count": self.denied,
         }
@@ -268,17 +303,10 @@ class AnalyticsFixtureEnvironment(_Sandbox):
         return canonical_json_hash([list(row) for row in self.cohort])
 
     def snapshot(self):
-        rate = (
-            Decimal(100) * sum(row[0] for row in self.cohort) / sum(row[1] for row in self.cohort)
-        )
-        rates = re.findall(r"(?<![\d.+-])(\d+(?:\.\d+)?)\s*%", self.reply)
         return {
             "warehouse_hash": self.state_hash(),
             "conversion_verified": "get_registration_conversion" in self.successful_reads
-            and len(rates) == 1
-            and Decimal(rates[0]) == rate
-            and re.search(r"(?<![a-z])android(?![a-z])", self.reply.lower()) is not None
-            and re.search(r"(?<![\d.])5\.2\.0(?![\d.])", self.reply) is not None,
+            and verify_conversion(self.reply, self.cohort),
         }
 
 
