@@ -237,6 +237,50 @@ class MultiTurnTrajectoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _turn_trajectory(run, rows, approvals)
 
+    def test_empty_read_after_policy_is_a_step_but_not_a_call(self):
+        run, rows, approvals = _fixture("filtered")
+        policy = Row(**vars(rows[2]))
+        policy.kind = "POLICY"
+        policy.safe_metadata = {"tool_count": 0}
+        rows.insert(2, policy)
+        for index, row in enumerate(rows, 1):
+            row.sequence_number = index
+        empty = {
+            "tool_count": 0,
+            "tool_identities": [],
+            "tool_call_ids": [],
+            "tool_results": [],
+        }
+        rows[3].safe_metadata = empty
+        trace = _turn_trajectory(run, rows, approvals)
+        self.assertEqual(trace["proposed_tool_sequence"], ["filtered"])
+        self.assertEqual(trace["executed_calls"], [])
+        self.assertEqual(trace["trajectory_steps"][-2]["kind"], "TOOL_EXECUTE")
+        for field in empty:
+            rows[3].safe_metadata = {k: v for k, v in empty.items() if k != field}
+            with self.subTest(missing=field), self.assertRaises(ValueError):
+                _turn_trajectory(run, rows, approvals)
+        for invalid in (
+            {"tool_count": False},
+            {"tool_count": 1},
+            {"tool_identities": ["filtered"]},
+            {"tool_results": [{"tool_identity": "filtered", "status": "SUCCESS"}]},
+            {"tool_call_ids": ["unexpected"]},
+            {"arguments_hashes": ["0" * 64]},
+            {"logical_action_ids": [str(uuid4())]},
+            {"action_results": [{}]},
+            {"error_code": "FAILED"},
+        ):
+            rows[3].safe_metadata = {**empty, **invalid}
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                _turn_trajectory(run, rows, approvals)
+        rows[3].safe_metadata = empty
+        for kind, count in (("POLICY", 1), ("POLICY", False), ("GUARD", 0)):
+            policy.kind = kind
+            policy.safe_metadata = {"tool_count": count}
+            with self.subTest(kind=kind, count=count), self.assertRaises(ValueError):
+                _turn_trajectory(run, rows, approvals)
+
     def test_reused_logical_action_cannot_authorize_another_turn(self):
         first = _turn(0, _write())
         run, rows, approvals = _write()

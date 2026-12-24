@@ -184,6 +184,33 @@ def _turn_trajectory(run, rows, approvals):
         if row.kind not in {"TOOL_PROPOSAL", "TOOL_EXECUTE", "ACTION"}:
             continue
         count = meta.get("tool_count", len(names))
+        if row.kind == "TOOL_EXECUTE" and not names:
+            # The read node also runs when policy has filtered every proposal.
+            # Keep the step (and the preceding proposals), but never infer an
+            # empty execution from absent, truncated or contradictory metadata.
+            policy = rows[sequence - 2] if sequence > 1 else None
+            _require_trace(
+                batch
+                and policy is not None
+                and policy.kind == "POLICY"
+                and policy.status == "SUCCEEDED"
+                and isinstance(policy.safe_metadata, Mapping)
+                and type(policy.safe_metadata.get("tool_count")) is int
+                and policy.safe_metadata["tool_count"] == 0
+                and row.status == "SUCCEEDED"
+                and type(meta.get("tool_count")) is int
+                and count == 0
+                and meta.get("tool_identities") == []
+                and meta.get("tool_call_ids") == []
+                and meta.get("tool_results") == []
+                and not hashes
+                and not _batch(meta, "logical_action_ids")
+                and not _batch(meta, "action_results")
+                and meta.get("error_code") is None
+            )
+            batch = []
+            pending = {}
+            continue
         _require_trace(names and type(count) is int and count == len(names))
         ids = _batch(meta, "tool_call_ids")
         _require_trace(all(isinstance(i, str) and 0 < len(i) <= 512 for i in ids))

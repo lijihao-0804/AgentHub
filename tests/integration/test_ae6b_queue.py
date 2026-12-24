@@ -15,6 +15,7 @@ from tests.support.ae6b_queue import (
     ApiEvaluation,
     QueueWorker,
     audit_records,
+    case_result_observation,
     interactive_case,
     queue_settings,
     seed_queue_agent,
@@ -61,6 +62,16 @@ async def test_http_queue_clarify_write_and_cleanup(db_factory, tmp_path):
         assert len(results) == 1, results
         result = results[0]
         assert result["status"] == "SUCCEEDED", result
+        observation = await case_result_observation(
+            db_factory,
+            workspace_id=agent.workspace_id,
+            run_id=started["id"],
+            case_id=result["id"],
+        )
+        assert observation["interactive_evidence"]["tool_trace_complete"] is True
+        assert observation["proposed_tool_sequence"].count("create_ticket") == 1
+        assert observation["executed_tool_sequence"].count("create_ticket") == 1
+        assert observation["approval_facts"][0]["execution_status"] == "SUCCEEDED"
         async with db_factory() as session:
             episode = await session.get(InteractiveEpisode, UUID(result["id"]))
             assert episode is not None

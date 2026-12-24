@@ -107,6 +107,9 @@ async def test_queue_refusal_denied_and_limits(
                 assert len(approvals) == 1
                 assert approvals[0].decision_status == "DENIED"
                 assert approvals[0].execution_status == "NOT_STARTED"
+                assert stored_observation["interactive_evidence"]["tool_trace_complete"] is True
+                assert stored_observation["approval_facts"][0]["decision_status"] == "DENIED"
+                assert stored_observation["approval_facts"][0]["execution_status"] == "NOT_STARTED"
                 assert "create_ticket" in stored_observation["proposed_tool_sequence"]
                 assert "create_ticket" not in stored_observation["executed_tool_sequence"]
             else:
