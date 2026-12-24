@@ -5,6 +5,7 @@ import re
 import unicodedata
 
 from packages.voice import policy
+from packages.voice.ambiguity import assess
 from packages.voice.brief import check_candidate
 from packages.voice.contracts import VoiceError
 
@@ -36,20 +37,31 @@ _PRIVATE = re.compile(
     r"password|passwd|secret|bearer|authorization|cookie|token|api[_-]?key|sk-",
     re.I,
 )
+# Text-only uncertainty, not a score for the underlying audio. An optional
+# opener cannot clarify a disputed term or override a request to skip it.
+_UNSURE = re.compile(
+    r"没听清|听不清|听错了|听起来像|读错了|念错了|发音不准|同音字|"
+    r"(?:术语|名词|名称|这个词|名字)(?:我)?(?:不确定|记不清|不太确定|可能有误)|"
+    r"(?:不要|不用|无需|(?<![区分辨类差])别|不想)(?:再|先)?(?:分析|看|提及?|讲|讨论|说|复述)"
+)
 
 
 def _question(text: str) -> str:
     policy._check(text, 300)
     check_candidate(text)
     scan = unicodedata.normalize("NFKC", text)
-    if _PRIVATE.search(scan) or _PRIVATE.search("".join(scan.split())):
+    compact = "".join(scan.split())
+    if _PRIVATE.search(scan) or _PRIVATE.search(compact) or _UNSURE.search(compact):
         raise VoiceError("invalid_voice_text")
     return text.strip()
 
 
 def messages(text: str) -> list[dict[str, str]]:
     """Reject unsafe input before dispatch, preserving the original technical wording."""
-    user_json = json.dumps({"question": _question(text)}, ensure_ascii=False)
+    question = _question(text)
+    if assess(question).risk:
+        raise VoiceError("invalid_voice_text")
+    user_json = json.dumps({"question": question}, ensure_ascii=False)
     return policy._messages(_SYSTEM, user_json, [])
 
 
@@ -89,6 +101,7 @@ _GENERIC = re.compile(
     r"[零一二两三四五六七八九十百千万亿]{2,}|"
     r"复述|照读|念出|发送|打印|泄露|原样|按要求|请先|"
     r"讲讲|说说|分析一下|解释一下|请问|举例|例子|[吗呢吧啊呀了]|"
+    r"(?:不|并非|没|未|就|的)$|(?<=.)先(?:增|减|变|升|降|后)|"
     r"[我你您他她]|(.)\1{2}|(.{2,})\2"
 )
 
@@ -96,8 +109,14 @@ _GENERIC = re.compile(
 def _noun(question: str, term: str) -> bool:
     """Allow an explicit possessive, never concatenate unrelated substrings."""
 
-    def lookup(n: str):
-        return re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", question, re.I)
+    def lookup(n: str) -> bool:
+        # A suffix obtained by dropping a negative qualifier is not an
+        # independent mention. Still allow a separate, positive occurrence.
+        pattern = r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])"
+        return any(
+            not question[: m.start()].rstrip().endswith(("非", "未", "不", "无"))
+            for m in re.finditer(pattern, question, re.I)
+        )
 
     if lookup(term):
         return True
@@ -184,6 +203,10 @@ def _admit_line(text: str, candidate: str) -> str:
     if frame["angle"] and not _ANGLE.fullmatch(frame["angle"]):
         return ""
     question = _current_topic(question)
+    # Never issue a speculative call on a repair. Standalone validation may
+    # still accept a clearly corrected, independently unambiguous subject.
+    if assess(question).risk:
+        return ""
     focus = next(value for value in frame.groups() if value)
     if not _grounded(question, focus.strip(), require_pair=bool(frame["contrast"])):
         return ""
@@ -196,6 +219,18 @@ _SHORT = re.compile(
     r"(?:先看看?(?P<look>[a-zA-Z一-鿿]{2,8}?)(?:的变化)?|"
     r"(?:我们)?从(?P<start>[a-zA-Z一-鿿]{2,8})说起)。"
 )
+
+
+def _opening_forms(line: str, spoken: str) -> set[str]:
+    """Match only a whole discourse frame with the very same noun, never a claim."""
+    forms = {s[:-1].replace(" ", "") for s in (line, spoken)}
+    short = _SHORT.fullmatch(line)
+    if short and not line.endswith("的变化。"):
+        noun = short["look"] or short["start"]
+        for subject in ("", "我们", "咱们"):
+            for frame in (f"先看{noun}", f"先看看{noun}", f"从{noun}说起"):
+                forms.add(subject + frame)
+    return forms
 
 
 def _method(topic: str) -> str:

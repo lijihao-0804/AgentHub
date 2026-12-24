@@ -9,6 +9,8 @@ No acoustic scores are available. Never return a replacement transcript.
 import re
 from dataclasses import dataclass
 
+from .lexicon import _LITERAL
+
 
 @dataclass(frozen=True, slots=True)
 class Ambiguity:
@@ -20,7 +22,10 @@ class Ambiguity:
 
 _CLEAR = Ambiguity(False, "none", "", False)
 _ORDERED = Ambiguity(
-    False, "ordered_steps", "按给定顺序逐步核对操作前提、中间状态和最终结果。", True
+    False,
+    "ordered_steps",
+    "按给定顺序逐步核对操作前提、中间状态和最终结果，不外推到其他初态。",
+    True,
 )
 _PRESERVE = "保留数字、单位、否定和项目事实，歧义影响结论时先澄清。"
 _NUMBER = Ambiguity(
@@ -30,7 +35,24 @@ _NUMBER = Ambiguity(
     True,
 )
 _REPAIR = Ambiguity(True, "self_repair", "只采纳明确改口的部分，核对修正范围。" + _PRESERVE, False)
-_TERM = Ambiguity(True, "term_conflict", "结合上下文核对同音术语，勿擅自替换。" + _PRESERVE, False)
+_TERM = Ambiguity(
+    True,
+    "term_conflict",
+    "勿擅自替换术语。对象明确就直接答，否则先核实对象。" + _PRESERVE,
+    False,
+)
+_CONFLICT = Ambiguity(
+    True,
+    "question_number",
+    "原句的比较方向或量纲可能冲突，勿自行删掉符号、否定或单位。能明确判定矛盾就直说，否则只核实冲突处。",
+    False,
+)
+_BOUNDS = Ambiguity(
+    False,
+    "none",
+    "核对否定范围、比较方向和等号边界。区分必要与充分、可能与必然，不给已证结论追加未经核实的推断。",
+    False,
+)
 
 # Require a restart or explicit repair. Logical contrasts and negative
 # assertions alone give no evidence of a speech repair.
@@ -48,13 +70,39 @@ _TERM_PAIR = re.compile(
     r"(?:事物|事务所)(?:的)?(?:隔离级别|回滚|原子性)|"
     r"递归(?:调佣|掉用)|(?:占|站)(?:顶元素|溢出异常)"
 )
+# Require a grammatical subject performing a technical operation. A nearby
+# technology name alone says nothing about whom a project serves. This is
+# review-only, with no candidate spelling or card added to the prompt.
+_SUBJECT_CONFLICT = re.compile(
+    r"(?:县城|线成|进城|现成)(?:都|各自|分别|正在|同时|并发|先|再|一起|尝试|去){0,3}"
+    r"(?:读(?:取|到)|写(?:入|回)|访问|修改|更新|持有|抢占|竞争|申请|释放|等待)"
+    r"[^，,。；;！？!?]{0,8}(?:共享|变量|内存|锁|临界区|寄存器|计数器|资源池)"
+)
+_LITERAL_CONTEXT = re.compile(
+    r"县域|乡镇|农村|城乡|居民|村民|交通|地理|地名|政务|县政府|行政区|"
+    r"变量名|字段名|字面量|原文|叫做|名为|自定义"
+)
+_DIGIT = r"[0-9零〇一二三四五六七八九十百千万两]"
+_BROKEN_QUANTITY = re.compile(
+    rf"(?:大于|小于|高于|低于|超过|不超过)(?:大于|小于|高于|低于|超过|不超过){_DIGIT}"
+    rf"|(?:≤≥|≥≤|[<>]={{2}}){_DIGIT}"
+    rf"|{_DIGIT}(?:毫秒|微秒|纳秒|分钟|小时|秒|千克|米|元)"
+    r"(?:毫秒|微秒|纳秒|分钟|小时|秒|千克|米|元)(?=$|[，,。；;！？!?的就后内])"
+)
+_BOUNDARY = re.compile(
+    rf"(?:不超过|不低于|不高于|不小于|不大于|至多|至少|(?:严格)?[大小]于(?:或?等于)?|"
+    rf"(?<![<>])[<>]=?|≤|≥)"
+    rf"(?:为)?[负+\-−]?{_DIGIT}"
+    r"|(?:必要|充分|充要)条件|能否(?:推出|断定|保证)|是否(?:就|都)?(?:必然|一定)"
+    r"|(?:并非|不一定|未必|不能|无法)(?:都|总是|必然)?(?:不|没有|保证|推出|断定)"
+)
 _ORDER = re.compile(
     r"(?<!优)先.{1,60}?(?:再|然后|随后|接着|最后)|"
     r"(?:初始|起初|原来|开始时|一开始).{1,60}?(?:再|然后|接着|随后|之后|改成|最后)|"
     r"依次|连续|接连|第一步.{1,60}第二步|然后|接着|随后|[,，]再"
 )
 _CHANGE = re.compile(
-    r"插入|删除|移除|加入|放入|取出|拿走|写入|读出|更新|交换|移动|替换|执行|"
+    r"插入|删除|移除|加入|放入|取出|拿走|写入|写回|读出|读取|读到|更新|交换|移动|替换|执行|"
     r"调用|提交|回滚|弹出|推入|压入|[出入][栈队]|增加|减少|修改|翻转|"
     r"[加减乘除](?=[上去以了零一二三四五六七八九十两\d])|"
     r"(?<![a-z0-9_])(?:push|pop|enqueue|dequeue|insert|delete|put|get)(?![a-z0-9_])",
@@ -74,7 +122,9 @@ _NUMERIC_TAIL = re.compile(
     r"[七7７](?:呢|啊|呀)?[。.!！?？]*$"
 )
 _SEEK = re.compile(r"请问|求出|求解|算出|算一下|怎么算|想知道|分别|到底|究竟")
-_NEGATED = re.compile(r"(?:不|未|没|并非)(?:可能|一定|应该|必然|可以|会|能|应|必|再)?$")
+_NEGATED = re.compile(
+    r"(?:不|未|没|并非|未必|无法|难以)(?:可能|一定|应该|必然|可以|会|能|应|必|再|总|都){0,2}$"
+)
 _COMPUTE = re.compile(r"[\d零一二三四五六七八九十百千万两)](?:加|减|乘|除|取余|[+\-×÷*/])")
 _CONFIRM = re.compile(
     r"是不是|是否|对不对|确认|验证|已知结果|实测|测得|我们项目|"
@@ -98,6 +148,22 @@ def _ordered_changes(text: str) -> bool:
     return any(_SEPARATOR.search(text, first.end(), other.start()) for other in changes)
 
 
+def _term_conflict(text: str) -> bool:
+    if not (_TERM_PAIR.search(text) or _SUBJECT_CONFLICT.search(text)):
+        return False
+    # A quote in a different clause must not cancel a real conflict.
+    prose = _LITERAL.sub(" ", text)
+    rejected, contrast, chosen = prose.partition("而是")
+    if contrast and "不是" in rejected:
+        prose = chosen
+    if _TERM_PAIR.search(prose):
+        return True
+    return any(
+        _SUBJECT_CONFLICT.search(clause) and not _LITERAL_CONTEXT.search(clause)
+        for clause in re.split(r"[,，。;；!?！？]", prose)
+    )
+
+
 def assess(text: str) -> Ambiguity:
     """Flag possible recognition conflicts independently of trace complexity."""
     words = " ".join(text.split())
@@ -112,11 +178,14 @@ def assess(text: str) -> Ambiguity:
         and (ordered or _SEEK.search(s) or _COMPUTE.search(s))
     )
     repair = bool(_RESTART.search(s))
-    term = bool(_TERM_PAIR.search(s))
+    term = _term_conflict(s)
+    broken = bool(_BROKEN_QUANTITY.search(s))
     trace = ordered and bool(tail or _OUTCOME.search(s))
-    if not (repair or term or suspect):
-        return _ORDERED if trace else _CLEAR
-    primary = _REPAIR if repair else _TERM if term else _NUMBER
+    if not (repair or term or suspect or broken):
+        if trace:
+            return _ORDERED
+        return _BOUNDS if _BOUNDARY.search(s) else _CLEAR
+    primary = _REPAIR if repair else _TERM if term else _CONFLICT if broken else _NUMBER
     guidance = primary.guidance
     if term and repair:
         guidance = "核对同音术语。" + guidance

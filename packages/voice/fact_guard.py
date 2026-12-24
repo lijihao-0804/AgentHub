@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from .contracts import MAX_SPEECH_CHARS
 from .grounding import _LANGUAGES, _scope_pattern, has_local_definition
+from .verification import numeric_correction
 
 
 @dataclass(frozen=True)
@@ -155,6 +156,13 @@ def _normalize(text: str) -> str:
     return _HAN_GAP.sub("", " ".join(folded.split()))
 
 
+_QUALIFICATION = re.compile(
+    r"(?:^|[。!;,.])\s*(?:但|不过|而是|却|只在|只有|仅在|要看|取决于|应当改为)"
+    r"|误解|误以为|反例|不严谨|不正确|不能这么说|说反了|不一定成立|是错的"
+    r"|\b(?:not true|misconception|only when|only in)\b"
+)
+
+
 def check_answer(question: str, answer: str, evidence: list[dict]) -> str | None:
     """Check the first declarative clause before releasing any answer text or PCM.
 
@@ -167,6 +175,9 @@ def check_answer(question: str, answer: str, evidence: list[dict]) -> str | None
     topic, text = _normalize(question), _normalize(answer)
     if not topic or not text or has_local_definition(topic):
         return None
+    # Use untouched literals: NFKC can turn a superscript into another digit.
+    if correction := numeric_correction(question, answer):
+        return correction
     ids = {
         card["id"]
         for card in evidence[:2]
@@ -174,7 +185,7 @@ def check_answer(question: str, answer: str, evidence: list[dict]) -> str | None
     }
     # Never strip arbitrary words before a claim: they may negate or quote it.
     # A comma can also introduce a condition or a refutation, so abstain on those.
-    if re.search(
+    if _QUALIFICATION.search(text) or re.search(
         r'[?“”「」『』"]|说法|误区|错误|错了|[。!;,]错[,。!]|不对|并非|不是这样|不成立'
         r"|除非|仅当|前提|如果|假如|对吗|其实不|恰恰相反|更正|不准确|[。!;]不[,。!]"
         r"|\b(?:false|wrong|incorrect|myth|unless|if|except|provided|but|however)\b",
@@ -192,7 +203,11 @@ def check_answer(question: str, answer: str, evidence: list[dict]) -> str | None
             r"|第一.{0,16}(?:紧接|希望|排|下一个|下一位|之后|后面|接着).{0,5}第二",
             topic,
         )
-        and not re.search("不连续|不要|不需要|举例|不想|不希望|为什么|第三|相比|对比", topic)
+        and not re.search(
+            r"不连续|不要|不需要|举例|不想|不希望|为什么|第三|相比|对比|"
+            r"不要求|无需|不必|并非|不保证|不考虑|不强制|可以跳|允许跳|不能并列|不并列",
+            topic,
+        )
         and re.match(
             r"^(?:窗口函数)?(?:应当|应该|应|可以|建议|请|可|需要|要)?"
             r"(?:选用|选择|选|用|采用|使用)\s*(?:rank|row_number)(?:\s*\(\))?\s*(?:[。!,;]|$)",

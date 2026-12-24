@@ -99,6 +99,18 @@ _GEO = re.compile(
     r"城镇|乡村|交通|就业|旅游|居民|市民|治安|社区|扶贫|山区|街道|县委|发展|招商|"
     r"县城(?:锁匠|锁店|通信(?:基站|网络|设施))"
 )
+
+# A rejected reading or a literal name is evidence, even when a hotword
+# would normally be compelling. Keep the span *before* spelling expansion.
+# Limit the veto to that clause so the actual question can still normalize.
+_VERBATIM = re.compile(
+    r"(?:变量|字段|参数|函数|表|列|类|文件|项目|产品|接口|服务|用户)名(?:称)?(?:叫|是|为|叫作|叫做|[:：])"
+    r"|(?:原文|原话|字面量|原样保留|不要替换|不要改写|照读|我说的是|我指的是)"
+    r"|(?<!是)不是|并非|别把|不要把|不叫|没说|不要说|不读作"
+)
+_RETRACTED = re.compile(r"说错了|听错了|识别错了|口误|我重说")
+_RESTART = re.compile(r"[,，]\s*(?:不对[,，]|我?说错了|口误|更正一下|我重说)")
+_PROSE = re.compile(r"[^。！？!?；;，,\r\n]+")
 _THREAD = re.compile(
     r"面试|考官|出题|一道|编程|开发|并发|多线程|进程|锁|技术题|操作系统|"
     r"(?<![a-z0-9_])(?:Java|JVM|CPU)(?![a-z0-9_])",
@@ -108,6 +120,16 @@ _THREAD = re.compile(
 
 def _clause(match: re.Match[str]) -> str:
     text = match[0]
+    if _RETRACTED.search(text) or _RESTART.match(match.string, match.end()):
+        return text
+    literal = _VERBATIM.search(text)
+    if literal:
+        return _correct_clause(text[: literal.start()]) + text[literal.start() :]
+    return _correct_clause(text)
+
+
+def _correct_clause(text: str) -> str:
+    text = _spell(text)
     # Keep the historical name and the mathematical constant intact outside
     # the technical compound. Never use homophones as global substitutions.
     if "余弦" in text and not re.search("点击率|点击量|点击数|点击信号|点击行为|点击数据", text):
@@ -204,7 +226,7 @@ def _correct_prose(value: str) -> str:
             r"\1反例",
             value,
         )
-    return re.sub(r"[^。！？!?；;，,\r\n]+", _clause, _spell(value))
+    return _PROSE.sub(_clause, value)
 
 
 # Split before width folding. Doubled SQL delimiters form adjacent literals,

@@ -133,7 +133,7 @@ async def _race(
     while the expert streams, but never wait for it to end a turn.
     """
     messages = []
-    if enabled:
+    if enabled and not stats.recognition_review:
         try:
             if policy.allow_foreground(text):
                 messages = foreground.messages(text)
@@ -214,25 +214,36 @@ async def relay(
     pending = ""
     if revoked is None:
         revoked = asyncio.Event()
+
+    def check_active() -> None:
+        # A provider may swallow cancellation and return a final fragment.
+        # Check before dispatch, before touching the prefix and again at EOF.
+        if asyncio.current_task().cancelling():
+            stats.usage.complete = False
+            raise asyncio.CancelledError
+        if revoked.is_set():
+            raise VoiceError("revoked")
+
+    check_active()
     async with aclosing(
         _race(provider, text, expert, stats, mark, enabled=enabled, revoked=revoked)
     ) as parts:
         async for intro, chunk in parts:
+            check_active()
             if intro:
-                # Like sentence aggregation in Pipecat, dispatch one checked unit
-                # to the existing synthesis queue. Keep both exact forms for
-                # deduplication when the expert independently uses the short one.
+                # Only the checked unit goes to synthesis. Equivalent noun
+                # frames are for comparison only, never additional speech.
                 spoken = foreground._handoff(text, chunk)
                 if not spoken:
                     continue
-                openings = {line[:-1].replace(" ", "") for line in (chunk, spoken)}
+                openings = foreground._opening_forms(chunk, spoken)
                 chunk = spoken
             elif openings:
                 pending += chunk
                 # Hold only a possible duplicate. A different predicate, a
                 # negation or an unfinished sentence must pass through intact.
                 body, stop, tail = pending.partition("。")
-                prefix = body.replace(" ", "")
+                prefix = body.strip().replace(" ", "")
                 if not stop and len(pending) <= 64 and any(s.startswith(prefix) for s in openings):
                     continue
                 chunk = tail if stop and prefix in openings else pending
@@ -241,9 +252,11 @@ async def relay(
                 if not chunk:
                     continue
             yield intro, chunk
+            # The consumer may have suspended us to enqueue the opener.
+            # Do not start another potentially stalled read after revocation.
+            check_active()
         # A cancelled foreground can report denial during the existing join
         # at expert EOF. Do not release a buffered tail or report success.
-        if revoked.is_set():
-            raise VoiceError("revoked")
+        check_active()
         if pending:
             yield False, pending

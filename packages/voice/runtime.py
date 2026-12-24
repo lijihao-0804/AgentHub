@@ -454,9 +454,7 @@ async def run_turn(
                     calculation = calculation_evidence(text)
                 stats.computed_check = calculation is not None
             prior_question = previous.question if previous else ""
-            if (
-                not asking and practice.standalone_definition(text, prior_question)
-            ) or (
+            if (not asking and practice.standalone_definition(text, prior_question)) or (
                 previous
                 and previous.mode == "project"
                 and stats.interview_mode == "interview"
@@ -570,7 +568,12 @@ async def run_turn(
                     pending += part
                     if intro and first and pending.startswith(intro):
                         pending = pending[len(intro) :].lstrip()
-                    while cut := _boundary(pending, first, hard_only=bool(held_cut)):
+                    # A verified quantity may be followed by an equivalent
+                    # percentage, an exception or a refutation. A comma is not
+                    # a safe point to commit either half of that assertion.
+                    while cut := _boundary(
+                        pending, first, hard_only=bool(held_cut) or calculation is not None
+                    ):
                         if not await publish(
                             pending[:cut], tentative=pending[cut - 1] not in _STOPS
                         ):
