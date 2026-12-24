@@ -348,3 +348,48 @@ async def test_external_review_separate_authenticated_actor_immutable_and_non_pr
         assert report["rows"][2]["verdict"] == "FAIL"
         assert report["rows"][2]["review_verdict"] == "PASS"
         assert "reviewer_id" not in str(report)
+
+
+async def test_voice_synthetic_binding_registers_before_audio_without_text_cancel(db_factory):
+    from packages.core.config.settings import get_settings
+    from scripts.voice_local import seed
+    from scripts.voice_platform_bind import bind_external
+
+    url = db_factory.kw["bind"].url
+    if url.host != "127.0.0.1":
+        pytest.skip("The synthetic voice binder accepts a numeric loopback test DB only.")
+    assert get_settings().database_url == fixture.TEST_DATABASE_URL
+    identity = await seed()
+    rows = [{"id": "synth-v3", "question": "How many samples are in an empty queue?"}]
+    config = {**plan(), "channel": "VOICE"}
+    args = db_factory, identity, "4" * 64, rows, "f" * 40
+    binding = await bind_external(*args, plan=config)
+    assert binding == await bind_external(*args, plan=config)
+    with pytest.raises(ValueError):
+        await bind_external(*args, plan={**config, "request_id": str(uuid4())})
+    assert len(binding.trials) == 1
+    trial = binding.trials[0]
+    assert str(trial.agent_version_id) == identity["version_id"]
+    async with db_factory() as session:
+        run = await session.get(Run, binding.run_id)
+        assert run.status == "RUNNING" and run.external_execution["exposure_index"] == 1
+    settings = Settings(testing=True)
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    path = (
+        f"/api/v1/workspaces/{identity['workspace_id']}/evaluation/"
+        f"experiment-runs/{binding.run_id}/external-results"
+    )
+    payload = batch(
+        {
+            **config,
+            "plan_hash": binding.plan_hash,
+            "trials": [trial.model_dump(mode="json")],
+        }
+    )
+    async with _client(app, UUID(identity["actor_id"]), settings) as client:
+        result = await client.post(path, json=payload)
+        assert result.status_code == 200 and result.json()["status"] == "SUCCEEDED"
+        summary = (await client.get(path)).json()["summary"]
+        assert summary["finals"] == summary["unknown"] == 1
+        assert summary["strict_rate"] == 0  # no independent listening evidence
