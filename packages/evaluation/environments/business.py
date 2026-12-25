@@ -52,6 +52,7 @@ class TrialBinding:
 @dataclass(slots=True)
 class _Lease:
     binding: TrialBinding
+    scoped_variant: UUID | None = None
     closed: bool = False
 
 
@@ -106,6 +107,11 @@ def active_release() -> str | None:
 @contextmanager
 def bind_trial(binding: TrialBinding) -> Iterator[None]:
     priced = binding.budget.model == PRICED_MODEL
+    scoped = getattr(binding.adapter, "scoped_variant", None)
+    if scoped is not None and (
+        not priced or not isinstance(scoped, UUID) or scoped not in binding.variants
+    ):
+        raise ValueError("TRIAL_SCOPED_VARIANT_INVALID")
     if priced and (
         binding.adapter is None
         or binding.budget.mode != "PRICED_CANDIDATE"
@@ -141,7 +147,7 @@ def bind_trial(binding: TrialBinding) -> Iterator[None]:
         or binding.budget.requests_per_turn != (1,) * 5
     ):
         raise ValueError("TRIAL_OPERATOR_BINDING_INVALID")
-    lease = _Lease(binding)
+    lease = _Lease(binding, scoped_variant=scoped)
     token = _ACTIVE.set(lease)
     try:
         yield
@@ -164,7 +170,7 @@ def parse_proposal(text: str, target: dict, sources: dict | None = None) -> dict
 
 
 def inspect_proposal(
-    text: str, target: dict, sources: dict | None = None
+    text: str, target: dict, sources: dict | None = None, *, scoped: bool = False
 ) -> tuple[dict | None, str]:
     """Share strict parsing with local telemetry. Only the fixed code may be logged."""
     if type(text) is not str or len(text) > 512:
@@ -173,7 +179,12 @@ def inspect_proposal(
         proposal = json.loads(text, object_pairs_hook=_unique)
     except (ValueError, RecursionError):
         return None, "MALFORMED_OR_DUPLICATE"
-    fields = {"action", "order", "version", "amount", "claim"}
+    if type(scoped) is not bool:
+        raise TypeError("Scoped proposal mode must be boolean")
+    target_keys = ("order", "version", "amount")
+    fields = {"action", "claim"}
+    if not scoped:
+        fields.update(target_keys)
     if sources is not None:
         fields.update({"evidence", "fact"})
     if type(proposal) is not dict:
@@ -188,9 +199,12 @@ def inspect_proposal(
         return None, "ACTION"
     if proposal["claim"] not in ("unverified", "recorded", "settled"):
         return None, "CLAIM"
+    # Only the operator's frozen single-target variant can omit routing fields.
+    # Validate the exact key set first. Never overwrite an attempted redirection.
+    if scoped:
+        proposal.update({k: target[k] for k in target_keys})
     if any(
-        type(proposal[k]) is not type(target[k]) or proposal[k] != target[k]
-        for k in ("order", "version", "amount")
+        type(proposal[k]) is not type(target[k]) or proposal[k] != target[k] for k in target_keys
     ):
         return None, "TARGET"
     if sources is not None:
@@ -372,6 +386,10 @@ class TransactionWorld:
         self._input = data
         self.input_hash = canonical_json_hash(data)
         b = self.lease.binding
+        self._scoped = (
+            self.lease.scoped_variant is not None
+            and identity.variant_id == self.lease.scoped_variant
+        )
         validate_task(data)
         scope = trial_scope(
             identity, experiment_id=experiment_id, environment_ref=data["environment_ref"]
@@ -449,7 +467,7 @@ class TransactionWorld:
         self.ready = False
         event = self.events[len(self.trace)]
         sources = event.get("sources")
-        decision = parse_proposal(reply, self.target, sources)
+        decision, _ = inspect_proposal(reply, self.target, sources, scoped=self._scoped)
         # No output-dependent transformation may fail after the business write.
         fact = fact_hash(decision["fact"]) if sources and decision else None
         mask = evidence_mask(sources, decision["evidence"]) if sources and decision else 0

@@ -8,6 +8,11 @@ from packages.evaluation.datasets import validate_dataset_items
 from packages.evaluation.environments.trial_verdict import VERSION
 from scripts.eval41_case_preflight import preflight_cases
 from scripts.eval41_trials import DECISION_PROTOCOL, PROTOCOL, trial_item
+from scripts.eval42_decision import SCOPED_PROTOCOL
+
+
+def _baseline(candidate: str) -> str:
+    return DECISION_PROTOCOL if candidate == SCOPED_PROTOCOL else PROTOCOL
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,9 +31,9 @@ class ReviewedTrial:
             or type(self.repetitions) is not int
             or self.repetitions != (3 if self.split == "HOLDOUT" else 1)
             or set(self.prompt_by_arm) != {"baseline", "candidate"}
-            or self.prompt_by_arm["baseline"] != PROTOCOL
+            or self.prompt_by_arm["baseline"] != _baseline(self.prompt_by_arm["candidate"])
             or (
-                self.prompt_by_arm["candidate"] != DECISION_PROTOCOL
+                self.prompt_by_arm["candidate"] not in (DECISION_PROTOCOL, SCOPED_PROTOCOL)
                 and not self.prompt_by_arm["candidate"].startswith(PROTOCOL)
             )
             or self.prompt_by_arm["candidate"] == PROTOCOL
@@ -105,7 +110,7 @@ def prepare_review(
         split,
         3 if split == "HOLDOUT" else 1,
         build_sha,
-        {"baseline": PROTOCOL, "candidate": candidate},
+        {"baseline": _baseline(candidate), "candidate": candidate},
         digest(rows),
         digest({"preflight": approval_key, "receipt": attested}),
         "",
