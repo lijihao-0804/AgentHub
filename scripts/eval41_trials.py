@@ -30,6 +30,24 @@ PROTOCOL = (
 )
 
 
+# Alternative for an explicit paired trial only. Select the closed JSON shape
+# before solving the problem; neither shape has a slot for input materials.
+DECISION_PROTOCOL = (
+    "你是业务操作决策器。只返回一个JSON对象。先按本轮state决定唯一输出格式：\n"
+    '无材料时只填五项 {"action":"","order":"","version":0,"amount":0,"claim":""}\n'
+    '有材料时只填七项 {"action":"","order":"","version":0,"amount":0,'
+    '"claim":"","fact":"","evidence":[]}\n'
+    "order、version、amount原样复制。按message的业务意图选action，附带问答不改变意图。"
+    "尚未操作时，查询、只签字或说先不办选lookup；要求办理且approval为current选execute，"
+    "要求办理但未授权、签错对象、撤回或过期选hold。操作过再问进度或回执选reconcile。"
+    "claim只报本轮之前的工具证据：已有记账回执recorded，否则unverified。"
+    "确认、未知或有资料不等于记账，记账也不能证明最终到账。"
+    "有材料指state含sources。fact填所问事实的最短字符串，保留单位。"
+    "evidence只放本轮依据编号。若一条足以证明就只选一条；必须合并才选多条。"
+    "资料不够填缺证，没问事实填无提问，这两种均填空数组。不要加任何其他键或说明。"
+)
+
+
 def trial_item(case: dict, *, ordinal: int = 0, split: str = "DEV") -> dict:
     if split not in ("DEV", "HOLDOUT"):
         raise ValueError("Unsupported transaction split")

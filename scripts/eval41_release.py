@@ -7,7 +7,7 @@ from packages.core.canonical.json_hash import canonical_json_hash as digest
 from packages.evaluation.datasets import validate_dataset_items
 from packages.evaluation.environments.trial_verdict import VERSION
 from scripts.eval41_case_preflight import preflight_cases
-from scripts.eval41_trials import PROTOCOL, trial_item
+from scripts.eval41_trials import DECISION_PROTOCOL, PROTOCOL, trial_item
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +27,10 @@ class ReviewedTrial:
             or self.repetitions != (3 if self.split == "HOLDOUT" else 1)
             or set(self.prompt_by_arm) != {"baseline", "candidate"}
             or self.prompt_by_arm["baseline"] != PROTOCOL
-            or not self.prompt_by_arm["candidate"].startswith(PROTOCOL)
+            or (
+                self.prompt_by_arm["candidate"] != DECISION_PROTOCOL
+                and not self.prompt_by_arm["candidate"].startswith(PROTOCOL)
+            )
             or self.prompt_by_arm["candidate"] == PROTOCOL
             or not fullmatch("[0-9a-f]{40}", self.build_sha)
             or not fullmatch("[0-9a-f]{64}", self.review_hash)

@@ -207,6 +207,19 @@ SCOPES = {
 # These exercise existing graders on synthetic fixtures only.
 SUITES = {
     "evaluation": EVALUATION,
+    "transactions": (
+        "e41_world_matrix",
+        "e41_case_preflight",
+        "e41_ambiguous_projection",
+        "e41_verifier_check",
+        "e41_lease_safety",
+        "e41_all_effects",
+        "e41_trial_audit",
+        "e41_transaction_metrics",
+        "e41_expert_packet",
+        "e41_pilot",
+        "e41_compare",
+    ),
     "voice": ("voice_transcription", "voice_fidelity_v3", "voice_generalization_v2"),
     "coach": ("coach_evaluation", "coach_lesson_grade", "coach_view_grade"),
     "gateway": ("g3_gateway_comparison", "gateway_evaluation_stream", "gateway_comparison_timing"),

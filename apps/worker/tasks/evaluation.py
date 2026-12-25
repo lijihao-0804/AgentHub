@@ -121,8 +121,12 @@ async def _execute_experiment_run(run_id: UUID, *, settings=None, session_factor
 def _production_model_gateway(session, *, settings, trace_sink):
     """Construct the production gateway at the worker's replaceable provider seam."""
 
+    from packages.evaluation.environments.business import trial_adapter
+
+    adapter = trial_adapter()
     return SqlAlchemyModelGateway(
         session,
+        **({"adapter": adapter} if adapter is not None else {}),
         credential_cipher=ProviderCredentialCipher.from_settings(settings),
         **worker_gateway_options(settings),
         trace_sink=trace_sink,

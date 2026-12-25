@@ -847,7 +847,18 @@ class InteractiveScenarioDriver:
                     await lifecycle.dispatch(case_identity, turn_index=turn_index, budget=budget)
                     await check_dispatch()
                     current_budget = turn_budget(turn_index)
-                    if current_budget is None:
+                    if business:
+                        from packages.evaluation.environments.business import bind_business_turn
+
+                        # One model decision per scripted turn. Copies of the task
+                        # context cannot dispatch once the controlling turn closes.
+                        if current_budget is not None:
+                            raise PermissionError("TRIAL_BUDGET_CONFLICT")
+                        with bind_business_turn(case_identity, turn_index, user_text):
+                            result = await self.scenarios.runtime.execute_prepared_run(
+                                context, run_id=prepared_run.run_id
+                            )
+                    elif current_budget is None:
                         result = await self.scenarios.runtime.execute_prepared_run(
                             context, run_id=prepared_run.run_id
                         )

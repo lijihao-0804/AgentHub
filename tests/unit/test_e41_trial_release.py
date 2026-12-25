@@ -212,6 +212,7 @@ def runtime(inputs):
         frozenset(hashes),
         frozenset({identity.variant_id, uuid4()}),
         repetitions=3,
+        adapter=object(),
         release_hash=DIGEST,
         items=tuple(zip(ids, hashes, strict=True)),
     )

@@ -46,6 +46,7 @@ class TrialBinding:
     repetitions: int = 1
     release_hash: str | None = None
     items: tuple[tuple[UUID, str], ...] = ()
+    adapter: object | None = None
 
 
 @dataclass(slots=True)
@@ -57,6 +58,46 @@ class _Lease:
 _ACTIVE: ContextVar[_Lease | None] = ContextVar("business_trial", default=None)
 
 
+@dataclass(slots=True)
+class _Turn:
+    identity: object
+    index: int
+    projection: str
+    used: bool = False
+
+
+_TURN: ContextVar[_Turn | None] = ContextVar("business_turn", default=None)
+
+
+def trial_adapter():
+    """Only the evaluation worker consults the operator's scoped transport."""
+    lease = _ACTIVE.get()
+    if lease is None:
+        return None
+    if lease.closed or lease.binding.adapter is None:
+        raise PermissionError("TRIAL_NOT_BOUND")
+    return lease.binding.adapter
+
+
+@contextmanager
+def bind_business_turn(identity, index, projection):
+    turn = _Turn(identity, index, projection)
+    token = _TURN.set(turn)
+    try:
+        yield
+    finally:
+        turn.used = True
+        _TURN.reset(token)
+
+
+def consume_business_turn(adapter):
+    turn = _TURN.get()
+    if turn is None or turn.used or adapter is None or trial_adapter() is not adapter:
+        raise PermissionError("TRIAL_TURN_NOT_BOUND")
+    turn.used = True
+    return turn.identity, turn.index, turn.projection
+
+
 def active_release() -> str | None:
     lease = _ACTIVE.get()
     return None if lease is None or lease.closed else lease.binding.release_hash
@@ -66,7 +107,8 @@ def active_release() -> str | None:
 def bind_trial(binding: TrialBinding) -> Iterator[None]:
     priced = binding.budget.model == PRICED_MODEL
     if priced and (
-        binding.budget.mode != "PRICED_CANDIDATE"
+        binding.adapter is None
+        or binding.budget.mode != "PRICED_CANDIDATE"
         or binding.budget.max_output_tokens != 512
         or binding.budget.max_input_tokens != 8192
         or type(binding.release_hash) is not str
