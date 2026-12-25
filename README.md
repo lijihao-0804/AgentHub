@@ -52,6 +52,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 [从一张调课单到八域评测](docs/reviews/evaluation-v4-stability.md)展示如何找出工具漏掉的授权对象、构造相邻案例，并用独立试验判断提速是否值得。[专家校准](docs/reviews/evaluation-v4-experts.md)和[盲评操作卡](docs/reviews/evaluation-v4-panel-guide.md)说明如何采集独立业务判断。
 
+[评测 V4.1 · 错的是动作、证据，还是一句“办好了”？](docs/reviews/evaluation-v41-transactions.md)跟踪退款、选课和科研配额的五轮事务。新方案整段通过从 13/54 提到 24/54，退款却退化。报告解释为何保留默认版本，以及如何用真实账本、评分器自检和双人盲评区分问题来源。
+
 [评测 V3 使用指南](docs/deployment/evaluation-v3.md)涵盖裁判校准、逐条事实核验、成对盲审与线上反馈回流。[外部评测 CLI](docs/deployment/external-evaluation.md) 可将语音和交互界面的实际交付结果关联到冻结的实验计划。
 
 开发样例用于定位问题。正式留出集按发布版本记录曝光，保留失败与未确定结果。下表选自不同历史实验，每项结论只适用于对应的样本、配置和对照条件。
