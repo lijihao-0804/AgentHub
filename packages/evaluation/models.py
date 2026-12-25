@@ -1218,7 +1218,8 @@ class InteractiveEpisode(Base):
             name="uq_interactive_episodes_workspace_customer_ref",
         ),
         CheckConstraint(
-            "fixture_ref IN ('support_customer', 'ops_service', 'analytics_warehouse')",
+            "fixture_ref IN ('support_customer', 'ops_service', 'analytics_warehouse', "
+            "'refund_synthetic', 'education_synthetic', 'research_synthetic')",
             name="ck_interactive_episodes_fixture_ref",
         ),
         CheckConstraint("seed >= 0", name="ck_interactive_episodes_seed"),
@@ -1235,7 +1236,9 @@ class InteractiveEpisode(Base):
             "env_version = 'environment-v2') OR (fixture_ref = 'ops_service' AND env_kind ="
             " 'ops_fixture' AND env_version IN ('sandbox-v1', 'sandbox-v2')) OR (fixture_ref = "
             "'analytics_warehouse' AND env_kind = 'analytics_fixture' AND env_version IN "
-            "('sandbox-v1', 'sandbox-v2'))",
+            "('sandbox-v1', 'sandbox-v2')) OR (fixture_ref IN ('refund_synthetic', "
+            "'education_synthetic', 'research_synthetic') AND "
+            "env_kind = 'business_fixture' AND env_version = 'transaction-v1')",
             name="ck_interactive_episodes_environment_kind",
         ),
         CheckConstraint(

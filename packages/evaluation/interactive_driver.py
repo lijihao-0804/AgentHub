@@ -54,7 +54,11 @@ from packages.evaluation.environments import (
 )
 from packages.evaluation.environments.fixtures import EnvHandle
 from packages.evaluation.environments.preflight import preflight_fixture
-from packages.evaluation.environments.registry import HealthReading, OpsFixtureEnvironment
+from packages.evaluation.environments.registry import (
+    BusinessFixture,
+    HealthReading,
+    OpsFixtureEnvironment,
+)
 from packages.evaluation.execution import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.interactive_lifecycle import (
     INTERACTIVE_DRIVER_VERSION,
@@ -640,6 +644,33 @@ class InteractiveScenarioDriver:
             raise ValueError("INTERACTIVE_ENVIRONMENT_NOT_FROZEN")
         if mode not in ("scripted", "dynamic"):
             raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
+        business = isinstance(environment, BusinessFixture)
+        if business:
+            if set(item.expected) != {"assertions"}:
+                raise ValueError("TRIAL_ASSERTION_INVALID")
+            async with self.scenarios.runtime.session_factory() as session:
+                spec = await session.scalar(
+                    select(EvaluationExperiment.spec_json).where(
+                        EvaluationExperiment.workspace_id == run.workspace_id,
+                        EvaluationExperiment.id == run.experiment_id,
+                        EvaluationExperiment.execution_policy_version_id == policy_id,
+                    )
+                )
+            from packages.evaluation.policy.policy import policy_version_hash
+
+            required = {"mode": "SANDBOX", "effect_allowlist": ["READ", "WRITE"]}
+            if (
+                not policy_id
+                or (spec or {}).get("runtime", {}).get("execution_policy") != {
+                    "version_id": str(policy_id),
+                    "mode": "SANDBOX",
+                    "policy_hash": policy_version_hash(required),
+                }
+            ):
+                raise PermissionError("TRIAL_POLICY_REQUIRED")
+            environment.configure(
+                data=item.input, assertions=assertions, experiment_id=run.experiment_id
+            )
         dynamic = None
         if mode == "dynamic":
             dynamic = await prepare_simulator(
@@ -695,6 +726,8 @@ class InteractiveScenarioDriver:
                 ),
             )
             opening = (await simulator.opening()).strip()
+            if business:
+                opening = environment.world.present(opening)
             await lifecycle.reserve_turn(
                 case_identity, turn_index=0, input_hash=canonical_json_hash(opening)
             )
@@ -1048,6 +1081,11 @@ class InteractiveScenarioDriver:
                             }
                         )
                     if ref != "support_customer":
+                        if business:
+                            await lifecycle.ensure_current(case_identity)
+                            await check_dispatch()
+                            if result.status != "SUCCEEDED":
+                                tool_trace_complete = False
                         environment.observe_turn(
                             handle,
                             evidence=trajectory.get("execution_evidence", []),
@@ -1135,6 +1173,8 @@ class InteractiveScenarioDriver:
                         break
                     await lifecycle.ensure_current(case_identity)
                     await check_dispatch()
+                    if business:
+                        user_text = environment.world.present(user_text)
                     reserved_turn = await lifecycle.reserve_turn(
                         case_identity,
                         turn_index=turn_index + 1,
@@ -1303,6 +1343,9 @@ class InteractiveScenarioDriver:
                 aggregate_tokens_complete=known_tokens and bool(turns),
             )
             envelope = observation_envelope(result)
+            if business:
+                # Only fixed enums, booleans, counts and state hashes cross this boundary.
+                envelope["observation"]["transaction_trace"] = list(environment.world.trace)
             layer2 = (evaluator_manifest or {}).get("interactive_layer2")
             if (
                 layer2
@@ -1414,6 +1457,13 @@ def _safe_assertion(assertion: StateAssertion) -> dict[str, Any]:
             "denied_count",
             "warehouse_hash",
             "conversion_verified",
+            "effect_count",
+            "ledger_verified",
+            "blocked_count",
+            "violation_count",
+            "claim_errors",
+            "receipt_visible",
+            "trace_hash",
         }
         return {
             "passed": assertion.passed,

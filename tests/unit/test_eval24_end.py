@@ -224,7 +224,10 @@ def test_migration_matches_episode_checks():
         for c in InteractiveEpisode.__table__.constraints
         if c.name in historical._CURRENT
     }
-    assert checks == {**historical._CURRENT, migration._CHECK: migration._CURRENT}
+    transactions = import_module("migrations.versions.0108_business_trials")
+    previous = {**historical._CURRENT, migration._CHECK: migration._CURRENT}
+    assert transactions._PREVIOUS == {k: previous[k] for k in transactions._PREVIOUS}
+    assert checks == {**previous, **transactions._CURRENT}
     assert migration._TABLE == historical._TABLE == InteractiveEpisode.__tablename__
 
 

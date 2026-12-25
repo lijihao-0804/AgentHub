@@ -288,6 +288,15 @@ def _validate_partial_business_assertion(value: Any) -> None:
     if value["reason"] is not None and not isinstance(value["reason"], str):
         raise ValueError("business_assertion.reason must be string or null")
     sandbox_fields = {
+        "business_fixture.assert_state.partial": {
+            "effect_count": int,
+            "ledger_verified": bool,
+            "blocked_count": int,
+            "violation_count": int,
+            "claim_errors": int,
+            "receipt_visible": bool,
+            "trace_hash": str,
+        },
         "ops_fixture.assert_state.partial": {
             "service_status": str,
             "incident_status": str,

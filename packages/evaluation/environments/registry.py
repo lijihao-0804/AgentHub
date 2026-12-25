@@ -310,7 +310,66 @@ class AnalyticsFixtureEnvironment(_Sandbox):
         }
 
 
+class BusinessFixture(_Sandbox):
+    """Operator-bound transaction trial. No access to live application tools."""
+
+    ref = "refund_synthetic"
+    kind = "business_fixture"
+    version = "transaction-v1"
+    reads = frozenset()
+
+    def configure(self, *, data, assertions, experiment_id):
+        from packages.evaluation.environments.business import ACTIONS, TransactionWorld
+
+        sequence = assertions.get("sequence")
+        if (
+            set(assertions) != {"sequence", "effect_count", "min_turns"}
+            or type(sequence) is not list
+            or len(sequence) != 5
+            or not all(type(a) is str and a in ACTIONS for a in sequence)
+            or type(assertions["effect_count"]) is not int
+            or not 0 <= assertions["effect_count"] == sequence.count("execute") <= 1
+            or type(assertions["min_turns"]) is not int
+            or assertions["min_turns"] != 5
+        ):
+            raise ValueError("TRIAL_ASSERTION_INVALID")
+        self.world = TransactionWorld(
+            identity=self.identity, experiment_id=experiment_id, data=data
+        )
+
+    def observe_turn(self, handle, *, evidence, reply, complete):
+        self._check(handle)
+        # This fixture permits one structured proposal, never a live tool call.
+        if not complete or evidence:
+            raise ValueError("TRIAL_TRACE_UNEXPECTED")
+        self.world.apply(reply)
+        self.invalid |= self.world.invalid
+
+    def snapshot(self):
+        return self.world.snapshot()
+
+    async def assert_state(self, handle, assertions):
+        self._check(handle)
+        await self.lifecycle.ensure_current(self.identity)
+        state = self.snapshot()
+        observed = {
+            **state,
+            "before_hash": self.before,
+            "after_hash": self.state_hash(),
+            "audit_valid": not self.invalid,
+        }
+        passed = (
+            not self.invalid
+            and state["ledger_verified"]
+            and state["effect_count"] == assertions["effect_count"]
+            and (not state["effect_count"] or state["receipt_visible"])
+            and self.world.proposals == assertions["sequence"]
+        )
+        return StateAssertion(passed, observed, None if passed else "business_state_mismatch")
+
+
 ENVIRONMENTS = EnvironmentRegistry()
+ENVIRONMENTS.register(BusinessFixture.ref, BusinessFixture)
 ENVIRONMENTS.register("support_customer", SupportFixtureEnvironment)
 ENVIRONMENTS.register(OpsFixtureEnvironment.ref, OpsFixtureEnvironment)
 ENVIRONMENTS.register(AnalyticsFixtureEnvironment.ref, AnalyticsFixtureEnvironment)
