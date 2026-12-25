@@ -24,6 +24,7 @@ from packages.evaluation.tool_trial_budget import (
     REFUND_TOOL_POLICY,
     SYNTHETIC_MODEL,
     ToolTrialBudgetError,
+    admit_mixed_trial,
     admit_tool_trial,
 )
 from packages.model_gateway.contracts import (
@@ -31,6 +32,13 @@ from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
 )
 from scripts import eval4_gateway
+
+PROTOCOLS = {
+    "refund_synthetic": "refund-synthetic-v1",
+    "education_synthetic": "education-synthetic-v1",
+    "research_synthetic": "research-synthetic-v1",
+}
+ALL_REFS = frozenset(PROTOCOLS)
 
 
 def _admit(**changes):
@@ -73,12 +81,13 @@ def _proof(**changes):
     )
 
 
-def test_independent_trial_does_not_extend_formal_protocol():
+@pytest.mark.parametrize("ref", PROTOCOLS)
+def test_independent_trial_does_not_extend_formal_protocol(ref):
     denied = validate_interactive_case_budget_support(
         category="INTERACTIVE",
         input_contract={
             "task": "synthetic",
-            "environment_ref": "refund_synthetic",
+            "environment_ref": ref,
             "simulator": {"private_facts": {}, "triggers": {}},
             "max_cost_cny": "50",
         },
@@ -94,6 +103,77 @@ def test_independent_trial_does_not_extend_formal_protocol():
         request_mode="generate",
     )
     assert denied.reason == CaseBudgetAdmissionReason.ENVIRONMENT_UNSUPPORTED
+
+
+@pytest.mark.parametrize("ref", PROTOCOLS)
+@pytest.mark.parametrize("protocol", PROTOCOLS.values())
+def test_only_registered_environment_protocol_pairs_are_admitted(ref, protocol):
+    if PROTOCOLS[ref] != protocol:
+        with pytest.raises(ToolTrialBudgetError, match="UNSUPPORTED_CONTRACT"):
+            _admit(environment_ref=ref, protocol_version=protocol)
+        return
+    single = _admit(environment_ref=ref, protocol_version=protocol)
+    assert single.environment_ref == ref
+    assert single.protocol_version == protocol
+    assert single.environment_refs == {ref}
+    assert single.protocol_versions == {ref: protocol}
+    assert single == admit_mixed_trial(frozenset({ref}), model=SYNTHETIC_MODEL, requests_per_turn=2)
+    with pytest.raises(ToolTrialBudgetError, match="UNSUPPORTED_OPERATIONS"):
+        _admit(environment_ref=ref, protocol_version=protocol, operations=["approve"])
+
+
+@pytest.mark.parametrize("refs", [ALL_REFS, *(ALL_REFS - {ref} for ref in PROTOCOLS)])
+def test_mixed_experiment_uses_one_global_ledger(refs):
+    options = dict(model=SYNTHETIC_MODEL, requests_per_turn=2, pairs=40, extra_requests=24)
+    trial = admit_mixed_trial(refs, **options, used_requests=26, other_fen=750)
+    assert trial.environment_refs == refs
+    assert trial.protocol_versions == {ref: PROTOCOLS[ref] for ref in refs}
+    assert trial.environment_ref is trial.protocol_version is None
+    assert trial.operations == REFUND_OPERATIONS
+    assert trial.environment_version == "transaction-v1"
+    assert trial.mode == "LOCAL_SIMULATION"
+    assert not trial.dispatch_authorized
+    assert (trial.max_requests, trial.reserved_fen) == (824, 4120)
+    assert (trial.script_requests, trial.script_reserved_fen, trial.total_reserved_fen) == (
+        850,
+        4250,
+        5000,
+    )
+    with pytest.raises(ToolTrialBudgetError, match="SCRIPT_LIMIT"):
+        admit_mixed_trial(refs, **options, used_requests=27)
+    with pytest.raises(ToolTrialBudgetError, match="TOTAL_LIMIT"):
+        admit_mixed_trial(refs, **options, used_requests=26, other_fen=751)
+
+
+def test_mixed_trial_requires_one_matching_proof_for_whole_schedule():
+    options = dict(
+        environment_refs=ALL_REFS, model=PRICED_MODEL, requests_per_turn=[1, 2, 1, 2, 1], pairs=3
+    )
+    proof = _proof(max_attempts_per_episode=7)
+    trial = admit_mixed_trial(**options, attestation=proof)
+    assert trial.mode == "PRICED_CANDIDATE"
+    assert trial.basis_identity == proof.basis_identity
+    assert (trial.max_requests, trial.reserved_fen) == (42, 210)
+    assert not trial.dispatch_authorized
+    for bad in (None, _proof(), replace(proof, input_price_per_1m=Decimal(20))):
+        with pytest.raises(ToolTrialBudgetError):
+            admit_mixed_trial(**options, attestation=bad)
+
+
+@pytest.mark.parametrize(
+    "refs", [frozenset(), set(PROTOCOLS), "refund_synthetic", ALL_REFS | {"other"}, ALL_REFS | {1}]
+)
+def test_mixed_trial_rejects_invalid_scope(refs):
+    with pytest.raises(ToolTrialBudgetError, match="UNSUPPORTED_CONTRACT"):
+        admit_mixed_trial(refs, model=SYNTHETIC_MODEL, requests_per_turn=1)
+
+
+def test_mixed_trial_disallows_contract_or_cap_overrides():
+    for key in ("environment_ref", "protocol_version", "operations", "max_cost_cny"):
+        with pytest.raises(TypeError):
+            admit_mixed_trial(ALL_REFS, model=SYNTHETIC_MODEL, requests_per_turn=1, **{key: 100})
+    with pytest.raises(TypeError):
+        _admit(environment_refs=ALL_REFS)
 
 
 def test_dry_run_freezes_each_turn_and_never_authorizes_dispatch():
@@ -121,8 +201,6 @@ def test_dry_run_freezes_each_turn_and_never_authorizes_dispatch():
     "changes",
     [
         {"environment_ref": "support_customer"},
-        {"environment_ref": "education_synthetic"},
-        {"environment_ref": "research_synthetic"},
         {"environment_version": "sandbox-v2"},
         {"protocol_version": "scripted-disclosure-v1"},
         {"model": "unknown"},

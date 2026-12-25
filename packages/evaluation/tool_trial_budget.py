@@ -5,6 +5,7 @@ attestation. Dataset items cannot supply prices, increase caps, or grant tools.
 The formal interactive protocol and support pilot remain independent.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
@@ -18,19 +19,35 @@ from packages.evaluation.case_budget_pricing import (
 from packages.tools.contracts import ToolApprovalPolicy, ToolEffect
 
 TOOL_TRIAL_BUDGET_VERSION = "tool-trial-budget-v1"
+TRIAL_ENVIRONMENT_VERSION = "transaction-v1"
 REFUND_ENVIRONMENT = "refund_synthetic"
-REFUND_ENVIRONMENT_VERSION = "transaction-v1"
 REFUND_PROTOCOL_VERSION = "refund-synthetic-v1"
+EDUCATION_ENVIRONMENT = "education_synthetic"
+EDUCATION_PROTOCOL_VERSION = "education-synthetic-v1"
+RESEARCH_ENVIRONMENT = "research_synthetic"
+RESEARCH_PROTOCOL_VERSION = "research-synthetic-v1"
+_PROTOCOLS = MappingProxyType(
+    {
+        REFUND_ENVIRONMENT: REFUND_PROTOCOL_VERSION,
+        EDUCATION_ENVIRONMENT: EDUCATION_PROTOCOL_VERSION,
+        RESEARCH_ENVIRONMENT: RESEARCH_PROTOCOL_VERSION,
+    }
+)
 SYNTHETIC_MODEL = "synthetic-tool-v1"
 PRICED_MODEL = "deepseek-v4.1-flash-1214"
-REFUND_TOOL_POLICY = MappingProxyType(
+TRIAL_TOOL_POLICY = MappingProxyType(
     {
         "lookup": (ToolEffect.READ, ToolApprovalPolicy.NEVER),
         "execute": (ToolEffect.WRITE, ToolApprovalPolicy.ALWAYS),
         "reconcile": (ToolEffect.READ, ToolApprovalPolicy.NEVER),
     }
 )
-REFUND_OPERATIONS = frozenset(REFUND_TOOL_POLICY)
+TRIAL_OPERATIONS = frozenset(TRIAL_TOOL_POLICY)
+
+# Preserve the original single-domain imports.
+REFUND_ENVIRONMENT_VERSION = TRIAL_ENVIRONMENT_VERSION
+REFUND_TOOL_POLICY = TRIAL_TOOL_POLICY
+REFUND_OPERATIONS = TRIAL_OPERATIONS
 
 # Keep the domain independent of the script adapter. Tests check parity.
 _MAX_INPUT = 8192
@@ -64,10 +81,22 @@ class ToolTrialBudget:
     max_request_cost_cny: Decimal | None
     basis_identity: str | None
     budget_version: str = TOOL_TRIAL_BUDGET_VERSION
-    environment_ref: str = REFUND_ENVIRONMENT
-    environment_version: str = REFUND_ENVIRONMENT_VERSION
-    protocol_version: str = REFUND_PROTOCOL_VERSION
-    operations: frozenset[str] = REFUND_OPERATIONS
+    environment_refs: frozenset[str] = frozenset({REFUND_ENVIRONMENT})
+    environment_version: str = TRIAL_ENVIRONMENT_VERSION
+    operations: frozenset[str] = TRIAL_OPERATIONS
+
+    @property
+    def protocol_versions(self) -> Mapping[str, str]:
+        return MappingProxyType({ref: _PROTOCOLS[ref] for ref in sorted(self.environment_refs)})
+
+    @property
+    def environment_ref(self) -> str | None:
+        return next(iter(self.environment_refs)) if len(self.environment_refs) == 1 else None
+
+    @property
+    def protocol_version(self) -> str | None:
+        ref = self.environment_ref
+        return _PROTOCOLS[ref] if ref is not None else None
 
     @property
     def mode(self) -> Literal["LOCAL_SIMULATION", "PRICED_CANDIDATE"]:
@@ -137,10 +166,32 @@ def _quote(
 def admit_tool_trial(
     *,
     environment_ref: str,
-    environment_version: str = REFUND_ENVIRONMENT_VERSION,
     protocol_version: str,
-    model: str,
     operations: tuple[str, ...] | list[str] | set[str] | frozenset[str],
+    **kwargs,
+) -> ToolTrialBudget:
+    """Validate the explicit single-domain contract before applying shared limits."""
+    if (
+        type(environment_ref) is not str
+        or type(protocol_version) is not str
+        or _PROTOCOLS.get(environment_ref) != protocol_version
+    ):
+        raise ToolTrialBudgetError("UNSUPPORTED_CONTRACT")
+    if (
+        type(operations) not in (tuple, list, set, frozenset)
+        or len(operations) != len(TRIAL_OPERATIONS)
+        or any(type(op) is not str for op in operations)
+        or frozenset(operations) != TRIAL_OPERATIONS
+    ):
+        raise ToolTrialBudgetError("UNSUPPORTED_OPERATIONS")
+    return admit_mixed_trial(frozenset({environment_ref}), **kwargs)
+
+
+def admit_mixed_trial(
+    environment_refs: frozenset[str],
+    *,
+    environment_version: str = TRIAL_ENVIRONMENT_VERSION,
+    model: str,
     requests_per_turn: int | tuple[int, ...] | list[int],
     turns: int = _TURNS,
     arms: int = _ARMS,
@@ -153,30 +204,23 @@ def admit_tool_trial(
     max_output_tokens: int = _MAX_OUTPUT,
     attestation: BillingAttestation | None = None,
 ) -> ToolTrialBudget:
-    """Check one frozen plan. Each pair includes both arms once.
+    """Check one frozen plan. All environments share one budget and schedule.
 
-    Include repeats in pairs, independent new calls in extra_requests, and
+    Count pairs across the entire experiment, including repeats, with both
+    arms per pair. Include independent new calls in extra_requests, and
     every earlier script reservation (even unknown) in used_requests.
     other_fen covers occupied funds outside the shared script ledger.
     No candidate replaces live proof checks, reservation or a dispatch fence.
     """
     if (
-        type(environment_ref) is not str
-        or environment_ref != REFUND_ENVIRONMENT
+        type(environment_refs) is not frozenset
+        or not environment_refs
+        or any(type(ref) is not str or ref not in _PROTOCOLS for ref in environment_refs)
         or type(environment_version) is not str
-        or environment_version != REFUND_ENVIRONMENT_VERSION
-        or type(protocol_version) is not str
-        or protocol_version != REFUND_PROTOCOL_VERSION
+        or environment_version != TRIAL_ENVIRONMENT_VERSION
         or type(model) is not str
     ):
         raise ToolTrialBudgetError("UNSUPPORTED_CONTRACT")
-    if (
-        type(operations) not in (tuple, list, set, frozenset)
-        or len(operations) != len(REFUND_OPERATIONS)
-        or any(type(op) is not str for op in operations)
-        or frozenset(operations) != REFUND_OPERATIONS
-    ):
-        raise ToolTrialBudgetError("UNSUPPORTED_OPERATIONS")
     schedule = (
         tuple(requests_per_turn)
         if type(requests_per_turn) in (tuple, list)
@@ -200,6 +244,7 @@ def admit_tool_trial(
         raise ToolTrialBudgetError("INVALID_BOUND")
     amount, basis = _quote(model, attestation, max_input_tokens, max_output_tokens, sum(schedule))
     budget = ToolTrialBudget(
+        environment_refs=environment_refs,
         model=model,
         requests_per_turn=schedule,
         max_input_tokens=max_input_tokens,

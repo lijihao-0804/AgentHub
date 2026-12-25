@@ -16,8 +16,17 @@ from packages.core.canonical.json_hash import canonical_json_hash
 if TYPE_CHECKING:
     from packages.evaluation.interactive_lifecycle import CaseExecutionIdentity
 
-# Only server-defined marker tables can identify a store. The store owns all DDL.
-_STORE_TABLES = {"refund_scope": {"orders", "refunds"}}
+# Select the expected marker from the authorized environment, never from the file.
+_STORE_TABLES = {
+    "refund_synthetic": ("refund_scope", {"orders", "refunds"}),
+    "education_synthetic": ("enrollment_scope", {"courses", "enrollments"}),
+    "research_synthetic": ("research_scope", {"licenses", "grants"}),
+}
+
+
+def _validate_environment(environment_ref: str) -> None:
+    if type(environment_ref) is not str or environment_ref not in _STORE_TABLES:
+        raise ValueError("Invalid trial environment reference")
 
 
 def trial_scope(
@@ -29,10 +38,7 @@ def trial_scope(
 
     if not isinstance(identity, CaseExecutionIdentity) or not isinstance(experiment_id, UUID):
         raise TypeError("Expected a case execution identity and experiment UUID")
-    if type(environment_ref) is not str or not re.fullmatch(
-        "[a-z][a-z0-9_-]{0,63}", environment_ref
-    ):
-        raise ValueError("Invalid trial environment reference")
+    _validate_environment(environment_ref)
     return canonical_json_hash(
         {
             "version": "trial-scope-v1",
@@ -98,19 +104,18 @@ def _regular(path: Path) -> os.stat_result:
     return info
 
 
-def _check_binding(path: Path, scope: str) -> None:
+def _check_binding(path: Path, scope: str, environment_ref: str) -> None:
     """Reject foreign, partially initialized or ambiguously marked databases."""
+    marker, required = _STORE_TABLES[environment_ref]
     try:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
             tables = {
                 name for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")
             }
-            markers = [name for name in tables if name.endswith("_scope")]
-            if len(markers) != 1 or markers[0] not in _STORE_TABLES:
+            if {name for name in tables if name.lower().endswith("_scope")} != {marker}:
                 raise ValueError("Invalid trial database marker")
-            marker = markers[0]
-            if not _STORE_TABLES[marker] <= tables:
+            if not required <= tables:
                 raise ValueError("Incomplete trial database")
             if db.execute(f'SELECT scope FROM "{marker}" LIMIT 2').fetchall() != [(scope,)]:
                 raise ValueError("Trial database scope mismatch")
@@ -118,14 +123,15 @@ def _check_binding(path: Path, scope: str) -> None:
         raise ValueError("Cannot verify trial database binding") from exc
 
 
-def trial_database(root: Path, scope: str) -> Path:
+def trial_database(root: Path, scope: str, *, environment_ref: str = "refund_synthetic") -> Path:
     """Create or verify a scoped SQLite file. Keep root private for the path's lifetime.
 
-    Recompute scope from the authorized execution on every access. A path cannot
-    protect against a writer replacing files after this function returns.
+    Recompute scope from the authorized execution and pass the same environment
+    on every access. Only the store's first seed binds an empty file.
     """
     if type(scope) is not str or not re.fullmatch("[0-9a-f]{64}", scope):
         raise ValueError("Invalid trial scope")
+    _validate_environment(environment_ref)
     _prepare_root(root)
     path = root / f"{scope}.sqlite3"
     for suffix in ("-journal", "-wal", "-shm"):
@@ -142,5 +148,5 @@ def trial_database(root: Path, scope: str) -> Path:
             pass  # Another worker won creation. Validate its file too.
         info = _regular(path)
     if info.st_size:
-        _check_binding(path, scope)
+        _check_binding(path, scope, environment_ref)
     return path
