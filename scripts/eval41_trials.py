@@ -31,8 +31,8 @@ PROTOCOL = (
 
 
 def trial_item(case: dict, *, ordinal: int = 0, split: str = "DEV") -> dict:
-    if split != "DEV":
-        raise ValueError("Independent trials require a sealed release")
+    if split not in ("DEV", "HOLDOUT"):
+        raise ValueError("Unsupported transaction split")
     steps = case["turns"]
     keys = ("subject", "order", "version", "amount", "balance")
     ref = TRIAL_DOMAINS[case.get("domain", "refund")]

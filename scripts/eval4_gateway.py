@@ -105,6 +105,10 @@ class EvaluationLedger:
             raise RuntimeError("Ledger is closed")
         return self._db
 
+    def occupied(self) -> int:
+        """Number of permanently reserved calls, including outcomes still unknown."""
+        return self._connection().execute("SELECT count(*) FROM attempts").fetchone()[0]
+
     def reserve(self, request_id: str, *, input_bytes: int, max_tokens: int) -> None:
         """Commit before one physical call. Count all admitted input including system."""
         db = self._connection()

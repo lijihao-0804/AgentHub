@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from dataclasses import fields
 from re import fullmatch
 from typing import Any
 from uuid import UUID
@@ -18,7 +19,11 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.core.workspace_rls import WorkspaceSession, bind_workspace_session, workspace_scope
 from packages.evaluation.case_budget_pricing import FrozenProviderRoute
-from packages.evaluation.datasets import EvaluationDatasetService, validate_dataset_items
+from packages.evaluation.datasets import (
+    EvaluationDatasetService,
+    dataset_content_hash,
+    validate_dataset_items,
+)
 from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.environments import ENVIRONMENTS
 from packages.evaluation.environments.business import (
@@ -31,10 +36,19 @@ from packages.evaluation.environments.business import (
     validate_task,
 )
 from packages.evaluation.experiments import ExperimentService
-from packages.evaluation.models import EvaluationDatasetItem
+from packages.evaluation.models import (
+    EvaluationDatasetItem,
+    EvaluationExperimentHoldoutExposure,
+    EvaluationExperimentRun,
+)
 from packages.evaluation.policy.policy import policy_version_hash
 from packages.evaluation.policy.service import EvaluationPolicyService
-from scripts.eval4_experiment import _GRANTS
+from packages.evaluation.tool_trial_budget import PRICED_MODEL
+from packages.model_gateway.contracts import ModelCapabilities, ModelRequest
+from packages.model_gateway.provider_policy import resolve_options
+from packages.model_gateway.repositories import ProviderRoute
+from scripts.eval4_experiment import _GRANTS, _STABLE_MODEL_FIELDS
+from scripts.eval41_release import ReviewedTrial
 
 _SOURCE = "eval41-business"
 _TRIAL_REFS = frozenset({REFUND, EDUCATION, RESEARCH})
@@ -66,12 +80,12 @@ def _validate_assertions(data: dict, expected: dict) -> None:
         answer_choices(assertions["answers"])
 
 
-def _trial_items(items: Sequence[Mapping[str, Any]]) -> list[dict]:
+def _trial_items(items: Sequence[Mapping[str, Any]], *, split: str = "DEV") -> list[dict]:
     """Snapshot trial_item rows before the first await, including nested messages."""
     rows = validate_dataset_items(deepcopy(items))
     for row in rows:
-        if row["split"] != "DEV" or row["category"] != "INTERACTIVE":
-            raise ValueError("Only DEV interactive trials are supported.")
+        if row["split"] != split or row["category"] != "INTERACTIVE":
+            raise ValueError("Trial rows must be interactive and match the requested split.")
         data = row["input"]
         ref = data["environment_ref"]
         if ref not in _TRIAL_REFS or row["tags"] != ["synthetic", ref]:
@@ -92,7 +106,38 @@ def _trial_items(items: Sequence[Mapping[str, Any]]) -> list[dict]:
     return rows
 
 
-def _model_route(version: AgentVersion) -> tuple:
+def _reviewed_prompts(
+    review: ReviewedTrial,
+    items: Sequence[Mapping[str, Any]],
+    *,
+    split: str,
+    repetitions: int,
+    method_hash: str,
+    build_sha: str,
+) -> dict[str, str]:
+    if (
+        type(review) is not ReviewedTrial
+        or type(review.split) is not str
+        or review.split != split
+        or type(review.repetitions) is not int
+        or review.repetitions != repetitions
+        or type(review.build_sha) is not str
+        or review.build_sha != build_sha
+        or type(review.method_hash) is not str
+        or review.method_hash != method_hash
+        or type(review.review_hash) is not str
+        or type(review.expected_rows_hash) is not str
+        or review.expected_rows_hash != canonical_json_hash(items)
+        or type(review.prompt_by_arm) is not dict
+        or set(review.prompt_by_arm) != {"baseline", "candidate"}
+        or any(type(p) is not str or not p.strip() for p in review.prompt_by_arm.values())
+    ):
+        raise ValueError("Trial request does not match a frozen review.")
+    # A frozen dataclass still contains a mutable prompt mapping.
+    return dict(review.prompt_by_arm)
+
+
+def _model_route(version: AgentVersion, *, prompt: str | None = None) -> tuple:
     spec = verified_agent_spec(version)
     plan = spec.model_plan
     runtime = spec.runtime
@@ -125,6 +170,32 @@ def _model_route(version: AgentVersion) -> tuple:
         provider=primary.provider, model=primary.model, provider_egress=primary.provider_egress
     )
     caps = primary.capabilities
+    if prompt is not None:
+        model = version.resolved_spec["model"]
+        # Check the actual native wire policy offline, without resolving credentials.
+        endpoint = ProviderRoute(primary.provider, primary.provider_egress.base_url)
+        if (
+            version.resolved_spec["prompt"].get("system_prompt") != prompt
+            or spec.system_prompt != prompt
+            or set(model) != _STABLE_MODEL_FIELDS
+            or set(model["capabilities"]) - {field.name for field in fields(ModelCapabilities)}
+            or model["retry_policy"] != {"max_attempts": 1}
+            or primary.provider != "openai-compatible"
+            or primary.model != PRICED_MODEL
+            or type(model["temperature"]) not in (float, int)
+            or primary.temperature != 0
+            or primary.max_tokens != 512
+            or caps.max_output_tokens != 512
+            or caps.gateway_adapter != "native"
+            or caps.reasoning_mode != "off"
+            or caps.tool_calling
+            or caps.streaming
+            or caps.explicit_prompt_cache
+            or (caps.context_metadata and caps.context_metadata.resolved_model != primary.model)
+            or resolve_options(primary, endpoint, ModelRequest(messages=()), stream=False)
+            != {"enable_thinking": False}
+        ):
+            raise ValueError("Trial version does not match the reviewed prompt or model policy.")
     return (
         route.identity,
         caps.gateway_adapter,
@@ -152,17 +223,40 @@ async def _check_overlap(work: AsyncSession, workspace_id: UUID, rows: list[dict
     keys = [row["source_provenance"] for row in rows]
     overlap = select(item.id).where(
         item.workspace_id == workspace_id,
-        item.split == "HOLDOUT",
         source["source_kind"].astext == _SOURCE,
         or_(
             source["family_hash"].astext.in_([k["family_hash"] for k in keys]),
             source["prompt_hash"].astext.in_([k["prompt_hash"] for k in keys]),
         ),
     )
+    if rows[0]["split"] == "DEV":
+        overlap = overlap.where(item.split == "HOLDOUT")
     if await work.scalar(overlap.limit(1)) is not None:
-        raise AgentHubError(
-            "EVAL4_PAPER_OVERLAP", "Trial overlaps a held-out family or prompt.", 409
-        )
+        raise AgentHubError("EVAL4_PAPER_OVERLAP", "Trial overlaps a prior family or prompt.", 409)
+
+
+async def _verify_exposure(work: AsyncSession, run: EvaluationExperimentRun) -> None:
+    """Check the flushed native record, including stray exposures of the same dataset."""
+    entry = EvaluationExperimentHoldoutExposure
+    query = select(
+        entry.dataset_version_id,
+        entry.experiment_id,
+        entry.experiment_run_id,
+        entry.exposure_index,
+        entry.purpose,
+    ).where(
+        entry.workspace_id == run.workspace_id,
+        or_(
+            entry.dataset_version_id == run.dataset_version_id,
+            entry.experiment_id == run.experiment_id,
+            entry.experiment_run_id == run.id,
+        ),
+    )
+    expected = []
+    if run.split == "HOLDOUT":
+        expected.append((run.dataset_version_id, run.experiment_id, run.id, 1, run.purpose))
+    if (await work.execute(query.limit(2))).all() != expected:
+        raise ValueError("Trial exposure record mismatch.")
 
 
 @asynccontextmanager
@@ -217,18 +311,26 @@ async def create_trial_run(
     split: str = "DEV",
     repetitions: int = 1,
     evidence_level: str = "CONTROLLED_SIMULATION",
+    review: ReviewedTrial | None = None,
 ) -> UUID:
     """Publish scripts.eval41_trials.trial_item rows and queue a run without dispatch.
 
     PostgreSQL READ COMMITTED only. The caller commits the outer transaction and
-    supplies the controlled driver. A model name alone never selects a simulator.
+    supplies the controlled driver. REAL_PROVIDER also requires a frozen review.
+    Publication does not authorize dispatch or establish observed inference.
     """
     if not context.user_id or not _GRANTS.issubset(context.permissions):
         raise AgentHubError("FORBIDDEN", "Experiment management and execution required.", 403)
-    if split != "DEV" or evidence_level != "CONTROLLED_SIMULATION":
-        raise ValueError("Only controlled DEV trials are enabled.")
     if type(repetitions) is not int or not 1 <= repetitions <= 5:
         raise ValueError("Expected one to five repetitions.")
+    if review is None:
+        if split != "DEV" or evidence_level != "CONTROLLED_SIMULATION":
+            raise ValueError("Unreviewed trials require controlled DEV simulation.")
+    elif evidence_level != "REAL_PROVIDER" or (split, repetitions) not in (
+        ("DEV", 1),
+        ("HOLDOUT", 3),
+    ):
+        raise ValueError("Reviewed trials require REAL_PROVIDER and the frozen repetition count.")
     if not isinstance(method_hash, str) or not fullmatch("[0-9a-f]{64}", method_hash):
         raise ValueError("Expected a lowercase SHA-256 method digest.")
     if not isinstance(build_sha, str) or not fullmatch("[0-9a-f]{7,64}", build_sha):
@@ -241,18 +343,38 @@ async def create_trial_run(
         or baseline_version_id == candidate_version_id
     ):
         raise ValueError("Trial arms must use distinct AgentVersions.")
-    rows = _trial_items(items)
+    rows = _trial_items(items, split=split)
+    prompts = {}
+    if review is not None:
+        prompts = _reviewed_prompts(
+            review,
+            items,
+            split=split,
+            repetitions=repetitions,
+            method_hash=method_hash,
+            build_sha=build_sha,
+        )
+        review.verify_rows(rows)
+    purpose = "HOLDOUT_VALIDATION" if split == "HOLDOUT" else "DEVELOPMENT"
+    budget = {"max_concurrency": 2, "case_timeout_seconds": 180}
+    if split == "HOLDOUT":
+        budget["holdout_max_exposures"] = 1
     refs = {row["input"]["environment_ref"] for row in rows}
     expected_bindings = {ref: ENVIRONMENTS.binding(ref) for ref in refs}
     arms = (("baseline", baseline_version_id), ("candidate", candidate_version_id))
     async with _publication(session, context) as (work, verified):
         workspace_id = UUID(verified.workspace_id)
-        await _check_overlap(work, workspace_id, rows)
         service = ExperimentService()
+        if review is not None:
+            # verify_release_variants reads persisted bindings under the live permissions.
+            service._require_read(verified)
+        await _check_overlap(work, workspace_id, rows)
         routes = set()
-        for _, version_id in arms:
+        spec_hashes = {}
+        for label, version_id in arms:
             version = await service._load_agent_version(work, workspace_id, version_id)
-            routes.add(_model_route(version))
+            routes.add(_model_route(version, prompt=prompts.get(label)))
+            spec_hashes[label] = version.resolved_spec_hash
         if len(routes) != 1:
             raise ValueError("Trial arms require the same frozen route and limits.")
         name = f"{_SOURCE}-{split}-{canonical_json_hash(rows)}"
@@ -280,16 +402,17 @@ async def create_trial_run(
             description=None,
             dataset_version_id=published.id,
             split=split,
-            purpose="DEVELOPMENT",
+            purpose=purpose,
             repetitions=repetitions,
             evidence_level=evidence_level,
-            budget_policy={"max_concurrency": 2, "case_timeout_seconds": 180},
+            budget_policy=dict(budget),
             execution_policy_version_id=policy.id,
         )
         if experiment.build_sha != build_sha:
             raise ValueError("Trial build identity mismatch.")
+        variant_ids = []
         for ordinal, (label, version_id) in enumerate(arms):
-            await service.add_variant(
+            variant = await service.add_variant(
                 work,
                 context=verified,
                 experiment_id=experiment.id,
@@ -299,6 +422,8 @@ async def create_trial_run(
                 pricing_snapshot_id=pricing_snapshot_id,
                 variant_metadata={"method_hash": method_hash},
             )
+            if review is not None:
+                variant_ids.append(variant.id)
         frozen = await service.finalize_experiment(
             work, context=verified, experiment_id=experiment.id
         )
@@ -314,6 +439,48 @@ async def create_trial_run(
         run, exposure = await service.create_run(
             work, context=verified, experiment_id=frozen.id, commit=False
         )
-        if exposure is not None or run.execution_policy_version_id != policy.id:
+        wrong_index = (
+            (type(exposure) is not int or exposure != 1)
+            if split == "HOLDOUT"
+            else exposure is not None
+        )
+        if wrong_index or run.execution_policy_version_id != policy.id:
             raise ValueError("Unexpected trial exposure or execution policy.")
+        if review is not None:
+            if (
+                run.status != "QUEUED"
+                or run.workspace_id != workspace_id
+                or run.experiment_id != experiment.id
+                or frozen.holdout_exposure_index != exposure
+                or run.dataset_version_id != published.id
+                or run.dataset_hash != dataset_content_hash(rows)
+                or run.git_commit != build_sha
+                or run.split != split
+                or run.purpose != purpose
+                or run.repetitions != repetitions
+                or run.evidence_level != evidence_level
+                or canonical_json_hash(run.budget_policy) != canonical_json_hash(budget)
+                or len(spec["variants"]) != 2
+            ):
+                raise ValueError("Queued trial differs from the reviewed experiment.")
+            await _verify_exposure(work, run)
+            # Native revalidation binds the full spec, current AgentVersions and prices.
+            variants = await service.verify_release_variants(
+                work, context=verified, run=run, variant_ids=tuple(variant_ids)
+            )
+            for ordinal, ((label, version_id), variant) in enumerate(
+                zip(arms, variants, strict=True)
+            ):
+                if (
+                    variant.ordinal != ordinal
+                    or variant.label != label
+                    or variant.agent_version_id != version_id
+                    or variant.resolved_spec_hash != spec_hashes[label]
+                    or variant.pricing_snapshot_id != pricing_snapshot_id
+                    or variant.variant_metadata.get("method_hash") != method_hash
+                ):
+                    raise ValueError("Queued trial arm differs from the reviewed version.")
+            if review.prompt_by_arm != prompts:
+                raise ValueError("Trial prompts changed during publication.")
+            review.verify_rows(rows)
         return run.id

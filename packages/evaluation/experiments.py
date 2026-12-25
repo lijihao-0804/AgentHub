@@ -159,13 +159,17 @@ async def _freeze_interactive(
 ):
     from packages.evaluation.dynamic_simulator import KEY, freeze_simulator, validate_dynamic_input
     from packages.evaluation.environments import ENVIRONMENTS
+    from packages.evaluation.environments.trial_release import consume_publication
 
     bindings = {}
     dynamic = []
+    # create_experiment has already enforced HOLDOUT_VALIDATION -> HOLDOUT.
+    sealed = purpose == "HOLDOUT_VALIDATION" and consume_publication(session, inputs)
     for value in inputs:
         ref = value.get("environment_ref")
         if not ENVIRONMENTS.supports(ref) or (
-            ref != "support_customer" and (purpose != "DEVELOPMENT" or "seed_open_ticket" in value)
+            ref != "support_customer"
+            and ((purpose != "DEVELOPMENT" and not sealed) or "seed_open_ticket" in value)
         ):
             raise AgentHubError(
                 "INTERACTIVE_ENVIRONMENT_INVALID",

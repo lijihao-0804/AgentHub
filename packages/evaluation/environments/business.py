@@ -21,7 +21,7 @@ from uuid import UUID
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation.environments.refund_store import RefundStore
 from packages.evaluation.environments.trial_scope import trial_database, trial_scope
-from packages.evaluation.tool_trial_budget import SYNTHETIC_MODEL, ToolTrialBudget
+from packages.evaluation.tool_trial_budget import PRICED_MODEL, SYNTHETIC_MODEL, ToolTrialBudget
 
 REFUND = "refund_synthetic"
 EDUCATION = "education_synthetic"
@@ -43,6 +43,9 @@ class TrialBinding:
     budget: ToolTrialBudget
     inputs: frozenset[str]
     variants: frozenset[UUID]
+    repetitions: int = 1
+    release_hash: str | None = None
+    items: tuple[tuple[UUID, str], ...] = ()
 
 
 @dataclass(slots=True)
@@ -54,15 +57,45 @@ class _Lease:
 _ACTIVE: ContextVar[_Lease | None] = ContextVar("business_trial", default=None)
 
 
+def active_release() -> str | None:
+    lease = _ACTIVE.get()
+    return None if lease is None or lease.closed else lease.binding.release_hash
+
+
 @contextmanager
 def bind_trial(binding: TrialBinding) -> Iterator[None]:
+    priced = binding.budget.model == PRICED_MODEL
+    if priced and (
+        binding.budget.mode != "PRICED_CANDIDATE"
+        or binding.budget.max_output_tokens != 512
+        or binding.budget.max_input_tokens != 8192
+        or type(binding.release_hash) is not str
+        or not re.fullmatch(r"[a-f0-9]{64}", binding.release_hash)
+        or type(binding.items) is not tuple
+        or any(not isinstance(i, UUID) for i, _ in binding.items)
+        or len(dict(binding.items)) != len(binding.inputs)
+        or len(binding.items) != len(binding.inputs)
+        or frozenset(dict(binding.items).values()) != binding.inputs
+    ):
+        raise ValueError("TRIAL_OPERATOR_BINDING_INVALID")
     if (
         _ACTIVE.get() is not None
         or not binding.root.is_absolute()
+        or type(binding.variants) is not frozenset
+        or type(binding.inputs) is not frozenset
         or len(binding.variants) != 2
         or not binding.inputs
-        or binding.budget.model != SYNTHETIC_MODEL
-        or binding.budget.pairs != len(binding.inputs)
+        or (
+            not priced
+            and (
+                binding.budget.model != SYNTHETIC_MODEL
+                or binding.release_hash is not None
+                or binding.items
+            )
+        )
+        or type(binding.repetitions) is not int
+        or binding.repetitions not in ((1, 3) if priced else (1,))
+        or binding.budget.pairs != len(binding.inputs) * binding.repetitions
         or binding.budget.requests_per_turn != (1,) * 5
     ):
         raise ValueError("TRIAL_OPERATOR_BINDING_INVALID")
@@ -252,6 +285,9 @@ def require_trial(identity, experiment_id, data):
         or identity.run_id != b.run_id
         or identity.variant_id not in b.variants
         or experiment_id != b.experiment_id
+        or type(identity.repetition_index) is not int
+        or not 0 <= identity.repetition_index < b.repetitions
+        or (b.items and dict(b.items).get(identity.item_id) != canonical_json_hash(data))
         or canonical_json_hash(data) not in b.inputs
         or data["environment_ref"] not in b.budget.environment_refs
     ):

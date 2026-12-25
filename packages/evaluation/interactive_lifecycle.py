@@ -1722,6 +1722,9 @@ class InteractiveLifecycle:
         bindings = manifest.get("interactive_environments")
         mode = simulator.get("mode", "scripted")
         dynamic = mode == "dynamic"
+        from packages.evaluation.environments.trial_release import bound_arms, sealed_case
+
+        sealed = fixture_ref != _FIXTURE_REF and sealed_case(run, item, bindings)
         if (
             fixture_ref != item.input.get("environment_ref")
             or (
@@ -1732,8 +1735,7 @@ class InteractiveLifecycle:
             or (
                 (dynamic or fixture_ref != _FIXTURE_REF)
                 and (
-                    run.purpose != "DEVELOPMENT"
-                    or item.split != "DEV"
+                    (not sealed and (run.purpose != "DEVELOPMENT" or item.split != "DEV"))
                     or bindings is None
                     or seed != item.input.get("seed", 0)
                 )
@@ -1750,6 +1752,22 @@ class InteractiveLifecycle:
                 "INTERACTIVE_EPISODE_CONFIGURATION_CONFLICT",
                 "The fixture does not match the frozen dataset item.",
             )
+        if sealed:
+            identity = CaseExecutionIdentity(
+                workspace_id=case.workspace_id,
+                run_id=run.id,
+                case_id=case.id,
+                variant_id=case.experiment_variant_id,
+                item_id=case.dataset_item_id,
+                repetition_index=case.repetition_index,
+                owner=case.lease_owner,
+                generation=case.lease_generation,
+            )
+            if not await bound_arms(session, identity, run, item):
+                raise _error(
+                    "INTERACTIVE_EPISODE_CONFIGURATION_CONFLICT",
+                    "The trial arms do not match the sealed release.",
+                )
         try:
             if dynamic:
                 config = manifest[KEY]

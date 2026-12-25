@@ -1,6 +1,7 @@
 """Offline checks of the native trial binder using synthetic rows and versions."""
 
 from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 from uuid import uuid4
@@ -16,6 +17,7 @@ from packages.evaluation.environments import ENVIRONMENTS
 from packages.evaluation.experiments import ExperimentService, _freeze_interactive
 from packages.evaluation.policy.policy import policy_version_hash
 from scripts import eval41_experiment as trial
+from scripts import eval41_release as release
 from scripts.eval41_refund_cases import refund_cases
 from scripts.eval41_trials import trial_item
 from tests.unit.test_e4_experiment import WORKSPACE, _version
@@ -491,3 +493,303 @@ async def test_failed_publication_exits_savepoint_with_error(publication, fault)
         p.datasets.create_dataset.assert_not_awaited()
     if fault not in {"exposure", "run_policy"}:
         p.service.create_run.assert_not_awaited()
+
+
+def _reviewed(publication, split="DEV"):
+    """Use only DEV fixtures, including when exercising the formal split plumbing."""
+    p = publication
+    args = p.args
+    args["context"] = p.access.context = args["context"].model_copy(
+        update={"permissions": args["context"].permissions | {"evaluation_read"}}
+    )
+    p.service._require_read.side_effect = ExperimentService()._require_read
+    formal = split == "HOLDOUT"
+    review, rows = release.prepare_review(
+        refund_cases(),
+        candidate=release.PROTOCOL + "逐项核对。",
+        build_sha=args["build_sha"],
+        split="DEV",
+        selected=[0],
+    )
+    if formal:
+        rows = [dict(row, split=split) for row in _mixed_items()]
+        p.spec["evaluator_manifest"]["interactive_environments"] = {
+            ref: ENVIRONMENTS.binding(ref)
+            for ref in (trial.EDUCATION, trial.REFUND, trial.RESEARCH)
+        }
+        review = replace(
+            review, split=split, repetitions=3, expected_rows_hash=canonical_json_hash(rows)
+        )
+        review = replace(review, method_hash=release._method(review))
+    args.update(
+        items=rows,
+        review=review,
+        split=split,
+        evidence_level="REAL_PROVIDER",
+        repetitions=review.repetitions,
+        method_hash=review.method_hash,
+    )
+    variants = []
+    for ordinal, label in enumerate(("baseline", "candidate")):
+        version = p.versions[ordinal]
+        spec = version.resolved_spec
+        spec["prompt"]["system_prompt"] = review.prompt_by_arm[label]
+        spec["model"].update(temperature=0.0, max_tokens=512)
+        spec["model"]["capabilities"].update(reasoning_mode="off", max_output_tokens=512)
+        version.resolved_spec_hash = canonical_json_hash(spec)
+        variants.append(
+            SimpleNamespace(
+                id=uuid4(),
+                ordinal=ordinal,
+                label=label,
+                agent_version_id=args[label + "_version_id"],
+                pricing_snapshot_id=args["pricing_snapshot_id"],
+                resolved_spec_hash=version.resolved_spec_hash,
+                variant_metadata={"method_hash": review.method_hash},
+            )
+        )
+    p.service.add_variant.side_effect = variants
+    p.service.verify_release_variants.return_value = tuple(variants)
+    p.spec["variants"] = [v.label for v in variants]
+    budget = {"max_concurrency": 2, "case_timeout_seconds": 180}
+    if formal:
+        budget["holdout_max_exposures"] = 1
+    run = p.run
+    run.status = "QUEUED"
+    p.service.finalize_experiment.return_value.holdout_exposure_index = 1 if formal else None
+    run.workspace_id = WORKSPACE
+    run.experiment_id = p.service.create_experiment.return_value.id
+    run.dataset_version_id = p.datasets.publish_version.return_value.id
+    run.dataset_hash = trial.dataset_content_hash(rows)
+    run.git_commit = args["build_sha"]
+    run.split, run.repetitions, run.evidence_level = split, review.repetitions, "REAL_PROVIDER"
+    run.purpose = "HOLDOUT_VALIDATION" if formal else "DEVELOPMENT"
+    run.budget_policy = budget
+    p.service.create_run.return_value = run, 1 if formal else None
+    p.exposures = (
+        [(run.dataset_version_id, run.experiment_id, run.id, 1, run.purpose)] if formal else []
+    )
+    p.work.execute.return_value = SimpleNamespace(all=lambda: p.exposures)
+    return p
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("split", ["DEV", "HOLDOUT"])
+async def test_reviewed_pair_queues_only_the_exact_native_plan(publication, split):
+    p = _reviewed(publication, split)
+    assert await trial.create_trial_run(**p.args) == p.run.id
+    created = p.service.create_experiment.await_args.kwargs
+    assert created["budget_policy"] == p.run.budget_policy
+    assert created["purpose"] == p.run.purpose
+    assert created["split"] == split
+    assert created["repetitions"] == (3 if split == "HOLDOUT" else 1)
+    assert created["evidence_level"] == "REAL_PROVIDER"
+    assert p.datasets.create_version.await_args.kwargs["items"] == p.args["items"]
+    assert p.service.create_run.await_args.kwargs["commit"] is False
+    check = p.service.verify_release_variants
+    check.assert_awaited_once_with(
+        p.work,
+        context=p.args["context"],
+        run=p.run,
+        variant_ids=tuple(v.id for v in check.return_value),
+    )
+    assert p.work.execute.await_count == 2
+    p.work.commit.assert_awaited_once()
+    p.args["session"].commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "duck",
+        "method_hash",
+        "review_hash",
+        "expected_rows_hash",
+        "build_sha",
+        "repetitions",
+        "split",
+        "prompt_by_arm",
+        "prompt_change",
+        "changed_rows",
+        "normalized_drift",
+        "production",
+        "simulation",
+        "wrong_count",
+        "wrong_split",
+    ],
+)
+async def test_review_drift_fails_before_transaction(publication, fault):
+    args = _reviewed(publication).args
+    review = args["review"]
+    if fault == "duck":
+        args["review"] = MagicMock(spec=release.ReviewedTrial)
+    elif fault == "prompt_change":
+        review.prompt_by_arm["candidate"] += "改动"
+    elif fault == "changed_rows":
+        args["items"][0]["input"]["simulator"]["world"]["balance"] += 1
+    elif fault == "normalized_drift":
+        args["items"][0]["case_key"] += " "
+    elif fault in {"production", "simulation"}:
+        args["evidence_level"] = (
+            "PRODUCTION_SAMPLE" if fault == "production" else "CONTROLLED_SIMULATION"
+        )
+    elif fault == "wrong_count":
+        args["repetitions"] = 3
+    elif fault == "wrong_split":
+        args.update(split="HOLDOUT", repetitions=3)
+    else:
+        bad = {
+            "split": "HOLDOUT",
+            "prompt_by_arm": None,
+            "repetitions": True,
+            "build_sha": "a" * 40,
+        }.get(fault, "a" * 64)
+        args["review"] = replace(review, **{fault: bad})
+    with pytest.raises(ValueError):
+        await trial.create_trial_run(**args)
+    args["session"].flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        ("prompt.system_prompt", release.PROTOCOL),
+        ("model.model", "deepseek-v4.1-flash-1017"),
+        ("model.provider_egress.base_url", "https://other.example/compatible-mode/v1"),
+        ("model.temperature", 0.1),
+        ("model.temperature", "0"),
+        ("model.max_tokens", 513),
+        ("model.capabilities.max_output_tokens", 1024),
+        ("model.capabilities.reasoning_mode", "low"),
+        ("model.capabilities.reasoning_mode", "auto"),
+        ("model.capabilities.gateway_adapter", "litellm"),
+        ("model.capabilities.streaming", True),
+        ("model.capabilities.tool_calling", True),
+        ("model.capabilities.explicit_prompt_cache", True),
+        ("model.capabilities.reasoning_effort", "high"),
+        ("model.retry_policy.max_attempts", 2),
+        ("tools", [{"identity": "synthetic"}]),
+    ],
+)
+async def test_reviewed_model_policy_checked_even_on_matching_routes(publication, path, value):
+    p = _reviewed(publication)
+    for version in p.versions:
+        _replace_field(version.resolved_spec, path, value)
+        version.resolved_spec_hash = canonical_json_hash(version.resolved_spec)
+    with pytest.raises((ValueError, AgentHubError)):
+        await trial.create_trial_run(**p.args)
+    p.datasets.create_dataset.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reviewed_pair_requires_live_read_before_overlap_or_publication(publication):
+    p = _reviewed(publication)
+    p.access.context = p.access.context.model_copy(
+        update={"permissions": p.access.context.permissions - {"evaluation_read"}}
+    )
+    with pytest.raises(AgentHubError) as error:
+        await trial.create_trial_run(**p.args)
+    assert error.value.code == "FORBIDDEN"
+    p.work.execute.assert_not_awaited()
+    p.datasets.create_dataset.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reviewed_pair_cannot_use_two_separately_valid_endpoints(publication):
+    p = _reviewed(publication)
+    version = p.versions[1]
+    version.resolved_spec["model"]["provider_egress"]["base_url"] = (
+        "https://other.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+    )
+    version.resolved_spec_hash = canonical_json_hash(version.resolved_spec)
+    with pytest.raises(ValueError, match="same frozen route"):
+        await trial.create_trial_run(**p.args)
+    p.datasets.create_dataset.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_formal_overlap_includes_all_prior_dev_and_holdout_rows(publication):
+    p = _reviewed(publication, "HOLDOUT")
+    p.work.scalar.side_effect = None
+    p.work.scalar.return_value = uuid4()
+    with pytest.raises(AgentHubError) as error:
+        await trial.create_trial_run(**p.args)
+    assert error.value.code == "EVAL4_PAPER_OVERLAP"
+    query = p.work.scalar.await_args.args[0]
+    assert list(query.selected_columns.keys()) == ["id"]
+    compiled = query.compile(dialect=dialect())
+    assert ".split" not in str(compiled)
+    assert WORKSPACE in compiled.params.values()
+    for key in ("family_hash", "prompt_hash"):
+        assert [
+            row["source_provenance"][key] for row in p.args["items"]
+        ] in compiled.params.values()
+    p.datasets.create_dataset.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing",
+        "duplicate",
+        "wrong_run",
+        "dev_exposure",
+        "index",
+        "frozen_index",
+        "status",
+        "budget",
+        "dataset",
+        "extra_arm",
+        "label",
+        "agent_version_id",
+        "pricing_snapshot_id",
+        "resolved_spec_hash",
+        "method",
+        "late_mutation",
+        "native_verification",
+    ],
+)
+async def test_queued_drift_rolls_back_even_after_native_flush(publication, fault):
+    p = _reviewed(publication, "DEV" if fault == "dev_exposure" else "HOLDOUT")
+    candidate = p.service.verify_release_variants.return_value[1]
+    if fault == "missing":
+        p.exposures.clear()
+    elif fault == "duplicate":
+        p.exposures *= 2
+    elif fault in {"wrong_run", "dev_exposure"}:
+        p.exposures[:] = [
+            (p.run.dataset_version_id, p.run.experiment_id, uuid4(), 1, p.run.purpose)
+        ]
+    elif fault == "index":
+        p.service.create_run.return_value = p.run, True
+    elif fault == "frozen_index":
+        p.service.finalize_experiment.return_value.holdout_exposure_index = None
+    elif fault == "status":
+        p.run.status = "RUNNING"
+    elif fault == "budget":
+        p.run.budget_policy["holdout_max_exposures"] = 2
+    elif fault == "dataset":
+        p.run.dataset_hash = "d" * 64
+    elif fault == "extra_arm":
+        p.spec["variants"].append("extra")
+    elif fault == "method":
+        candidate.variant_metadata["method_hash"] = "a" * 64
+    elif fault == "native_verification":
+        p.service.verify_release_variants.side_effect = ValueError("native recheck failed")
+    elif fault == "late_mutation":
+
+        def change(*args, **kwargs):
+            p.args["review"].prompt_by_arm["candidate"] += "变更"
+            return p.run, 1
+
+        p.service.create_run.side_effect = change
+    else:
+        setattr(candidate, fault, uuid4())
+    with pytest.raises(ValueError) as error:
+        await trial.create_trial_run(**p.args)
+    p.service.create_run.assert_awaited_once()
+    assert p.savepoint.__aexit__.await_args.args[1] is error.value
+    p.work.commit.assert_not_awaited()

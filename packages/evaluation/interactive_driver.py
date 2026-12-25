@@ -625,11 +625,17 @@ class InteractiveScenarioDriver:
         environment = environment.for_case(case_identity)
         lifecycle = InteractiveLifecycle(self.scenarios.runtime.session_factory)
         binding = ENVIRONMENTS.binding(ref)
+        from packages.evaluation.environments.trial_release import (
+            require_frozen_release,
+            sealed_case,
+        )
+
+        business = isinstance(environment, BusinessFixture)
+        sealed = business and sealed_case(run, item, bindings)
         if (
             ref != "support_customer"
             and (
-                run.purpose != "DEVELOPMENT"
-                or run.split != "DEV"
+                (not sealed and (run.purpose != "DEVELOPMENT" or run.split != "DEV"))
                 or not isinstance(environment, plugin)
             )
         ) or (
@@ -644,7 +650,6 @@ class InteractiveScenarioDriver:
             raise ValueError("INTERACTIVE_ENVIRONMENT_NOT_FROZEN")
         if mode not in ("scripted", "dynamic"):
             raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
-        business = isinstance(environment, BusinessFixture)
         if business:
             if set(item.expected) != {"assertions"}:
                 raise ValueError("TRIAL_ASSERTION_INVALID")
@@ -665,9 +670,11 @@ class InteractiveScenarioDriver:
                 "policy_hash": policy_version_hash(required),
             }:
                 raise PermissionError("TRIAL_POLICY_REQUIRED")
-            from packages.evaluation.environments.business import require_trial
+            from packages.evaluation.environments.business import active_release, require_trial
 
             require_trial(case_identity, run.experiment_id, item.input)
+            if sealed or active_release() is not None:
+                require_frozen_release(spec, variant)
         dynamic = None
         if mode == "dynamic":
             dynamic = await prepare_simulator(
