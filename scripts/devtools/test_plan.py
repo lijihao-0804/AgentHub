@@ -208,6 +208,11 @@ SCOPES = {
 SUITES = {
     "evaluation": EVALUATION,
     "transactions": (
+        "e41_controls",
+        "e41_studentbench",
+        "e41_proposal_diagnostics",
+        "e41_experiment",
+        "e41_worker_adapter",
         "e41_world_matrix",
         "e41_case_preflight",
         "e41_ambiguous_projection",
