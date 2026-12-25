@@ -12,6 +12,7 @@ from time import perf_counter_ns
 from packages.evaluation.environments.business import (
     active_release,
     consume_business_turn,
+    inspect_proposal,
 )
 from packages.model_gateway.adapters.openai_compatible.adapter import build_request
 from packages.model_gateway.registry import ProviderRegistry
@@ -82,6 +83,10 @@ class LocalTrialRegistry(ProviderRegistry):
                 output=usage.output_tokens,
                 micro=int(Decimal(paid) * 1000000),
             )
+            state = json.loads(projection)["state"]
+            row["proposal_code"] = inspect_proposal(response.content, state, state.get("sources"))[
+                1
+            ]
         self._record(row)
         return response
 

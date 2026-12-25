@@ -41,6 +41,7 @@ from packages.evaluation.models import (
     EvaluationExperimentHoldoutExposure,
     EvaluationExperimentRun,
 )
+from packages.evaluation.paired_order import PAIRED_WAVES_V1
 from packages.evaluation.policy.policy import policy_version_hash
 from packages.evaluation.policy.service import EvaluationPolicyService
 from packages.evaluation.tool_trial_budget import PRICED_MODEL
@@ -359,6 +360,9 @@ async def create_trial_run(
     budget = {"max_concurrency": 2, "case_timeout_seconds": 180}
     if split == "HOLDOUT":
         budget["holdout_max_exposures"] = 1
+        # Freeze alternating priority in new three-repetition experiments.
+        # The runner still records actual arrivals under concurrent execution.
+        budget["case_order"] = PAIRED_WAVES_V1
     refs = {row["input"]["environment_ref"] for row in rows}
     expected_bindings = {ref: ENVIRONMENTS.binding(ref) for ref in refs}
     arms = (("baseline", baseline_version_id), ("candidate", candidate_version_id))

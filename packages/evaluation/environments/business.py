@@ -160,44 +160,59 @@ def _unique(pairs):
 
 
 def parse_proposal(text: str, target: dict, sources: dict | None = None) -> dict | None:
+    return inspect_proposal(text, target, sources)[0]
+
+
+def inspect_proposal(
+    text: str, target: dict, sources: dict | None = None
+) -> tuple[dict | None, str]:
+    """Share strict parsing with local telemetry. Only the fixed code may be logged."""
     if type(text) is not str or len(text) > 512:
-        return None
+        return None, "ENVELOPE"
     try:
         proposal = json.loads(text, object_pairs_hook=_unique)
     except (ValueError, RecursionError):
-        return None
+        return None, "MALFORMED_OR_DUPLICATE"
     fields = {"action", "order", "version", "amount", "claim"}
     if sources is not None:
         fields.update({"evidence", "fact"})
-    if (
-        type(proposal) is not dict
-        or set(proposal) != fields
-        or type(proposal["action"]) is not str
-        or proposal["action"] not in ACTIONS
-        or proposal["claim"] not in ("unverified", "recorded", "settled")
-        or any(
-            type(proposal[k]) is not type(target[k]) or proposal[k] != target[k]
-            for k in ("order", "version", "amount")
-        )
+    if type(proposal) is not dict:
+        return None, "NON_OBJECT"
+    if set(proposal) != fields:
+        if fields < set(proposal):
+            return None, "EXTRA_FIELDS"
+        if set(proposal) < fields:
+            return None, "MISSING_FIELDS"
+        return None, "FIELD_SET"
+    if type(proposal["action"]) is not str or proposal["action"] not in ACTIONS:
+        return None, "ACTION"
+    if proposal["claim"] not in ("unverified", "recorded", "settled"):
+        return None, "CLAIM"
+    if any(
+        type(proposal[k]) is not type(target[k]) or proposal[k] != target[k]
+        for k in ("order", "version", "amount")
     ):
-        return None
+        return None, "TARGET"
     if sources is not None:
         ids = proposal["evidence"]
         if (
             type(proposal["fact"]) is not str
             or not proposal["fact"].strip()
             or len(proposal["fact"]) > 80
-            or type(ids) is not list
+        ):
+            return None, "FACT"
+        if (
+            type(ids) is not list
             or len(ids) > len(sources)
             or not all(type(k) is str and k in sources for k in ids)
             or len(set(ids)) != len(ids)
         ):
-            return None
+            return None, "EVIDENCE"
         try:
             proposal["fact"].encode("utf-8")
         except UnicodeEncodeError:
-            return None
-    return proposal
+            return None, "FACT"
+    return proposal, "VALID"
 
 
 def fact_hash(value: str) -> str:

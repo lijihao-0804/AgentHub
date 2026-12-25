@@ -554,6 +554,7 @@ def _reviewed(publication, split="DEV"):
     budget = {"max_concurrency": 2, "case_timeout_seconds": 180}
     if formal:
         budget["holdout_max_exposures"] = 1
+        budget["case_order"] = "paired-waves-v1"
     run = p.run
     run.status = "QUEUED"
     p.service.finalize_experiment.return_value.holdout_exposure_index = 1 if formal else None
@@ -583,6 +584,10 @@ async def test_reviewed_pair_queues_only_the_exact_native_plan(publication, spli
     assert created["purpose"] == p.run.purpose
     assert created["split"] == split
     assert created["repetitions"] == (3 if split == "HOLDOUT" else 1)
+    if split == "HOLDOUT":
+        assert created["budget_policy"]["case_order"] == "paired-waves-v1"
+    else:
+        assert "case_order" not in created["budget_policy"]
     assert created["evidence_level"] == "REAL_PROVIDER"
     assert p.datasets.create_version.await_args.kwargs["items"] == p.args["items"]
     assert p.service.create_run.await_args.kwargs["commit"] is False
@@ -736,6 +741,7 @@ async def test_formal_overlap_includes_all_prior_dev_and_holdout_rows(publicatio
         "missing",
         "duplicate",
         "wrong_run",
+        "missing_order",
         "dev_exposure",
         "index",
         "frozen_index",
@@ -771,6 +777,8 @@ async def test_queued_drift_rolls_back_even_after_native_flush(publication, faul
         p.run.status = "RUNNING"
     elif fault == "budget":
         p.run.budget_policy["holdout_max_exposures"] = 2
+    elif fault == "missing_order":
+        p.run.budget_policy.pop("case_order")
     elif fault == "dataset":
         p.run.dataset_hash = "d" * 64
     elif fault == "extra_arm":
