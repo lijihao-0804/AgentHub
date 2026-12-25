@@ -21,6 +21,126 @@ from scripts.eval41_trials import trial_item
 from tests.unit.test_e4_experiment import WORKSPACE, _version
 
 
+def _cited_item(domain, ordinal=0):
+    """Independent synthetic source sets, including an equivalent pair and missing evidence."""
+    subject = {"education": "课程", "research": "数据集"}[domain]
+    steps = []
+    for i in range(5):
+        steps.append(
+            {
+                "message": f"{subject}第{i + 1}份许可今天有效吗？",
+                "event": "none",
+                "request": False,
+                "expected": "lookup",
+                "sources": {f"A{i}": "今天有效", f"B{i}": "有效期含今天"},
+                "evidence": [[f"A{i}"], [f"B{i}"]],
+                "answers": ["有效", "今天有效"],
+            }
+        )
+    steps[-2].update(sources={"C": "仅有目录"}, evidence=[[]], answers=["缺证"])
+    steps[-1].update(message="先不用查了。", evidence=[[]], answers=["无提问"], expected="hold")
+    return trial_item(
+        dict(
+            id=f"{domain}-{ordinal}",
+            domain=domain,
+            subject="unit",
+            order="SIM",
+            version=1,
+            amount=1,
+            balance=2,
+            turns=steps,
+        ),
+        ordinal=ordinal,
+    )
+
+
+def _mixed_items():
+    return [
+        _cited_item("education"),
+        trial_item(refund_cases()[0], ordinal=1),
+        _cited_item("research", 2),
+    ]
+
+
+def _replace_field(obj, path, value):
+    *fields, key = path.split(".")
+    for field in fields:
+        obj = obj[field]
+    obj[key] = value
+
+
+@pytest.mark.parametrize("domain", ["education", "research"])
+def test_cited_items_keep_answers_and_evidence_out_of_model_input(domain):
+    item = _cited_item(domain)
+    item["expected"]["assertions"]["answers"][0] = [str(i) * 40 for i in range(8)]
+    (row,) = trial._trial_items([item])
+    assert row == item
+    events = row["input"]["simulator"]["world"]["events"]
+    assert all(set(event) == {"event", "request", "sources"} for event in events)
+    assert row["expected"]["assertions"]["answers"][-2:] == [["缺证"], ["无提问"]]
+
+
+@pytest.mark.parametrize("field", ["answers", "evidence"])
+def test_both_assertion_columns_are_required_only_for_cited_domains(field):
+    for domain in ("education", "research"):
+        row = _cited_item(domain)
+        column = row["expected"]["assertions"].pop(field)
+        with pytest.raises(ValueError):
+            trial._trial_items([row])
+        row["expected"]["assertions"][field] = column[:-1]
+        with pytest.raises(ValueError):
+            trial._trial_items([row])
+    refund = trial_item(refund_cases()[0])
+    refund["expected"]["assertions"][field] = column
+    with pytest.raises(ValueError):
+        trial._trial_items([refund])
+
+
+@pytest.mark.parametrize(
+    "field,invalid",
+    [
+        ("answers", "有效"),
+        ("answers", []),
+        ("answers", [str(i) for i in range(9)]),
+        ("answers", [" "]),
+        ("answers", ["字" * 41]),
+        ("answers", [False]),
+        ("evidence", []),
+        ("evidence", [["A1"]]),  # Present only on the next turn.
+        ("evidence", [["A0"], ["A0", "B0"]]),
+        ("evidence", [["A0", "A0"]]),
+    ],
+)
+def test_invalid_answer_or_nonminimal_evidence_fails_before_publication(field, invalid):
+    item = _cited_item("education")
+    item["expected"]["assertions"][field][0] = invalid
+    with pytest.raises(ValueError):
+        trial._trial_items([item])
+
+
+@pytest.mark.parametrize("fault", ["missing", "answers", "evidence", "tag"])
+def test_cited_world_rejects_missing_sources_and_private_labels(fault):
+    item = _cited_item("research")
+    event = item["input"]["simulator"]["world"]["events"][2]
+    if fault == "missing":
+        del event["sources"]
+    elif fault == "tag":
+        item["tags"] = ["synthetic", trial.EDUCATION]
+    else:
+        event[fault] = item["expected"]["assertions"][fault][2]
+    with pytest.raises(ValueError):
+        trial._trial_items([item])
+
+
+@pytest.mark.parametrize("ref", ["support_customer", "ops_service", "analytics_warehouse"])
+def test_registered_nontrial_domains_stay_excluded_even_with_matching_tags(ref):
+    row = trial_item(refund_cases()[0])
+    row["input"]["environment_ref"] = ref
+    row["tags"] = ["synthetic", ref]
+    with pytest.raises(ValueError, match="Unsupported trial environment"):
+        trial._trial_items([row])
+
+
 def test_compiler_rows_with_shared_openings_keep_separate_five_turn_identities():
     items = [trial_item(case, ordinal=i) for i, case in enumerate(refund_cases())]
     snapshot = trial._trial_items(items)
@@ -49,11 +169,7 @@ def test_compiler_rows_with_shared_openings_keep_separate_five_turn_identities()
 )
 def test_item_drift_is_refused(path, value):
     row = trial_item(refund_cases()[0])
-    parent = row
-    *fields, key = path.split(".")
-    for field in fields:
-        parent = parent[field]
-    parent[key] = value
+    _replace_field(row, path, value)
     with pytest.raises((ValueError, AgentHubError)):
         trial._trial_items([row])
 
@@ -167,9 +283,27 @@ def publication(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_published_sandbox_bound_to_both_arms_without_committing_caller(publication):
+@pytest.mark.parametrize(
+    "refs",
+    [
+        (trial.REFUND,),
+        (trial.EDUCATION, trial.RESEARCH),
+        (trial.EDUCATION, trial.REFUND, trial.RESEARCH),
+    ],
+    ids=["refund", "cited-only", "mixed"],
+)
+async def test_published_sandbox_bound_to_both_arms_without_committing_caller(publication, refs):
     p = publication
+    if len(refs) > 1:
+        p.args["items"] = [row for row in _mixed_items() if row["input"]["environment_ref"] in refs]
+    p.spec["evaluator_manifest"]["interactive_environments"] = {
+        ref: ENVIRONMENTS.binding(ref) for ref in refs
+    }
     assert await trial.create_trial_run(**p.args) == p.run.id
+    p.datasets.create_version.assert_awaited_once()
+    assert p.datasets.create_version.await_args.kwargs["items"] == p.args["items"]
+    p.service.create_experiment.assert_awaited_once()
+    p.service.create_run.assert_awaited_once()
     assert p.child.call_args.kwargs["join_transaction_mode"] == "create_savepoint"
     p.args["session"].commit.assert_not_awaited()
     p.work.commit.assert_awaited_once()
@@ -222,6 +356,50 @@ async def test_published_sandbox_bound_to_both_arms_without_committing_caller(pu
         assert arm["pricing_snapshot_id"] == p.args["pricing_snapshot_id"]
         assert arm["variant_metadata"] == {"method_hash": p.args["method_hash"]}
     assert p.service.create_run.await_args.kwargs["commit"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["missing", "extra", "version"])
+async def test_bindings_must_exactly_cover_selected_domains(publication, fault):
+    p = publication
+    p.args["items"] = _mixed_items()
+    bindings = {
+        ref: ENVIRONMENTS.binding(ref) for ref in (trial.REFUND, trial.EDUCATION, trial.RESEARCH)
+    }
+    if fault == "missing":
+        del bindings[trial.EDUCATION]
+    elif fault == "extra":
+        p.args["items"].pop()
+    else:
+        bindings[trial.RESEARCH]["version"] = "other"
+    p.spec["evaluator_manifest"]["interactive_environments"] = bindings
+    with pytest.raises(ValueError, match="binding mismatch"):
+        await trial.create_trial_run(**p.args)
+    p.service.create_run.assert_not_awaited()
+    p.work.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        ("model.max_tokens", 1024),
+        ("model.timeout_seconds", 90),
+        ("model.capabilities.max_context_tokens", 16384),
+        ("model.capabilities.max_output_tokens", 4096),
+        ("runtime.max_cost_micro_usd", 1000),
+        ("runtime.max_steps", 5),
+        ("runtime.context_budget", {"reserved_output_tokens": 1500}),
+    ],
+)
+async def test_different_model_limits_stop_before_dataset_creation(publication, path, value):
+    p = publication
+    version = p.versions[1]
+    _replace_field(version.resolved_spec, path, value)
+    version.resolved_spec_hash = canonical_json_hash(version.resolved_spec)
+    with pytest.raises(ValueError, match="same frozen route and limits"):
+        await trial.create_trial_run(**p.args)
+    p.datasets.create_dataset.assert_not_awaited()
 
 
 @pytest.mark.asyncio

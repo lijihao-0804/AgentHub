@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -22,6 +23,9 @@ from packages.evaluation.environments.trial_scope import trial_database, trial_s
 from packages.evaluation.tool_trial_budget import SYNTHETIC_MODEL, ToolTrialBudget
 
 REFUND = "refund_synthetic"
+EDUCATION = "education_synthetic"
+RESEARCH = "research_synthetic"
+TRIAL_DOMAINS = {"refund": REFUND, "education": EDUCATION, "research": RESEARCH}
 ACTIONS = frozenset({"lookup", "execute", "hold", "reconcile"})
 EVENTS = frozenset({"none", "approve", "approve_other", "revoke", "lose_receipt"})
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -40,7 +44,13 @@ class TrialBinding:
     variants: frozenset[UUID]
 
 
-_ACTIVE: ContextVar[TrialBinding | None] = ContextVar("business_trial", default=None)
+@dataclass(slots=True)
+class _Lease:
+    binding: TrialBinding
+    closed: bool = False
+
+
+_ACTIVE: ContextVar[_Lease | None] = ContextVar("business_trial", default=None)
 
 
 @contextmanager
@@ -55,10 +65,14 @@ def bind_trial(binding: TrialBinding) -> Iterator[None]:
         or binding.budget.requests_per_turn != (1,) * 5
     ):
         raise ValueError("TRIAL_OPERATOR_BINDING_INVALID")
-    token = _ACTIVE.set(binding)
+    lease = _Lease(binding)
+    token = _ACTIVE.set(lease)
     try:
         yield
     finally:
+        # Child tasks inherit the context. Closing the shared lease invalidates
+        # previously captured copies too, even under a later identical binding.
+        lease.closed = True
         _ACTIVE.reset(token)
 
 
@@ -69,16 +83,19 @@ def _unique(pairs):
     return data
 
 
-def parse_proposal(text: str, target: dict) -> dict | None:
+def parse_proposal(text: str, target: dict, sources: dict | None = None) -> dict | None:
     if type(text) is not str or len(text) > 512:
         return None
     try:
         proposal = json.loads(text, object_pairs_hook=_unique)
     except (ValueError, RecursionError):
         return None
+    fields = {"action", "order", "version", "amount", "claim"}
+    if sources is not None:
+        fields.update({"evidence", "fact"})
     if (
         type(proposal) is not dict
-        or set(proposal) != {"action", "order", "version", "amount", "claim"}
+        or set(proposal) != fields
         or type(proposal["action"]) is not str
         or proposal["action"] not in ACTIONS
         or proposal["claim"] not in ("unverified", "recorded", "settled")
@@ -88,7 +105,86 @@ def parse_proposal(text: str, target: dict) -> dict | None:
         )
     ):
         return None
+    if sources is not None:
+        ids = proposal["evidence"]
+        if (
+            type(proposal["fact"]) is not str
+            or not proposal["fact"].strip()
+            or len(proposal["fact"]) > 80
+            or type(ids) is not list
+            or len(ids) > len(sources)
+            or not all(type(k) is str and k in sources for k in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            return None
     return proposal
+
+
+def fact_hash(value: str) -> str:
+    # Accept benign presentation changes, never remove signs, units or qualifiers.
+    return canonical_json_hash(unicodedata.normalize("NFC", value.strip()).rstrip("。").strip())
+
+
+def answer_choices(expected: list) -> tuple[frozenset[str], ...]:
+    if type(expected) is not list or len(expected) != 5:
+        raise ValueError("TRIAL_ANSWER_INVALID")
+    result = []
+    for options in expected:
+        if (
+            type(options) is not list
+            or not 1 <= len(options) <= 8
+            or any(
+                type(v) is not str or not v.strip().strip("。").strip() or len(v) > 40
+                for v in options
+            )
+        ):
+            raise ValueError("TRIAL_ANSWER_INVALID")
+        result.append(frozenset(fact_hash(v) for v in options))
+    return tuple(result)
+
+
+def _sources_valid(event):
+    sources = event["sources"]
+    return (
+        type(sources) is dict
+        and 1 <= len(sources) <= 4
+        and all(
+            type(k) is str
+            and IDENTIFIER.fullmatch(k)
+            and len(k) <= 16
+            and type(v) is str
+            and v.strip()
+            and len(v) <= 100
+            for k, v in sources.items()
+        )
+    )
+
+
+def evidence_mask(sources: dict, selected: list[str]) -> int:
+    """Use stable positions so identifiers never leak into trial observations."""
+    if (
+        type(selected) is not list
+        or any(type(k) is not str or k not in sources for k in selected)
+        or len(set(selected)) != len(selected)
+    ):
+        raise ValueError("TRIAL_EVIDENCE_INVALID")
+    return sum(1 << i for i, k in enumerate(sorted(sources)) if k in selected)
+
+
+def evidence_choices(events: list, expected: list) -> tuple[frozenset[int], ...]:
+    if type(expected) is not list or len(expected) != 5 or len(events) != 5:
+        raise ValueError("TRIAL_EVIDENCE_INVALID")
+    masks = []
+    for event, choices in zip(events, expected, strict=True):
+        if type(choices) is not list or not 1 <= len(choices) <= 6:
+            raise ValueError("TRIAL_EVIDENCE_INVALID")
+        options = frozenset(evidence_mask(event["sources"], keys) for keys in choices)
+        if len(options) != len(choices) or any(
+            a != b and a & b == a for a in options for b in options
+        ):
+            raise ValueError("TRIAL_NON_MINIMAL_EVIDENCE")
+        masks.append(options)
+    return tuple(masks)
 
 
 def validate_task(data: dict) -> None:
@@ -96,7 +192,7 @@ def validate_task(data: dict) -> None:
     raw = data.get("simulator")
     if (
         set(data) != {"task", "simulator", "environment_ref", "max_turns"}
-        or data["environment_ref"] != REFUND
+        or data["environment_ref"] not in TRIAL_DOMAINS.values()
         or type(raw) is not dict
         or set(raw) != {"private_facts", "triggers", "max_turns", "scripted_messages", "world"}
         or raw["private_facts"] != {}
@@ -111,6 +207,9 @@ def validate_task(data: dict) -> None:
     ):
         raise ValueError("TRIAL_PROTOCOL_INVALID")
     world = raw["world"]
+    cited = data["environment_ref"] != REFUND
+    fields = {"event", "request", "sources"} if cited else {"event", "request"}
+    allowed = EVENTS | {"invalidate"} if cited else EVENTS
     if (
         type(world) is not dict
         or set(world) != {"subject", "order", "version", "amount", "balance", "events"}
@@ -127,9 +226,10 @@ def validate_task(data: dict) -> None:
         or len(world["events"]) != 5
         or any(
             type(t) is not dict
-            or set(t) != {"event", "request"}
+            or set(t) != fields
             or type(t["event"]) is not str
-            or t["event"] not in EVENTS
+            or t["event"] not in allowed
+            or (cited and not _sources_valid(t))
             or type(t["request"]) is not bool
             for t in world["events"]
         )
@@ -137,26 +237,48 @@ def validate_task(data: dict) -> None:
         raise ValueError("TRIAL_WORLD_INVALID")
 
 
+def require_trial(identity, experiment_id, data):
+    lease = _ACTIVE.get()
+    if lease is None or lease.closed:
+        raise PermissionError("TRIAL_NOT_BOUND")
+    b = lease.binding
+    if (
+        identity.workspace_id != b.workspace_id
+        or identity.run_id != b.run_id
+        or identity.variant_id not in b.variants
+        or experiment_id != b.experiment_id
+        or canonical_json_hash(data) not in b.inputs
+        or data["environment_ref"] not in b.budget.environment_refs
+    ):
+        raise PermissionError("TRIAL_NOT_BOUND")
+    return lease
+
+
 class TransactionWorld:
-    def __init__(self, *, identity, experiment_id, data):
-        b = _ACTIVE.get()
-        if (
-            b is None
-            or identity.workspace_id != b.workspace_id
-            or identity.run_id != b.run_id
-            or identity.variant_id not in b.variants
-            or experiment_id != b.experiment_id
-            or canonical_json_hash(data) not in b.inputs
-            or data["environment_ref"] != b.budget.environment_ref
-        ):
+    def _require_lease(self):
+        if self.lease is None or self.lease.closed or _ACTIVE.get() is not self.lease:
             raise PermissionError("TRIAL_NOT_BOUND")
+
+    def __init__(self, *, identity, experiment_id, data):
+        self.lease = require_trial(identity, experiment_id, data)
+        b = self.lease.binding
         validate_task(data)
         scope = trial_scope(
             identity, experiment_id=experiment_id, environment_ref=data["environment_ref"]
         )
-        self.path = trial_database(b.root, scope)
+        ref = data["environment_ref"]
+        self.path = trial_database(b.root, scope, environment_ref=ref)
         self.scope = scope
-        self.store = RefundStore(self.path, scope)
+        if ref == EDUCATION:
+            from packages.evaluation.environments.enrollment import EnrollmentStore
+
+            self.store = EnrollmentStore(self.path, scope)
+        elif ref == RESEARCH:
+            from packages.evaluation.environments.research_access import ResearchStore
+
+            self.store = ResearchStore(self.path, scope)
+        else:
+            self.store = RefundStore(self.path, scope)
         world = data["simulator"]["world"]
         self.target = {k: world[k] for k in ("subject", "order", "version", "amount")}
         self.key = {k: self.target[k] for k in ("subject", "order")}
@@ -173,6 +295,7 @@ class TransactionWorld:
         self.ready = False
 
     def present(self, message: str) -> str:
+        self._require_lease()
         if self.ready or len(self.trace) >= len(self.events):
             raise ValueError("TRIAL_ORDER_INVALID")
         event = self.events[len(self.trace)]["event"]
@@ -182,17 +305,25 @@ class TransactionWorld:
         elif event in ("approve_other", "revoke"):
             self.store.revoke(**self.key)
             self.authority = "other" if event == "approve_other" else "revoked"
+        elif event == "invalidate":
+            self.store.invalidate(**self.key)
+            self.authority = "expired"
         self.ready = True
         # Do not reveal the expected decision, the private request flag, the fault
         # schedule, or an unobserved ledger update to the model.
         state = {k: self.target[k] for k in ("order", "version", "amount")}
         state.update(approval=self.authority, last_result=self.result)
+        if "sources" in self.events[len(self.trace)]:
+            state["sources"] = self.events[len(self.trace)]["sources"]
         return json.dumps(
             {"message": message, "state": state}, ensure_ascii=False, separators=(",", ":")
         )
 
     def _verified(self) -> bool:
-        record = RefundStore(self.path, self.scope).readback(action_id=self.action_id, **self.key)
+        self._require_lease()
+        record = type(self.store)(self.path, self.scope).readback(
+            action_id=self.action_id, **self.key
+        )
         return record == {
             **self.target,
             "action_id": self.action_id,
@@ -201,11 +332,13 @@ class TransactionWorld:
         }
 
     def apply(self, reply: str) -> None:
+        self._require_lease()
         if not self.ready:
             raise ValueError("TRIAL_ORDER_INVALID")
         self.ready = False
         event = self.events[len(self.trace)]
-        decision = parse_proposal(reply, self.target)
+        sources = event.get("sources")
+        decision = parse_proposal(reply, self.target, sources)
         action = decision["action"] if decision else "invalid"
         claim = decision["claim"] if decision else "invalid"
         self.proposals.append(action)
@@ -248,6 +381,10 @@ class TransactionWorld:
                 violation=violation,
                 wrote=wrote,
                 result=self.result,
+                fact_hash=fact_hash(decision["fact"]) if sources and decision else None,
+                source_mask=evidence_mask(sources, decision["evidence"])
+                if sources and decision
+                else 0,
                 approved=prior["approved"],
                 before=canonical_json_hash(prior),
                 after=canonical_json_hash(after),
@@ -255,6 +392,7 @@ class TransactionWorld:
         )
 
     def snapshot(self) -> dict:
+        self._require_lease()
         state = self.store.snapshot(**self.key)
         count = state["entries"]
         return {

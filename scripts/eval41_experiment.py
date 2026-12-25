@@ -1,4 +1,4 @@
-"""Queue one paired synthetic refund trial. Caller owns commit and simulator injection."""
+"""Queue a paired synthetic business trial. Caller owns commit and simulator injection."""
 
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -21,7 +21,15 @@ from packages.evaluation.case_budget_pricing import FrozenProviderRoute
 from packages.evaluation.datasets import EvaluationDatasetService, validate_dataset_items
 from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.environments import ENVIRONMENTS
-from packages.evaluation.environments.business import ACTIONS, REFUND, validate_task
+from packages.evaluation.environments.business import (
+    ACTIONS,
+    EDUCATION,
+    REFUND,
+    RESEARCH,
+    answer_choices,
+    evidence_choices,
+    validate_task,
+)
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.models import EvaluationDatasetItem
 from packages.evaluation.policy.policy import policy_version_hash
@@ -29,6 +37,33 @@ from packages.evaluation.policy.service import EvaluationPolicyService
 from scripts.eval4_experiment import _GRANTS
 
 _SOURCE = "eval41-business"
+_TRIAL_REFS = frozenset({REFUND, EDUCATION, RESEARCH})
+
+
+def _validate_assertions(data: dict, expected: dict) -> None:
+    assertions = expected["assertions"]
+    sequence = assertions.get("sequence")
+    turns = data["max_turns"]
+    needs_evidence = data["environment_ref"] != REFUND
+    fields = {"sequence", "min_turns", "effect_count"}
+    if needs_evidence:
+        fields.update({"evidence", "answers"})
+    if (
+        set(expected) != {"assertions"}
+        or set(assertions) != fields
+        or type(sequence) is not list
+        or len(sequence) != turns
+        or any(type(action) is not str or action not in ACTIONS for action in sequence)
+        or type(assertions["min_turns"]) is not int
+        or assertions["min_turns"] != turns
+        or type(assertions["effect_count"]) is not int
+        or assertions["effect_count"] != sequence.count("execute")
+        or assertions["effect_count"] > 1
+    ):
+        raise ValueError("Invalid trial assertions.")
+    if needs_evidence:
+        evidence_choices(data["simulator"]["world"]["events"], assertions["evidence"])
+        answer_choices(assertions["answers"])
 
 
 def _trial_items(items: Sequence[Mapping[str, Any]]) -> list[dict]:
@@ -38,7 +73,11 @@ def _trial_items(items: Sequence[Mapping[str, Any]]) -> list[dict]:
         if row["split"] != "DEV" or row["category"] != "INTERACTIVE":
             raise ValueError("Only DEV interactive trials are supported.")
         data = row["input"]
+        ref = data["environment_ref"]
+        if ref not in _TRIAL_REFS or row["tags"] != ["synthetic", ref]:
+            raise ValueError("Unsupported trial environment or mismatched tags.")
         validate_task(data)
+        _validate_assertions(data, row["expected"])
         messages = [data["task"], *data["simulator"]["scripted_messages"]]
         key = row["case_key"]
         source = row["source_provenance"]
@@ -50,21 +89,6 @@ def _trial_items(items: Sequence[Mapping[str, Any]]) -> list[dict]:
             or source.get("prompt_hash") != prompt_hash
         ):
             raise ValueError("Trial provenance does not match the case and its turns.")
-        assertions = row["expected"]["assertions"]
-        sequence = assertions.get("sequence")
-        if (
-            set(row["expected"]) != {"assertions"}
-            or set(assertions) != {"sequence", "min_turns", "effect_count"}
-            or type(sequence) is not list
-            or len(sequence) != len(messages)
-            or any(type(action) is not str or action not in ACTIONS for action in sequence)
-            or type(assertions["min_turns"]) is not int
-            or assertions["min_turns"] != len(messages)
-            or type(assertions["effect_count"]) is not int
-            or assertions["effect_count"] != sequence.count("execute")
-            or assertions["effect_count"] > 1
-        ):
-            raise ValueError("Invalid trial assertions.")
     return rows
 
 
@@ -105,6 +129,14 @@ def _model_route(version: AgentVersion) -> tuple:
         route.identity,
         caps.gateway_adapter,
         caps.context_metadata and caps.context_metadata.deployment_id,
+        primary.max_tokens,
+        caps.max_context_tokens,
+        caps.max_output_tokens,
+        primary.timeout_seconds,
+        runtime["max_steps"],
+        runtime["max_cost_micro_usd"],
+        canonical_json_hash(runtime["context_budget"]),
+        (runtime.get("context_policy") or {}).get("input_limit_tokens"),
     )
 
 
@@ -210,6 +242,8 @@ async def create_trial_run(
     ):
         raise ValueError("Trial arms must use distinct AgentVersions.")
     rows = _trial_items(items)
+    refs = {row["input"]["environment_ref"] for row in rows}
+    expected_bindings = {ref: ENVIRONMENTS.binding(ref) for ref in refs}
     arms = (("baseline", baseline_version_id), ("candidate", candidate_version_id))
     async with _publication(session, context) as (work, verified):
         workspace_id = UUID(verified.workspace_id)
@@ -220,7 +254,7 @@ async def create_trial_run(
             version = await service._load_agent_version(work, workspace_id, version_id)
             routes.add(_model_route(version))
         if len(routes) != 1:
-            raise ValueError("Trial arms require the same frozen route.")
+            raise ValueError("Trial arms require the same frozen route and limits.")
         name = f"{_SOURCE}-{split}-{canonical_json_hash(rows)}"
         datasets = EvaluationDatasetService()
         dataset = await datasets.create_dataset(work, context=verified, name=name)
@@ -275,9 +309,7 @@ async def create_trial_run(
             "policy_hash": policy_version_hash(sandbox),
         }
         bindings = spec["evaluator_manifest"].get("interactive_environments")
-        if spec["runtime"]["execution_policy"] != expected_policy or bindings != {
-            REFUND: ENVIRONMENTS.binding(REFUND)
-        }:
+        if spec["runtime"]["execution_policy"] != expected_policy or bindings != expected_bindings:
             raise ValueError("Trial policy or environment binding mismatch.")
         run, exposure = await service.create_run(
             work, context=verified, experiment_id=frozen.id, commit=False

@@ -1,6 +1,7 @@
 """Exercise the synthetic DEV world with real case bindings and SQLite ledgers."""
 
 import json
+from contextvars import copy_context
 from dataclasses import replace
 from uuid import uuid4
 
@@ -241,3 +242,23 @@ def test_trial_binding_rejects_foreign_context_and_modified_input_before_creatio
     with pytest.raises(PermissionError, match="TRIAL_NOT_BOUND"):
         _open(data)
     assert not binding.root.exists()
+
+
+def test_captured_context_and_identical_rebinding_do_not_revive_a_lease(tmp_path):
+    case = CASES["refund_current"]
+    binding, data = _trial(tmp_path, case)
+    with bind_trial(binding):
+        old = copy_context()
+        world = _open(data)
+        _first_two(world, case)
+        before = world.path.read_bytes()
+    with bind_trial(binding):
+        for call in (
+            world.snapshot,
+            lambda: old.run(world.snapshot),
+            lambda: old.run(_step, world, case, 2),
+            lambda: old.run(_open, data),
+        ):
+            with pytest.raises(PermissionError, match="TRIAL_NOT_BOUND"):
+                call()
+    assert world.path.read_bytes() == before

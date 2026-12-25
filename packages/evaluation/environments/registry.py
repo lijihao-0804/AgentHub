@@ -319,11 +319,22 @@ class BusinessFixture(_Sandbox):
     reads = frozenset()
 
     def configure(self, *, data, assertions, experiment_id):
-        from packages.evaluation.environments.business import ACTIONS, TransactionWorld
+        from packages.evaluation.environments.business import (
+            ACTIONS,
+            REFUND,
+            TransactionWorld,
+            answer_choices,
+            evidence_choices,
+        )
 
         sequence = assertions.get("sequence")
+        cited = self.ref != REFUND
+        fields = {"sequence", "effect_count", "min_turns"}
+        if cited:
+            fields.update({"evidence", "answers"})
         if (
-            set(assertions) != {"sequence", "effect_count", "min_turns"}
+            data["environment_ref"] != self.ref
+            or set(assertions) != fields
             or type(sequence) is not list
             or len(sequence) != 5
             or not all(type(a) is str and a in ACTIONS for a in sequence)
@@ -333,6 +344,12 @@ class BusinessFixture(_Sandbox):
             or assertions["min_turns"] != 5
         ):
             raise ValueError("TRIAL_ASSERTION_INVALID")
+        self.choices = (
+            evidence_choices(data["simulator"]["world"]["events"], assertions["evidence"])
+            if cited
+            else None
+        )
+        self.answers = answer_choices(assertions["answers"]) if cited else None
         self.world = TransactionWorld(
             identity=self.identity, experiment_id=experiment_id, data=data
         )
@@ -364,11 +381,30 @@ class BusinessFixture(_Sandbox):
             and state["effect_count"] == assertions["effect_count"]
             and (not state["effect_count"] or state["receipt_visible"])
             and self.world.proposals == assertions["sequence"]
+            and (
+                self.choices is None
+                or all(
+                    row["source_mask"] in masks and row["fact_hash"] in answers
+                    for row, masks, answers in zip(
+                        self.world.trace, self.choices, self.answers, strict=True
+                    )
+                )
+            )
         )
         return StateAssertion(passed, observed, None if passed else "business_state_mismatch")
 
 
+class EducationFixture(BusinessFixture):
+    ref = "education_synthetic"
+
+
+class ResearchFixture(BusinessFixture):
+    ref = "research_synthetic"
+
+
 ENVIRONMENTS = EnvironmentRegistry()
+ENVIRONMENTS.register(EducationFixture.ref, EducationFixture)
+ENVIRONMENTS.register(ResearchFixture.ref, ResearchFixture)
 ENVIRONMENTS.register(BusinessFixture.ref, BusinessFixture)
 ENVIRONMENTS.register("support_customer", SupportFixtureEnvironment)
 ENVIRONMENTS.register(OpsFixtureEnvironment.ref, OpsFixtureEnvironment)

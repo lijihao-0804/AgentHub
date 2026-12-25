@@ -659,18 +659,15 @@ class InteractiveScenarioDriver:
             from packages.evaluation.policy.policy import policy_version_hash
 
             required = {"mode": "SANDBOX", "effect_allowlist": ["READ", "WRITE"]}
-            if (
-                not policy_id
-                or (spec or {}).get("runtime", {}).get("execution_policy") != {
-                    "version_id": str(policy_id),
-                    "mode": "SANDBOX",
-                    "policy_hash": policy_version_hash(required),
-                }
-            ):
+            if not policy_id or (spec or {}).get("runtime", {}).get("execution_policy") != {
+                "version_id": str(policy_id),
+                "mode": "SANDBOX",
+                "policy_hash": policy_version_hash(required),
+            }:
                 raise PermissionError("TRIAL_POLICY_REQUIRED")
-            environment.configure(
-                data=item.input, assertions=assertions, experiment_id=run.experiment_id
-            )
+            from packages.evaluation.environments.business import require_trial
+
+            require_trial(case_identity, run.experiment_id, item.input)
         dynamic = None
         if mode == "dynamic":
             dynamic = await prepare_simulator(
@@ -706,6 +703,12 @@ class InteractiveScenarioDriver:
                 else canonical_json_hash(dict(raw["triggers"])),
                 budget=budget,
             )
+            # Reserve checks the live lease and exact dataset item before the
+            # synthetic store can be created or any initial state seeded.
+            if business:
+                environment.configure(
+                    data=item.input, assertions=assertions, experiment_id=run.experiment_id
+                )
             handle = await environment.reset(
                 seed=int(item.input.get("seed", 0)),
                 fixture_ref=ref,
