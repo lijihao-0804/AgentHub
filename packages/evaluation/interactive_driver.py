@@ -1255,9 +1255,9 @@ class InteractiveScenarioDriver:
             episode_trace = _episode_trajectory(turns)
             tool_trace_complete = tool_trace_complete and bool(episode_trace)
             interactive_evidence = build_interactive_evidence(
-                assistant_replies=assistant_replies,
-                final_reply=final_reply,
-                reply_history_complete=reply_history_complete,
+                assistant_replies=[] if business else assistant_replies,
+                final_reply=None if business else final_reply,
+                reply_history_complete=not business and reply_history_complete,
                 observed_state=observed_state,
                 approved_approval_count=approved_approval_count,
                 denied_approval_count=denied_approval_count,
@@ -1348,7 +1348,12 @@ class InteractiveScenarioDriver:
             envelope = observation_envelope(result)
             if business:
                 # Only fixed enums, booleans, counts and state hashes cross this boundary.
+                from packages.evaluation.environments.trial_verdict import review_transaction
+
                 envelope["observation"]["transaction_trace"] = list(environment.world.trace)
+                envelope["observation"]["transaction_audit"] = review_transaction(
+                    item.input, item.expected, envelope["observation"]
+                )
             layer2 = (evaluator_manifest or {}).get("interactive_layer2")
             if (
                 layer2
@@ -1467,6 +1472,7 @@ def _safe_assertion(assertion: StateAssertion) -> dict[str, Any]:
             "claim_errors",
             "receipt_visible",
             "trace_hash",
+            "input_hash",
         }
         return {
             "passed": assertion.passed,

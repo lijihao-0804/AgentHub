@@ -365,12 +365,21 @@ class BusinessFixture(_Sandbox):
     def snapshot(self):
         return self.world.snapshot()
 
+    async def teardown(self, handle):
+        if not self.closed:
+            self._check(handle)
+        try:
+            await super().teardown(handle)
+        finally:
+            self.world.close()
+
     async def assert_state(self, handle, assertions):
         self._check(handle)
         await self.lifecycle.ensure_current(self.identity)
         state = self.snapshot()
         observed = {
             **state,
+            "input_hash": self.world.input_hash,
             "before_hash": self.before,
             "after_hash": self.state_hash(),
             "audit_valid": not self.invalid,

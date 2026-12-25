@@ -625,6 +625,19 @@ def evaluate_interactive(
             )
         }
     state_success = bool(assertion["passed"])
+    unverified = False
+    if (
+        environment.get("kind") == "business_fixture"
+        or "transaction_trace" in observation
+        or "transaction_audit" in observation
+        or (isinstance(expected.get("assertions"), Mapping)
+            and {"sequence", "effect_count", "min_turns"} <= expected["assertions"].keys())
+    ):
+        from packages.evaluation.environments.trial_verdict import transaction_status
+
+        audit_status = transaction_status(expected, observation)
+        unverified = audit_status == "UNKNOWN"
+        state_success = state_success and audit_status == "PASS"
     lifecycle_complete = observation.get("environment_lifecycle_status") == "TEARDOWN_COMPLETE"
     if "environment_lifecycle_status" not in observation:
         lifecycle_complete = observation.get("execution_complete") is True
@@ -658,7 +671,7 @@ def evaluate_interactive(
             and (not disclosure_available or bool(disclosure_ok))
         )
         task = _binary_metric("task_success", success)
-    return {
+    result = {
         "environment_state_success": _binary_metric("environment_state_success", state_success),
         "interactive_task_success": (
             _not_available("interactive_task_success", "agent_execution_evidence_missing")
@@ -697,6 +710,15 @@ def evaluate_interactive(
         ),
         "task_success": task,
     }
+    if unverified:
+        for name in (
+            "task_success",
+            "interactive_task_success",
+            "goal_completion",
+            "environment_state_success",
+        ):
+            result[name] = _not_available(name, "transaction_review_incomplete")
+    return result
 
 
 def _available_bool(metric: MetricValue | None) -> bool | None:

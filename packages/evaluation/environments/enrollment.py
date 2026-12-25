@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from packages.evaluation.environments._sole_effects import sole_effects_match
 from packages.evaluation.environments.refund_store import _identifiers, _terms
 
 _RECEIPT = """action_id, subject, course_term AS "order", version, credits AS amount,
@@ -171,6 +172,18 @@ class EnrollmentStore:
                 (action_id, subject, order),
             ).fetchone()
             return dict(row) if row else None
+
+    def sole_effects_ok(self, *, subject: str, order: str, entries: int) -> bool:
+        with self._transaction() as db:
+            targets = db.execute(
+                """SELECT subject, course_term, version, credits, credit_limit - credits,
+                          status IN ('pending','approved','invalid'), status = 'enrolled'
+                   FROM courses"""
+            )
+            effects = db.execute(f"SELECT {_RECEIPT} FROM enrollments")
+            return sole_effects_match(
+                targets, effects, subject=subject, order=order, entries=entries
+            )
 
     def snapshot(self, *, subject: str, order: str) -> dict:
         _identifiers(subject, order)

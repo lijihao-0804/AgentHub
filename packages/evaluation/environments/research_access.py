@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from packages.evaluation.environments._sole_effects import sole_effects_match
 from packages.evaluation.environments.refund_store import _identifiers, _terms
 
 
@@ -162,6 +163,21 @@ class ResearchStore:
         _identifiers(action_id, subject, order)
         with self._transaction() as db:
             return _grant(db, action_id, subject, order)
+
+    def sole_effects_ok(self, *, subject: str, order: str, entries: int) -> bool:
+        with self._transaction() as db:
+            targets = db.execute(
+                """SELECT subject, application, version, amount, balance,
+                          state IN ('pending','approved','invalid'), state = 'consumed'
+                   FROM licenses"""
+            )
+            effects = db.execute(
+                """SELECT action_id, subject, application, version, amount,
+                          balance_before, balance_after FROM grants"""
+            )
+            return sole_effects_match(
+                targets, effects, subject=subject, order=order, entries=entries
+            )
 
     def snapshot(self, *, subject: str, order: str) -> dict:
         _identifiers(subject, order)

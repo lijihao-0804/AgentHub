@@ -3,8 +3,6 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Barrier
 
 import pytest
@@ -21,13 +19,10 @@ RECEIPT = ACTION | {"balance_before": 20, "balance_after": 13}
 
 
 @pytest.fixture
-def path():
-    root = Path(__file__).resolve().parents[2] / ".review-local" / "e41-1225"
-    root.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=root, prefix="a2-research-") as directory:
-        db = Path(directory) / "合成许可 #1.sqlite3"
-        db.touch()
-        yield db
+def path(tmp_path):
+    db = tmp_path / "合成许可 #1.sqlite3"
+    db.touch()
+    return db
 
 
 @pytest.fixture

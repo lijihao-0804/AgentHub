@@ -319,6 +319,12 @@ def _validate_partial_business_assertion(value: Any) -> None:
         }
         observed = value["observed"]
         if (
+            value["source"] == "business_fixture.assert_state.partial"
+            and isinstance(observed, dict)
+            and "input_hash" in observed
+        ):
+            fields["input_hash"] = str
+        if (
             not isinstance(observed, dict)
             or observed.keys() != fields.keys()
             or any(type(observed[k]) is not t for k, t in fields.items())
@@ -2602,6 +2608,9 @@ class InteractiveLifecycle:
         reason: str,
         cleanup_status: str,
     ) -> dict[str, Any]:
+        if envelope is not None and episode.observation_hash != canonical_json_hash(envelope):
+            envelope = None
+            reason = "EVALUATION_INTERACTIVE_RECOVERY_REQUIRED"
         first_run = agent_runs[0] if agent_runs else None
         return {
             "envelope": envelope,

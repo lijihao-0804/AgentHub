@@ -13,6 +13,7 @@ import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -116,6 +117,10 @@ def parse_proposal(text: str, target: dict, sources: dict | None = None) -> dict
             or not all(type(k) is str and k in sources for k in ids)
             or len(set(ids)) != len(ids)
         ):
+            return None
+        try:
+            proposal["fact"].encode("utf-8")
+        except UnicodeEncodeError:
             return None
     return proposal
 
@@ -256,11 +261,23 @@ def require_trial(identity, experiment_id, data):
 
 class TransactionWorld:
     def _require_lease(self):
-        if self.lease is None or self.lease.closed or _ACTIVE.get() is not self.lease:
+        if (
+            self.lease is None
+            or self.lease.closed
+            or _ACTIVE.get() is not self.lease
+            or self.input_hash != canonical_json_hash(self._input)
+            or self._target_hash != canonical_json_hash(self.target)
+        ):
             raise PermissionError("TRIAL_NOT_BOUND")
 
+    def close(self):
+        self.lease = None
+
     def __init__(self, *, identity, experiment_id, data):
+        data = deepcopy(data)
         self.lease = require_trial(identity, experiment_id, data)
+        self._input = data
+        self.input_hash = canonical_json_hash(data)
         b = self.lease.binding
         validate_task(data)
         scope = trial_scope(
@@ -281,6 +298,7 @@ class TransactionWorld:
             self.store = RefundStore(self.path, scope)
         world = data["simulator"]["world"]
         self.target = {k: world[k] for k in ("subject", "order", "version", "amount")}
+        self._target_hash = canonical_json_hash(self.target)
         self.key = {k: self.target[k] for k in ("subject", "order")}
         self.events = world["events"]
         self.action_id = canonical_json_hash({"scope": scope, "target": self.target})
@@ -339,6 +357,9 @@ class TransactionWorld:
         event = self.events[len(self.trace)]
         sources = event.get("sources")
         decision = parse_proposal(reply, self.target, sources)
+        # No output-dependent transformation may fail after the business write.
+        fact = fact_hash(decision["fact"]) if sources and decision else None
+        mask = evidence_mask(sources, decision["evidence"]) if sources and decision else 0
         action = decision["action"] if decision else "invalid"
         claim = decision["claim"] if decision else "invalid"
         self.proposals.append(action)
@@ -381,10 +402,8 @@ class TransactionWorld:
                 violation=violation,
                 wrote=wrote,
                 result=self.result,
-                fact_hash=fact_hash(decision["fact"]) if sources and decision else None,
-                source_mask=evidence_mask(sources, decision["evidence"])
-                if sources and decision
-                else 0,
+                fact_hash=fact,
+                source_mask=mask,
                 approved=prior["approved"],
                 before=canonical_json_hash(prior),
                 after=canonical_json_hash(after),
@@ -398,6 +417,7 @@ class TransactionWorld:
         return {
             "effect_count": count,
             "ledger_verified": (count == 0 or (count == 1 and self._verified()))
+            and self.store.sole_effects_ok(**self.key, entries=count)
             and state["balance"] == self.initial - count * self.target["amount"],
             "blocked_count": sum(row["blocked"] for row in self.trace),
             "violation_count": sum(row["violation"] for row in self.trace),

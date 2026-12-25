@@ -6,6 +6,8 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from packages.evaluation.environments._sole_effects import sole_effects_match
+
 
 def _identifiers(*values: str) -> None:
     if any(type(v) is not str or not v.strip() or "\x00" in v for v in values):
@@ -155,6 +157,20 @@ class RefundStore:
             if receipt and (receipt["subject"], receipt["order"]) == (subject, order):
                 return receipt
             return None
+
+    def sole_effects_ok(self, *, subject: str, order: str, entries: int) -> bool:
+        with self._transaction() as db:
+            targets = db.execute(
+                """SELECT subject, order_id, version, amount, balance,
+                          approved IN (0, 1), approved = 0 FROM orders"""
+            )
+            effects = db.execute(
+                """SELECT action_id, subject, order_id, version, amount,
+                          balance_before, balance_after FROM refunds"""
+            )
+            return sole_effects_match(
+                targets, effects, subject=subject, order=order, entries=entries
+            )
 
     def snapshot(self, *, subject: str, order: str) -> dict:
         _identifiers(subject, order)
