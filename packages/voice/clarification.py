@@ -8,6 +8,7 @@ from .lexicon import _LITERAL
 
 # Never interpolate either side of the conversation, even to suggest a spelling.
 _VALUE = "这个数值以多少为准？"
+_SIGN = "能把正负号和数值一起再说一遍吗？"
 _UNIT = "能把这个数值和单位一起再说一遍吗？"
 _TERM = "能再说一遍这里的技术名称吗？"
 _POLARITY = "这里表达的是肯定还是否定？"
@@ -31,18 +32,22 @@ _REPAIR = re.compile(
 )
 _UNSURE = (
     r"(?:不(?:太|大|敢|能)?(?:确定|肯定|清楚)|记不(?:太)?(?:清楚?|准|得)|"
-    r"没(?:有)?(?:听|说|讲|记)清楚?|听不清|忘了|拿不准|说不准|想不起来|"
+    r"没(?:有)?(?:听|说|讲|记)清楚?|听不清|分不清|忘了|拿不准|说不准|想不起来|"
     r"[搞记]混了|可能[听说记]错了?)"
 )
 _UNCERTAIN = re.compile(rf"{_UNSURE}|好像是|来着|不知道")
 _NUMBER = (
-    r"(?:[+-]?\d+(?:\.\d+)?|[零〇一二三四五六七八九十百千万两]+(?:点[零一二三四五六七八九]+)?)"
+    r"[+正负-]?(?:\d+(?:\.\d+)?|[零〇一二三四五六七八九十百千万两]+(?:点[零一二三四五六七八九]+)?)"
 )
 _MEASURE = (
     r"(?:毫秒|微秒|纳秒|秒|分钟|小时|字节|%|个百分点|"
     r"(?<![a-z])(?:ms|us|ns|s|kb|mb|gb)(?![a-z]))"
 )
 _CHOICE = r",?(?:还是|或者?)"
+_POS = rf"(?:正[号数]?|加号|加(?={_NUMBER})|\+)"
+_NEG = rf"(?:负[号数]?|减号|减(?={_NUMBER})|-)"
+_AMOUNT = rf"(?:{_NUMBER}(?:{_MEASURE}|次|个|条|度|元)?)?"
+_SIGNS = re.compile(rf"(?:{_POS}{_AMOUNT}{_CHOICE}{_NEG}|{_NEG}{_AMOUNT}{_CHOICE}{_POS})")
 _UNITS = re.compile(rf"({_MEASURE}){_CHOICE}(?:{_NUMBER})?({_MEASURE})")
 _VALUES = re.compile(rf"{_NUMBER}(?:{_MEASURE}|次|个|条)?{_CHOICE}{_NUMBER}")
 _ENTITY = r"(?:[a-z][a-z0-9.+#-]+|线程池?|进程|协程|连接池|事务|索引|队列|缓存|数据库)"
@@ -54,6 +59,7 @@ _OPPOSITES = re.compile(
 )
 _BROKEN_NEGATION = re.compile(r"不不(?:会|能|应该|需要|允许|负责|保证)|没没有")
 _SLOTS = (
+    (_SIGN, r"正负号|正号|负号|数值的符号"),
     (_POLARITY, r"否定词|否定关系|有没有说不|是否说了不|有没有加不|有没有否定"),
     (_UNIT, r"(?<!工作)(?<!所在)(?<!事业)单位|量纲"),
     (_VALUE, r"数字|数值|具体值|(?:重试)?次数|阈值|精确值"),
@@ -81,7 +87,7 @@ _TIME_UNIT = re.compile(r"秒|分钟|小时|(?<![a-z])(?:ms|us|ns|s)(?![a-z])")
 
 
 def _prose(text: str) -> str:
-    folded = unicodedata.normalize("NFKC", text).casefold()
+    folded = unicodedata.normalize("NFKC", text).casefold().replace("−", "-")
     # A single named negator can itself be the disputed word.
     folded = re.sub(r'(?<=说)[“「"]不[”」"]', "不字", folded)
     # A quotation cannot supply either half of a conflict.
@@ -99,6 +105,8 @@ def ask(text: str, previous: str) -> str | None:
         if not sentence or _REPORTED.search(sentence):
             continue
         if _UNCERTAIN.search(sentence):
+            if _SIGNS.search(sentence):
+                return _SIGN
             for question, pattern in _DISPUTED:
                 if pattern.search(sentence):
                     return question

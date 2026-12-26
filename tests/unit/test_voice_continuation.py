@@ -311,3 +311,45 @@ def test_control_without_a_fragment_retains_normal_routing_without_credit(comman
     assert practice.plan(state, command).action != "pause"
     result, _ = deliver(state, command, NEXT)
     assert not result.answers and result.partial is None
+
+
+@pytest.mark.parametrize(
+    "uncertain,focus,correction,confirmed,discarded",
+    [
+        ("我不确定是正五还是负五。", "正负号", "更正，变化量为负五毫秒。", "负五毫秒", "正五"),
+        ("我记不清是+5还是−5。", "正负号", "更正，变化量为-5毫秒。", "-5毫秒", "+5"),
+        ("五十还是五百我说不清，记不准了。", "数值", "更正，是五十次。", "五十次", "五百"),
+        ("耗时是五秒还是五毫秒我没说清。", "单位", "更正，是五毫秒。", "五毫秒", "五秒"),
+        ("我不确定用的是线程池还是连接池。", "技术", "更正，用的是线程池。", "线程池", "连接池"),
+        (
+            "能保证还是不能保证，我没讲清楚。",
+            "否定",
+            "更正，不能保证只写入一次。",
+            "不能保证",
+            "还是",
+        ),
+    ],
+)
+def test_confirming_a_disputed_value_on_the_actual_socket(
+    panel, uncertain, focus, correction, confirmed, discarded
+):
+    event = dict(BRIEF, style="fundamentals", role="软件工程师")
+    opened = _done(panel, event, answer="这个实验的关键条件是什么？")
+    check = _done(panel, event, text=uncertain, answer="不应播放。")
+    assert check["practice"] == opened["practice"] and focus in check["text"]
+    assert len(panel.prompts) == 1
+    answered = _done(panel, event, text=correction, answer="怎么验证这个条件？")
+    assert answered["practice"]["round"] == 2
+    final = _done(panel, event, text=END, answer="建议固定输入，再核查对照样本。")
+    assert final["practice"]["review"] == {"scope": "latest", "answered": 1, "rounds": [1]}
+    assert confirmed in panel.prompts[-1] and discarded not in panel.prompts[-1]
+    assert confirmed not in str(panel.ledger.finish.await_args_list)
+
+
+@pytest.mark.parametrize(
+    "wrong", ["实际变化是正五毫秒。", "实际变化是负五秒。", "实际变化是五毫秒。"]
+)
+def test_review_cannot_replace_a_signed_duration_with_a_different_value(wrong):
+    state, _ = deliver(start(), "实测偏差为负五毫秒。", NEXT)
+    final, checked = deliver(state, END, wrong)
+    assert final.latest_only and checked != wrong
