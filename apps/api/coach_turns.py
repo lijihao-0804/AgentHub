@@ -107,7 +107,9 @@ def _missing() -> AgentHubError:
 
 
 def coach_threads(factory, *, runtime=None) -> ThreadService:
-    return ThreadService(factory, run_service=runtime, thread_protection=ThreadProtection())
+    return ThreadService(
+        factory, run_service=runtime, thread_protection=ThreadProtection(), coach_only=True
+    )
 
 
 _FORMAT_REQUEST = re.compile(

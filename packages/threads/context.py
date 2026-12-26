@@ -65,6 +65,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.semantic_scoring import SemanticTextScorer, TextEmbedder
 from packages.core.text import search_terms
+from packages.threads.coach_models import thread_scope
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.search_projection import (
     MAX_HIT_INPUT as MAX_HIT_INPUT,
@@ -661,7 +662,7 @@ class ScopedHistoryHit(ThreadHistoryHit):
     agent_version_id: UUID
 
 
-def _search_candidates(workspace_id, thread_id, sequence, filters):
+def _search_candidates(workspace_id, thread_id, sequence, filters, *, coach_only):
     return (
         select(ThreadTurn, AgentRun)
         .join(
@@ -673,6 +674,7 @@ def _search_candidates(workspace_id, thread_id, sequence, filters):
         .where(
             ThreadTurn.workspace_id == workspace_id,
             ThreadTurn.thread_id == thread_id,
+            thread_scope(ThreadTurn.thread_id, coach_only=coach_only),
             ThreadTurn.sequence < sequence,
             *filters,
             AgentRun.status == _SUCCEEDED,
@@ -702,6 +704,10 @@ def _history_hit(turn, run, matched, scoped):
 
 
 class SqlAlchemyThreadContextProvider:
+    # A sequence, run ID or frozen manifest cannot confer Coach access.
+    # Only the separately authorized Coach provider reads active reservations.
+    coach_only = False
+
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
@@ -913,8 +919,9 @@ class SqlAlchemyThreadContextProvider:
 
         await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
 
-    @staticmethod
+    @classmethod
     async def _assert_history_bindings_provable(
+        cls,
         session: AsyncSession, *, scope: ThreadHistorySourceScope
     ) -> bool:
         turn_ids = list(
@@ -923,6 +930,7 @@ class SqlAlchemyThreadContextProvider:
                 .where(
                     ThreadTurn.workspace_id == scope.workspace_id,
                     ThreadTurn.thread_id == scope.thread_id,
+                    thread_scope(ThreadTurn.thread_id, coach_only=cls.coach_only),
                     ThreadTurn.sequence < scope.before_sequence,
                 )
                 .order_by(ThreadTurn.sequence.desc(), ThreadTurn.id.desc())
@@ -956,6 +964,7 @@ class SqlAlchemyThreadContextProvider:
             .where(
                 ThreadTurn.workspace_id == scope.workspace_id,
                 ThreadTurn.thread_id == scope.thread_id,
+                thread_scope(ThreadTurn.thread_id, coach_only=cls.coach_only),
                 ThreadTurn.id.in_(turn_ids),
                 or_(ThreadTurn.legacy_recovery_required.is_(True), inconsistent_success),
             )
@@ -1110,6 +1119,7 @@ class SqlAlchemyThreadContextProvider:
             statement = select(Artifact.id, Artifact.created_at).where(
                 Artifact.workspace_id == scope.workspace_id,
                 Artifact.thread_id == scope.thread_id,
+                thread_scope(Artifact.thread_id, coach_only=self.coach_only),
                 Artifact.run_id.in_(run_ids),
             )
             if cursor is not None:
@@ -1144,6 +1154,7 @@ class SqlAlchemyThreadContextProvider:
             .where(
                 Artifact.workspace_id == scope.workspace_id,
                 Artifact.thread_id == scope.thread_id,
+                thread_scope(Artifact.thread_id, coach_only=self.coach_only),
                 Artifact.run_id.in_(run_ids),
                 or_(
                     Artifact.created_at > cursor[0],
@@ -1157,9 +1168,13 @@ class SqlAlchemyThreadContextProvider:
         )
         return _ArtifactScan(tuple(sorted(bounded_ids)), overflow is not None)
 
-    @staticmethod
+    @classmethod
     async def _assert_artifact_content_bound(
-        session: AsyncSession, *, scope: ThreadHistorySourceScope, artifact_ids: tuple[UUID, ...]
+        cls,
+        session: AsyncSession,
+        *,
+        scope: ThreadHistorySourceScope,
+        artifact_ids: tuple[UUID, ...],
     ) -> None:
         if not artifact_ids:
             return
@@ -1175,14 +1190,16 @@ class SqlAlchemyThreadContextProvider:
             ).where(
                 Artifact.workspace_id == scope.workspace_id,
                 Artifact.thread_id == scope.thread_id,
+                thread_scope(Artifact.thread_id, coach_only=cls.coach_only),
                 Artifact.id.in_(artifact_ids),
             )
         )
         if total is None or total > SOURCE_CONTENT_MAX_BYTES:
             raise ThreadHistorySourceIncompleteError("History artifacts exceed their work limit.")
 
-    @staticmethod
+    @classmethod
     async def _plain_text_prefix_blockers(
+        cls,
         session: AsyncSession,
         *,
         workspace_id: UUID,
@@ -1195,13 +1212,18 @@ class SqlAlchemyThreadContextProvider:
             return None, None
         if not run_ids:
             return frozenset(), frozenset()
+        scoped_runs = select(AgentRun.id).where(
+            AgentRun.workspace_id == workspace_id,
+            AgentRun.id.in_(run_ids),
+            thread_scope(AgentRun.thread_id, coach_only=cls.coach_only),
+        )
         try:
             async with session.begin_nested():
                 approval_run_ids = frozenset(
                     await session.scalars(
                         select(Approval.run_id).where(
                             Approval.workspace_id == workspace_id,
-                            Approval.run_id.in_(run_ids),
+                            Approval.run_id.in_(scoped_runs),
                         )
                     )
                 )
@@ -1209,7 +1231,7 @@ class SqlAlchemyThreadContextProvider:
                     await session.scalars(
                         select(RunStep.agent_run_id).where(
                             RunStep.workspace_id == workspace_id,
-                            RunStep.agent_run_id.in_(run_ids),
+                            RunStep.agent_run_id.in_(scoped_runs),
                             RunStep.kind.not_in(_PLAIN_TEXT_PREFIX_ALLOWED_STEP_KINDS),
                         )
                     )
@@ -1308,6 +1330,7 @@ class SqlAlchemyThreadContextProvider:
                     select(Artifact).where(
                         Artifact.workspace_id == scope.workspace_id,
                         Artifact.thread_id == scope.thread_id,
+                        thread_scope(Artifact.thread_id, coach_only=self.coach_only),
                         Artifact.run_id.in_(run_ids),
                         Artifact.id.in_(artifact_scan.artifact_ids),
                     )
@@ -1443,6 +1466,7 @@ class SqlAlchemyThreadContextProvider:
                     select(Artifact).where(
                         Artifact.workspace_id == scope.workspace_id,
                         Artifact.thread_id == scope.thread_id,
+                        thread_scope(Artifact.thread_id, coach_only=self.coach_only),
                         Artifact.id.in_(artifact_ids),
                     )
                 )
@@ -1497,8 +1521,9 @@ class SqlAlchemyThreadContextProvider:
             source_manifest=manifest,
         )
 
-    @staticmethod
+    @classmethod
     def _source_candidates_statement(
+        cls,
         *,
         workspace_id: UUID,
         thread_id: UUID,
@@ -1516,6 +1541,7 @@ class SqlAlchemyThreadContextProvider:
             .where(
                 ThreadTurn.workspace_id == workspace_id,
                 ThreadTurn.thread_id == thread_id,
+                thread_scope(ThreadTurn.thread_id, coach_only=cls.coach_only),
                 or_(
                     ThreadTurn.sequence < sequence,
                     and_(ThreadTurn.sequence == sequence, ThreadTurn.id < turn_id),
@@ -1528,8 +1554,8 @@ class SqlAlchemyThreadContextProvider:
             )
         )
 
-    @staticmethod
-    async def model_evidence_sources(session, *, workspace_id, thread_id, run_ids):
+    @classmethod
+    async def model_evidence_sources(cls, session, *, workspace_id, thread_id, run_ids):
         """Load proof only for the bounded legacy window or scoped search hits."""
         rows = await session.execute(
             select(ThreadTurn, AgentRun)
@@ -1540,6 +1566,7 @@ class SqlAlchemyThreadContextProvider:
                 AgentRun.id.in_(run_ids),
                 ThreadTurn.workspace_id == workspace_id,
                 ThreadTurn.thread_id == thread_id,
+                thread_scope(ThreadTurn.thread_id, coach_only=cls.coach_only),
                 ThreadTurn.agent_run_id == AgentRun.id,
                 AgentRun.status == _SUCCEEDED,
                 AgentRun.input_text == ThreadTurn.user_input,
@@ -1605,6 +1632,7 @@ class SqlAlchemyThreadContextProvider:
             .where(
                 ThreadTurn.workspace_id == workspace_id,
                 ThreadTurn.thread_id == thread_id,
+                thread_scope(ThreadTurn.thread_id, coach_only=cls.coach_only),
                 ThreadTurn.sequence.in_(positions),
                 ThreadTurn.agent_run_id == AgentRun.id,
                 ThreadTurn.legacy_recovery_required.is_(False),
@@ -1648,6 +1676,7 @@ class SqlAlchemyThreadContextProvider:
                     .where(
                         ThreadTurn.workspace_id == workspace_id,
                         ThreadTurn.thread_id == thread_id,
+                        thread_scope(ThreadTurn.thread_id, coach_only=self.coach_only),
                         ThreadTurn.sequence < sequence,
                         AgentRun.status == _SUCCEEDED,
                         AgentRun.final_output.is_not(None),
@@ -1668,6 +1697,7 @@ class SqlAlchemyThreadContextProvider:
                     .where(
                         Artifact.workspace_id == workspace_id,
                         Artifact.thread_id == thread_id,
+                        thread_scope(Artifact.thread_id, coach_only=self.coach_only),
                         Artifact.run_id.in_(run_ids),
                     )
                     .order_by(Artifact.created_at, Artifact.id)
@@ -1732,6 +1762,7 @@ class SqlAlchemyThreadContextProvider:
                         AgentRun.thread_id == thread_id,
                         ThreadTurn.workspace_id == workspace_id,
                         ThreadTurn.thread_id == thread_id,
+                        thread_scope(AgentThread.id, coach_only=self.coach_only),
                         ThreadTurn.agent_run_id == AgentRun.id,
                         ThreadTurn.user_input == AgentRun.input_text,
                         ThreadTurn.legacy_recovery_required.is_(False),
@@ -1796,7 +1827,9 @@ class SqlAlchemyThreadContextProvider:
         async with self.session_factory() as session:
             rows = (
                 await session.execute(
-                    _search_candidates(workspace_id, thread_id, sequence, filters)
+                    _search_candidates(
+                        workspace_id, thread_id, sequence, filters, coach_only=self.coach_only
+                    )
                     .where(
                         or_(*conditions) if conditions else True,
                     )
@@ -1840,7 +1873,9 @@ class SqlAlchemyThreadContextProvider:
         async with self.session_factory() as session:
             rows = (
                 await session.execute(
-                    _search_candidates(workspace_id, thread_id, sequence, filters)
+                    _search_candidates(
+                        workspace_id, thread_id, sequence, filters, coach_only=self.coach_only
+                    )
                     .order_by(ThreadTurn.sequence.desc())
                     .limit(_HISTORY_SEMANTIC_CANDIDATE_CAP)
                 )
@@ -1922,6 +1957,7 @@ class SqlAlchemyThreadContextProvider:
                 AgentRun.id == run_id,
                 ThreadTurn.workspace_id == workspace_id,
                 ThreadTurn.thread_id == thread_id,
+                thread_scope(ThreadTurn.thread_id, coach_only=self.coach_only),
                 AgentRun.input_text == ThreadTurn.user_input,
                 ThreadTurn.agent_run_id == AgentRun.id,
                 ThreadTurn.legacy_recovery_required.is_(False),
@@ -1956,6 +1992,7 @@ class SqlAlchemyThreadContextProvider:
                 AgentRun.id == run_id,
                 ThreadTurn.workspace_id == workspace_id,
                 ThreadTurn.thread_id == thread_id,
+                thread_scope(ThreadTurn.thread_id, coach_only=self.coach_only),
                 AgentRun.input_text == ThreadTurn.user_input,
                 ThreadTurn.agent_run_id == AgentRun.id,
                 ThreadTurn.legacy_recovery_required.is_(False),

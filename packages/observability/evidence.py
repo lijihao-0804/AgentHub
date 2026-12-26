@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from packages.agent_runtime.coach_scope import ordinary_run
 from packages.agent_runtime.events import AgentEvent, AgentEventType
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.core.errors.exceptions import AgentHubError
@@ -22,7 +23,9 @@ class RunEvidenceService:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
         run = await session.scalar(
             select(AgentRun).where(
-                AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id
+                ordinary_run(),
+                AgentRun.workspace_id == UUID(context.workspace_id),
+                AgentRun.id == run_id,
             )
         )
         if run is None:

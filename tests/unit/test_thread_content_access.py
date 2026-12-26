@@ -29,6 +29,8 @@ def history():
     workspace, thread, turn, run, version = (uuid4() for _ in range(5))
     engine = create_engine("sqlite://")
     with engine.begin() as db:
+        db.exec_driver_sql("CREATE TABLE coach_bindings (thread_id PRIMARY KEY, revoked_at)")
+        db.exec_driver_sql("CREATE TABLE coach_requests (thread_id)")
         db.exec_driver_sql(
             "CREATE TABLE agent_threads (id, workspace_id, agent_id, title, kind, created_by,"
             "created_at DEFAULT CURRENT_TIMESTAMP, updated_at DEFAULT CURRENT_TIMESTAMP)"

@@ -24,6 +24,7 @@ from packages.control_plane.rbac import (
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.handoffs.models import HandoffCase
+from packages.threads.coach_models import thread_scope
 from packages.threads.models import AgentThread
 
 _METADATA = (
@@ -134,7 +135,11 @@ class HandoffService:
                 fail("ARTIFACT_NOT_FOUND", "The artifact was not found.", 404)
             await session.scalar(
                 select(AgentThread)
-                .where(AgentThread.workspace_id == workspace.id, AgentThread.id == source.thread_id)
+                .where(
+                    thread_scope(AgentThread.id),
+                    AgentThread.workspace_id == workspace.id,
+                    AgentThread.id == source.thread_id,
+                )
                 .with_for_update()
             )
             source = await session.scalar(
@@ -174,7 +179,9 @@ class HandoffService:
             workspace, _, permissions = await access(session, context, WORKSPACE_READ)
             thread = await session.scalar(
                 select(AgentThread.id).where(
-                    AgentThread.workspace_id == workspace.id, AgentThread.id == thread_id
+                    thread_scope(AgentThread.id),
+                    AgentThread.workspace_id == workspace.id,
+                    AgentThread.id == thread_id,
                 )
             )
             if thread is None:

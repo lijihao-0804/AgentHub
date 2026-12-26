@@ -20,6 +20,8 @@ from packages.threads.context import SqlAlchemyThreadContextProvider
 class _CoachHistory(SqlAlchemyThreadContextProvider):
     """A source label only identifies material in its own signed request."""
 
+    coach_only = True
+
     async def conversation(self, *, workspace_id, thread_id, before_run_id, max_turns):
         material = current_turn_material()
         if material is not None and material.project_source is not None:
@@ -76,6 +78,7 @@ def get_coach_runtime(request: Request) -> AgentRunService:
     if type(service.thread_context_provider) is SqlAlchemyThreadContextProvider:
         service.thread_context_provider = _CoachHistory(factory)
 
+    service.coach_only = True
     gateway = service.model_gateway_factory
     if isinstance(gateway, QuotaGatewayFactory) and gateway.quota is not quota:
         raise QuotaError()

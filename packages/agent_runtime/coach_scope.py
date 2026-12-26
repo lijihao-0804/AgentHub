@@ -10,9 +10,14 @@ from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.core.interactive import PRESENTATION_STATUSES
-from packages.threads.coach_models import CoachBinding
+from packages.threads.coach_models import CoachBinding, thread_scope
 from packages.threads.coach_requests import CoachRequest
 from packages.threads.models import AgentThread, ThreadTurn
+
+
+def ordinary_run():
+    """Ordinary read surfaces cannot inspect a site-reserved run."""
+    return thread_scope(AgentRun.thread_id)
 
 
 def _not_found() -> AgentHubError:

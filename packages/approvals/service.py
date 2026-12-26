@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
+from packages.agent_runtime.coach_scope import ordinary_run
 from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
@@ -294,6 +295,7 @@ class ApprovalService:
         async with self.session_factory() as session:
             run_exists = await session.scalar(
                 select(AgentRun.id).where(
+                    ordinary_run(),
                     AgentRun.workspace_id == workspace_id,
                     AgentRun.id == run_id,
                 )
@@ -1064,9 +1066,7 @@ def _has_claim_evidence(run: AgentRun, row: Approval, workspace_id: UUID) -> boo
     )
 
 
-async def _require_proposal_owner(
-    session: AsyncSession, run: AgentRun, owner: str | None
-) -> None:
+async def _require_proposal_owner(session: AsyncSession, run: AgentRun, owner: str | None) -> None:
     if (
         run.status != "RUNNING"
         or not owner

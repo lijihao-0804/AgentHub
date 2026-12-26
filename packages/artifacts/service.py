@@ -24,6 +24,7 @@ from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.handoffs.models import HandoffCase
+from packages.threads.coach_models import thread_scope
 from packages.threads.models import AgentThread, ThreadTurn
 
 AGENT_RUN = "agent_run"
@@ -132,7 +133,9 @@ class ArtifactService:
         workspace_id = _require(context, WORKSPACE_READ)
         async with self.session_factory() as session:
             query = select(Artifact).where(
-                Artifact.workspace_id == workspace_id, Artifact.id == artifact_id
+                thread_scope(Artifact.thread_id),
+                Artifact.workspace_id == workspace_id,
+                Artifact.id == artifact_id,
             )
             may_read = AGENT_RUN in context.permissions
             if not may_read:
@@ -171,6 +174,7 @@ class ArtifactService:
         async with self.session_factory() as session:
             thread = await session.scalar(
                 select(AgentThread).where(
+                    thread_scope(AgentThread.id),
                     AgentThread.workspace_id == workspace_id,
                     AgentThread.id == thread_id,
                 )
@@ -316,7 +320,11 @@ class ArtifactService:
     async def _load(self, session: AsyncSession, workspace_id: UUID, artifact_id: UUID) -> Artifact:
         artifact = await session.scalar(
             select(Artifact)
-            .where(Artifact.workspace_id == workspace_id, Artifact.id == artifact_id)
+            .where(
+                thread_scope(Artifact.thread_id),
+                Artifact.workspace_id == workspace_id,
+                Artifact.id == artifact_id,
+            )
             .with_for_update()
         )
         if artifact is None:
@@ -342,7 +350,9 @@ class ArtifactService:
     ) -> None:
         exists = await session.scalar(
             select(AgentThread.id).where(
-                AgentThread.workspace_id == workspace_id, AgentThread.id == thread_id
+                thread_scope(AgentThread.id),
+                AgentThread.workspace_id == workspace_id,
+                AgentThread.id == thread_id,
             )
         )
         if exists is None:

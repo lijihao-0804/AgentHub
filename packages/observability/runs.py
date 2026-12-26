@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from packages.agent_runtime.coach_scope import ordinary_run
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.approvals.models import Approval
 from packages.core.errors.exceptions import AgentHubError
@@ -198,10 +199,7 @@ def safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
                     inner_key: inner_value
                     for inner_key, inner_value in value.items()
                     if inner_key in inner_keys
-                    and (
-                        inner_value is None
-                        or isinstance(inner_value, (bool, int, float, str))
-                    )
+                    and (inner_value is None or isinstance(inner_value, (bool, int, float, str)))
                 }
                 if nested:
                     result[key] = nested
@@ -426,7 +424,7 @@ class RunQueryService:
                     aggregate.c.run_id == AgentRun.id,
                 ),
             )
-            .where(AgentRun.workspace_id == workspace_id)
+            .where(ordinary_run(), AgentRun.workspace_id == workspace_id)
         )
         if status is not None:
             statement = statement.where(AgentRun.status == status)
@@ -481,7 +479,11 @@ class RunQueryService:
                     aggregate.c.run_id == AgentRun.id,
                 ),
             )
-            .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+            .where(
+                ordinary_run(),
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.id == run_id,
+            )
         )
         async with self.session_factory() as session:
             row = (await session.execute(statement)).first()
@@ -513,7 +515,11 @@ class RunQueryService:
         workspace_id = _require_read(context)
         async with self.session_factory() as session:
             run = await session.scalar(
-                select(AgentRun).where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+                select(AgentRun).where(
+                    ordinary_run(),
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.id == run_id,
+                )
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)

@@ -27,6 +27,8 @@ def history(tmp_path):
     runs = [uuid4() for _ in range(7)]
     engine = create_engine("sqlite://")
     with engine.begin() as db:
+        db.exec_driver_sql("CREATE TABLE coach_bindings (thread_id PRIMARY KEY, revoked_at)")
+        db.exec_driver_sql("CREATE TABLE coach_requests (thread_id)")
         db.exec_driver_sql("create table agent_threads (id, workspace_id, created_by)")
         db.exec_driver_sql(
             "insert into agent_threads values (?, ?, ?)", (thread.hex, ws.hex, actor.hex)

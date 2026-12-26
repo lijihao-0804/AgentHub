@@ -48,7 +48,6 @@ from packages.core.project_material import (
 from packages.core.workspace_rls import workspace_scope
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.coach_requests import reserve_request
-from packages.threads.service import ThreadService
 
 router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
 
@@ -117,7 +116,7 @@ async def open_conversation(
     # Reserve before creation. The stored thread id also recovers a lost
     # create response without creating a second history or changing owners.
     thread_id = await bindings.reserve(access.context, **keys)
-    await ThreadService(factory).create_thread(
+    await coach_threads(factory).create_thread(
         access.context, agent_id=access.agent_id, thread_id=thread_id, title="Learning session"
     )
     await bindings.require(access.context, **keys)

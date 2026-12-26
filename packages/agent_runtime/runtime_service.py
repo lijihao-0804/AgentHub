@@ -127,6 +127,7 @@ from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink
 from packages.support.reply_scope_runtime import ReplyScopeProvider
 from packages.support.ticket_cancellation import CancelledIntentProvider
+from packages.threads.coach_models import thread_scope
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.protection import ThreadProtectionPort
 from packages.tools.actions import ActionRuntime
@@ -150,6 +151,9 @@ def with_run_research_profile(
 
 class AgentRunService:
     """Owns short persistence transactions around an in-memory graph run."""
+
+    # Enabled only by the separate subject-checked Coach composition root.
+    coach_only = False
 
     def __init__(
         self,
@@ -355,7 +359,9 @@ class AgentRunService:
         async with self.session_factory() as session:
             run = await session.scalar(
                 select(AgentRun).where(
-                    AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id
+                    AgentRun.workspace_id == UUID(context.workspace_id),
+                    thread_scope(AgentRun.thread_id, coach_only=self.coach_only),
+                    AgentRun.id == run_id,
                 )
             )
         if run is None:
@@ -554,6 +560,7 @@ class AgentRunService:
                     select(AgentRun)
                     .where(
                         AgentRun.workspace_id == UUID(context.workspace_id),
+                        thread_scope(AgentRun.thread_id, coach_only=self.coach_only),
                         AgentRun.id == run_id,
                     )
                     .with_for_update()
@@ -840,6 +847,7 @@ class AgentRunService:
             run = await session.scalar(
                 select(AgentRun).where(
                     AgentRun.workspace_id == UUID(context.workspace_id),
+                    thread_scope(AgentRun.thread_id, coach_only=self.coach_only),
                     AgentRun.id == run_id,
                 )
             )
@@ -1226,7 +1234,11 @@ class AgentRunService:
             run = await session.scalar(
                 select(AgentRun)
                 .options(undefer(AgentRun.subtask_checkpoints))
-                .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
+                .where(
+                    AgentRun.workspace_id == UUID(context.workspace_id),
+                    thread_scope(AgentRun.thread_id, coach_only=self.coach_only, cleanup=True),
+                    AgentRun.id == run_id,
+                )
                 .with_for_update()
             )
             if run is None:
@@ -1279,7 +1291,11 @@ class AgentRunService:
             run = await session.scalar(
                 select(AgentRun)
                 .options(undefer(AgentRun.subtask_checkpoints))
-                .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
+                .where(
+                    AgentRun.workspace_id == UUID(context.workspace_id),
+                    thread_scope(AgentRun.thread_id, coach_only=self.coach_only),
+                    AgentRun.id == run_id,
+                )
                 .with_for_update()
             )
             if run is None:
@@ -1919,7 +1935,9 @@ class AgentRunService:
             # belongs to the mutation paths that actually change the row.
             run = await session.scalar(
                 select(AgentRun).where(
-                    AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id
+                    AgentRun.workspace_id == UUID(context.workspace_id),
+                    thread_scope(AgentRun.thread_id, coach_only=self.coach_only),
+                    AgentRun.id == run_id,
                 )
             )
             if run is None:
@@ -2241,6 +2259,7 @@ class AgentRunService:
             select(ThreadTurn)
             .where(
                 ThreadTurn.workspace_id == workspace_id,
+                thread_scope(ThreadTurn.thread_id, coach_only=self.coach_only),
                 ThreadTurn.id == thread_turn_id,
             )
             .with_for_update()

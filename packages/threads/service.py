@@ -28,6 +28,7 @@ from packages.control_plane.rbac import SUPPORT_RECORDS_READ, WORKSPACE_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.threads import kinds
+from packages.threads.coach_models import CoachBinding, thread_scope
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.protection import ThreadProtectionPort
 from packages.tools.models import Customer, Ticket
@@ -166,10 +167,12 @@ class ThreadService:
         *,
         run_service: AgentRunService | None = None,
         thread_protection: ThreadProtectionPort | None = None,
+        coach_only: bool = False,
     ) -> None:
         self.session_factory = session_factory
         self.run_service = run_service
         self.thread_protection = thread_protection
+        self._coach_only = coach_only
 
     def _protection(self) -> ThreadProtectionPort:
         if self.thread_protection is None:
@@ -193,9 +196,29 @@ class ThreadService:
         created_by = _principal_id(context)
         clean_title = _validated_title(title)
         clean_kind = kinds.validate_kind(kind)
+        if self._coach_only and thread_id is None:
+            _not_found()
         async with self.session_factory() as session:
             existing = None
             if thread_id is not None:
+                # The binding can already exist before its thread. A filtered
+                # lookup miss must not let an ordinary caller claim that ID.
+                if self._coach_only:
+                    reserved = await session.scalar(
+                        select(CoachBinding.thread_id)
+                        .where(
+                            CoachBinding.thread_id == thread_id,
+                            CoachBinding.workspace_id == workspace_id,
+                            CoachBinding.agent_id == agent_id,
+                            CoachBinding.actor_id == created_by,
+                            CoachBinding.revoked_at.is_(None),
+                        )
+                        .with_for_update()
+                    )
+                    if reserved is None:
+                        _not_found()
+                elif not await session.scalar(select(thread_scope(thread_id, coach_only=False))):
+                    _not_found()
                 existing = await self._thread_by_id(session, workspace_id, thread_id)
                 if existing is not None:
                     self._require_thread_identity(
@@ -260,7 +283,10 @@ class ThreadService:
         workspace_id = _require(context, WORKSPACE_READ)
         bounded = max(1, min(limit, MAX_PAGE_SIZE))
         async with self.session_factory() as session:
-            query = select(AgentThread).where(AgentThread.workspace_id == workspace_id)
+            query = select(AgentThread).where(
+                AgentThread.workspace_id == workspace_id,
+                thread_scope(AgentThread.id, coach_only=self._coach_only),
+            )
             if include_turn_count:
                 turn_count = (
                     select(func.count())
@@ -312,7 +338,11 @@ class ThreadService:
 
             thread = await session.scalar(
                 select(AgentThread)
-                .where(AgentThread.workspace_id == workspace_id, AgentThread.id == thread_id)
+                .where(
+                    AgentThread.workspace_id == workspace_id,
+                    AgentThread.id == thread_id,
+                    thread_scope(AgentThread.id, coach_only=self._coach_only),
+                )
                 .with_for_update()
             )
             if thread is None:
@@ -377,6 +407,7 @@ class ThreadService:
                 .where(
                     ThreadTurn.workspace_id == workspace_id,
                     ThreadTurn.thread_id == thread_id,
+                    thread_scope(ThreadTurn.thread_id, coach_only=self._coach_only),
                 )
                 .order_by(ThreadTurn.sequence)
                 .limit(bounded)
@@ -466,6 +497,7 @@ class ThreadService:
                     .where(
                         AgentThread.workspace_id == workspace_id,
                         AgentThread.id == thread_id,
+                        thread_scope(AgentThread.id, coach_only=self._coach_only),
                     )
                     .with_for_update()
                 )
@@ -554,15 +586,23 @@ class ThreadService:
         workspace_id = _require(context, AGENT_RUN)
         async with self.session_factory() as session:
             turn = await session.scalar(
-                select(ThreadTurn).where(
-                    ThreadTurn.workspace_id == workspace_id, ThreadTurn.id == turn_id
-                ).with_for_update()
+                select(ThreadTurn)
+                .where(
+                    ThreadTurn.workspace_id == workspace_id,
+                    ThreadTurn.id == turn_id,
+                    thread_scope(ThreadTurn.thread_id, coach_only=self._coach_only),
+                )
+                .with_for_update()
             )
             if turn is None:
                 _not_found()
             run = await session.scalar(
                 select(AgentRun)
-                .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.id == run_id,
+                    thread_scope(AgentRun.thread_id, coach_only=self._coach_only),
+                )
                 .with_for_update(read=True)
             )
             if (
@@ -584,6 +624,7 @@ class ThreadService:
                 select(AgentThread).where(
                     AgentThread.workspace_id == workspace_id,
                     AgentThread.id == turn.thread_id,
+                    thread_scope(AgentThread.id, coach_only=self._coach_only),
                 )
             )
             if thread is not None:
@@ -702,6 +743,8 @@ class ThreadService:
             raise AgentHubError("DATABASE_NOT_CONFIGURED", "Runs are not configured.", 503)
         # Direct stream callers may not have resolved the active version here.
         workspace_id = _require(context, AGENT_RUN)
+        if turn.thread_id != thread_id:
+            _not_found()
         async with self.session_factory() as session:
             await self._load(session, workspace_id, thread_id)
             await self._protection().require_standard_submission(
@@ -788,6 +831,7 @@ class ThreadService:
                     AgentRun.workspace_id == workspace_id,
                     AgentRun.thread_id == thread_id,
                     AgentRun.thread_turn_id == turn.id,
+                    thread_scope(AgentRun.thread_id, coach_only=self._coach_only),
                 )
             )
             if stable is not None:
@@ -819,6 +863,7 @@ class ThreadService:
                 select(AgentRun).where(
                     AgentRun.workspace_id == workspace_id,
                     AgentRun.id == turn.agent_run_id,
+                    thread_scope(AgentRun.thread_id, coach_only=self._coach_only),
                 )
             )
             if legacy is None:
@@ -939,6 +984,7 @@ class ThreadService:
                 ThreadTurn.workspace_id == workspace_id,
                 ThreadTurn.thread_id == thread_id,
                 ThreadTurn.client_token == token,
+                thread_scope(ThreadTurn.thread_id, coach_only=self._coach_only),
             )
         )
 
@@ -949,6 +995,7 @@ class ThreadService:
             select(AgentThread).where(
                 AgentThread.workspace_id == workspace_id,
                 AgentThread.id == thread_id,
+                thread_scope(AgentThread.id, coach_only=self._coach_only),
             )
         )
 
@@ -986,11 +1033,7 @@ class ThreadService:
     async def _load(
         self, session: AsyncSession, workspace_id: UUID, thread_id: UUID
     ) -> AgentThread:
-        thread = await session.scalar(
-            select(AgentThread).where(
-                AgentThread.workspace_id == workspace_id, AgentThread.id == thread_id
-            )
-        )
+        thread = await self._thread_by_id(session, workspace_id, thread_id)
         if thread is None:
             _not_found()
         return thread
@@ -1018,7 +1061,11 @@ class ThreadService:
                     )
                     & ThreadTurn.legacy_recovery_required.is_(False),
                 )
-                .where(ThreadTurn.workspace_id == workspace_id, ThreadTurn.thread_id == thread_id)
+                .where(
+                    ThreadTurn.workspace_id == workspace_id,
+                    ThreadTurn.thread_id == thread_id,
+                    thread_scope(ThreadTurn.thread_id, coach_only=self._coach_only),
+                )
                 .order_by(ThreadTurn.sequence)
             )
             may_read = AGENT_RUN in context.permissions
@@ -1057,6 +1104,7 @@ class ThreadService:
                 .where(
                     Approval.workspace_id == workspace_id,
                     AgentRun.thread_id == thread_id,
+                    thread_scope(AgentRun.thread_id, coach_only=self._coach_only),
                     Approval.tool_identity == "create_ticket",
                 )
                 .order_by(Approval.created_at, Approval.id)

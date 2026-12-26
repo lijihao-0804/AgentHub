@@ -75,8 +75,12 @@ async def workers(db_factory, monkeypatch):
             headers.append((b"x-coach-subject", str(identity).encode()))
         return WebSocket(
             dict(
-                type="websocket", app=app, path=path, raw_path=path.encode(),
-                headers=headers, query_string=b"",
+                type="websocket",
+                app=app,
+                path=path,
+                raw_path=path.encode(),
+                headers=headers,
+                query_string=b"",
             ),
             AsyncMock(),
             AsyncMock(),
@@ -85,7 +89,7 @@ async def workers(db_factory, monkeypatch):
     async def bind():
         keys = dict(subject_id=subject, agent_id=version.agent_id, conversation_id=uuid4())
         thread = await CoachBindings(remote).reserve(context, **keys)
-        await ThreadService(remote).create_thread(
+        await ThreadService(remote, coach_only=True).create_thread(
             context, agent_id=version.agent_id, thread_id=thread, title="Synthetic voice"
         )
         return keys
@@ -101,9 +105,19 @@ async def workers(db_factory, monkeypatch):
         assert grant.agent_version_id == version.id
         assert grant.access.context.user_id == str(actor.id)
         yield SimpleNamespace(
-            reader=reader, writer=writer, local=db_factory, remote=remote,
-            version=version, actor=actor.id, owner=base["user"].id, socket=socket,
-            ws=ws, grant=grant, keys=keys, context=context, bind=bind,
+            reader=reader,
+            writer=writer,
+            local=db_factory,
+            remote=remote,
+            version=version,
+            actor=actor.id,
+            owner=base["user"].id,
+            socket=socket,
+            ws=ws,
+            grant=grant,
+            keys=keys,
+            context=context,
+            bind=bind,
         )
     finally:
         await engine.dispose()
@@ -172,9 +186,12 @@ async def test_republication_requires_new_grant_even_for_identical_spec(workers,
     w = workers
     old = w.version
     new = AgentVersion(
-        workspace_id=old.workspace_id, agent_id=old.agent_id,
-        version_number=old.version_number + 1, spec_schema_version=old.spec_schema_version,
-        resolved_spec=old.resolved_spec, resolved_spec_hash=old.resolved_spec_hash,
+        workspace_id=old.workspace_id,
+        agent_id=old.agent_id,
+        version_number=old.version_number + 1,
+        spec_schema_version=old.spec_schema_version,
+        resolved_spec=old.resolved_spec,
+        resolved_spec_hash=old.resolved_spec_hash,
         created_by=w.owner,
     )
     async with w.remote.begin() as session:
@@ -205,10 +222,12 @@ async def test_no_next_audio_or_final_after_commit(workers, change):
             async with w.remote.begin() as session:
                 if change == "viewer":
                     await session.execute(
-                        update(WorkspaceMembership).where(
+                        update(WorkspaceMembership)
+                        .where(
                             WorkspaceMembership.user_id == w.actor,
                             WorkspaceMembership.workspace_id == w.version.workspace_id,
-                        ).values(role="VIEWER")
+                        )
+                        .values(role="VIEWER")
                     )
                 else:
                     await session.execute(
@@ -274,17 +293,25 @@ async def test_disconnected_request_cannot_be_reserved_on_second_worker(workers)
     w = workers
     grant = w.grant
     args = dict(
-        workspace_id=w.version.workspace_id, subject_id=grant.access.subject_id,
-        conversation_id=grant.conversation_id, thread_id=grant.thread_id,
-        agent_version_id=grant.agent_version_id, request_key=grant.request_key,
-        profile_hash="a" * 64, cap_cny=Decimal("999999"), subject_cap_cny=Decimal("1"),
+        workspace_id=w.version.workspace_id,
+        subject_id=grant.access.subject_id,
+        conversation_id=grant.conversation_id,
+        thread_id=grant.thread_id,
+        agent_version_id=grant.agent_version_id,
+        request_key=grant.request_key,
+        profile_hash="a" * 64,
+        cap_cny=Decimal("999999"),
+        subject_cap_cny=Decimal("1"),
         reserve_cny=Decimal("0.1"),
     )
     ledger = VoiceLedger(w.local)
     turn = await ledger.reserve(**args)
-    assert await ledger.finish(
-        turn, status="CANCELLED", metrics={"failure_code": "disconnect"}, estimated_cny=None
-    ) == "CANCELLED"
+    assert (
+        await ledger.finish(
+            turn, status="CANCELLED", metrics={"failure_code": "disconnect"}, estimated_cny=None
+        )
+        == "CANCELLED"
+    )
     other = VoiceLedger(w.remote)
     assert await _denied(other.reserve(**args), 409) == "VOICE_DUPLICATE"
     fresh = await other.reserve(**(args | {"request_key": uuid4().hex}))
@@ -302,10 +329,14 @@ async def test_logout_during_voice_summary_only_invalidates_one_family(workers, 
     families = (uuid4(), uuid4())
     async with w.remote.begin() as session:
         for family in families:
-            session.add(AuthSession(
-                user_id=w.actor, family_id=family, token_hash=uuid4().hex * 2,
-                expires_at=datetime.now(UTC) + timedelta(minutes=10),
-            ))
+            session.add(
+                AuthSession(
+                    user_id=w.actor,
+                    family_id=family,
+                    token_hash=uuid4().hex * 2,
+                    expires_at=datetime.now(UTC) + timedelta(minutes=10),
+                )
+            )
     headers = []
     for family in families:
         token = issue_access_token(w.actor, app.state.settings, family_id=family)
@@ -330,9 +361,9 @@ async def test_logout_during_voice_summary_only_invalidates_one_family(workers, 
                 await asyncio.wait_for(entered.wait(), timeout=5)
                 async with w.remote.begin() as session:
                     await session.execute(
-                        update(AuthSession).where(
-                            AuthSession.user_id == w.actor, AuthSession.family_id == families[0]
-                        ).values(revoked_at=datetime.now(UTC))
+                        update(AuthSession)
+                        .where(AuthSession.user_id == w.actor, AuthSession.family_id == families[0])
+                        .values(revoked_at=datetime.now(UTC))
                     )
             finally:
                 release.set()

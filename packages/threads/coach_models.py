@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKeyConstraint, Index, UniqueConstraint, Uuid, func
+from sqlalchemy import DateTime, ForeignKeyConstraint, Index, UniqueConstraint, Uuid, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from packages.core.database import Base
@@ -39,3 +39,31 @@ class CoachBinding(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def thread_scope(thread_id, *, coach_only: bool = False, cleanup: bool = False):
+    """Exclude every reserved id from ordinary surfaces, even after revocation.
+
+    A reservation has a globally unique thread_id. Only an already authenticated
+    Coach caller can select the other side. It must still verify the subject.
+    Revocation cleanup may cancel an existing producer after losing read access.
+    """
+    reserved = (
+        select(CoachBinding.thread_id)
+        .where(CoachBinding.thread_id == thread_id)
+        .correlate_except(CoachBinding)
+    )
+    if not coach_only:
+        # A partially restored database can retain the submission ledger
+        # even if its binding is missing. It must not become public history.
+        from packages.threads.coach_requests import CoachRequest
+
+        recorded = (
+            select(CoachRequest.thread_id)
+            .where(CoachRequest.thread_id == thread_id)
+            .correlate_except(CoachRequest)
+        )
+        return ~reserved.exists() & ~recorded.exists()
+    if not cleanup:
+        reserved = reserved.where(CoachBinding.revoked_at.is_(None))
+    return reserved.exists()
