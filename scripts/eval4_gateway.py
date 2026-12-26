@@ -8,6 +8,7 @@ import hashlib
 import re
 import sqlite3
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
 from time import perf_counter_ns
 from uuid import uuid4
@@ -26,6 +27,7 @@ from packages.model_gateway.adapters.openai_compatible.adapter import NativeProv
 from packages.model_gateway.configured_route import ConfiguredRoute, Endpoint, build_gateway
 from packages.model_gateway.contracts import ModelMessage, ModelRequest, RetryPolicy
 from packages.model_gateway.egress import ProviderEgressPolicy
+from packages.model_gateway.errors import ModelGatewayErrorCode
 
 _HOST = re.compile(r"ws-[a-z0-9]+\.cn-beijing\.maas\.aliyuncs\.com")
 _MODEL = "deepseek-v4.1-flash-1214"
@@ -56,6 +58,25 @@ def _validate_limits(input_bytes: int, max_tokens: int, *, extended: bool = Fals
 
 class IncompleteAttempt(RuntimeError):
     """A dispatched request did not yield an admissible completion."""
+
+
+class ShortStop(StrEnum):
+    """Only closed codes may cross into the local diagnostic record."""
+
+    OTHER = "other"
+    RESERVATION = "reservation"
+    CANCELLED = "cancelled"
+    TIMEOUT = "stream_timeout"
+    STREAM = "stream"
+    NO_FINAL = "no_final"
+    OUTPUT_LIMIT = "output_limit"
+    BAD_FINISH = "bad_finish"
+    MISSING_USAGE = "missing_usage"
+    TOOL_CALL = "tool_call"
+    EMPTY = "empty"
+    MISMATCH = "delta_mismatch"
+    USAGE_LIMIT = "usage_limit"
+    SETTLEMENT = "settlement"
 
 
 class EvaluationLedger:
@@ -147,11 +168,35 @@ class EvaluationLedger:
         ]:
             raise ValueError("Short budget unavailable or changed")
 
-    def stop_short(self):
+    def stop_short(
+        self,
+        reason: ShortStop = ShortStop.OTHER,
+        provider_code: ModelGatewayErrorCode | None = None,
+    ):
         if self._unit == _SHORT_FEN:
             db = self._connection()
             with db:
-                db.execute("UPDATE short_policy SET stopped=1 WHERE singleton=1")
+                changed = db.execute(
+                    "UPDATE short_policy SET stopped=1 WHERE singleton=1 AND stopped=0"
+                ).rowcount
+            # Commit the stop *before* optional diagnostics. A disk or schema
+            # error in this second transaction must not reopen the budget.
+            if changed != 1:
+                return
+            code = reason if type(reason) is ShortStop else ShortStop.OTHER
+            provider = provider_code if type(provider_code) is ModelGatewayErrorCode else None
+            try:
+                with db:
+                    db.execute("""CREATE TABLE IF NOT EXISTS short_stop (
+                        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                        reason TEXT NOT NULL, gateway_code TEXT)""")
+                    db.execute(
+                        "INSERT INTO short_stop VALUES (1, ?, ?)",
+                        (code.value, provider.value if provider is not None else None),
+                    )
+            except sqlite3.Error:
+                # Do not mask the original failure or a caller's cancellation.
+                return
 
     def reserve(self, request_id: str, *, input_bytes: int, max_tokens: int) -> None:
         """Commit before one physical call. Count all admitted input including system."""

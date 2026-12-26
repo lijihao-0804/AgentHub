@@ -28,7 +28,8 @@ from packages.core.execution_context.models import (
 )
 from packages.model_gateway.configured_route import ConfiguredRoute, Endpoint, build_gateway
 from packages.model_gateway.contracts import ModelMessage, ModelRequest, RetryPolicy
-from scripts.eval4_gateway import EvaluationGateway, IncompleteAttempt
+from packages.model_gateway.errors import EmptyModelResponseError, ModelGatewayError
+from scripts.eval4_gateway import EvaluationGateway, IncompleteAttempt, ShortStop
 
 MODEL = "deepseek-v4.1-flash-1214"
 _ACTION = re.compile(r'"action"\s*:\s*"(?:answer|unknown|write|check|deny)"')
@@ -40,6 +41,37 @@ def elapsed(start):
 
 class MeteringFailure(SummaryHardFailure, IncompleteAttempt):
     """A reservation, dispatch, or settlement has no safe continuation."""
+
+    def __init__(self, message, reason=ShortStop.OTHER, gateway_code=None):
+        super().__init__(message)
+        self.reason = reason
+        self.gateway_code = gateway_code
+
+
+def _stop_reason(error):
+    if isinstance(error, asyncio.CancelledError):
+        return ShortStop.CANCELLED, None
+    if isinstance(error, MeteringFailure):
+        return error.reason, error.gateway_code
+    return ShortStop.OTHER, None
+
+
+def _incomplete(response, text):
+    if response is None:
+        return ShortStop.NO_FINAL
+    if response.finish_reason != "stop":
+        return (
+            ShortStop.OUTPUT_LIMIT if response.finish_reason == "length" else ShortStop.BAD_FINISH
+        )
+    if response.usage is None:
+        return ShortStop.MISSING_USAGE
+    if response.tool_calls:
+        return ShortStop.TOOL_CALL
+    if not text.strip():
+        return ShortStop.EMPTY
+    if text != response.content:
+        return ShortStop.MISMATCH
+    return None
 
 
 _blocked_ledgers = WeakValueDictionary()
@@ -162,13 +194,13 @@ class ContextTransport(EvaluationGateway):
             # Keep the original reservation. A later call must not spend the
             # balance, even if an outer evaluation loop catches the exception.
             self._blocked = True
-            if getattr(self, "_short_context", False):
-                self._ledger.stop_short()
             try:
                 _blocked_ledgers[id(self._ledger)] = self._ledger
             except TypeError:
                 # Some slotted test doubles do not support weak references.
                 pass
+            if getattr(self, "_short_context", False):
+                self._ledger.stop_short(*_stop_reason(error))
             if isinstance(error, asyncio.CancelledError):
                 if not summary_deadline_expired():
                     raise
@@ -179,8 +211,12 @@ class ContextTransport(EvaluationGateway):
     async def _metered(
         self, request_id, size, reserve, window, gateway, ctx, profile, request, report
     ):
-        if self._ledger.reserve(request_id, input_bytes=size, max_tokens=reserve) is False:
-            raise MeteringFailure("context reservation denied")
+        try:
+            reserved = self._ledger.reserve(request_id, input_bytes=size, max_tokens=reserve)
+        except Exception:
+            raise MeteringFailure("context reservation denied", ShortStop.RESERVATION) from None
+        if reserved is False:
+            raise MeteringFailure("context reservation denied", ShortStop.RESERVATION)
         start = perf_counter_ns()
         text = ""
         first = token = None
@@ -196,26 +232,32 @@ class ContextTransport(EvaluationGateway):
                             first = elapsed(start)
                     if event.response:
                         response = event.response
+        except EmptyModelResponseError as exc:
+            reason = ShortStop.OUTPUT_LIMIT if exc.output_limit_reached else ShortStop.EMPTY
+            raise MeteringFailure("no complete metered response", reason, exc.code) from None
+        except ModelGatewayError as exc:
+            raise MeteringFailure(
+                "context stream interrupted", ShortStop.STREAM, exc.code
+            ) from None
+        except TimeoutError:
+            raise MeteringFailure("context stream interrupted", ShortStop.TIMEOUT) from None
         except Exception:
-            raise MeteringFailure("context stream interrupted") from None
+            raise MeteringFailure("context stream interrupted", ShortStop.STREAM) from None
         duration = elapsed(start)
-        if (
-            response is None
-            or response.usage is None
-            or response.tool_calls
-            or not text.strip()
-            or text != response.content
-            or response.finish_reason != "stop"
-        ):
-            raise MeteringFailure("no complete metered response")
+        reason = _incomplete(response, text)
+        if reason is not None:
+            raise MeteringFailure("no complete metered response", reason)
         usage = response.usage
         if usage.output_tokens > reserve or usage.input_tokens + usage.output_tokens > window:
-            raise MeteringFailure("context usage exceeds limit")
-        settled = self._ledger.settle(
-            request_id, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens
-        )
+            raise MeteringFailure("context usage exceeds limit", ShortStop.USAGE_LIMIT)
+        try:
+            settled = self._ledger.settle(
+                request_id, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens
+            )
+        except Exception:
+            raise MeteringFailure("context settlement denied", ShortStop.SETTLEMENT) from None
         if settled is False:
-            raise MeteringFailure("context settlement denied")
+            raise MeteringFailure("context settlement denied", ShortStop.SETTLEMENT)
         return text, dict(
             **usage_row(
                 estimated=report["estimated"],
