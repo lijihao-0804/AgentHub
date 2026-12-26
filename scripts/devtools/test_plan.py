@@ -227,6 +227,7 @@ SUITES = {
         "e42_decision",
         "e42_diagnostics",
         "e42_evidence",
+        "e42_gold",
         "e42_uncertainty",
     ),
     "rag": (
