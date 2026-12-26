@@ -89,6 +89,8 @@ def _confirmed_test(sources: tuple["Source", ...]) -> bool:
         return False
     # An explicit named subject introducing a rule and a different heading
     # on the test are stronger evidence than a shared project.
+    if project_assertions.action_conflict(records.get("代码", ""), records["测试"]):
+        return False
     heading = re.match(r"^([\u4e00-\u9fff]{2,10})(?:当|若|如果)", records.get("代码", ""))
     title = re.match(r"^([\u4e00-\u9fff]{2,10}),", records["测试"])
     if (
@@ -175,6 +177,13 @@ def select_records(sources: tuple["Source", ...]) -> tuple["Source", ...]:
         if not other or other in used or _disputed(source):
             continue
         candidate = _claim(source)
+        pair = {source_kind(s): _claim(s) for s in (*selected, source)}
+        if (
+            "代码" in pair
+            and "测试" in pair
+            and project_assertions.action_conflict(pair["代码"], pair["测试"])
+        ):
+            continue
         shared = common & _anchors(candidate)
         if any(_conflict(_claim(s), candidate) for s in selected):
             continue
@@ -473,6 +482,8 @@ class TestQuestion(RepositoryProbe):
     @property
     def premise(self) -> str:
         link = "用例与职责的关联待核实。" if self.verify_link else ""
+        if self.facts.varying_identity:
+            link += "判重依据随输入变化，需核实该条件能否满足预期。"
         return self.scope + link + "按测试预期，"
 
     def task(self) -> str:
@@ -495,6 +506,8 @@ class TestQuestion(RepositoryProbe):
         context = self.premise + self.facts.describe()
         if self.verify_link:
             return context + "怎样核实该用例与所述职责是否相关？"
+        if self.facts.varying_identity:
+            return context + "如何用对照输入判断单凭该判重条件能否得到预期数量？"
         if self.facts.stage or self.facts.target:
             return context + "怎样独立核实最终结果，避免漏掉处理不完整的情况？"
         return context + "怎样设计对照用例，排除结果碰巧符合预期的可能？"

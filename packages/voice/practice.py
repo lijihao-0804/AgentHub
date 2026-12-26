@@ -21,7 +21,12 @@ from packages.core.project_material import (
     select_evidence,
 )
 from packages.core.redaction import redact_value
-from packages.core.repository_evidence import RuleProbe
+from packages.core.repository_evidence import (
+    CompletionProbe,
+    RepositoryProbe,
+    RuleProbe,
+    TestQuestion,
+)
 from packages.voice import (
     clarification,
     continuation,
@@ -785,12 +790,24 @@ def messages(
 ) -> list[dict[str, str]]:
     if step.action in {"replay", "pause", "verify"} or step != plan(state, text):
         raise VoiceError("invalid_interview_step")
-    if step.verification:
-        # Technical conditions are data. Keep labels and raw identifiers out.
-        data = (
-            step.verification.premise if isinstance(step.verification, RuleProbe) else "开始面试。"
-        )
-        return policy._messages(_BOUNDARY + step.verification.task(), data, [])
+    if check := step.verification:
+        # Project only the already selected conditions, never the source records.
+        if isinstance(check, RuleProbe):
+            data = check.premise
+        else:
+            conditions = {
+                "topic": check.topic,
+                "hypothesis": check.change,
+                "observation": check.observation,
+            }
+            if isinstance(check, RepositoryProbe):
+                conditions["basis"] = check.basis
+            if isinstance(check, TestQuestion) and check.facts.guard and check.facts.inputs:
+                conditions["inputs"] = "、".join(check.facts.inputs)
+            if isinstance(check, CompletionProbe) and check.condition:
+                conditions["condition"] = check.condition
+            data = json.dumps(conditions, ensure_ascii=False)
+        return policy._messages(_BOUNDARY + check.task(), data, [])
     state = step.reopened or state
     text = step.candidate(text)
     variation = step.action in {"variant", "counterexample"}

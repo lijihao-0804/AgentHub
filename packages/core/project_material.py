@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from packages.core.project_checks import Verification, find_verification, verification
-from packages.core.project_evidence import comparison, denies_role, effective_fact
+from packages.core.project_evidence import comparison, denies_role, effective_fact, separate_scopes
 from packages.core.redaction import redact_value
 from packages.core.repository_evidence import (
     CompletionProbe,
@@ -162,9 +162,25 @@ _PROBES = (
 )
 
 
+def _review_only(fact: str) -> bool:
+    # A bare review remit has no object with which to join a repository record.
+    return bool(
+        re.fullmatch(
+            r"(?:我|本人)?(?:只|仅)(?:是|负责|参与|做了?)?(?:复核|核对|审查|评审)"
+            r"(?:了)?(?:测试|用例|断言|测试用例|测试结果)?(?:工作)?[。.!！]?",
+            fact,
+        )
+    )
+
+
 def probe(source: Source, *, variant: int = 0) -> str:
     """Render only allowlisted questions, even for contradictory or quoted claims."""
     fact = unicodedata.normalize("NFKC", effective_fact(source.fact)).lower()
+    if source.ownership == "本人" and _review_only(fact) and not denies_role(fact):
+        return (
+            "只看复核环节，怎样核对测试条件与预期是否一致？",
+            "哪条复核记录能区分个人复核范围与团队的实现分工？",
+        )[variant]
     if denies_role(fact):
         return (
             "如果需要核实分工，哪条交接记录能划清实施与验证的边界？",
@@ -199,6 +215,184 @@ def probe(source: Source, *, variant: int = 0) -> str:
     )[variant]
 
 
+_DELIVERY_OBJECT = re.compile(r"通知|账单|短信|邮件|告警|订单|退款|支付|库存|积分|发票|优惠券|红包")
+_KEY_NAME = r"(?:业务|消息|订单|请求|交易|流水|投递|支付|事件)"
+_KEY = rf"{_KEY_NAME}(?:号|键)"
+_KEY_RULE = re.compile(
+    rf"(?:按|根据|基于|使用|用|以){_KEY}(?:进行|作为|为|做|来)?(?:去重|判重|幂等)"
+    rf"|(?:去重|判重|幂等)键(?:为|是|采用|使用|改为|=|:){_KEY}"
+    rf"|{_KEY}(?:作为|是)(?:判重|去重|幂等)键"
+)
+_UNUSABLE = re.compile(
+    r"撤回|作废|撤销|未确认|待确认|未核实|不确定|无关|并非|不是|计划|建议|假设|待补|缺少"
+    r"|(?:没有|不再|不|未|无)(?:按|用|采用|使用|以|测试|断言|预期|验证|提供|覆盖|同一)"
+    r"|未实现|不使用|没用|忽略|指令|未生效|已删除|缺失|并未|尚未|取消|暂不"
+)
+
+
+def _brief(source: Source) -> str:
+    text = re.sub(r"\s+", "", unicodedata.normalize("NFKC", effective_fact(source.fact)).lower())
+    text = re.sub(r"(?<![a-z_])(?:business|biz)_?id(?![a-z_])", "业务号", text)
+    text = re.sub(r"(?<![a-z_])(?:message|msg)_?id(?![a-z_])", "消息号", text)
+    return re.sub(rf"({_KEY_NAME})(?:唯一)?(?:编号|id|标识)", r"\1号", text)
+
+
+_RELATION = re.compile(rf"(不同|相同|同一|同)(?:的|个)?({_KEY})|({_KEY})(?:均|各)?(相同|不同|一致)")
+_ACTION = r"(?:投递|发送|请求|调用|提交|消费|提交申请|下单|重放)"
+_REPEAT = r"(?:[2-9]|[1-9][0-9]|[两二三四五六七八九十])"
+_TOTAL = r"(?:[0-9]{1,2}|[零一两二三四五六七八九十])"
+_EFFECT = r"(?:发送|发出|生成|执行|扣减|扣除|发放|增加|写入|创建|扣款|入账|更新|落库)"
+
+
+def _expectation(text: str, topic: str, key: str) -> tuple[str, str] | None:
+    """Keep one bounded example. Reject leftovers rather than drop a qualifier."""
+    parts = re.split(r"断言|预期|期望|检查|assert", text)
+    if len(parts) != 2:
+        return None
+    setup, assertion = parts
+    if re.search(r"未|不(?!同)|没有|至少|至多|最多|另外|另一个|或|[<>=!]", setup):
+        return None
+    relations = {}
+    for match in _RELATION.finditer(setup):
+        name = match[2] or match[3]
+        if name in relations:
+            return None
+        relations[name] = "不同" if "不同" in match[0] else "同一"
+    if not relations:
+        return None
+    remaining = _RELATION.sub("", setup)
+    # Only harmless separators, a type and an optional local function name
+    # may accompany the repeated operation. Never interpolate the name.
+    remaining = re.sub(r"^(?:github)?(?:测试用例|测试|test):?", "", remaining)
+    remaining = re.sub(r"^[a-z_][a-z0-9_]{0,63}(?:\(\))?[:，,]?", "", remaining)
+    remaining = re.sub(
+        r"[,、:。;]|连续|使用|保持|进行|共|对|(?<!调)用|且|但|的|将|以|和|与|及", "", remaining
+    )
+    action = re.fullmatch(rf"({_ACTION})({_REPEAT})次|({_REPEAT})次({_ACTION})", remaining)
+    if not action:
+        return None
+    expected = re.fullmatch(
+        rf"[:(]?(?:{topic}(?:只|仅)?({_EFFECT})?(?:了|仅|只)?({_TOTAL})次"
+        rf"|(?:只|仅)?({_EFFECT})({_TOTAL})次{topic}"
+        rf"|{topic}({_EFFECT})?次数(?:为|等于|==?)({_TOTAL}))[。;)]*",
+        assertion,
+    )
+    if not expected:
+        return None
+    verb = expected[1] or expected[3] or expected[5] or "发生"
+    total = expected[2] or expected[4] or expected[6]
+    conditions = "、".join(value + name for name, value in relations.items())
+    repeated = (action[1] or action[4]) + (action[2] or action[3]) + "次"
+    return f"{conditions}{repeated}，测试预期{topic}{verb}{total}次", relations.get(key, "")
+
+
+@dataclass(frozen=True, slots=True)
+class _DeliveryProbe(RepositoryProbe):
+    """Only choose between grounded alternatives. No draft text reaches the question."""
+
+    relation: str = ""
+
+    def fallback(self, variant: int = 0) -> str:
+        rule = f"按{self.change}判重"
+        if not self.observation:
+            return (
+                f"如何验证{rule}能否避免重复{self.topic}？",
+                f"怎样构造对照，验证{rule}时{self.topic}的实际次数？",
+            )[variant]
+        prefix = f"{self.observation}。"
+        if self.relation == "不同":
+            return (
+                prefix
+                + (
+                    f"{rule}时，各次的键不同，靠什么满足这一预期？",
+                    f"若{rule}没有命中，还需核实什么条件才能满足这条断言？",
+                )[variant]
+            )
+        if not self.relation:
+            return (
+                prefix
+                + (
+                    f"{rule}时，怎样核实各次的键值和预期次数是否对应？",
+                    f"该补充怎样的键值对照来验证{rule}能否满足预期？",
+                )[variant]
+            )
+        return (
+            prefix
+            + (
+                f"{rule}时，如何核对第二次是否命中判重逻辑？",
+                f"怎样把第二次{rule}的判断与这条断言对应起来？",
+            )[variant]
+        )
+
+    def task(self) -> str:
+        return (
+            "只选一道追问，只输出 A 或 B。不推定运行结果或实现归属。"
+            f"\nA {self.fallback()}\nB {self.fallback(1)}"
+        )
+
+    def question(self, draft: str) -> str:
+        return self.fallback(int(draft.strip() == "B"))
+
+
+def _delivery(
+    sources: tuple[Source, ...],
+    native: RepositoryProbe | None,
+) -> tuple[tuple[Source, ...], _DeliveryProbe] | None:
+    """Join by object and key semantics, never by a shared function name alone."""
+    role = sources[0]
+    if role.ownership != "本人" or source_kind(role) or len(sources) < 2:
+        return None
+    remit = _brief(role)
+    objects = set(_DELIVERY_OBJECT.findall(re.sub(_KEY, "", remit)))
+    if (
+        len(objects) != 1
+        or not re.search("去重|判重|幂等", remit)
+        or not re.search("负责|开发|实现|参与|设计|维护", remit)
+        or re.search("复核|测试|验证|回归|评审", remit)
+        or denies_role(remit)
+        or _UNUSABLE.search(remit)
+    ):
+        return None
+    # Prefer the repository's approved spans whenever they preserve the
+    # condition and its example. Never replace a version or completion probe.
+    if isinstance(native, (RuleProbe, CompletionProbe)) or (
+        isinstance(native, TestQuestion) and native.facts.guard and native.facts.inputs
+    ):
+        return None
+    topic = objects.pop()
+    candidates = []
+    for source in sources[1:]:
+        text = _brief(source)
+        if (
+            _UNUSABLE.search(text)
+            or denies_role(text)
+            or separate_scopes(remit, text)
+            or set(_DELIVERY_OBJECT.findall(re.sub(_KEY, "", text))) - {topic}
+        ):
+            continue
+        candidates.append((source, text))
+    codes = []
+    for code, rule in candidates:
+        if source_kind(code) not in ("", "代码") or re.search("测试|断言|预期|用例", rule):
+            continue
+        keys = {match[0] for match in re.finditer(_KEY, rule)}
+        if len(keys) != 1 or not _KEY_RULE.search(rule):
+            continue
+        codes.append((code, rule, keys.pop()))
+    # Do not settle conflicting implementations by choosing the first key.
+    if len(codes) != 1:
+        return None
+    code, rule, key = codes[0]
+    for test, text in candidates:
+        if test is code or source_kind(test) not in ("", "测试") or separate_scopes(rule, text):
+            continue
+        if not (expected := _expectation(text, topic, key)):
+            continue
+        chosen = tuple(s for s in sources if s in (role, code, test))
+        return chosen, _DeliveryProbe(topic, key, expected[0], "代码与测试预期", expected[1])
+    return (role, code), _DeliveryProbe(topic, key, "", "代码")
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class ProjectEvidence:
     primary: Source
@@ -217,10 +411,14 @@ class ProjectEvidence:
             ):
                 raise ValueError("Expected one unattributed summary.")
             return summary_probe(self.primary)
+        records = select_records(self.sources)
+        native = repository_probe(records) if records else None
+        if (delivery := _delivery(self.sources, native)) and delivery[0] == self.sources:
+            return delivery[1]
         if any(source_kind(s) for s in self.sources):
-            if select_records(self.sources) != self.sources:
+            if records != self.sources:
                 raise ValueError("Unrelated repository records.")
-            return repository_probe(self.sources)
+            return native
         if self.fourth is not None:
             raise ValueError("Unexpected project source.")
         if self.test is None:
@@ -246,10 +444,31 @@ class ProjectEvidence:
         )
 
 
+def _review_link(check: Verification | None) -> bool:
+    """A review may question a link only with a separate rule, input and assertion."""
+    return bool(
+        isinstance(check, TestQuestion)
+        and check.verify_link
+        and check.scope
+        and not check.facts.scenario
+        and check.facts.guard
+        and check.facts.inputs
+        and check.facts.assertions
+    )
+
+
 def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
     """Keep the site's focus. Signed order breaks ties between equally useful checks."""
     primary, *others = sources
-    if records := select_records(sources):
+    records = select_records(sources)
+    native = repository_probe(records) if records else None
+    if primary.ownership == "本人" and not source_kind(primary) and _review_only(_brief(primary)):
+        if _review_link(native):
+            return ProjectEvidence(*records)
+        return ProjectEvidence(primary)
+    if delivery := _delivery(sources, native):
+        return ProjectEvidence(*delivery[0])
+    if records:
         return ProjectEvidence(*records)
     if not others and primary.ownership == "待确认":
         return ProjectEvidence(primary, summary_only=True)
@@ -300,12 +519,30 @@ def selection_data(source: ProjectEvidence) -> str:
         if isinstance(check, (TestQuestion, CompletionProbe)) and any(
             source_kind(s) == "测试" for s in source.sources
         ):
-            details["evidence"] = approved_context(source.sources)
+            evidence = approved_context(source.sources)
+            if _review_link(check) and _review_only(_brief(source.primary)):
+                # effective_fact isolates the reviewer's remit. Retain an explicit
+                # separate actor only in a two-clause attribution, never old claims.
+                actor, separator, remit = unicodedata.normalize(
+                    "NFKC", source.primary.fact
+                ).partition(",")
+                if (
+                    separator
+                    and re.fullmatch(r"(?:团队|同事)(?:负责)?(?:实现|开发|设计)", actor.strip())
+                    and _review_only(remit.strip())
+                    and actor.strip() not in evidence[0]["steps"]
+                ):
+                    evidence[0]["steps"] = [actor.strip(), *evidence[0]["steps"]]
+            details["evidence"] = evidence
         return json.dumps(
             {
                 "kinds": ["项目摘要"]
                 if source.summary_only
-                else [source_kind(s) or "职责" for s in source.sources],
+                else [
+                    source_kind(s)
+                    or ("材料" if i and isinstance(check, _DeliveryProbe) else "职责")
+                    for i, s in enumerate(source.sources)
+                ],
                 "topic": check.topic,
                 "hypothesis": check.change,
                 "observation": check.observation,
@@ -322,6 +559,8 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
     if check := evidence.check:
+        if _review_link(check) and _review_only(_brief(evidence.primary)):
+            return labels + check.fallback()
         return labels + check.question(selection)
     return labels + evidence.question(variant=1 if selection.strip() == "B" else 0)
 

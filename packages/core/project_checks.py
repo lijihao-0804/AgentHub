@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass
-from itertools import permutations
+from itertools import combinations, permutations
 from typing import TYPE_CHECKING
 
 from packages.core.project_evidence import denies_role, effective_fact, separate_scopes, subjects
@@ -355,6 +355,71 @@ _WORDS = sorted(
 )
 
 
+_MISSING_TEST = re.compile(
+    r"(?:没有|缺少|缺失|缺乏|尚未|未|暂无|无|不含|待补|计划|准备|拟|将要|TODO)"
+    r"[^,。;!\n]{0,12}(?:测试|用例|断言|验证|assert|expect)"
+    r"|(?:测试|用例|断言)(?:缺失|待补|未提供|不存在|尚未|被删除|已撤回|已作废)",
+    re.I,
+)
+_ASSERTION = re.compile(
+    r"断言|(?a:\b(?:assert\w*|expect|pytest\.raises)\b)"
+    r"|(?:测试(?!环境|配置|数据)|用例|验证)[^。;\n]{0,100}"
+    r"(?:预期|期望|应当|应该|确实|观察到|确认|验证了|检查|==|!=)",
+    re.I,
+)
+_KEY_KIND = (
+    r"(?:消息|投递)(?:唯一)?(?:编号|号|标识|id|键)|(?:message|msg|delivery)[_ -]?(?:id|key)",
+    r"业务(?:唯一)?(?:编号|号|标识|id|键)|(?:business|biz)[_ -]?(?:id|key)",
+)
+_QUALIFIED = re.compile(
+    r"(?<![a-zA-Z_0-9])([a-zA-Z_][A-Za-z_0-9]*)(?:\.|::)([A-Za-z_][A-Za-z_0-9]*)"
+)
+_NAMED_TARGET = re.compile(
+    r"(?:函数|方法|类名|测试对象|被测对象|模块名|服务名)\s*(?:是|为|:)?\s*"
+    r"([a-zA-Z_][a-zA-Z_0-9]*)"
+)
+_CACHE_NAME = re.compile(r"(?<![a-zA-Z_0-9])[a-zA-Z_]\w*Cache(?![a-zA-Z_0-9])", re.ASCII)
+_BUSINESS = re.compile(
+    r"([\u4e00-\u9fff]{2,16}?)(?:的)?(?:去重|幂等|缓存|重试|限流|接口|服务|模块|业务|回调|消费)"
+)
+
+
+def _business_names(text: str) -> set[str]:
+    names = set()
+    for prefix in _BUSINESS.findall(text):
+        name = re.split(r"负责|验证|回归|测试|检查|核对|针对|实现|调用|团队|本人|处理", prefix)[-1]
+        name = name.removesuffix("按")
+        if re.search("断言|包含|存在|不在|写入|读取|命中|过期|时钟|编号|标识|号$|键$", name):
+            continue
+        if len(name) >= 2 and name not in {"消息", "消费", "业务", "公开", "查询", "依赖"}:
+            names.add(name)
+    return names
+
+
+def _target_conflict(*facts: str) -> bool:
+    """Local vetoes only. Never put extracted names or field values in a probe."""
+    kinds = {pattern for pattern in _KEY_KIND if any(re.search(pattern, f, re.I) for f in facts)}
+    # Two possible identities in one statement cannot establish which one was tested.
+    if len(kinds) > 1:
+        return True
+    # A field read (node.deadline) and an observation (store.expire) can
+    # differ. A repeated method name alone cannot bridge distinct receivers.
+    qualified = [set(_QUALIFIED.findall(fact)) for fact in facts]
+    for left, right in combinations(qualified, 2):
+        if left.isdisjoint(right) and {m for _, m in left} & {m for _, m in right}:
+            return True
+    for groups in (
+        [_business_names(fact) for fact in facts],
+        [set(_CACHE_NAME.findall(fact)) for fact in facts],
+        [set(_NAMED_TARGET.findall(fact)) for fact in facts],
+        [{(c, m) for c, m in targets if c[0].isupper()} for targets in qualified],
+    ):
+        explicit = [group for group in groups if group]
+        if explicit and not set.intersection(*explicit):
+            return True
+    return False
+
+
 def verification(role: "Source", implementation: "Source", test: "Source") -> Verification | None:
     if role.ownership != "本人" or any(
         s.ownership not in {"团队", "非本人"} for s in (implementation, test)
@@ -364,13 +429,13 @@ def verification(role: "Source", implementation: "Source", test: "Source") -> Ve
     code, check = _plain(implementation.fact), _plain(test.fact)
     if not scope or any(_denied_evidence(t) for t in (code, check)):
         return None
-    if not re.search(r"测试|用例|断言|验证|assert|expect|pytest", check, re.I):
+    if _MISSING_TEST.search(check) or not _ASSERTION.search(check):
         return None
     if re.search(r"测试|用例|断言|assert|pytest", code, re.I):
         return None
     change = _match(code, _REORDER) or _match(code, _CHANGES)
     observation = _match(check, _OBSERVATIONS)
-    if not change or not observation:
+    if not change or not observation or _target_conflict(scope, code, check):
         return None
     if any(
         separate_scopes(a, b) for a, b in ((role.fact, code), (role.fact, check), (code, check))

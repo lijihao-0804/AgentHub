@@ -56,7 +56,13 @@ _UNCERTAIN = re.compile(r"待确认|尚未确认|不确定|无法确认|未核�
 DISOWNED = re.compile(r"(?:跟|与|和)(?:我本人|我|本人)(?:无关|没(?:有)?关系)")
 _DENY_ROLE = re.compile(
     r"未参与|不负责|未负责|没(?:有)?(?:负责|参与)|并非本人|不是我|不是本人|仅协助"
-    r"|(?:我|本人)(?:并|从)?(?:没(?:有)?|未)(?:做|实现|设计|开发|主导)"
+    r"|(?:并非|不是|不属于|未由|并不由)(?:由)?(?:我|本人|团队|本组)"
+    r"|(?:本人|我(?:们)?|团队)(?:并非|不是)(?:该项)?(?:实施|实现|设计|开发|复核|负责)[者人]"
+    r"|(?:^|[,。;!:])(?:也|并|从)*(?:没(?:有)?|未)(?:复核|评审|核对)"
+    r"|(?:我(?:们)?|本人|团队|本组)(?:也|并|从|根本|其实|都|均)*"
+    r"(?:没(?:有)?|未|不曾|不再)(?:亲自|直接|实际)?"
+    r"(?:做|实现|设计|开发|主导|上线|部署|承担|编写|复核|核对|评审|验证|测试|验收|参与|负责)"
+    r"|(?:实际(?:上)?|其实|最后确认|后来确认)(?:是|由)(?:同事|别人|他人|其他团队)"
 )
 _NEGATION = re.compile(
     r"(?:并未|没有|不再|尚未|未|没|不)(?:使用|采用|启用|上线|部署|实现|开启|支持|通过|验证|生效|做|接入|引入|执行|发生|出现|进行)"
@@ -73,7 +79,12 @@ _DISTINCT = (
 )
 OTHER_PROJECT = re.compile(r"(?:另(?:外)?(?:一[个项]?)?|别的|其他|其它|不同的?)项目")
 _CORRECTION = re.compile(
-    r"(?:^|[，,。;；!\n])\s*(?:更正为|准确地说|纠正一下|口误|说错了|更正(?=[\s，,。:：]))"
+    r"(?:^|[，,。;；!！\n])\s*(?:更正为|准确地说|说准确点|纠正一下|口误|说错了"
+    r"|更正(?:一下)?(?=[\s，,。:：])"
+    r"|(?:其实|实际上?)(?=\s*(?:我(?!们)|本人)(?:只|仅|负责|并未|没有|未参与)))"
+)
+_REVIEW_REMIT = re.compile(
+    r"^(?:但|而|不过)?(?:我|本人)(?:只|仅)(?:是|负责|参与|做了?)?(?:复核|核对|审查|评审)"
 )
 _PROJECT_NAMES = (
     re.compile(r"项目(?:名为|为|:)?([甲乙丙丁]|[a-z0-9._-]+)"),
@@ -104,13 +115,23 @@ def effective_fact(fact: str) -> str:
     latest = _CORRECTION.split(fact)[-1].lstrip(" ，,。:：\n")
     if not latest:
         return fact
-    if denies_role(latest) or (
-        re.search(r"我(?:只|仅)", latest) and re.search(r"团队|同事|他人|别人", latest)
+    clauses = [part.strip() for part in re.split(r"[,，。;；!！\n]|而是", latest) if part.strip()]
+    denied = denies_role(latest)
+    if len(clauses) > 1 and not denied:
+        # A limited personal review need not name an implementation topic.
+        # Never project an adjacent team claim as a step performed by the reviewer.
+        for part in reversed(clauses):
+            if _REVIEW_REMIT.match(_normalized(part)):
+                return part
+    if denied or (
+        re.search(r"(?:我|本人)(?:只|仅)", latest) and re.search(r"团队|同事|他人|别人", latest)
     ):
-        clauses = re.split(r"[,，。;；!\n]|而是", latest)
         excluded = set().union(*(_objects(part) for part in clauses if denies_role(part)))
         for part in reversed(clauses):
             topics = _objects(part)
+            if denies_role(part) and not topics:
+                # A later unqualified withdrawal can refer to the entire prior remit.
+                break
             if (
                 not denies_role(part)
                 and not re.search(r"团队|同事|他人|别人", part)
@@ -123,6 +144,7 @@ def effective_fact(fact: str) -> str:
 
 
 def denies_role(text: str) -> bool:
+    text = _normalized(text)
     return bool(_DENY_ROLE.search(text) or DISOWNED.search(text))
 
 

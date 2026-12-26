@@ -129,6 +129,34 @@ def measurement(after: str) -> Assertion | None:
     return found[0] if len(set(found)) == 1 else None
 
 
+_ACTION = r"触发|调用|执行|启动|发起|发送"
+_EFFECT = re.compile(
+    rf"(?:时|则|后|,)(?:自动|立即)?(?P<verb>{_ACTION})(?P<object>[\u4e00-\u9fff]{{2,16}})$"
+)
+_COUNTED = re.compile(
+    rf"(?:{_ACTION})?(?P<object>[\u4e00-\u9fff]{{2,16}}?)的?(?:发生|执行|调用|触发)?次数$"
+)
+
+
+def action_conflict(code: str, test: str) -> bool:
+    """Compare an explicit rule consequence with the exercised and counted actions."""
+    split = _ASSERT.search(test)
+    if not split:
+        return False
+    effects = [match for part in re.split(r"[;。!\n]", code) if (match := _EFFECT.search(part))]
+    if len(effects) != 1:
+        return False
+    effect = effects[0]
+    names = re.findall(
+        rf"{effect['verb']}([\u4e00-\u9fff]{{2,16}}?)(?:连续)?{_NUMBER}次(?=[,;。!\n]|$)",
+        test[: split.start()],
+    )
+    observed = measurement(test[split.start() :])
+    if observed and (count := _COUNTED.fullmatch(observed.target)):
+        names.append(count["object"])
+    return any(name != effect["object"] for name in names)
+
+
 def joint_subject(claims: list[str]) -> bool:
     """Local-only join for a shared, distinctive Chinese project term."""
     if len(claims) < 2:
@@ -367,6 +395,33 @@ class TestFacts:
     assertions: tuple[str, ...]
     guard: str
     scenario: bool = False
+
+    @property
+    def varying_identity(self) -> bool:
+        """A varying equality key alone cannot explain a singleton expectation."""
+        keys = re.findall(
+            r"(?:按照|依据|根据|按|以)([\u4e00-\u9fff]{2,12}?)(?:进行|做|作为)?"
+            r"(?:去重|判重|幂等|唯一键)",
+            self.guard,
+        )
+        if len(keys) != 1:
+            return False
+        key = re.escape(keys[0])
+        varies = rf"(?:不同的?|各异){key}(?=$|和|与|及|、)|{key}(?:各不相同|不同|各异)"
+        if not any(re.search(varies, part) for part in self.inputs):
+            return False
+        if len(self.assertions) != 1:
+            return False
+        expected = self.assertions[0]
+        if self.scenario and not _ASSERT.match(expected):
+            return False
+        match = _CONSTANT.fullmatch(_ASSERT.sub("", expected, count=1))
+        return bool(
+            match
+            and match["op"] in {"只有", "仅有", "为", "应为", "等于", "恰好为", "仍为", "仍是"}
+            and not re.search("不|未|至少|至多|至多为|并非", match["name"])
+            and re.fullmatch(r"(?:一|1)(?:条|次|笔|份|个|行|张|件)?", match["value"])
+        )
 
     @property
     def anchors(self) -> tuple[str, ...]:
