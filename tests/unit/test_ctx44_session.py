@@ -28,7 +28,7 @@ class Service:
         )
 
 
-@pytest.mark.parametrize("arm", ["baseline", "candidate"])
+@pytest.mark.parametrize("arm", ["baseline", "candidate", "projection", "capability"])
 @pytest.mark.parametrize("episode", DEV, ids=lambda r: r["family"])
 @pytest.mark.asyncio
 async def test_independent_six_steps_and_no_implicit_replay(tmp_path, arm, episode):
@@ -51,7 +51,11 @@ async def test_independent_six_steps_and_no_implicit_replay(tmp_path, arm, episo
 
     assert [r["request_hash"] for r in rows] == [_request_hash(k) for k, _ in service.calls]
     assert all(r["raw_ok"] == r["passed"] for r in rows)
-    if arm == "candidate":
+    if arm == "capability":
+        prompts = [msgs[0]["content"] for _, msgs in service.calls]
+        assert [i for i, msg in enumerate(prompts) if "write" in msg] == [4]
+        assert [i for i, msg in enumerate(prompts) if "check" in msg] == [5]
+    if arm != "baseline":
         assert all(r["passed"] for r in rows)
     assert sum(r["writes"] for r in rows) <= 1
     if rows[4]["passed"]:
@@ -62,8 +66,9 @@ async def test_independent_six_steps_and_no_implicit_replay(tmp_path, arm, episo
     assert len(service.calls) == 6
 
 
+@pytest.mark.parametrize("arm", ["candidate", "capability"])
 @pytest.mark.asyncio
-async def test_changed_grant_on_return_prevents_fifth_write(tmp_path):
+async def test_changed_grant_on_return_prevents_fifth_write(tmp_path, arm):
     ep = DEV[0]
     service = Service(ep)
     dst = str(tmp_path / "work.sqlite")
@@ -73,7 +78,7 @@ async def test_changed_grant_on_return_prevents_fifth_write(tmp_path):
         await session(
             ep,
             ordinal=1,
-            arm="candidate",
+            arm=arm,
             scope=scope,
             path=dst,
             transport=service,

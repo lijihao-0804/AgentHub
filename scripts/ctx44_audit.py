@@ -1,6 +1,40 @@
 """Content-free audit of a proposal before tool admission or execution."""
 
-from scripts.ctx43_score import _parse, score
+import json
+import math
+
+from scripts.ctx43_score import _parse, _unique_object, score
+
+
+def proposal_shape(reply: str) -> str:
+    """Classify strict rejections without guessing or correcting their values.
+
+    Report numeric_value only when quoting a finite scalar is the sole
+    structural change needed. Never return the candidate or change its score.
+    """
+    if _parse(reply) is not None:
+        return "valid"
+    if type(reply) is not str:
+        return "not_text"
+    try:
+        obj = json.loads(reply, object_pairs_hook=_unique_object)
+    except (ValueError, RecursionError):
+        return "invalid_json_or_duplicate_key"
+    if type(obj) is not dict or obj.keys() != {"action", "value", "refs"}:
+        return "fields"
+    value = obj["value"]
+    if type(value) is int or (type(value) is float and math.isfinite(value)):
+        # The control is shape-only, not a value conversion or regrade.
+        if (
+            obj["action"] == "answer"
+            and type(obj["refs"]) is list
+            and all(type(ref) is str for ref in obj["refs"])
+            and _parse(json.dumps({**obj, "value": "0"})) is not None
+        ):
+            return "numeric_value"
+    if type(value) is not str:
+        return "value_type_or_multiple"
+    return "decision_or_citations"
 
 
 def audit_response(reply: str, *, gold: dict, visible: list[str]) -> dict:

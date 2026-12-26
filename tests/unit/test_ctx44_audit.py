@@ -5,7 +5,28 @@ from copy import deepcopy
 
 import pytest
 from scripts.ctx43_score import score
-from scripts.ctx44_audit import audit_response
+from scripts.ctx44_audit import audit_response, proposal_shape
+
+
+@pytest.mark.parametrize(
+    "raw,code",
+    [
+        ("-2.70", "numeric_value"),
+        ("0", "numeric_value"),
+        ("null", "value_type_or_multiple"),
+        ("true", "value_type_or_multiple"),
+        ('"0.0"', "valid"),
+        ('"0", "value":"0"', "invalid_json_or_duplicate_key"),
+        ("1e500", "value_type_or_multiple"),
+    ],
+)
+def test_shape_is_not_a_forgiving_parser(raw, code):
+    s = '{"action":"answer","refs":["e7"],"value":' + raw + "}"
+    assert proposal_shape(s) == code
+    gold = dict(action="answer", values=["0.0"], groups=[["e7"]], forbidden=[])
+    assert score(gold, s, ["e7"])["passed"] == (code == "valid")
+    assert proposal_shape(s.replace("e7", "badref")) != "numeric_value"
+
 
 GOLD = {
     "action": "answer",

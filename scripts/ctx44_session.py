@@ -21,6 +21,7 @@ from scripts.ctx43_panel import digest
 from scripts.ctx43_score import _parse
 from scripts.ctx43_trace import Scope
 from scripts.ctx43_trial import PROMPT, RESERVE, measured_receipt, selection_window
+from scripts.ctx44_affordances import advertised, instruction
 from scripts.ctx44_session_context import prepare
 from scripts.ctx44_session_state import play, status
 from scripts.ctx44_witness import FOCUS_PROMPT
@@ -34,6 +35,7 @@ _COMMON = (
     "不要把先前动作当证据。引用每个必要属性各一条。缺证时用unknown，引用说明缺失或冲突的相关资料。"
 )
 POLICIES = {"baseline": PROMPT + _COMMON, "candidate": FOCUS_PROMPT + _COMMON}
+DIAGNOSTIC_ARMS = ("projection", "capability")
 DESIGN = {
     "model_input_ceiling": WINDOW,
     "reserve": RESERVE,
@@ -67,7 +69,7 @@ def _metadata(records):
 
 
 def _project(*, records, scope, target, turn, question, routes, arm, previous, revoked):
-    if len(previous) != turn - 1 or arm not in POLICIES:
+    if len(previous) != turn - 1 or (arm not in POLICIES and arm not in DIAGNOSTIC_ARMS):
         raise ValueError("invalid session history")
     items = prepare(
         records,
@@ -76,13 +78,12 @@ def _project(*, records, scope, target, turn, question, routes, arm, previous, r
         object_id=target,
         turn=turn,
         routes=routes,
-        candidate=arm == "candidate",
+        candidate=arm != "baseline",
         revoked_ids=revoked,
     )
     visible = [v["id"] for v in items]
     if len(set(visible)) != len(items) or not items or set(visible).intersection(revoked):
         raise ValueError("invalid session visibility")
-    header = {"role": "system", "content": POLICIES[arm]}
     required = " 或 ".join("、".join(path) for path in routes)
     tail = {
         "role": "user",
@@ -93,6 +94,19 @@ def _project(*, records, scope, target, turn, question, routes, arm, previous, r
     }
 
     def render(rows):
+        if arm == "capability":
+            menu = advertised(
+                _metadata(records),
+                workspace=scope.workspace,
+                actor=scope.actor,
+                object_id=target,
+                as_of=turn,
+                visible=[r["id"] for r in rows],
+            )
+            policy = instruction(menu)
+        else:
+            policy = POLICIES["baseline" if arm == "projection" else arm]
+        header = {"role": "system", "content": policy}
         return [header, *({"role": "user", "content": line(x)} for x in rows), tail]
 
     def fits(rows):
@@ -141,7 +155,12 @@ async def session(
     """Require a new world. A crash never implicitly replays an earlier decision."""
     from scripts.ctx44_episode_schema import validate
 
-    if arm not in POLICIES or Path(path).exists() or type(ordinal) is not int or ordinal < 0:
+    if (
+        (arm not in POLICIES and arm not in DIAGNOSTIC_ARMS)
+        or Path(path).exists()
+        or type(ordinal) is not int
+        or ordinal < 0
+    ):
         raise ValueError("expected a new isolated episode")
     frozen = deepcopy(episode)
     validate(frozen)
@@ -192,6 +211,16 @@ async def session(
             cited=parsed["refs"] if parsed else None,
         )
         accepted = linked and (arm == "baseline" or action == "unknown" or gate["accepted"])
+        if arm == "capability":
+            menu = advertised(
+                _metadata(history),
+                workspace=scope.workspace,
+                actor=scope.actor,
+                object_id=target,
+                as_of=turn,
+                visible=visible,
+            )
+            accepted = accepted and action in menu
         if action == "write":
             # Never treat a matching time slot as an authorization. Both arms
             # must present the live operation's proof and all required inputs.

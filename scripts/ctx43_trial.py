@@ -345,9 +345,10 @@ async def trial(
     first = usage[-1]["first_ms"]
     result_audit = {}
     if audit:
-        from scripts.ctx44_audit import audit_response
+        from scripts.ctx44_audit import audit_response, proposal_shape
 
         result_audit["proposal_audit"] = audit_response(reply, gold=gold, visible=actual)
+        result_audit["proposal_shape"] = proposal_shape(reply)
     return dict(
         **result_audit,
         strategy=strategy,
