@@ -95,6 +95,14 @@ def test_stop_allows_only_already_dispatched_settlement(tmp_path):
         assert b.status()["limited"] == 1
     with pytest.raises(ValueError), ledger(tmp_path):
         pass
+    with ledger(tmp_path).reconcile_stopped() as recovery:
+        with pytest.raises(ValueError):
+            charge(recovery, "b")
+        assert recovery.status()["limited"] == 1 and recovery.next_ids() == ()
+        assert recovery.seal() == recovery.seal()
+        assert recovery.append_late("a", digest=key(3)) == "recorded"
+    with pytest.raises(ValueError), ledger(tmp_path):
+        pass
 
 
 def test_family_plan_pins_original_requests_and_prevents_cross_version_replay(tmp_path):

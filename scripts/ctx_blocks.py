@@ -12,6 +12,7 @@ import inspect
 import json
 import re
 import secrets
+import sqlite3
 from contextlib import contextmanager
 
 from scripts.ctx48_recovery import analyze
@@ -61,6 +62,7 @@ class BlockLedger(EvaluationLedger):
         self._width = block_size
         _require(type(registered) is bool)
         self._registered = registered
+        self._audit_only = False
         self._active_block = None
         self._binding = _hash(["ctx-blocks-v1", _digest(manifest), block_size, keys, registered])
         self._started_here = set()
@@ -90,6 +92,34 @@ class BlockLedger(EvaluationLedger):
         return dict(
             request_hash=request_hash, status=row[0], input_tokens=row[1], output_tokens=row[2]
         )
+
+    @contextmanager
+    def reconcile_stopped(self):
+        """Open an explicitly stopped ledger for score recovery, sealing and appendices.
+
+        No schema changes, no re-enablement and no pending call ownership transfer.
+        Use ctx_reconcile on a detached snapshot when only statistics are needed.
+        """
+        _require(self._db is None)
+        path = (self.directory / "eval4.sqlite3").resolve(strict=True)
+        self._db = db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)
+        self._audit_only = True
+        try:
+            with db:
+                db.execute("BEGIN")
+                _require(
+                    db.execute("SELECT ceiling, stopped FROM short_policy").fetchall()
+                    == [(self._reservation_fen, 1)]
+                )
+                self._inspect(db)
+            yield self
+        finally:
+            self.__exit__(None, None, None)
+            self._audit_only = False
+
+    def _check_policy(self, db):
+        _require(not self._audit_only)
+        return super()._check_policy(db)
 
     def __enter__(self):
         super().__enter__()
