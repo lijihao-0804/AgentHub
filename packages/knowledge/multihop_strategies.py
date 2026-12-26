@@ -100,8 +100,19 @@ def interleave_rankings[T](rankings: Sequence[Iterable[T]]) -> Iterator[T]:
         active = remaining
 
 
+def _facets(text: str) -> set[str]:
+    """Literal query anchors. Keep Chinese bigrams and exact ASCII identifiers."""
+    terms = set(_WORDS.findall(text.casefold())) - _STOP
+    for word in re.findall(r"[\u3400-\u9fff]{2,}", text):
+        terms.update(word[i : i + 2] for i in range(len(word) - 1))
+    return terms
+
+
 def _anchored_order(
-    pool: tuple[RetrievedEvidence, ...], winners: Sequence[int], limit: int
+    pool: tuple[RetrievedEvidence, ...],
+    winners: Sequence[int],
+    limit: int,
+    questions: Sequence[str],
 ) -> tuple[RetrievedEvidence, ...]:
     """Keep the baseline prefix through its last new document or hop winner.
 
@@ -111,11 +122,20 @@ def _anchored_order(
     displace a protected item. No comparison across reranker score scales.
     """
     documents = set()
+    revisions = set()
+    uncovered = set().union(*(_facets(q) for q in questions))
     boundary = 0
     for index, item in enumerate(pool[:limit]):
-        if item.document_id not in documents or index in winners:
+        # Different chunks of one document can answer independent parts of
+        # the question. Never trade away the first support for a facet or
+        # revision merely because another chunk has the same document ID.
+        revision = item.document_id, item.document_revision_id
+        gained = uncovered.intersection(_facets(item.text)) if uncovered else set()
+        if revision not in revisions or index in winners or gained:
             boundary = index + 1
         documents.add(item.document_id)
+        revisions.add(revision)
+        uncovered.difference_update(gained)
     if not any(index < boundary for index in winners):
         return pool[:limit]
     promoted = []
@@ -174,7 +194,7 @@ def round_robin_rerank(
             if scores[first] > scores[second]:
                 winners.append(first)
     if protect_baseline:
-        return _anchored_order(pool, winners, limit)
+        return _anchored_order(pool, winners, limit, questions)
     seen: set[int] = set()
 
     def distinct(ranking):

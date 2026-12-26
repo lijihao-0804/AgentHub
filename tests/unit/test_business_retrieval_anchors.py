@@ -47,6 +47,23 @@ def test_only_trailing_repeats_can_yield_to_unique_hop_winners(docs, hops, expec
     assert all(item is pool[int(i)] for item, i in zip(result, expected, strict=True))
 
 
+@pytest.mark.parametrize(
+    ("detail", "facet", "revision"),
+    [
+        ("独立约束是补签时间", "补签时间", "A-rev"),
+        ("the escalation window", "escalation", "A-rev"),
+        ("same object in another revision", "ignored", "next-rev"),
+    ],
+)
+def test_same_document_cannot_evict_a_new_query_facet_or_revision(detail, facet, revision):
+    pool = list(_pool("AAAB"))
+    pool[2] = replace(pool[2], document_revision_id=revision, text=detail)
+    result = round_robin_rerank(
+        _Ranks(), ("0", f"3 {facet}"), tuple(pool), limit=3, protect_baseline=True
+    )
+    assert result == tuple(pool[:3])
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("oversize", "expected"), [(None, "031"), (3, "012"), (0, "123")])
 async def test_production_dispatch_preserves_scope_and_byte_backfill(oversize, expected):
