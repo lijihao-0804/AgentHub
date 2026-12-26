@@ -126,6 +126,10 @@ class StudyDriver:
                     **({} if self.evidence else {"supplementary": self.supplementary}),
                 )
                 r.update(rep=rep, ordinal=i, dispatch=seq, slot=name)
+                if self.evidence and real:
+                    from scripts.eval4_gateway import _request_hash
+
+                    r["request_hash"] = _request_hash(scope.ref("call:answer"))
                 receipt = digest(r)
                 self.write_receipt(r)
                 provider_info = dict(provider="openai-compatible", model=MODEL)

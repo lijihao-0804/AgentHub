@@ -29,9 +29,9 @@ from packages.model_gateway.egress import ProviderEgressPolicy
 
 _HOST = re.compile(r"ws-[a-z0-9]+\.cn-beijing\.maas\.aliyuncs\.com")
 _MODEL = "deepseek-v4.1-flash-1214"
-_MAX_CALLS = 850
 _RESERVE_FEN = 5
 _LIMIT_FEN = 4250
+_HARD_FEN = 5000
 
 
 def _request_hash(request_id: str) -> str:
@@ -65,9 +65,17 @@ class EvaluationLedger:
     settlement. Closing the context never releases or adopts reservations.
     """
 
-    def __init__(self, ledger_dir: Path, *, extended: bool = False):
-        if type(extended) is not bool:
+    def __init__(
+        self, ledger_dir: Path, *, extended: bool = False, reservation_fen: int = _LIMIT_FEN
+    ):
+        if (
+            type(extended) is not bool
+            or type(reservation_fen) is not int
+            or not _RESERVE_FEN <= reservation_fen <= _HARD_FEN
+            or reservation_fen % _RESERVE_FEN
+        ):
             raise ValueError("Invalid evaluation limit")
+        self._reservation_fen = reservation_fen
         self._extended = extended
         self._dir = ledger_dir
         self._db: sqlite3.Connection | None = None
@@ -120,7 +128,10 @@ class EvaluationLedger:
             count, fen = db.execute(
                 "SELECT count(*), coalesce(sum(reserved_fen), 0) FROM attempts"
             ).fetchone()
-            if count >= _MAX_CALLS or fen + _RESERVE_FEN > _LIMIT_FEN:
+            if (
+                count >= self._reservation_fen // _RESERVE_FEN
+                or fen + _RESERVE_FEN > self._reservation_fen
+            ):
                 raise RuntimeError("Evaluation budget exhausted")
             try:
                 db.execute(
@@ -167,7 +178,15 @@ class EvaluationLedger:
 
 
 class EvaluationGateway:
-    def __init__(self, host: str, key: str, ledger_dir: Path, *, extended: bool = False):
+    def __init__(
+        self,
+        host: str,
+        key: str,
+        ledger_dir: Path,
+        *,
+        extended: bool = False,
+        reservation_fen: int = _LIMIT_FEN,
+    ):
         if type(host) is not str or not _HOST.fullmatch(host):
             raise ValueError("Invalid Beijing workspace host")
         if (
@@ -181,7 +200,9 @@ class EvaluationGateway:
         self._base = f"https://{host}/compatible-mode/v1"
         self._key = key
         self._extended = extended
-        self._ledger = EvaluationLedger(ledger_dir, extended=extended)
+        self._ledger = EvaluationLedger(
+            ledger_dir, extended=extended, reservation_fen=reservation_fen
+        )
         self._workspace = str(uuid4())
         self._adapter = NativeProviderAdapter(egress_policy=ProviderEgressPolicy())
 
