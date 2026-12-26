@@ -334,6 +334,8 @@ SUITES = {
         "ctx48_metering",
         "ctx48_recovery",
         "ctx48_native_driver",
+        "ctx48_literals",
+        "ctx48_followup",
     ),
     "evaluation": EVALUATION,
     "transactions": (
