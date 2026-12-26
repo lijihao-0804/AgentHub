@@ -1,6 +1,7 @@
 """Subject-scoped run status, replay and cancellation for Coach."""
 
 import re
+from contextlib import aclosing
 from typing import Literal
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Row
 
-from apps.api.coach_revocation import CoachStreamResponse
+from apps.api.coach_revocation import CoachStreamResponse, pin_delivery
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_turns import EMPTY_RESPONSE, coach_events, empty_completion, require_coach_run
 from apps.api.dependencies import get_db_session_factory
@@ -117,6 +118,15 @@ async def _owned_run(
         )
     ):
         raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+    pin_delivery(
+        request,
+        access,
+        conversation_id,
+        thread_id,
+        run_id=run_id,
+        turn_id=getattr(run, "thread_turn_id", None),
+        version_id=run.agent_version_id,
+    )
     return run
 
 
@@ -166,11 +176,17 @@ async def follow_coach_run(
     )
 
     async def check_binding() -> None:
-        await _owned_run(request, access, conversation_id, run_id, expected=run)
+        nonlocal run
+        run = await _owned_run(request, access, conversation_id, run_id, expected=run)
 
-    return CoachStreamResponse(
-        request, run.thread_id, coach_events(stream, run, after_sequence), check_binding
-    )
+    async def events():
+        # The run may have reached a terminal state while headers were queued.
+        # Project against the checked snapshot, not the earlier RUNNING row.
+        async with aclosing(coach_events(stream, run, after_sequence)) as source:
+            async for event in source:
+                yield event
+
+    return CoachStreamResponse(request, run.thread_id, events(), check_binding)
 
 
 @router.post(_RUN + "/cancel")

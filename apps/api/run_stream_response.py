@@ -42,6 +42,7 @@ class RunStreamResponse(StreamingResponse):
         on_unstarted: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._on_unstarted = on_unstarted
+        check_delivery = getattr(getattr(request, "state", None), "check_run_delivery", None)
 
         async def events() -> AsyncIterator[AgentEvent]:
             # sse_frames schedules the first read in a task. It can be cancelled
@@ -49,6 +50,15 @@ class RunStreamResponse(StreamingResponse):
             async with aclosing(stream):
                 self._on_unstarted = None
                 async for event in stream:
+                    if check_delivery is not None:
+                        # Check after reading even a queued frame. Closing the subscription
+                        # must not retry the operation or turn a rejected frame into a reply.
+                        try:
+                            allowed = await check_delivery()
+                        except Exception:
+                            return
+                        if allowed is not True:
+                            return
                     yield event
 
         self._frames = sse_frames(

@@ -42,6 +42,10 @@ class InterviewQuestions:
             panel.cue = None
             panel.practice = None
 
+    def discard_if_current(self, thread: UUID, panel: _Panel) -> None:
+        if self._slots.get(thread) is panel:
+            self.discard(thread)
+
     def close(self) -> None:
         for thread in list(self._slots):
             self.discard(thread)

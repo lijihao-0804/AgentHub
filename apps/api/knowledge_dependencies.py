@@ -98,16 +98,32 @@ async def get_agent_run_workspace_context(
     request-scoped authorization read short-lived, including for SSE streams.
     """
 
-    factory = get_db_session_factory(request)
-    async with factory() as session:
-        principal = await get_current_principal(request, session=session)
+    async def resolve() -> WorkspaceExecutionContext:
+        # Never carry a cached membership, identity map or open transaction across a yield.
+        factory = get_db_session_factory(request)
+        async with factory() as session:
+            principal = await get_current_principal(request, session=session)
+            return (
+                await TenantService().get_workspace_access(
+                    session, principal=principal, workspace_id=workspace_id
+                )
+            ).context
+
+    original = await resolve()
+
+    async def still_authorized() -> bool:
+        current = await resolve()
         return (
-            await TenantService().get_workspace_access(
-                session,
-                principal=principal,
-                workspace_id=workspace_id,
-            )
-        ).context
+            original.user_id is not None
+            and current.user_id == original.user_id
+            and current.workspace_id == original.workspace_id
+            and current.organization.organization_id == original.organization.organization_id
+            and "agent_run" in current.permissions
+            and original.permissions <= current.permissions
+        )
+
+    request.state.check_run_delivery = still_authorized
+    return original
 
 
 def _model_quota(request: Request):

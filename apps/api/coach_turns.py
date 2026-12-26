@@ -10,7 +10,7 @@ from fastapi import Request
 
 from apps.api.coach_auth import CoachAccess
 from apps.api.coach_practice import Practice, continues_practice
-from apps.api.coach_revocation import CoachStreamResponse
+from apps.api.coach_revocation import CoachStreamResponse, pin_delivery
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_version import require_coach_version
 from apps.api.run_stream_response import RunStreamResponse
@@ -28,6 +28,12 @@ from packages.threads.service import ThreadService
 # HTTP reads must include the reservation and live binding in the Run query.
 require_coach_run = partial(coach_scope.require_coach_run, live_request=True)
 EMPTY_RESPONSE = "AGENT_MODEL_EMPTY_RESPONSE"
+_TERMINAL = {
+    "SUCCEEDED": "run.completed",
+    "CANCELLED": "run.cancelled",
+    "FAILED": "run.failed",
+    "NEEDS_ATTENTION": "run.failed",
+}
 
 
 def empty_completion(status: str, output: str | None) -> bool:
@@ -72,6 +78,12 @@ async def coach_events(
             ):
                 return
             cursor = event.sequence
+            terminal = _TERMINAL.get(run.status)
+            if terminal and event.type in _TERMINAL.values() and event.type != terminal:
+                return
+            if terminal and event.type == "message.delta" and hasattr(run, "final_output"):
+                # A terminal replay has only durable events, never a stale hub's draft text.
+                continue
             if event.type == "run.completed":
                 if empty_completion(run.status, run.final_output):
                     yield _empty_failure(event)
@@ -86,7 +98,7 @@ async def coach_events(
             yield event
             # Neither a live producer nor replay may append text after the
             # durable outcome. A cancellation request alone is not terminal.
-            if event.type in {"run.completed", "run.failed", "run.cancelled"}:
+            if event.type in _TERMINAL.values():
                 return
 
 
@@ -194,6 +206,10 @@ async def submit_coach_turn(
     prepared = await service.ensure_stream_run(
         context, thread_id=thread_id, agent_version_id=turn.agent_version_id, turn=turn
     )
+    # ThreadService permits a generic retry to claim an apparently unstarted
+    # Run. A Coach reconnect is a reader even before the first producer claims
+    # its lease. It cannot supply material or close the original producer.
+    producer = prepared.run is not None and not getattr(prepared, "reused", False)
 
     async def checked_run() -> AgentRun:
         current = await require_coach_run(
@@ -223,7 +239,7 @@ async def submit_coach_turn(
         # close a failed ownership check without separate proof of revocation.
         if (
             error.code == "AGENT_RUN_NOT_FOUND"
-            and prepared.run is not None
+            and producer
             and prepared.run_id == turn.agent_run_id
             and prepared.run_id
             in await coach_scope.active_coach_runs(
@@ -233,12 +249,12 @@ async def submit_coach_turn(
             await runtime.close_unstarted_stream(context, run_id=prepared.run_id)
         raise
     try:
-        if historical and prepared.run is None:
+        if historical and not producer:
             await require_coach_version(factory, access, run.agent_version_id, attached_replay=True)
         else:
             await require_coach_version(factory, access, run.agent_version_id)
         if (
-            prepared.run is not None
+            producer
             and practice_followup
             and await continues_practice(
                 factory, access, thread_id, turn.sequence, practice_followup
@@ -255,12 +271,21 @@ async def submit_coach_turn(
             suggest_topic = prefer_immediate_text = prefer_balanced_text = False
         await check_binding()
     except AgentHubError:
-        if prepared.run is not None:
+        if producer:
             await runtime.close_unstarted_stream(context, run_id=run.id)
         raise
 
+    pin_delivery(
+        request,
+        access,
+        conversation_id,
+        thread_id,
+        run_id=run.id,
+        turn_id=turn.id,
+        version_id=run.agent_version_id,
+    )
     on_unstarted = None
-    if prepared.run is None:
+    if not producer:
         stream = runtime.attach_stream(context, run_id=run.id)
     else:
         if suggest_topic and model_task and turn.sequence == 1:
@@ -324,12 +349,13 @@ async def submit_coach_turn(
                 await runtime.close_unstarted_stream(context, run_id=run.id)
 
     async def check_start() -> None:
-        nonlocal stream
+        nonlocal stream, run
         await check_binding()
         current = await checked_run()
+        run = current
         # The winner can finish, acquire the lease, or register a live hub
         # between preparation and ASGI's first read. Follow its durable prefix.
-        if prepared.run is not None and (
+        if producer and (
             current.status != "RUNNING"
             or current.execution_owner is not None
             or runtime.stream_registry.get(run.id) is not None
@@ -342,7 +368,7 @@ async def submit_coach_turn(
                 async for event in source:
                     yield event
         finally:
-            if prepared.run is not None:
+            if producer:
                 release()
 
     return CoachStreamResponse(
@@ -350,6 +376,7 @@ async def submit_coach_turn(
         thread_id,
         events(),
         check_start,
+        recheck=check_binding,
         on_unstarted=on_unstarted,
         # Only the scoped Run can identify the version of a replayed turn.
         headers={

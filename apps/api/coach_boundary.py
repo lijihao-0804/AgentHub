@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from apps.api.coach_revocation import revoke_subscribers
+from apps.api.coach_revocation import allowed, revoke_subscribers
 from packages.core.errors.handlers import error_response
 from packages.threads.coach_binding import notify_on_revoke
 
@@ -96,21 +96,46 @@ class CoachBoundary:
         conversation = UUID(scope["path"][len(_CONVERSATIONS) :].split("/", 1)[0])
         pending = self._pending.setdefault(conversation, set())
         revoked = Event()
+        scope["agenthub.coach.stop"] = revoked
         pending.add(revoked)
         if scope["method"] == "DELETE":
             scope["agenthub.coach.pending"] = pending
         denied = False
+        protected = False
 
         async def deliver(message: Message) -> None:
-            nonlocal denied
+            nonlocal denied, protected
             if denied:
                 return
+            check = scope.get("agenthub.coach.check")
+            if protected and message["type"] == "http.response.body" and message.get("body"):
+                # Header backpressure, framing and middleware queues may all
+                # cross a remote commit. Never reuse a prior frame's verdict.
+                if check is not None:
+                    await allowed(check, revoked)
+                if revoked.is_set():
+                    denied = True
+                    await send({"type": "http.response.body", "body": b""})
+                    return
             if (
                 message["type"] == "http.response.start"
                 and scope["method"] != "DELETE"
                 and 200 <= message["status"] < 300
-                and revoked.is_set()
             ):
+                if check is not None:
+                    await allowed(check, revoked)
+                elif getattr(getattr(scope.get("app"), "state", None), "dedicated_coach", False):
+                    revoked.set()
+                if not revoked.is_set():
+                    protected = True
+                    # A revoked body after headers must still be a legal empty transfer.
+                    headers = [
+                        (k, v)
+                        for k, v in message["headers"]
+                        if k.lower() not in (b"content-length", b"cache-control")
+                    ]
+                    await send({**message, "headers": [*headers, (b"cache-control", b"no-store")]})
+                    return
                 denied = True
                 request_id = scope.get("state", {}).get("request_id") or str(uuid4())
                 response = error_response(

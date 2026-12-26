@@ -39,6 +39,7 @@ router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
 # bounded separately by PCM duration for large frames and count for tiny ones.
 _ASR_QUEUE_FRAMES = 400
 _ASR_QUEUE_BYTES = 16000 * 2 * 8
+_BLOCKED_SEND_POLL = 0.1
 
 # Only exact provider boundary codes establish a stage. ASR and TTS can run
 # concurrently, so neither the last timing nor a usage count identifies it.
@@ -96,6 +97,7 @@ class Media:
         self.reader = self.revoked = None
         self.stats = TurnStats()
         self.exercise = PracticeTurn()
+        self.panel = None
 
     async def receive(self):
         while True:
@@ -182,6 +184,22 @@ class Media:
                 self._drained_bytes += len(frame)
                 yield frame
 
+    async def _authorized_frames(self):
+        # The queue can outlive a remote DELETE. Check at the provider pull,
+        # including the separate pull which authorizes the ASR commit.
+        async with aclosing(self.frames()) as source:
+            while True:
+                frame = await anext(source, None)
+                try:
+                    await recheck_voice(self.ws, self.grant, True)
+                except Exception:
+                    self.denied.set()
+                    raise
+                self.check_input()
+                if frame is None:
+                    return
+                yield frame
+
     def closed(self):
         return self.terminal or self.stop.is_set() or self.denied.is_set()
 
@@ -194,6 +212,10 @@ class Media:
 
     async def aclose(self):
         self.terminal = True
+        if self.panel is not None and (self.stop.is_set() or self.denied.is_set()):
+            history = getattr(getattr(self.ws.app, "state", None), "voice_questions", None)
+            if history is not None:
+                history.discard_if_current(self.grant.thread_id, self.panel)
         tasks = [task for task in (self.reader, self.revoked) if task is not None]
         for task in tasks:
             if not task.done() and not task.cancelling():
@@ -231,6 +253,48 @@ class Media:
                 # Observe a simultaneous failure even when the reader won.
                 job.exception()
 
+    async def _send(self, item):
+        """Cancel a stalled ASGI handoff on remote denial. Never retry a send."""
+
+        loop = asyncio.get_running_loop()
+        watcher = None
+
+        async def monitor():
+            try:
+                while not self.closed():
+                    await recheck_delivery(self.ws, self.grant)
+                    await asyncio.sleep(_BLOCKED_SEND_POLL)
+            except Exception:
+                self.denied.set()
+                if not deadline.expired():
+                    deadline.reschedule(loop.time())
+
+        def watch_stall():
+            nonlocal watcher
+            watcher = asyncio.create_task(monitor())
+
+        # The normal path has no extra task, DB read or scheduling gap between
+        # the authorization decision and entering the transport.
+        try:
+            async with asyncio.timeout(4) as deadline:
+                timer = loop.call_later(_BLOCKED_SEND_POLL, watch_stall)
+                try:
+                    self.check_input()
+                    if isinstance(item, bytes):
+                        await self.ws.send_bytes(item)
+                    else:
+                        await self.ws.send_json(item)
+                finally:
+                    timer.cancel()
+                    if watcher is not None:
+                        watcher.cancel()
+                        await asyncio.gather(watcher, return_exceptions=True)
+        except TimeoutError:
+            if self.denied.is_set():
+                raise AgentHubError("FORBIDDEN", "Speech delivery denied.", 403) from None
+            raise
+        self.check_input()
+
     async def emit(self, item):
         if self.closed():
             raise VoiceError("revoked")
@@ -248,24 +312,23 @@ class Media:
             raise
         if self.closed():
             raise VoiceError("revoked")
-        async with asyncio.timeout(4):
-            if isinstance(item, bytes):
-                if self.committed is None:
-                    raise VoiceError("protocol")
-                await self.ws.send_bytes(item)
-                self.output_size += len(item)
-                if self.stats.introduction and self.stats.tts_finished:
-                    self.delivery.setdefault(
-                        "expert_audio_ms", round(1000 * (perf_counter() - self.committed), 2)
-                    )
+        if isinstance(item, bytes):
+            if self.committed is None:
+                raise VoiceError("protocol")
+            await self._send(item)
+            self.output_size += len(item)
+            if self.stats.introduction and self.stats.tts_finished:
                 self.delivery.setdefault(
-                    "server_audio_ms", round(1000 * (perf_counter() - self.committed), 2)
+                    "expert_audio_ms", round(1000 * (perf_counter() - self.committed), 2)
                 )
-            else:
-                check_private_input(item["text"], {})
-                if item["type"] == "transcript":
-                    self.transcript = item["text"]
-                await self.ws.send_json(item)
+            self.delivery.setdefault(
+                "server_audio_ms", round(1000 * (perf_counter() - self.committed), 2)
+            )
+        else:
+            check_private_input(item["text"], {})
+            if item["type"] == "transcript":
+                self.transcript = item["text"]
+            await self._send(item)
 
     async def run(self, provider, previous):
         self.check_input()
@@ -288,7 +351,7 @@ class Media:
                 self.denied,
                 synthesis_window=self.synthesis_window,
             ),
-            frames=self.frames(),
+            frames=self._authorized_frames(),
             emit=self.emit,
             stats=self.stats,
             lookup=interview_evidence,
@@ -307,14 +370,17 @@ class Media:
 
     async def deliver_done(self, answer):
         self.check_input()
-        await recheck_voice(self.ws, self.grant)
-        self.check_input()
         response = {"type": "done", "text": answer, "intent": self.stats.intent}
         state = self.exercise.result
         if state is not None:
             response["practice"] = report(state)
-        async with asyncio.timeout(4):
-            await self.ws.send_json(response)
+        try:
+            await recheck_voice(self.ws, self.grant)
+        except Exception:
+            self.denied.set()
+            raise
+        self.check_input()
+        await self._send(response)
 
     def receipt(self, reason, answer):
         stats = self.stats
@@ -394,6 +460,7 @@ async def _serve(ws, grant, provider, ledger, turn_id):
     async with watch_voice(ws, grant) as stop, aclosing(Media(ws, grant, stop)) as media:
         history = questions(ws.app)
         panel, previous = history.begin(grant)
+        media.panel = panel
         media.exercise.prior = getattr(panel, "practice", None)
         if media.exercise.prior is not None and media.exercise.prior.partial is not None:
             # A fragment is offered to exactly one subsequent submission.
@@ -412,6 +479,7 @@ async def _serve(ws, grant, provider, ledger, turn_id):
             reason = "disconnect"
         except AgentHubError:
             reason = "forbidden"
+            media.denied.set()
         except TimeoutError:
             reason = "timeout"
         except VoiceError as e:
@@ -446,6 +514,8 @@ async def _serve(ws, grant, provider, ledger, turn_id):
                 raise
             if actual != status:
                 reason = "revoked" if actual == "CANCELLED" else "unconfirmed"
+                if reason == "revoked":
+                    media.denied.set()
         # A late cancel suppresses delivery and continuity only. Never reopen
         # the settled turn, refund it, or start a second settlement.
         if reason == "disconnect":

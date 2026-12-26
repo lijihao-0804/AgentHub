@@ -27,7 +27,7 @@ from apps.api.coach_presentation import (
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
 from apps.api.coach_repository import Clarification, Recommendation, read_snapshot, recommend
-from apps.api.coach_revocation import revoke_subscribers
+from apps.api.coach_revocation import pin_delivery, revoke_subscribers
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_turns import coach_threads, submit_coach_turn
 from apps.api.coach_verification import add_answer_evidence, exact_answer_task
@@ -63,6 +63,10 @@ async def scoped_access(
     access: Annotated[CoachAccess, Depends(coach_access)],
 ) -> AsyncIterator[CoachAccess]:
     context = access.context
+    # A token introduced after generic API startup must not enable Coach
+    # without its dedicated delivery boundary.
+    if getattr(request.app.state, "dedicated_coach", None) is False:
+        raise AgentHubError("COACH_NOT_CONFIGURED", "Coach is unavailable.", 503)
     if context.execution_origin != "API" or "agent_run" not in context.permissions:
         raise AgentHubError("FORBIDDEN", "Coach access denied.", 403)
     # The service member may also publish versions or approve actions. Only
@@ -117,6 +121,7 @@ async def open_conversation(
         access.context, agent_id=access.agent_id, thread_id=thread_id, title="Learning session"
     )
     await bindings.require(access.context, **keys)
+    pin_delivery(request, access, conversation_id, thread_id)
     return Conversation(conversation_id=conversation_id, thread_id=thread_id)
 
 
@@ -156,6 +161,7 @@ async def choose_repository(
     advice = recommend(snapshot, ContextBudgetPolicy.from_frozen_spec(spec))
     await bindings.require(access.context, **keys)
     snapshot.check_current()
+    pin_delivery(request, access, conversation_id, thread_id)
     response.headers["Cache-Control"] = "no-store"
     return advice
 
@@ -200,6 +206,7 @@ async def propose_action(
         ),
     )
     await bindings.require(access.context, **keys)
+    pin_delivery(request, access, conversation_id, thread_id)
     return proposal
 
 

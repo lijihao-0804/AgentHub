@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.api.coach_revocation import pin_delivery
 from apps.api.dependencies import get_db_session_factory
 from apps.api.routes.coach import Access, binding_keys
 from packages.agent_runtime.coach_scope import resolve_coach_turn
@@ -41,5 +42,6 @@ async def resolve_receipt(
         client_token=payload.client_token,
     )
     await bindings.require(access.context, **keys)
+    pin_delivery(request, access, conversation_id, thread_id, run_id=run_id, turn_id=turn_id)
     response.headers["Cache-Control"] = "no-store"
     return TurnReceipt(thread_id=thread_id, run_id=run_id, turn_id=turn_id)

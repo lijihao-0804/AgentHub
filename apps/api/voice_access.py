@@ -7,14 +7,18 @@ race pending I/O against the event. Polling cannot retract in-flight bytes.
 """
 
 import asyncio
+import os
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from secrets import compare_digest
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from fastapi import Request, WebSocket
+from sqlalchemy import select
+from sqlalchemy.orm import with_loader_criteria
 
 from apps.api.coach_auth import CoachAccess, _single_header, coach_access
 from apps.api.coach_boundary import voice_conversation
@@ -22,10 +26,18 @@ from apps.api.coach_revocation import _subscriptions
 from apps.api.coach_turns import coach_threads
 from apps.api.coach_version import require_coach_version
 from apps.api.dependencies import get_db_session_factory
-from packages.control_plane.rbac import WORKSPACE_READ
+from packages.control_plane.models import (
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
+from packages.control_plane.rbac import WORKSPACE_READ, resolve_permissions
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.workspace_rls import workspace_scope
 from packages.threads.coach_binding import CoachBindings
+from packages.threads.coach_models import CoachBinding
+from packages.threads.models import AgentThread
 
 _POLL_SECONDS = 1.0
 _CHECK_TIMEOUT = 3.0
@@ -69,7 +81,10 @@ async def _resolve(ws: WebSocket, conversation_id: UUID) -> VoiceGrant:
 
     access = await coach_access(request)
     context = access.context
-    if context.execution_origin != "API" or "agent_run" not in context.permissions:
+    if (
+        context.execution_origin != "API"
+        or not {WORKSPACE_READ, "agent_run"} <= context.permissions
+    ):
         raise _denied()
     context = context.model_copy(
         update={"permissions": context.permissions & {"agent_run", WORKSPACE_READ}}
@@ -91,10 +106,10 @@ async def _resolve(ws: WebSocket, conversation_id: UUID) -> VoiceGrant:
         ):
             raise _denied()
         await require_coach_version(factory, access, version)
-        # A DELETE can commit during resolution of the published snapshot.
-        if await bindings.require(context, **keys) != thread_id:
-            raise _denied()
-    return VoiceGrant(access, conversation_id, thread_id, key, version)
+    grant = VoiceGrant(access, conversation_id, thread_id, key, version)
+    # A DELETE or a role change can commit during publication resolution.
+    await _bound_read(ws, grant)
+    return grant
 
 
 async def authorize_voice(ws: WebSocket, conversation_id: UUID) -> VoiceGrant:
@@ -121,15 +136,58 @@ async def _finish_read(check):
         raise
 
 
-async def recheck_voice(ws: WebSocket, grant: VoiceGrant) -> None:
+async def recheck_voice(ws: WebSocket, grant: VoiceGrant, media_only: bool = False) -> None:
     """Reject identity, binding, permissions or publication drift on a live socket."""
+    if media_only:
+        return await recheck_delivery(ws, grant)
     if await _finish_read(authorize_voice(ws, grant.conversation_id)) != grant:
         raise _denied()
 
 
 async def recheck_delivery(ws: WebSocket, grant: VoiceGrant) -> None:
-    """One fresh binding read between full admission, dispatch and idle checks."""
+    """One fresh joined read between full admission, dispatch and idle checks."""
     await _finish_read(_bound_read(ws, grant))
+
+
+def _live_scope(grant: VoiceGrant):
+    """Pin the admitted roles as well as the binding in one statement snapshot."""
+    ctx = grant.access.context
+    org = ctx.organization
+    actor = UUID(ctx.user_id or "")
+    workspace = UUID(ctx.workspace_id)
+    organization = UUID(org.organization_id)
+    if (
+        ctx.execution_origin != "API"
+        or not {WORKSPACE_READ, "agent_run"} <= ctx.permissions
+        or "agent_run" not in resolve_permissions(org.org_role, ctx.workspace_role)
+    ):
+        raise _denied()
+    scope = (
+        select(User.id)
+        .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+        .join(Workspace, Workspace.organization_id == OrganizationMembership.organization_id)
+        .join(AgentThread, AgentThread.workspace_id == Workspace.id)
+        .where(
+            User.id == actor,
+            User.is_active.is_(True),
+            Workspace.id == workspace,
+            Workspace.organization_id == organization,
+            OrganizationMembership.role == org.org_role,
+            AgentThread.id == grant.thread_id,
+            AgentThread.created_by == actor,
+            AgentThread.agent_id == grant.access.agent_id,
+        )
+    )
+    # Organization owners/admins need no workspace membership.
+    if ctx.workspace_role is not None:
+        scope = scope.join(
+            WorkspaceMembership, WorkspaceMembership.workspace_id == Workspace.id
+        ).where(
+            WorkspaceMembership.organization_id == organization,
+            WorkspaceMembership.user_id == actor,
+            WorkspaceMembership.role == ctx.workspace_role,
+        )
+    return with_loader_criteria(CoachBinding, scope.exists())
 
 
 async def _bound_read(ws: WebSocket, grant: VoiceGrant) -> None:
@@ -137,21 +195,43 @@ async def _bound_read(ws: WebSocket, grant: VoiceGrant) -> None:
         async with asyncio.timeout(_CHECK_TIMEOUT):
             access = grant.access
             request = _request(ws)
+            scheme, _, token = _single_header(request, b"authorization").partition(" ")
             if (
                 voice_conversation(ws.scope) != grant.conversation_id
+                or scheme.lower() != "bearer"
+                or not token
+                or not token.isascii()
+                or not compare_digest(token, os.getenv("AGENTHUB_COACH_TOKEN", ""))
+                or os.getenv("AGENTHUB_COACH_ACTOR_ID", "").lower() != access.context.user_id
+                or os.getenv("AGENTHUB_COACH_AGENT_ID", "").lower() != str(access.agent_id)
+                or os.getenv("AGENTHUB_COACH_WORKSPACE_ID", "").lower()
+                != access.context.workspace_id
                 or request.state.request_id != access.context.request_id
                 or _single_header(request, b"x-voice-request") != grant.request_key
                 or _single_header(request, b"x-coach-subject").lower() != str(access.subject_id)
             ):
                 raise _denied()
             with workspace_scope(access.context):
-                thread_id = await CoachBindings(get_db_session_factory(request)).require(
-                    access.context,
-                    subject_id=access.subject_id,
-                    agent_id=access.agent_id,
-                    conversation_id=grant.conversation_id,
-                )
-                if thread_id != grant.thread_id:
+                factory = get_db_session_factory(request)
+                workspace = UUID(access.context.workspace_id)
+                actor = UUID(access.context.user_id or "")
+                async with factory() as session:
+                    row = await session.get(
+                        CoachBinding,
+                        (workspace, grant.conversation_id),
+                        options=[_live_scope(grant)],
+                        populate_existing=True,
+                    )
+                if (
+                    row is None
+                    or row.revoked_at is not None
+                    or row.workspace_id != workspace
+                    or row.actor_id != actor
+                    or row.agent_id != access.agent_id
+                    or row.subject_id != access.subject_id
+                    or row.conversation_id != grant.conversation_id
+                    or row.thread_id != grant.thread_id
+                ):
                     raise _denied()
                 return
     except AgentHubError as exc:

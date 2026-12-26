@@ -3,6 +3,7 @@
 import asyncio
 import re
 from collections import Counter
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -12,8 +13,8 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
+from apps.api import knowledge_dependencies
 from apps.api.dependencies import get_db_session_factory
-from apps.api.knowledge_dependencies import get_agent_run_workspace_context
 from packages.control_plane.rbac import EVALUATION_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -31,6 +32,41 @@ _PROFILE_HASH = r"^[a-f0-9]{64}$"
 
 def _valid_profile(value: object) -> bool:
     return type(value) is str and re.fullmatch(_PROFILE_HASH, value) is not None
+
+
+def _identity(context: WorkspaceExecutionContext, workspace_id: UUID) -> tuple[UUID, UUID]:
+    try:
+        actor = UUID(context.user_id or "")
+        org = UUID(context.organization.organization_id)
+        if (
+            actor.int
+            and org.int
+            and workspace_id.int
+            and context.workspace_id == str(workspace_id)
+            and context.execution_origin == "API"
+            and EVALUATION_READ in context.permissions
+        ):
+            return actor, org
+    except (AttributeError, TypeError, ValueError):
+        pass
+    raise AgentHubError("FORBIDDEN", "Evaluation access denied.", 403)
+
+
+async def get_agent_run_workspace_context(
+    workspace_id: UUID,
+    request: Request,
+    context: Annotated[
+        WorkspaceExecutionContext, Depends(knowledge_dependencies.get_agent_run_workspace_context)
+    ],
+) -> AsyncIterator[WorkspaceExecutionContext]:
+    """Keep the normal RLS dependency and reauthenticate before response start."""
+    identity = _identity(context, workspace_id)
+    yield context
+    # A fresh session also sees logout, expiry and account deactivation while
+    # reading benchmarks or aggregating metrics. Never reuse the request cache.
+    current = await knowledge_dependencies.get_agent_run_workspace_context(workspace_id, request)
+    if _identity(current, workspace_id) != identity:
+        raise AgentHubError("FORBIDDEN", "Evaluation access denied.", 403)
 
 
 class Window(BaseModel):
@@ -71,7 +107,9 @@ async def voice_summary(
     workspace_id: UUID,
     request: Request,
     response: Response,
-    context: Annotated[WorkspaceExecutionContext, Depends(get_agent_run_workspace_context)],
+    context: Annotated[
+        WorkspaceExecutionContext, Depends(get_agent_run_workspace_context, scope="function")
+    ],
 ):
     if str(context.workspace_id) != str(workspace_id) or EVALUATION_READ not in context.permissions:
         raise AgentHubError("FORBIDDEN", "Evaluation access denied.", 403)
