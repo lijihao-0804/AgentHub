@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -146,6 +147,21 @@ def _setup(
         }
     )
     return tool_ctx, definition, session_factory, retriever, kb_a, kb_b
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("grant", ["tool_run", "knowledge_run"])
+async def test_tool_permission_cannot_grant_snapshot_access(grant) -> None:
+    ctx, definition, _, retriever, *_ = _setup()
+    reduced = ctx.workspace_context.model_copy(update={"permissions": frozenset({grant})})
+    ctx = replace(ctx, workspace_context=reduced)
+
+    def denied():
+        pytest.fail("snapshot session must not be opened")
+
+    with pytest.raises(ToolHandlerError) as error:
+        await search_knowledge(ctx, definition, {"query": "synthetic"}, denied, retriever=retriever)
+    assert error.value.code == "FORBIDDEN"
 
 
 @pytest.mark.asyncio

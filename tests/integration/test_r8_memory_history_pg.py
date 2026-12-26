@@ -6,6 +6,7 @@ from packages.agent_runtime.memory_tools import (
     THREAD_HISTORY_SEARCH,
     thread_history_search_definition,
 )
+from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.knowledge.models import DocumentRevision
 from tests.integration import test_history_rag_pipeline_m3 as pipeline
@@ -15,8 +16,9 @@ factory = pipeline.factory
 
 
 @pytest.mark.asyncio
-async def test_old_window_and_scoped_search_reauthorize_recorded_answers(factory):
-    case = await pipeline._rag_case(factory)
+@pytest.mark.parametrize("mode", ["default", "compact_v1", "onyx_v1"])
+async def test_old_window_and_scoped_search_reauthorize_recorded_answers(factory, mode):
+    case = await pipeline._rag_case(factory, mode)
     first, current = await pipeline._two_turns(case)
     ctx = case.context.model_copy(
         update={"permissions": case.context.permissions | {"workspace_read"}}
@@ -48,6 +50,17 @@ async def test_old_window_and_scoped_search_reauthorize_recorded_answers(factory
     graph.context = ctx.model_copy(update={"permissions": ctx.permissions - {"knowledge_run"}})
     await check(False)
     graph.context = ctx
+    # Mutate only the stored Run, keeping the graph's detached copy unchanged.
+    async with factory() as session:
+        persisted = await session.get(AgentRun, current.id)
+        persisted.effective_knowledge_snapshots = []
+        await session.commit()
+    await check(False)
+    async with factory() as session:
+        persisted = await session.get(AgentRun, current.id)
+        persisted.effective_knowledge_snapshots = current.effective_knowledge_snapshots
+        await session.commit()
+    await check(True)
     async with factory() as session:
         revision = await session.get(DocumentRevision, case.revision.id)
         revision.lifecycle_status = "DELETED"

@@ -1,4 +1,4 @@
-"""Use AGENTHUB_TEST_DATABASE_URL with a disposable loopback mem_* or p0_test_* DB."""
+"""Use a disposable loopback database or the fully verified isolated test stack."""
 
 import asyncio
 import os
@@ -33,7 +33,11 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 @pytest_asyncio.fixture
 async def bank():
     raw = os.getenv("AGENTHUB_TEST_DATABASE_URL")
-    if not raw or not (make_url(raw).database or "").startswith(("mem_", "p0_test_")):
+    if raw and (make_url(raw).database or "").startswith("ah_test_"):
+        from tests.support.worker_guard import validate
+
+        validate(os.environ)
+    elif not raw or not (make_url(raw).database or "").startswith(("mem_", "p0_test_")):
         pytest.skip("Requires disposable local mem_* or p0_test_* database")
     url = make_url(raw)
     assert url.host == "127.0.0.1" and url.drivername == "postgresql+asyncpg" and not url.query

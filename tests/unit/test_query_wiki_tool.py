@@ -9,6 +9,7 @@ import pytest
 
 from packages.agent_runtime.context_budget import ContextCategory
 from packages.agent_runtime.runtime import _categorize_messages
+from packages.control_plane.rbac import resolve_permissions
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import (
     OrganizationContext,
@@ -46,16 +47,21 @@ _SNAP = "00000000-0000-0000-0000-0000000000d4"
 _HASH = "e" * 64
 
 
-def _context(*, permissions=None) -> ToolExecutionContext:
+def _context(*, permissions=None, origin="API") -> ToolExecutionContext:
     workspace = WorkspaceExecutionContext(
         organization=OrganizationContext(
-            principal=PrincipalContext(request_id="wiki-tool", trace_id="wiki-tool"),
+            principal=PrincipalContext(
+                request_id="wiki-tool", trace_id="wiki-tool", user_id=str(uuid4())
+            ),
             organization_id=str(uuid4()),
-            org_role="OWNER",
+            org_role="MEMBER",
         ),
         workspace_id=_WS,
         workspace_role="DEVELOPER",
-        permissions=frozenset(permissions if permissions is not None else {"tool_run"}),
+        permissions=frozenset(
+            permissions if permissions is not None else {"tool_run", "knowledge_run"}
+        ),
+        execution_origin=origin,
     )
     return ToolExecutionContext(
         workspace_context=workspace,
@@ -231,7 +237,26 @@ async def test_handler_maps_revocation_to_wiki_binding_invalid(monkeypatch):
     assert error.value.code == "WIKI_BINDING_INVALID"
 
 
-async def test_handler_projects_envelope_output(monkeypatch):
+@pytest.mark.parametrize("origin", ["API", "EVALUATION"])
+@pytest.mark.parametrize(
+    "permissions", [{"tool_run"}, {"knowledge_run"}, {"agent_run", "tool_run", "evaluation_run"}]
+)
+async def test_registry_denies_missing_permission_before_publication_read(origin, permissions):
+    handler = ToolRegistry().resolve("query_wiki")
+    assert handler is not None
+    context = _context(permissions=permissions, origin=origin)
+
+    def forbidden_session():
+        pytest.fail("unauthorized Wiki request reached the publication store")
+
+    with pytest.raises(ToolHandlerError) as error:
+        await handler(context, _definition(), {"query": "private"}, forbidden_session)
+    assert error.value.code == "FORBIDDEN"
+    assert context.workspace_context.permissions == permissions
+
+
+@pytest.mark.parametrize("origin", ["API", "EVALUATION"])
+async def test_handler_projects_envelope_output(monkeypatch, origin):
     captured = {}
 
     async def fake_query_wiki(session, context, kb_id, compilation_id, snapshot_id, text, **kwargs):
@@ -244,7 +269,7 @@ async def test_handler_projects_envelope_output(monkeypatch):
                 "mode": kwargs.get("mode"),
                 "intent": kwargs.get("intent"),
                 "require_current": kwargs.get("require_current"),
-                "permissions": frozenset(context.permissions),
+                "context": context,
                 "retriever": kwargs.get("raw_retriever"),
             }
         )
@@ -259,15 +284,15 @@ async def test_handler_projects_envelope_output(monkeypatch):
     query_wiki_module = _query_wiki_module()
 
     monkeypatch.setattr(query_wiki_module, "_query_wiki", fake_query_wiki)
-    from packages.tools.builtins.query_wiki import query_wiki
-
     retriever = object()
-    result = await query_wiki(
-        _context(permissions={"tool_run", "agent_run"}),
+    handler = ToolRegistry(retriever=retriever).resolve("query_wiki")
+    assert handler is not None
+    context = _context(permissions=resolve_permissions("MEMBER", "DEVELOPER"), origin=origin)
+    result = await handler(
+        context,
         _definition(),
         {"query": "retention policy", "mode": "hybrid", "intent": "fact"},
         _session_factory([_compilation()]),
-        retriever=retriever,
     )
     assert captured["kb_id"] == UUID(_KB)
     assert captured["compilation_id"] == UUID(_PUB)
@@ -276,9 +301,8 @@ async def test_handler_projects_envelope_output(monkeypatch):
     assert captured["intent"] == "fact"
     assert captured["require_current"] is False
     assert captured["retriever"] is retriever
-    # The wiki layer's permission guard is bridged for this internal call only.
-    assert "knowledge_run" in captured["permissions"]
-    assert captured["permissions"] <= {"tool_run", "agent_run", "knowledge_run"}
+    assert captured["context"] is context.workspace_context
+    assert captured["context"].execution_origin == origin
 
     assert result["route"] == "HYBRID"
     assert result["degraded"] is False

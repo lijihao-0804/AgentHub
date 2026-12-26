@@ -281,6 +281,7 @@ async def test_c08_historical_frozen_models_fail_closed_after_deployment_drift(
             ),
             workspace_id=str(base["workspace_id"]),
             workspace_role="DEVELOPER",
+            permissions=frozenset({"knowledge_run", "tool_run"}),
         ),
         agent_version_id=version.id,
         tool_call_id="c08-call",

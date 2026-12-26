@@ -18,7 +18,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
-from packages.memory.admission import sensitive_memory_text
+from packages.memory.admission import restricted_source, sensitive_memory_text
 from packages.memory.contracts import (
     MAX_EVIDENCE_LENGTH,
     MAX_MEMORIES_PER_TURN,
@@ -188,6 +188,8 @@ def parse_candidates(
     user_input: str | None = None,
     allowed_supersedes_ids: Collection[UUID] | None = None,
 ) -> tuple[MemoryCandidate, ...]:
+    if not isinstance(user_input, str) or restricted_source(user_input):
+        return ()
     payload = _strip_fence(response.content)
     if not payload:
         return ()
@@ -211,11 +213,12 @@ def parse_candidates(
         if not isinstance(content, str) or not isinstance(kind, str):
             continue
         if (
-            not isinstance(user_input, str)
-            or not isinstance(evidence, str)
+            not isinstance(evidence, str)
             or not evidence.strip()
             or len(evidence) > MAX_EVIDENCE_LENGTH
             or evidence not in user_input
+            or restricted_source(content)
+            or restricted_source(evidence)
             or sensitive_memory_text(content)
             or sensitive_memory_text(evidence)
         ):

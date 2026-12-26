@@ -62,7 +62,7 @@ CONTEXT = WorkspaceExecutionContext(
         org_role="OWNER",
     ),
     workspace_id=str(WORKSPACE),
-    permissions=frozenset({"knowledge_run"}),
+    permissions=frozenset({"knowledge_run", "tool_run"}),
 )
 
 

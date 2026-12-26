@@ -1,6 +1,6 @@
 """Native Wiki query tool over the version's frozen publication binding.
 
-The handler is deliberately thin: binding verification, the permission bridge,
+The handler is deliberately thin: binding verification, permission checks,
 and envelope projection around ``packages.wiki.query``. Governance (effect,
 risk, approval, audit, budget) is the surrounding tool runtime's job.
 """
@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.composition import retrieval_model_identity_mismatches
 from packages.knowledge.contracts import KnowledgeRetriever
 from packages.knowledge.evidence_records import MAX_EVIDENCE_EXCERPT_CHARS
@@ -33,15 +32,6 @@ _MAX_QUERY_LENGTH = 4_000
 _MAX_RESULTS = 10
 
 _BINDING_FIELDS = ("knowledge_base_id", "binding_mode", "wiki_publication_id", "publication_hash")
-
-
-def _retrieval_context(context: ToolExecutionContext) -> WorkspaceExecutionContext:
-    # Tool execution is the authorization boundary for this builtin. The wiki
-    # layer's permission guard is satisfied only for this internal call, the
-    # same bridge search_knowledge uses for the retriever.
-    return context.workspace_context.model_copy(
-        update={"permissions": context.workspace_context.permissions | {"knowledge_run"}}
-    )
 
 
 def _frozen_binding(definition: ToolDefinition) -> dict[str, str]:
@@ -222,6 +212,8 @@ async def query_wiki(
 ) -> dict[str, Any]:
     """Run the routed wiki query against the version's frozen publication."""
 
+    if not {"tool_run", "knowledge_run"} <= context.workspace_context.permissions:
+        raise ToolHandlerError("FORBIDDEN", "You do not have permission.")
     if session_factory is None:
         raise ToolHandlerError("TOOL_EXECUTION_FAILED", "The Wiki query is unavailable.")
     text = arguments.get("query")
@@ -260,7 +252,7 @@ async def query_wiki(
         try:
             result = await _query_wiki(
                 session,
-                _retrieval_context(context),
+                context.workspace_context,
                 compilation.knowledge_base_id,
                 compilation.id,
                 compilation.source_snapshot_id,

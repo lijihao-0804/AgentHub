@@ -32,7 +32,10 @@ from packages.agent_runtime.context.indirect_history import indirect_sources
 from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIES
 from packages.agent_runtime.frozen import FrozenAgentSpec, parse_frozen_agent_spec
 from packages.agent_runtime.history_checkpoint import verify_history_checkpoint_binding
-from packages.agent_runtime.history_evidence import validate_history_evidence
+from packages.agent_runtime.history_evidence import (
+    history_snapshot_index,
+    validate_history_evidence,
+)
 from packages.agent_runtime.memory_tools import (
     MAX_SEARCH_RESULTS,
     THREAD_HISTORY_SEARCH,
@@ -50,14 +53,17 @@ from packages.agent_runtime.work_layer import (
     ThreadHistorySourceIncompleteError,
     ThreadHistorySourceIntegrityError,
     ThreadHistorySourceManifest,
+    ThreadTurnContext,
 )
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.knowledge.evidence_plan import model_evidence_locator
 from packages.knowledge.models import (
+    Document,
     DocumentChunk,
     DocumentRevision,
     KnowledgeSnapshotItem,
+    RevisionIngestionStatus,
     RevisionLifecycleStatus,
 )
 from packages.knowledge.snapshots import KnowledgeSnapshotService
@@ -111,7 +117,17 @@ class _RuntimeGraphHistoryMixin:
         evaluation = getattr(self.context, "execution_origin", None) == "EVALUATION"
         if getattr(self.run, "is_evaluation", False) and not evaluation:
             raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
-        needs_refresh = evaluation or deterministic or count or memory_count or searched
+        turn_registry = state.get("turn_evidence_registry", {})
+        # Default history retains a superset of raw references, not a transcript.
+        # A blocked entry (e.g. Wiki) is a non-replay marker, not a list of refs.
+        if not isinstance(turn_registry, Mapping) or not isinstance(
+            turn_registry.get(DEFAULT_SOURCES, {}), Mapping
+        ):
+            raise AgentHubError("AGENT_HISTORY_SNAPSHOT_INVALID", "Invalid evidence registry.", 422)
+        default_refs = turn_registry.get(DEFAULT_SOURCES, {}).get("refs")
+        needs_refresh = (
+            evaluation or deterministic or count or memory_count or searched or default_refs
+        )
         if needs_refresh and (
             state.get("run_id", str(self.run.id)) != str(self.run.id)
             or state.get("agent_version_id", str(self.run.agent_version_id))
@@ -143,6 +159,28 @@ class _RuntimeGraphHistoryMixin:
             await self._recheck_memory(state, workspace_id)
         if deterministic:
             await self._verify_history_checkpoint_binding(state, workspace_id=workspace_id)
+        # The current turn is not in frozen history yet. Recheck its original
+        # direct reads even if admission evicted the tool message.
+        transcript = tuple(state.get("turn_transcript", ()))
+        has_read = any(
+            message.role == "tool" and message.name in RAG_EVIDENCE_TOOL_IDENTITIES
+            for message in transcript
+        )
+        if default_refs or (deterministic and (turn_registry or has_read)):
+            current_turn = ThreadTurnContext(
+                user_input="",
+                final_output="",
+                messages=transcript,
+                evidence_registry=turn_registry,
+                source_knowledge_snapshots=tuple(self.run.effective_knowledge_snapshots),
+                source_wiki_publications=tuple(self.run.effective_wiki_publications),
+            )
+            await self._history_evidence_registry(
+                ThreadConversation(turns=(current_turn,)),
+                workspace_id=workspace_id,
+                follow_links=False,
+            )
+        if deterministic:
             history = await self._frozen_thread_history(
                 workspace_id,
                 summary_source_policy=(
@@ -702,9 +740,20 @@ class _RuntimeGraphHistoryMixin:
             if authorization_only:
                 if turn.messages or not {"knowledge_run", "tool_run"} <= self.context.permissions:
                     raise AgentHubError("FORBIDDEN", "Historical evidence is not authorized.", 403)
-                # The thread adapter verified the sealed turn. These are
-                # dependencies, never citations or snippets for model replay.
-                entries = ({"reference": ref} for ref in registry[DEFAULT_SOURCES]["refs"])
+                # Persisted dependencies are sealed by the thread adapter.
+                # Live ones were collected before admission. Neither is a citation.
+                proof = registry[DEFAULT_SOURCES]
+                refs = proof.get("refs") if isinstance(proof, Mapping) else None
+                if (
+                    set(registry) != {DEFAULT_SOURCES}
+                    or not isinstance(refs, list)
+                    or not refs
+                    or proof.keys() - {"refs", "digest"}
+                ):
+                    raise AgentHubError(
+                        "AGENT_HISTORY_SNAPSHOT_INVALID", "Invalid history dependencies.", 422
+                    )
+                entries = ({"reference": ref} for ref in refs)
             elif rag_calls:
                 try:
                     if "query_wiki" in rag_calls or has_wiki_evidence:
@@ -764,6 +813,8 @@ class _RuntimeGraphHistoryMixin:
                 raise AgentHubError(
                     "AGENT_HISTORY_SNAPSHOT_INVALID", "Historical evidence identities collide.", 422
                 )
+            source_index = history_snapshot_index(turn.source_knowledge_snapshots)
+            current_index = history_snapshot_index(current_bindings)
             if not authorization_only:
                 entries = registry.values()
             for entry in entries:
@@ -801,22 +852,8 @@ class _RuntimeGraphHistoryMixin:
                         "AGENT_HISTORY_SNAPSHOT_INVALID", "Historical evidence is invalid.", 422
                     ) from None
 
-                def matching_hash(bindings, kb_id, snapshot_id):
-                    matches = [
-                        item
-                        for item in bindings
-                        if isinstance(item, Mapping)
-                        and str(item.get("knowledge_base_id")) == kb_id
-                        and str(item.get("snapshot_id")) == snapshot_id
-                    ]
-                    if len(matches) != 1:
-                        return None
-                    return matches[0].get("snapshot_hash") or matches[0].get(
-                        "snapshot_content_hash"
-                    )
-
-                source_hash = matching_hash(turn.source_knowledge_snapshots, kb, snapshot)
-                current_hash = matching_hash(current_bindings, kb, snapshot)
+                source_hash = source_index.get((kb, snapshot))
+                current_hash = current_index.get((kb, snapshot))
                 if not isinstance(source_hash, str) or source_hash != current_hash:
                     raise AgentHubError(
                         "AGENT_HISTORY_CONTEXT_INSUFFICIENT",
@@ -835,6 +872,24 @@ class _RuntimeGraphHistoryMixin:
         if not merged and not checks:
             return merged
         async with self.service.session_factory() as session:
+            # The graph holds a detached Run. A checkpoint must not keep using
+            # its old bindings after the authoritative row has changed.
+            if getattr(self.run, "id", None) is not None:
+                bound = await session.scalar(
+                    select(AgentRun.id).where(
+                        AgentRun.workspace_id == workspace_id,
+                        AgentRun.id == self.run.id,
+                        AgentRun.thread_id == self.run.thread_id,
+                        AgentRun.created_by == self.run.created_by,
+                        AgentRun.agent_version_id == self.run.agent_version_id,
+                        AgentRun.effective_knowledge_snapshots == current_bindings,
+                        AgentRun.effective_wiki_publications == current_wiki,
+                    )
+                )
+                if bound is None:
+                    raise AgentHubError(
+                        "AGENT_HISTORY_SNAPSHOT_INVALID", "Historical binding changed.", 422
+                    )
             for (kb, snapshot), expected_hash in validated_pairs.items():
                 resolved = await KnowledgeSnapshotService().resolve_snapshot(
                     session, self.context, UUID(kb), UUID(snapshot)
@@ -848,6 +903,25 @@ class _RuntimeGraphHistoryMixin:
             pending = sorted(checks, key=lambda item: tuple(map(str, item)))
             found: set[tuple[Any, ...]] = set()
             for start in range(0, len(pending), 200):
+                batch = pending[start : start + 200]
+                # A document can be superseded without changing its revision
+                # or the membership hash of the frozen snapshot.
+                metadata = (
+                    (Document.name, Document.effective_date, Document.superseded_by_document_id)
+                    if any(
+                        record.keys() & {"document_name", "effective_date", "superseded"}
+                        for key in batch
+                        for record in checks[key]
+                    )
+                    else ()
+                )
+                unavailable = exists().where(
+                    WikiSourceRevocation.workspace_id == DocumentChunk.workspace_id,
+                    WikiSourceRevocation.knowledge_base_id == DocumentChunk.knowledge_base_id,
+                    WikiSourceRevocation.document_revision_id == DocumentChunk.document_revision_id,
+                )
+                if not metadata:
+                    unavailable = unavailable | Document.superseded_by_document_id.is_not(None)
                 rows = await session.execute(
                     select(
                         DocumentChunk.knowledge_base_id,
@@ -857,14 +931,9 @@ class _RuntimeGraphHistoryMixin:
                         DocumentChunk.document_id,
                         DocumentChunk.text,
                         DocumentRevision.lifecycle_status,
-                        exists().where(
-                            WikiSourceRevocation.workspace_id == DocumentChunk.workspace_id,
-                            WikiSourceRevocation.knowledge_base_id
-                            == DocumentChunk.knowledge_base_id,
-                            WikiSourceRevocation.document_revision_id
-                            == DocumentChunk.document_revision_id,
-                        ),
+                        unavailable,
                         DocumentChunk.locator,
+                        *metadata,
                     )
                     .select_from(DocumentChunk)
                     .join(
@@ -883,26 +952,44 @@ class _RuntimeGraphHistoryMixin:
                     .join(
                         DocumentRevision,
                         (DocumentRevision.workspace_id == DocumentChunk.workspace_id)
+                        & (DocumentRevision.knowledge_base_id == DocumentChunk.knowledge_base_id)
+                        & (DocumentRevision.document_id == DocumentChunk.document_id)
                         & (DocumentRevision.id == DocumentChunk.document_revision_id),
+                    )
+                    .join(
+                        Document,
+                        (Document.workspace_id == DocumentChunk.workspace_id)
+                        & (Document.knowledge_base_id == DocumentChunk.knowledge_base_id)
+                        & (Document.id == DocumentChunk.document_id),
                     )
                     .where(
                         DocumentChunk.workspace_id == workspace_id,
+                        DocumentRevision.ingestion_status == RevisionIngestionStatus.READY,
                         tuple_(
                             DocumentChunk.knowledge_base_id,
                             KnowledgeSnapshotItem.snapshot_id,
                             DocumentChunk.document_revision_id,
                             DocumentChunk.chunk_id,
-                        ).in_(pending[start : start + 200]),
+                        ).in_(batch),
                     )
                 )
                 for row in rows:
                     key = tuple(row[:4])
-                    document_id, text, lifecycle, revoked, locator = row[4:]
+                    document_id, text, lifecycle, revoked, locator = row[4:9]
                     if revoked or lifecycle != RevisionLifecycleStatus.ACTIVE:
                         raise AgentHubError("FORBIDDEN", "Historical source is unavailable.", 403)
+                    if metadata:
+                        name, effective_date, successor = row[9:]
+                        date = effective_date.isoformat() if effective_date else None
+                        if (not checks[key] and successor is not None) or any(
+                            record.get("document_name") not in (None, name)
+                            or record.get("effective_date", date) != date
+                            or record.get("superseded", False) is not (successor is not None)
+                            for record in checks[key]
+                        ):
+                            continue
                     if not checks[key]:
-                        # No historical snippet is being restored. The snapshot,
-                        # revision, chunk membership and revocation checks still apply.
+                        # Sealed dependencies have no historical snippet to restore.
                         found.add(key)
                         continue
                     # A legacy pair alone cannot establish that the stored

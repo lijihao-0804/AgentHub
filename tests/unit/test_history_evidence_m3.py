@@ -207,6 +207,34 @@ def test_a_different_current_snapshot_cannot_reuse_historical_evidence():
     _assert_invalid(case, current_snapshots=current)
 
 
+@pytest.mark.parametrize("side", ["current_snapshots", "source_snapshots"])
+@pytest.mark.parametrize("fault", ["missing", "short", "conflict", "duplicate", "extra_version"])
+def test_history_rejects_ambiguous_or_missing_snapshot_proof(side, fault):
+    case = _valid_case()
+    binding = case[side][0]
+    if fault == "missing":
+        del binding["snapshot_hash"]
+    elif fault == "short":
+        # Matching malformed hashes must not count as a proof.
+        for key in ("current_snapshots", "source_snapshots"):
+            case[key][0]["snapshot_hash"] = "a"
+    elif fault == "conflict":
+        binding["snapshot_content_hash"] = "f" * 64
+    elif fault == "duplicate":
+        case[side].append(dict(binding))
+    else:
+        case[side].append(dict(binding, snapshot_id=str(uuid4())))
+    _assert_invalid(case)
+
+
+def test_matching_snapshot_hash_aliases_preserve_valid_history():
+    case = _valid_case()
+    source = case["source_snapshots"][0]
+    source["snapshot_content_hash"] = source.pop("snapshot_hash")
+    case["current_snapshots"][0]["snapshot_content_hash"] = source["snapshot_content_hash"]
+    assert _validate(case) == case["registry"]
+
+
 @pytest.mark.parametrize("field", ["wiki_publication_id", "publication_hash"])
 def test_wiki_publication_identity_must_match_on_both_sides(field):
     case = _valid_case()

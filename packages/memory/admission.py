@@ -189,7 +189,22 @@ def _fence(line: str) -> tuple[str, int] | None:
     return delimiter[0], len(delimiter)
 
 
+_RESTRICTED_SOURCE = re.compile(
+    r"(?im)^[ \t]*(?:\#{1,6}[ \t]*)?(?:draft|草稿|草案|未定稿|仅限本项目|仅限当前项目|"
+    r"this project only|for this project only|project[ \t]*:[^\s:]+)[ \t]*(?::|\r?$)"
+    r"|\b(?:do not|don't|never)\s+(?:remember|memorize|save to memory)\b"
+    r"|(?:不要|请勿|别)(?:记住|记忆|保存到记忆|写入记忆)"
+)
+
+
+def restricted_source(text: str) -> bool:
+    """An excerpt cannot remove a draft heading or grant broader project scope."""
+    return bool(_RESTRICTED_SOURCE.search(unicodedata.normalize("NFKC", text)))
+
+
 def _eligible_sources(user_input: str) -> tuple[_SharedSource, ...]:
+    if not isinstance(user_input, str) or restricted_source(user_input):
+        return ()
     sources: list[_SharedSource] = []
     fence: tuple[str, int] | None = None
     for full_line in _visible_complete_lines(user_input):
@@ -222,7 +237,11 @@ def _eligible_sources(user_input: str) -> tuple[_SharedSource, ...]:
             continue
         if len(full_line) > MAX_EVIDENCE_LENGTH:
             continue
-        if _is_disallowed_statement(full_line) or _is_disallowed_statement(statement):
+        if (
+            restricted_source(statement)
+            or _is_disallowed_statement(full_line)
+            or _is_disallowed_statement(statement)
+        ):
             continue
         sources.append(_SharedSource(full_line=full_line, statement=statement))
     return tuple(sources)

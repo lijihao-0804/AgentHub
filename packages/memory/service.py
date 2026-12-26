@@ -205,6 +205,15 @@ class MemoryAdminService:
         scope_tags = sorted(set(tags)) or None
         digest = content_hash(normalized_content)
         await _lock_partition(session, workspace_id, agent_id, owner_user_id)
+        explicit_target: WorkspaceMemory | None = None
+        if supersedes_memory_id is not None:
+            explicit_target = await self._require_memory(
+                session, context, agent_id=agent_id, memory_id=supersedes_memory_id
+            )
+            if explicit_target.condition != condition or explicit_target.scope_tags != scope_tags:
+                raise AgentHubError(
+                    "MEMORY_SCOPE_CONFLICT", "Memory already has a different scope.", 409
+                )
         existing = await session.scalar(
             select(WorkspaceMemory).where(
                 WorkspaceMemory.workspace_id == workspace_id,
@@ -233,12 +242,6 @@ class MemoryAdminService:
             await session.commit()
             await session.refresh(existing)
             return safe_memory_view(existing)
-
-        explicit_target: WorkspaceMemory | None = None
-        if supersedes_memory_id is not None:
-            explicit_target = await self._require_memory(
-                session, context, agent_id=agent_id, memory_id=supersedes_memory_id
-            )
 
         row = WorkspaceMemory(
             id=uuid4(),
@@ -324,6 +327,10 @@ class MemoryAdminService:
             self._require_permission(context, "agent_edit")
         if memory.status == INVALIDATED:
             return safe_memory_view(memory)
+        if memory.status != ACTIVE:
+            raise AgentHubError(
+                "MEMORY_NOT_ACTIVE", "Only active memories can be invalidated.", 409
+            )
         await session.execute(
             update(WorkspaceMemory)
             .where(
@@ -350,7 +357,11 @@ class MemoryAdminService:
         )
         if memory.owner_user_id is None:
             self._require_permission(context, "agent_edit")
-        if memory.status != INVALIDATED:
+        if (
+            memory.status != INVALIDATED
+            or memory.superseded_by_id is not None
+            or any(key in (memory.provenance or {}) for key in ("archived_at", "archived_reason"))
+        ):
             raise AgentHubError(
                 "MEMORY_NOT_INVALIDATED",
                 "Only an invalidated memory can be reactivated.",
@@ -367,7 +378,7 @@ class MemoryAdminService:
             )
             await session.commit()
         except IntegrityError:
-            # The agent learned the same thing again while this one was off.
+            # A person may have recreated this statement while it was off.
             # Reactivating would put two identical ACTIVE rows in front of the
             # model, which is exactly what the partial unique index prevents.
             await session.rollback()
@@ -402,12 +413,15 @@ class MemoryAdminService:
         owner_user_id = self._require_user_id(context)
         await self._require_agent(session, workspace_id=workspace_id, agent_id=agent_id)
         memory = await session.scalar(
-            select(WorkspaceMemory).where(
+            select(WorkspaceMemory)
+            .where(
                 WorkspaceMemory.workspace_id == workspace_id,
                 WorkspaceMemory.agent_id == agent_id,
                 WorkspaceMemory.owner_user_id == owner_user_id,
                 WorkspaceMemory.id == memory_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if memory is None:
             # 404 rather than 403 even when the row exists in another

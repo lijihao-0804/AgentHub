@@ -173,6 +173,12 @@ def publication_hash(row, pages):
     )
 
 
+def _pages_match_digest(row, pages):
+    if not row.content_hash:
+        return row.status not in ("READY", "PUBLISHED")
+    return publication_hash(row, pages) == row.content_hash
+
+
 def extraction_spec_hash(spec):
     """Source exclusions and global review do not change per-revision extraction."""
     return canonical_json_hash(
@@ -581,7 +587,7 @@ class WikiService:
                     )
                 ):
                     fail("WIKI_INVALID_PROVENANCE", "A Wiki claim lost its source evidence.")
-        if row.content_hash and publication_hash(row, pages) != row.content_hash:
+        if not _pages_match_digest(row, pages):
             fail("WIKI_CONTENT_INCONSISTENT", "The Wiki failed its integrity check.", 500)
         return pages
 
@@ -673,7 +679,7 @@ class WikiService:
                             "severity": "warning",
                         }
                     )
-        if row.content_hash and publication_hash(row, pages) != row.content_hash:
+        if not _pages_match_digest(row, pages):
             issues.append({"code": "CONTENT_HASH_MISMATCH", "severity": "error"})
         return issues
 

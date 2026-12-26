@@ -188,6 +188,10 @@ def _binding(
     actual_workspace_id = _attribute(compilation, "workspace_id", workspace_id)
     actual_snapshot_id = _attribute(compilation, "source_snapshot_id", source_snapshot_id)
     status = _attribute(compilation, "status", "PUBLISHED")
+    digests = (
+        _attribute(compilation, "content_hash"),
+        _attribute(compilation, "source_snapshot_hash"),
+    )
 
     if (
         not _same_uuid(actual_compilation_id, compilation_id)
@@ -195,6 +199,10 @@ def _binding(
         or not _same_uuid(actual_workspace_id, workspace_id)
         or not _same_uuid(actual_snapshot_id, source_snapshot_id)
         or str(status).upper() != "PUBLISHED"
+        or any(
+            not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+            for value in digests
+        )
     ):
         raise _error(
             "WIKI_BINDING_MISMATCH",
@@ -337,6 +345,20 @@ async def _validate_wiki_claims(
                 }
             )
 
+        # A compiled title, body or link may quote any claim, including one
+        # withdrawn between binding validation and the final chunk lookup.
+        if not accepted_claims or len(accepted_claims) != len(page["claims"]):
+            validated_pages.append(
+                {
+                    "page_key": "",
+                    "title": "",
+                    "kind": "",
+                    "markdown": "",
+                    "claims": [],
+                    "relations": [],
+                }
+            )
+            continue
         page["claims"] = accepted_claims
         page["relations"] = list(page.get("relations") or [])
         validated_pages.append(
@@ -645,10 +667,30 @@ async def query_wiki(
 
     raw_evidence: list[dict[str, Any]] = []
     if needs_raw and raw_retriever is not None:
+        # A publication can intentionally exclude revoked revisions that are
+        # still members of its immutable source snapshot. Filter before reranking.
+        excluded = binding["excluded_revision_ids"]
+        excluded_chunks = ()
+        if excluded:
+            excluded_chunks = tuple(
+                await session.scalars(
+                    select(DocumentChunk.chunk_id)
+                    .where(
+                        DocumentChunk.workspace_id == workspace_id,
+                        DocumentChunk.knowledge_base_id == knowledge_base_id,
+                        DocumentChunk.document_revision_id.in_(
+                            [UUID(str(value)) for value in excluded]
+                        ),
+                    )
+                    .order_by(DocumentChunk.chunk_id)
+                )
+            )
         retrieval_query = RetrievalQuery(
             text=query,
             knowledge_base_id=str(knowledge_base_id),
             knowledge_snapshot_id=str(source_snapshot_uuid),
+            expected_snapshot_hash=binding["source_snapshot_hash"],
+            excluded_chunk_ids=excluded_chunks,
         )
         raw_results = await raw_retriever.retrieve(context, retrieval_query)
         raw_evidence = await _validate_raw_evidence(

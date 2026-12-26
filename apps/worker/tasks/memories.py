@@ -44,6 +44,7 @@ from packages.agent_runtime.context_budget import (
 )
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.models import AgentRun, AgentVersion
+from packages.control_plane.models import User
 from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
@@ -176,6 +177,12 @@ async def _try_own_extraction(session, workspace_id: UUID, run_id: UUID) -> bool
 
 async def _authorized_memory_context(session, *, principal, workspace_id):
     try:
+        actor = UUID(str(principal.user_id))
+    except ValueError:
+        return None
+    if await session.scalar(select(User.is_active).where(User.id == actor)) is not True:
+        return None
+    try:
         context = (
             await TenantService().get_workspace_access(
                 session, principal=principal, workspace_id=workspace_id
@@ -185,7 +192,14 @@ async def _authorized_memory_context(session, *, principal, workspace_id):
         if error.status_code not in {403, 404}:
             raise
         return None
-    return context if AGENT_RUN_PERMISSION in context.permissions else None
+    if (
+        context is None
+        or context.user_id != str(actor)
+        or context.workspace_id != str(workspace_id)
+        or AGENT_RUN_PERMISSION not in context.permissions
+    ):
+        return None
+    return context
 
 
 async def _claim_extraction(

@@ -17,8 +17,10 @@ from packages.knowledge.models import (
     DocumentRevision,
     KnowledgeSnapshot,
     KnowledgeSnapshotItem,
+    RevisionIngestionStatus,
     RevisionLifecycleStatus,
 )
+from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.model_gateway.contracts import ModelMessage
 from packages.tools.projections import evidence_refs
 from packages.wiki.models import WikiSourceRevocation
@@ -125,6 +127,22 @@ async def cited_chunk_refs(session, context, run, adapter):
         ]
     except (KeyError, ValueError, TypeError, AttributeError):
         return []
+    # A matching stored digest and a single surviving item do not prove
+    # complete membership. Revalidate only snapshots actually cited.
+    cited = {key(ref)[:2] for ref in refs.values()}
+    service = KnowledgeSnapshotService()
+    validated = []
+    for kb_id, snapshot_id, digest in source_hashes:
+        if (kb_id, snapshot_id) not in cited:
+            continue
+        try:
+            snapshot = await service.resolve_snapshot(session, context, kb_id, snapshot_id)
+        except AgentHubError:
+            continue
+        if snapshot.content_hash == digest:
+            validated.append((kb_id, snapshot_id, digest))
+    if not validated:
+        return []
     rows = await session.execute(
         select(*fields)
         .select_from(DocumentChunk)
@@ -149,11 +167,12 @@ async def cited_chunk_refs(session, context, run, adapter):
         .where(
             DocumentChunk.workspace_id == run.workspace_id,
             DocumentRevision.lifecycle_status == RevisionLifecycleStatus.ACTIVE,
+            DocumentRevision.ingestion_status == RevisionIngestionStatus.READY,
             tuple_(
                 KnowledgeSnapshot.knowledge_base_id,
                 KnowledgeSnapshot.id,
                 KnowledgeSnapshot.content_hash,
-            ).in_(source_hashes),
+            ).in_(validated),
             tuple_(*fields).in_([key(ref) for ref in refs.values()]),
             ~exists().where(
                 WikiSourceRevocation.workspace_id == DocumentChunk.workspace_id,

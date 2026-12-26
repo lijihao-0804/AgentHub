@@ -85,11 +85,10 @@ def _optional_retrieval_limit(value: Any) -> int | None:
 
 
 def _retrieval_context(context: ToolExecutionContext) -> WorkspaceExecutionContext:
-    # Tool execution is the authorization boundary for this builtin. The retriever's
-    # lower-level permission guard is satisfied only for this internal call.
-    return context.workspace_context.model_copy(
-        update={"permissions": context.workspace_context.permissions | {"knowledge_run"}}
-    )
+    workspace = context.workspace_context
+    if not {"knowledge_run", "tool_run"} <= workspace.permissions:
+        raise ToolHandlerError("FORBIDDEN", "Knowledge access is unavailable.")
+    return workspace
 
 
 def _retrieval_excluded_match_count(result: RetrievalResult) -> int | None:
@@ -292,6 +291,8 @@ async def search_knowledge(
     retriever: KnowledgeRetriever | None,
     section_selector: SectionSelector | None = None,
 ) -> dict[str, Any]:
+    # Resolve authorization before even reading snapshot metadata or selecting a model.
+    _retrieval_context(context)
     if session_factory is None or retriever is None:
         raise ToolHandlerError("TOOL_EXECUTION_FAILED", "The knowledge search is unavailable.")
     text = arguments.get("query")

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import exists, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.agent_runtime.history_evidence import (
@@ -20,10 +20,10 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.chunking import normalize_chunk_text
 from packages.knowledge.evidence_records import MAX_EVIDENCE_EXCERPT_CHARS
-from packages.knowledge.models import DocumentChunk
+from packages.knowledge.models import DocumentChunk, DocumentRevision
 from packages.model_gateway.contracts import ModelMessage
 from packages.wiki.evidence_envelope import EVIDENCE_ORIGIN_WIKI_DERIVED
-from packages.wiki.models import WikiCompilation
+from packages.wiki.models import WikiCompilation, WikiSourceRevocation
 from packages.wiki.service import WikiService, publication_hash
 
 _REQUIRED_PERMISSIONS = frozenset({"knowledge_run", "tool_run"})
@@ -204,6 +204,20 @@ async def _verify_wiki_records(
             select(DocumentChunk).where(
                 DocumentChunk.workspace_id == workspace_id,
                 DocumentChunk.knowledge_base_id == publication.knowledge_base_id,
+                # A cached publication proves identity, not continued access.
+                # RETIRED is still readable through this exact frozen binding.
+                ~exists().where(
+                    WikiSourceRevocation.workspace_id == workspace_id,
+                    WikiSourceRevocation.knowledge_base_id == publication.knowledge_base_id,
+                    WikiSourceRevocation.document_revision_id.in_(publication.source_revision_ids),
+                ),
+                ~exists().where(
+                    DocumentRevision.workspace_id == workspace_id,
+                    DocumentRevision.knowledge_base_id == publication.knowledge_base_id,
+                    DocumentRevision.id.in_(publication.source_revision_ids),
+                    (DocumentRevision.lifecycle_status == "DELETED")
+                    | (DocumentRevision.ingestion_status != "READY"),
+                ),
                 tuple_(
                     DocumentChunk.document_revision_id,
                     DocumentChunk.chunk_id,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
@@ -65,8 +66,8 @@ def validate_history_evidence(
         if not isinstance(registry, Mapping):
             raise _invalid()
         visible = _validate_compact_exchange(values, registry)
-        source_snapshot_index = _snapshot_index(source_snapshots)
-        current_snapshot_index = _snapshot_index(current_snapshots)
+        source_snapshot_index = history_snapshot_index(source_snapshots)
+        current_snapshot_index = history_snapshot_index(current_snapshots)
         source_wiki_index = _wiki_index(source_wiki)
         current_wiki_index = _wiki_index(current_wiki)
         resolved_wiki_index = _resolved_wiki_index(resolved_wiki_snapshots)
@@ -190,15 +191,18 @@ def _validate_compact_exchange(
     return visible
 
 
-def _snapshot_index(values: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str], str]:
+def history_snapshot_index(values: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str], str]:
+    """Use the same unambiguous frozen digest for citations and sealed dependencies."""
     result: dict[tuple[str, str], str] = {}
+    knowledge_bases: set[str] = set()
     for binding in _bindings(values):
         knowledge_base_id = _text(binding.get("knowledge_base_id"))
         snapshot_id = _text(binding.get("snapshot_id"))
         snapshot_hash = _hash_value(binding, _SNAPSHOT_HASH_FIELDS)
         key = (knowledge_base_id, snapshot_id)
-        if key in result:
+        if knowledge_base_id in knowledge_bases or not re.fullmatch(r"[0-9a-f]{64}", snapshot_hash):
             raise _invalid()
+        knowledge_bases.add(knowledge_base_id)
         result[key] = snapshot_hash
     return result
 
@@ -227,9 +231,9 @@ def _resolved_wiki_index(
         publication_id = _text(binding.get("wiki_publication_id"))
         publication_hash = _text(binding.get("publication_hash"))
         snapshot_id = _text(binding.get("snapshot_id"))
-        snapshot_hash = _text(binding.get("snapshot_hash"))
+        snapshot_hash = _hash_value(binding, _SNAPSHOT_HASH_FIELDS)
         key = (knowledge_base_id, publication_id)
-        if key in result:
+        if key in result or not re.fullmatch(r"[0-9a-f]{64}", snapshot_hash):
             raise _invalid()
         result[key] = (publication_hash, snapshot_id, snapshot_hash)
     return result
@@ -330,5 +334,6 @@ def _forbidden() -> AgentHubError:
 __all__ = [
     "FORBIDDEN",
     "HISTORY_EVIDENCE_INVALID",
+    "history_snapshot_index",
     "validate_history_evidence",
 ]

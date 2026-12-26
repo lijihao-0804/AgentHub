@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from packages.agent_runtime.memory_governance import ScopedMemoryRecord, filter_active_memories
 from packages.core.semantic_scoring import SemanticTextScorer, TextEmbedder
 from packages.core.text import search_terms
-from packages.memory.admission import sensitive_memory_text
+from packages.memory.admission import restricted_source, sensitive_memory_text
 from packages.memory.contracts import (
     MAX_EVIDENCE_LENGTH,
     MAX_MEMORIES_PER_TURN,
@@ -129,6 +129,11 @@ def _snapshot_hash(row: WorkspaceMemory, *, mixed: bool, legacy: bool = False) -
         row.owner_user_id is None,
     ]
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
+
+
+def _projects(tags: tuple[str, ...]) -> set[str]:
+    normalized = {tag.strip().lower() for tag in tags}
+    return {tag for tag in normalized if tag.startswith(("project:", "project-", "project_"))}
 
 
 def _safe_for_projection(row: WorkspaceMemory) -> bool:
@@ -248,7 +253,7 @@ def normalize_candidate(candidate: MemoryCandidate) -> MemoryCandidate | None:
     content = " ".join((candidate.content or "").split())
     if not MIN_MEMORY_LENGTH <= len(content) <= MAX_MEMORY_LENGTH:
         return None
-    if sensitive_memory_text(candidate.content):
+    if sensitive_memory_text(candidate.content) or restricted_source(candidate.content):
         return None
     kind = (candidate.kind or "FACT").strip().upper()
     if kind not in MEMORY_KINDS:
@@ -257,6 +262,7 @@ def normalize_candidate(candidate: MemoryCandidate) -> MemoryCandidate | None:
         not isinstance(candidate.evidence, str)
         or not candidate.evidence.strip()
         or sensitive_memory_text(candidate.evidence)
+        or restricted_source(candidate.evidence)
         or len(candidate.evidence) > MAX_EVIDENCE_LENGTH
     ):
         return None
@@ -321,11 +327,22 @@ class SqlAlchemyMemoryStore:
         # Scope admission precedes embedding, ranking and the injection limit.
         # With no explicit tags the condition itself is an exact scope key.
         records = []
+        active_projects = _projects(active_scope_tags)
         for row in rows:
             if not _safe_for_projection(row):
                 continue
+            # Earlier versions could reactivate archived rows. Leave historical
+            # load() intact, but never select those rows for a new run.
+            provenance = getattr(row, "provenance", None) or {}
+            if "archived_at" in provenance or "archived_reason" in provenance:
+                continue
             condition = getattr(row, "condition", None)
             tags = getattr(row, "scope_tags", None)
+            # Ordinary tags are alternatives. A shared tag like "work" must
+            # never bypass a project boundary, including one in a condition.
+            required = _projects(tuple(tags or ()) + (condition or "",))
+            if required and (len(active_projects) != 1 or required != active_projects):
+                continue
             records.append(
                 ScopedMemoryRecord(
                     str(row.id),
@@ -659,25 +676,27 @@ class SqlAlchemyMemoryStore:
                     for candidate in accepted
                     if content_hash(candidate.content) not in contributed
                 ]
-            existing = {
-                row.content_hash: row
-                for row in (
-                    await session.scalars(
-                        select(WorkspaceMemory).where(
-                            WorkspaceMemory.workspace_id == workspace_id,
-                            WorkspaceMemory.agent_id == agent_id,
-                            WorkspaceMemory.owner_user_id == owner_user_id,
-                            WorkspaceMemory.status == ACTIVE,
-                            WorkspaceMemory.content_hash.in_(
-                                [content_hash(item.content) for item in accepted]
-                            ),
-                        )
+            matches = (
+                await session.scalars(
+                    select(WorkspaceMemory).where(
+                        WorkspaceMemory.workspace_id == workspace_id,
+                        WorkspaceMemory.agent_id == agent_id,
+                        WorkspaceMemory.owner_user_id == owner_user_id,
+                        WorkspaceMemory.content_hash.in_(
+                            [content_hash(item.content) for item in accepted]
+                        ),
                     )
-                ).all()
-            }
+                )
+            ).all()
+            existing = {row.content_hash: row for row in matches if row.status == ACTIVE}
+            retired = {row.content_hash for row in matches if row.status != ACTIVE}
             for candidate in accepted:
                 digest = content_hash(candidate.content)
                 previous = existing.get(digest)
+                # Extraction cannot revive an archived, corrected or revoked
+                # statement under a fresh id. Explicit manual creation can.
+                if previous is None and digest in retired:
+                    continue
                 if previous is not None:
                     if previous.condition or previous.scope_tags:
                         continue
@@ -962,7 +981,26 @@ class SqlAlchemyMemoryStore:
         self, *, workspace_id: UUID, memory_id: UUID, superseded_by_id: UUID
     ) -> bool:
         """Reserved internal transition; automatic extraction never calls it."""
+        if superseded_by_id == memory_id:
+            return False
         async with self.session_factory() as session:
+            pair = (
+                await session.scalars(
+                    select(WorkspaceMemory)
+                    .where(
+                        WorkspaceMemory.workspace_id == workspace_id,
+                        WorkspaceMemory.id.in_((memory_id, superseded_by_id)),
+                        WorkspaceMemory.status == ACTIVE,
+                    )
+                    .order_by(WorkspaceMemory.id)
+                    .with_for_update()
+                )
+            ).all()
+            if len(pair) != 2 or any(
+                getattr(pair[0], field) != getattr(pair[1], field)
+                for field in ("agent_id", "owner_user_id", "condition", "scope_tags")
+            ):
+                return False
             result = await session.execute(
                 update(WorkspaceMemory)
                 .where(
@@ -984,7 +1022,7 @@ class SqlAlchemyMemoryStore:
                 .where(
                     WorkspaceMemory.workspace_id == workspace_id,
                     WorkspaceMemory.id == memory_id,
-                    WorkspaceMemory.status != INVALIDATED,
+                    WorkspaceMemory.status == ACTIVE,
                 )
                 .values(status=INVALIDATED)
             )
@@ -999,6 +1037,9 @@ class SqlAlchemyMemoryStore:
                     WorkspaceMemory.workspace_id == workspace_id,
                     WorkspaceMemory.id == memory_id,
                     WorkspaceMemory.status == INVALIDATED,
+                    WorkspaceMemory.superseded_by_id.is_(None),
+                    WorkspaceMemory.provenance["archived_at"].as_string().is_(None),
+                    WorkspaceMemory.provenance["archived_reason"].as_string().is_(None),
                 )
                 .values(status=ACTIVE, superseded_by_id=None)
             )

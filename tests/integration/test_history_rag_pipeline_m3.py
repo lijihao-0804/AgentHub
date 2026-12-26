@@ -325,25 +325,67 @@ async def test_rag_evidence_is_replayed_with_current_snapshot_and_permission(fac
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("revocation", ["revoked", "deleted"])
-async def test_document_revocation_blocks_history_before_model(factory, revocation):
-    case = await _rag_case(factory, "default")
+@pytest.mark.parametrize("mode", ["default", "compact_v1", "onyx_v1"])
+@pytest.mark.parametrize(
+    "revocation", ["revoked", "deleted", "superseded", "missing_hash", "drift", "conflict"]
+)
+async def test_document_revocation_blocks_history_before_model(
+    factory, mode, revocation, monkeypatch
+):
+    case = await _rag_case(factory, mode)
     first = await _submit(case, "What is in the source?")
     assert first.status == "SUCCEEDED" and first.thread_history_evidence_registry
+    planned = []
+
+    def unexpected_budget(**kwargs):
+        planned.append(True)
+        pytest.fail("unverified history reached the budget planner")
+
+    monkeypatch.setattr(
+        "packages.agent_runtime.runtime_graph_preparation.plan_history_view", unexpected_budget
+    )
     async with factory() as session:
         if revocation == "revoked":
             editor = case.context.model_copy(
                 update={"permissions": case.context.permissions | {"knowledge_edit"}}
             )
             await WikiService().revoke_source(session, editor, case.kb.id, case.revision.id)
-        else:
+        elif revocation == "deleted":
             revision = await session.get(DocumentRevision, case.revision.id)
             revision.lifecycle_status = "DELETED"
             await session.commit()
+        elif revocation == "superseded":
+            document = await session.get(Document, case.document.id)
+            successor = Document(
+                workspace_id=document.workspace_id, knowledge_base_id=case.kb.id, name="v2"
+            )
+            session.add(successor)
+            await session.flush()
+            document.superseded_by_document_id = successor.id
+            await session.commit()
+        else:
+            source = await session.get(AgentRun, first.id)
+            binding = dict(source.effective_knowledge_snapshots[0])
+            if revocation == "missing_hash":
+                del binding["snapshot_hash"]
+            elif revocation == "conflict":
+                binding["snapshot_content_hash"] = "f" * 64
+            else:
+                binding["snapshot_hash"] = "f" * 64
+            source.effective_knowledge_snapshots = [binding]
+            await session.commit()
     denied = await _submit(case, "repeat")
-    assert denied.status == "FAILED" and denied.failure_code == "FORBIDDEN"
+    expected = {
+        "revoked": "FORBIDDEN",
+        "deleted": "FORBIDDEN",
+        "superseded": "AGENT_HISTORY_SNAPSHOT_INVALID",
+    }
+    assert denied.status == "FAILED"
+    assert denied.failure_code == expected.get(revocation, "AGENT_HISTORY_CONTEXT_INSUFFICIENT")
+    assert not planned and not denied.thread_history_evidence_registry
     assert denied.final_output is None
     assert len(case.gateway.requests) == 2 and len(case.queries) == 1
+    assert len(case.selections) == int(mode == "onyx_v1")
 
 
 @pytest.mark.asyncio
