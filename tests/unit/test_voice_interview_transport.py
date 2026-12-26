@@ -116,7 +116,8 @@ def test_scoped_topic_repair_updates_both_visible_transcript_and_prompt(
 def _practice(done, number, *, finished=False):
     assert set(done) == {"type", "intent", "text", "practice"}
     p = done["practice"]
-    assert set(p) == {"round", "focus", "evidence", "finished", "advice"}
+    fields = {"round", "focus", "evidence", "finished", "advice"}
+    assert set(p) == (fields | {"review"} if finished else fields)
     assert type(p["round"]) is int and p["round"] == number
     assert type(p["evidence"]) is int and 0 <= p["evidence"] <= number
     assert p["finished"] is finished
@@ -270,6 +271,7 @@ def test_question_answer_and_explicit_spoken_review(panel):
     final = _practice(done, 2, finished=True)
     assert first["evidence"] == 0
     assert final["evidence"] == second["evidence"] == 1
+    assert final["review"] == {"scope": "latest", "answered": 1, "rounds": [1]}
     assert done["text"] == SUMMARY
     assert opened["text"] and opened["text"] != QUESTION
     assert opened["text"] in panel.prompts[1] and QUESTION not in panel.prompts[1]
@@ -319,7 +321,8 @@ def test_twelfth_answer_reviews_without_a_thirteenth_question(panel):
         done = _done(panel, text=text, answer=f"第{number}题，如何验证订单状态？")
         _practice(done, number)
     review = _done(panel, text=EXAMPLE, answer=SUMMARY)
-    _practice(review, 12, finished=True)
+    final = _practice(review, 12, finished=True)
+    assert final["review"] == {"scope": "session", "answered": 12, "rounds": list(range(1, 13))}
     assert review["text"] == SUMMARY
 
 

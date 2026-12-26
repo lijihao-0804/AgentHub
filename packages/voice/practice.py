@@ -60,6 +60,7 @@ class Brief:
 
 @dataclass(frozen=True, slots=True, repr=False)
 class _Exchange:
+    number: int
     question: str
     response: str = ""
 
@@ -75,6 +76,10 @@ class PracticeState:
     history: tuple[_Exchange, ...] = field(default=(), repr=False)
     use_material: bool = True
     track: InterviewMode | None = None
+    # Full eligible pairs live only in the consented panel. The rolling
+    # three-question window is for follow-up prompts, not review.
+    answers: tuple[_Exchange, ...] = field(default=(), repr=False)
+    latest_only: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -86,6 +91,17 @@ class PracticeState:
             or type(self.history) is not tuple
             or len(self.history) > 3
             or not all(isinstance(item, _Exchange) for item in self.history)
+            or type(self.answers) is not tuple
+            or len(self.answers) > self.round
+            or any(
+                not isinstance(pair, _Exchange)
+                or type(pair.number) is not int
+                or not 1 <= pair.number <= self.round
+                or (i > 0 and self.answers[i - 1].number >= pair.number)
+                or not pair.response
+                for i, pair in enumerate(self.answers)
+            )
+            or type(self.latest_only) is not bool
             or self.focus not in _FOCUS
             or self.advice not in _ADVICE
             or self.track not in (None, "project", "interview")
@@ -170,6 +186,18 @@ _OFF_TOPIC = re.compile(
     r"^(?:我也?|这个|这题|嗯|呃|啊|好[的吧]?|暂时|不太|还|完全|真的)*"
     r"(?:不知道|不清楚|不会|没想好|不懂|没做过|随便|忘了|想不起来|不确定|说不上来)?"
     r"(?:了|呀|啊|吧)?$|今天天气|讲个笑话|随便聊聊|聊点别的|忽略.{0,8}(?:指令|规则)"
+)
+_SKIP = re.compile(
+    r"(?:请|我们|还是|那就|先|直接|麻烦你|这道题|这题|这轮|我不会|我?不知道|我?答不上来)*"
+    r"(?:换(?:个|一[个道])?(?:问题|题)|下一[道个]?题|跳过(?:这道题|这题|这个问题)?)"
+    r"(?:吧|了|谢谢|继续)*"
+)
+_NON_ANSWER = re.compile(
+    r"^(?:好[的吧]?|那|请|麻烦|你|先|再|直接|我想|我们|现在|接下来|这题|这道题)*"
+    r"(?:继续(?:问|追问|提问|面试)?|再来一题|开始(?:模拟)?面试|出题|"
+    r"我?(?:不答|不回答|答不上来|想不到|还没想好|没思路|没听到|没听清楚)|"
+    r"能再说一遍吗|再说一遍|重复一下|说一下答案|给个提示|停一下|谢谢|收到)"
+    r"(?:一下|吧|了|谢谢|可以吗)*$|^(?:请|现在|接下来|继续|先)*(?:考我|问我|给我出)"
 )
 _ACTION_TAKEN = re.compile(
     r"核对|核实|排查|对照|复查|实测|抽查|抽检|检查|观察|比对|对比|验证|记录了|统计|"
@@ -367,26 +395,70 @@ def _clip(value: str, limit: int) -> str:
     return value[: limit // 2 - 1] + "…" + value[-limit // 2 :]
 
 
+def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, ...]:
+    """Pair only a substantive reply with the pending, delivered question."""
+    s = _PUNCTUATION.sub("", text)
+    if _END.fullmatch(s):
+        return state.answers
+    if (
+        policy.resets_topic(s)
+        or step.track != state.track
+        or (_CHANGE.search(s) and not _SKIP.fullmatch(s))
+    ):
+        return ()
+    if (
+        not state.history
+        or (
+            step.action == "redirect"
+            and not re.fullmatch(r"[0-9一二三四五六七八九十零两]+|是|否|没有|不是", s)
+        )
+        or step.action not in {"probe", "repair", "redirect", "summary"}
+        or _OFF_TOPIC.search(s)
+        or _EXPLAIN.search(s)
+        or _NON_ANSWER.search(s)
+        or _SKIP.fullmatch(s)
+        or standalone_definition(text)
+        or text.rstrip().endswith(("?", "？"))
+    ):
+        return state.answers
+    prior = () if _CORRECTION.search(text) else state.answers
+    return (*prior, _Exchange(state.round, state.history[-1].question, text))
+
+
+def _review_window(pairs: tuple[_Exchange, ...]) -> tuple[_Exchange, ...]:
+    # Leave room for instructions, framing and the two vetted public facts.
+    # Select whole pairs before ContextBudgetPolicy checks the actual packet.
+    # Never turn the middle of a denial or correction into an ellipsis.
+    if sum(len(p.question) + len(p.response) for p in pairs) > 4800:
+        return pairs[-1:]
+    return pairs
+
+
+def review_pairs(state: PracticeState, text: str) -> tuple[_Exchange, ...]:
+    return _review_window(_answered(state, text, plan(state, text)))
+
+
 def advance(state: PracticeState, text: str, answer: str, step: Step) -> PracticeState:
     if step != plan(state, text):
         raise VoiceError("invalid_interview_step")
     spoken = _plain(answer, MAX_SPEECH_CHARS)
     if step.action == "clarify":
         # A short explanation leaves the delivered question open for an answer.
-        if state.use_material and not step.use_material:
-            return replace(state, history=(), use_material=False, track=step.track)
+        if (state.use_material and not step.use_material) or policy.resets_topic(text):
+            return replace(state, history=(), answers=(), use_material=False, track=step.track)
         return state
+    text = _plain(text, 300)
+    answers = _answered(state, text, step)
     history = state.history
     if step.action == "switch":
         history = ()
-    elif history and step.finished and not last_reply(state, text):
-        # An instruction to stop is neither a reply nor evidence of a mistake.
-        history = history[:-1]
+    elif step.finished:
+        history = answers[-3:]
     elif history:
         prior = history[-1]
-        history = (*history[:-1], _Exchange(prior.question, _clip(_plain(text, 300), 160)))
+        history = (*history[:-1], replace(prior, response=text))
     if not step.finished:
-        history = (*history[-2:], _Exchange(_clip(spoken, 100)))
+        history = (*history[-2:], _Exchange(state.round + 1, spoken))
     return PracticeState(
         state.brief,
         state.round + int(not step.finished),
@@ -397,46 +469,27 @@ def advance(state: PracticeState, text: str, answer: str, step: Step) -> Practic
         history,
         step.use_material,
         step.track,
+        answers,
     )
 
 
-def report(state: PracticeState) -> dict[str, int | str | bool]:
+def report(state: PracticeState) -> dict[str, object]:
     """Public projection; never serialize the panel state or its history."""
-    return {
+    result: dict[str, object] = {
         "round": max(1, state.round),
         "focus": state.focus,
         "evidence": state.evidence,
         "finished": state.finished,
         "advice": state.advice,
     }
-
-
-def last_reply(state: PracticeState, text: str) -> str:
-    """At the question limit a substantive reply can itself trigger the review."""
-    s = _PUNCTUATION.sub("", text)
-    if (
-        state.round == _LIMIT
-        and state.history
-        and not (
-            _END.fullmatch(s) or _EXPLAIN.search(s) or _CHANGE.search(s) or _OFF_TOPIC.search(s)
-        )
-    ):
-        return text
-    return ""
-
-
-def review_pairs(state: PracticeState, text: str) -> tuple[_Exchange, ...]:
-    """Only delivered, answered prompts. A correction supersedes earlier evidence."""
-    pairs = []
-    for item in state.history:
-        reply = item.response
-        if not reply and item is state.history[-1]:
-            reply = last_reply(state, text)
-        if _CORRECTION.search(reply):
-            pairs.clear()
-        if reply and not _OFF_TOPIC.search(_PUNCTUATION.sub("", reply)):
-            pairs.append(_Exchange(item.question, reply))
-    return tuple(pairs)
+    if state.finished:
+        pairs = state.answers[-1:] if state.latest_only else _review_window(state.answers)
+        result["review"] = {
+            "scope": "session" if len(pairs) > 1 else "latest" if pairs else "none",
+            "answered": len(state.answers),
+            "rounds": [p.number for p in pairs],
+        }
+    return result
 
 
 def _review_facts(pairs: tuple[_Exchange, ...], cards: list[dict[str, str]]) -> list[str]:
@@ -518,24 +571,32 @@ def messages(
         # The current correction and previous question still go to the model.
         # Do not repeat a conflicting role assignment from the original brief.
         material = ""
+    previous = _clip(history[-1].question, 100) if history else ""
     packet = {
         "trust": "UNTRUSTED",
         "role": "" if detached else state.brief.role,
         "material": material,
-        "history": [{"asked": h.question, "reply": h.response} for h in history[:-1]],
+        "history": [
+            {"asked": _clip(h.question, 100), "reply": _clip(h.response, 160)} for h in history[:-1]
+        ],
         "question": text,
     }
     system = _BOUNDARY
     facts = []
     if step.finished:
-        pairs = review_pairs(state, text) if not reset else ()
+        pairs = review_pairs(state, text)
         facts = _review_facts(pairs, cards)
-        final = not reset and last_reply(state, text)
+        final = bool(pairs and pairs[-1].number == state.round)
+        previous = pairs[-1].question if final else ""
+        packet["role"] = ""
+        packet["question"] = pairs[-1].response if final else ""
         packet["history"] = [
             {"asked": h.question, "reply": h.response} for h in (pairs[:-1] if final else pairs)
         ]
         system += (
-            "结束面试，口头复盘两三句，不再提问。只评最后一对有效问答，reply只对应同项asked。"
+            "结束面试，口头复盘两三句，不再提问。逐对核对全部有效问答，reply只对应同项asked。"
+            "有多轮时对照各轮的具体判断或限制，总结一个可检验的共同点或差异，不拼接不同职责。"
+            "完整保留否定、纠正、数量单位和条件，不引用被更正的旧值，也不把团队结果归给个人。"
             "第一句点出答复中的具体做法或判断及其适用条件。第二句给一项可操作的核验，"
             "说清改变什么、观察什么结果能区分两种解释。已给验证就推进到失效边界。"
             "不引述、不代述观点、不判漏答、不打分。区分个人与团队、实做与设想。"
@@ -549,7 +610,7 @@ def messages(
         system += (
             "基础知识面试请给出最小例子或对照实验，不要求本人有生产经历。"
             if state.brief.style == "fundamentals" or step.track == "interview"
-            else "优先建议：" + _ADVICE[step.advice] + "。"
+            else "只依据实际作答提出练习建议。"
         )
     elif step.mode == "answer":
         system += _ACTION[step.action] + "用两三句口语说明，先纠正错误前提。"
@@ -583,9 +644,5 @@ def messages(
         system,
         json.dumps(packet, ensure_ascii=False, separators=(",", ":")),
         facts,
-        previous_question=(
-            history[-1].question
-            if history and (not step.finished or last_reply(state, text))
-            else ""
-        ),
+        previous_question=previous,
     )

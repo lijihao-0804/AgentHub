@@ -215,7 +215,7 @@ def test_explicit_end_never_attributes_pending_question_to_earlier_reply(turns):
     assert f"问法{turns}？" not in str(output)
     assert all("previous_question" not in item for item in user_data(output))
     history = user_data(output)[-1]["history"]
-    assert len(history) == min(2, turns - 1)
+    assert len(history) == turns - 1
     if history:
         assert history[-1] == {"asked": f"问法{turns - 1}？", "reply": f"答复{turns - 1}。"}
     assert all(pair.response for pair in delivered(state, FINISH, "练习建议。").history)

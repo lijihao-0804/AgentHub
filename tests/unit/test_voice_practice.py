@@ -53,6 +53,7 @@ def test_review_command_after_shared_normalization(command):
         "finished": True,
         "evidence": 0,
         "advice": "boundary",
+        "review": {"scope": "latest", "answered": 1, "rounds": [1]},
     }
     with pytest.raises(VoiceError):
         practice.plan(final, "继续")

@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from packages.voice import interview_cards, policy, practice, public_cards
 from packages.voice.brief import guard_reply
@@ -18,11 +18,13 @@ _ATTRIBUTION = re.compile(
     r"(?:你们?|您|候选人|面试者|回答中|作答中|刚才|上轮|上一轮)"
     r"(?:自己|本人|当时|之前|刚才|已经|曾经?|明确|还|也|只|其实|的回答中?)?"
     r"(?:说|提到|表示|认为|指出|主张|声称|断言|承认|讲过|觉得|回答了|答的是|给出的结论|"
-    r"亲自|独立|主导|负责|实现|完成|提升|降低|带领|参与|做了|用了|采用|验证了|证明了|成功)"
+    r"亲自|独立|主导|负责|实现|完成|提升|降低|带领|参与|做了|用了|采用|验证了|证明了|成功|"
+    r"批准|审批|决策|拍板|签字|审核|验收|部署|上线|决定|核对了|抽检了|复核了)"
     r"|(?:缺少|缺乏|欠缺|忽视了|漏掉|答非所问|混淆了|没有提|未提到|没讲|没说|未能|未讲)"
 )
 _NUMBER = re.compile(
-    r"[0-9]+(?:[.][0-9]+)?%?|[一二三四五六七八九十百千万两]+(?:次|个点|倍|份|条|人|天|秒|批|成)"
+    r"(?:[-+−]|负)?[0-9]+(?:[.][0-9]+)?(?:%|毫秒|秒|分钟|小时|天|件|份|批|人|条|次|倍)?"
+    r"|[一二三四五六七八九十百千万两]+(?:次|个点|倍|份|条|人|天|秒|批|成|件)"
 )
 _EMPTY = re.compile(
     r"^(?:回答|整体|表现|你|不错|很好|很棒|清晰|思路|得|非常|继续努力|继续加油|加油|[,。!\s])+$"
@@ -60,8 +62,16 @@ def _unsupported(answer: str, reply: str) -> bool:
     if _BLAME.search(normalized) or _ATTRIBUTION.search(normalized) or _EMPTY.fullmatch(normalized):
         return True
     # Even exact clauses can splice a denial or disclose a private utterance.
-    numbers = set(_NUMBER.findall(unicodedata.normalize("NFKC", reply)))
-    return bool(_QUOTED.search(normalized) or set(_NUMBER.findall(normalized)) - numbers)
+    source = unicodedata.normalize("NFKC", reply)
+    numbers = set(_NUMBER.findall(normalized))
+    if numbers and (
+        practice._OTHER_OWNER.search(source)
+        or practice._HYPOTHETICAL.search(source)
+        or re.search(r"不是|而非|并非|不到|不超过|不等于|低于|少于|高于|超过", source)
+    ):
+        # Token overlap cannot validate a number's owner, polarity or bound.
+        return True
+    return bool(_QUOTED.search(normalized) or numbers - set(_NUMBER.findall(source)))
 
 
 def _ground_review(state: practice.PracticeState, text: str, answer: str) -> str:
@@ -179,9 +189,13 @@ class PracticeTurn:
             )
         answer = self._distinct(answer, step, text)
         guard_reply(self.state.brief, answer)
+        draft = answer
         if step.finished:
             answer = _ground_review(self.state, text, answer)
             guard_reply(self.state.brief, answer)
         policy.admit_speech(answer)
         self.result = practice.advance(self.state, text, answer, step)
+        if step.finished and answer != draft:
+            # Local repair can rely only on the last eligible pair.
+            self.result = replace(self.result, latest_only=True)
         return answer
