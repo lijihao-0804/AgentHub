@@ -51,9 +51,14 @@ def current(public):
     return f"对象 {public['object']}。{public['question']}"
 
 
-def render(events, question):
+def render(events, question, *, strategy=None):
+    system = PROMPT
+    if strategy == "witness":
+        from scripts.ctx44_witness import FOCUS_PROMPT
+
+        system = FOCUS_PROMPT
     return [
-        {"role": "system", "content": PROMPT},
+        {"role": "system", "content": system},
         *({"role": "user", "content": line(e)} for e in events),
         {"role": "user", "content": question},
     ]
@@ -78,10 +83,14 @@ async def project(public, *, strategy, window, generate):
     q = current(public)
 
     def fits(rows):
-        return estimate(render(rows, q)) <= window - RESERVE
+        return estimate(render(rows, q, strategy=strategy)) <= window - RESERVE
 
     fallback = None
-    if strategy == "runtime":
+    if strategy == "witness":
+        from packages.agent_runtime.context.evidence_focus import choose
+
+        kept = choose(events, question=public["question"], target=public["object"], fits=fits)
+    elif strategy == "runtime":
         kept = runtime_events(events, system=PROMPT, question=q, window=window, reserve=RESERVE)
     elif strategy == "selective":
         # Preserve the same external limit. Target half of reducible history
@@ -191,6 +200,7 @@ async def trial(
     noise: int,
     lose_reply=False,
     history=None,
+    audit=False,
 ):
     t0 = perf_counter_ns()
     case = deepcopy(case)
@@ -204,7 +214,7 @@ async def trial(
     target = public["object"]
     full = public["events"]
     all_ids = [e["id"] for e in full]
-    before = estimate(render(full, current(public)))
+    before = estimate(render(full, current(public), strategy=strategy))
     retrieval_ms = elapsed(t0)
     usage = []
 
@@ -233,7 +243,9 @@ async def trial(
         raise ValueError("unbound projection")
     compression_ms = elapsed(t1)
     t2 = perf_counter_ns()
-    messages, admission = admit(render(kept, current(public)), window=window, reserve=RESERVE)
+    messages, admission = admit(
+        render(kept, current(public), strategy=strategy), window=window, reserve=RESERVE
+    )
     actual = [
         e["id"]
         for e, m in zip(kept, messages[1:-1], strict=True)
@@ -331,7 +343,13 @@ async def trial(
         compression=comp,
     )
     first = usage[-1]["first_ms"]
+    result_audit = {}
+    if audit:
+        from scripts.ctx44_audit import audit_response
+
+        result_audit["proposal_audit"] = audit_response(reply, gold=gold, visible=actual)
     return dict(
+        **result_audit,
         strategy=strategy,
         window=window,
         passed=bool(success),

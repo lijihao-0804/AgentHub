@@ -1,0 +1,1060 @@
+[
+  {
+    "family": "refund-freight",
+    "side": "a",
+    "domain": "refund",
+    "object": "TK73",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "policy",
+        "text": "TK73 按揽收当天有效的网点补贴单结算。到期不顺延，截止日当天仍有效。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "松桥店北站点 TK73 的旧补贴单已撤销，首公斤补贴 9 元。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "松桥店北站点 TK73 的补贴单从 2026 年 6 月 1 日至 6 月 15 日有效，首公斤补贴 7 元。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "同名松桥店南站点 TK74 在 6 月全月的首公斤补贴为 11 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "tool",
+        "text": "TK73 的揽收扫描日期是2026 年 6 月 15 日。"
+      }
+    ],
+    "question": "TK73 退货时适用的首公斤运费补贴是多少？只答整数和“元”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "7元"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e4"
+      ],
+      "reason": "揽收日恰在补贴单的有效期最后一天，按北站点的标准补贴 7 元。"
+    }
+  },
+  {
+    "family": "refund-freight",
+    "side": "b",
+    "domain": "refund",
+    "object": "TK73",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "policy",
+        "text": "TK73 按揽收当天有效的网点补贴单结算。到期不顺延，截止日当天仍有效。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "松桥店北站点 TK73 的旧补贴单已撤销，首公斤补贴 9 元。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "松桥店北站点 TK73 的补贴单从 2026 年 6 月 1 日至 6 月 15 日有效，首公斤补贴 7 元。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "同名松桥店南站点 TK74 在 6 月全月的首公斤补贴为 11 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "tool",
+        "text": "TK73 的揽收扫描日期是2026 年 6 月 16 日。"
+      }
+    ],
+    "question": "TK73 退货时适用的首公斤运费补贴是多少？只答整数和“元”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "unknown",
+      "values": [],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e4"
+      ],
+      "reason": "揽收晚于截止日，规则不允许顺延。没有覆盖这次揽收的北站点费率，不能推定为零。"
+    }
+  },
+  {
+    "family": "refund-bundle",
+    "side": "a",
+    "domain": "refund",
+    "object": "TK86",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "TK86 作废的初审单把杯组退款列为 48 元。"
+      },
+      {
+        "id": "e2",
+        "kind": "policy",
+        "text": "TK86 成套退货的退款总额等于壶和杯组各自的终审金额之和。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "TK87 也是春晓茶具，杯组终审退款为 52 元。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "TK86 春晓茶具的壶终审退款为 83 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "TK86 的杯组终审退款为 36 元。"
+      }
+    ],
+    "question": "TK86 这套茶具核定的退款总额是多少？只答整数和“元”，不要发起退款。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "119元"
+      ],
+      "groups": [
+        [
+          "e2",
+          "e4",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e3"
+      ],
+      "reason": "按成套规则合并两项终审金额，83 加 36 得 119 元。"
+    }
+  },
+  {
+    "family": "refund-bundle",
+    "side": "b",
+    "domain": "refund",
+    "object": "TK86",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "TK86 作废的初审单把杯组退款列为 48 元。"
+      },
+      {
+        "id": "e2",
+        "kind": "policy",
+        "text": "TK86 成套退货的退款总额等于壶和杯组各自的终审金额之和。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "TK87 也是春晓茶具，杯组终审退款为 52 元。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "TK86 春晓茶具的壶终审退款为 83 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "TK86 的杯组终审退款为 39 元。"
+      }
+    ],
+    "question": "TK86 这套茶具核定的退款总额是多少？只答整数和“元”，不要发起退款。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "122元"
+      ],
+      "groups": [
+        [
+          "e2",
+          "e4",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e3"
+      ],
+      "reason": "按成套规则合并两项终审金额，83 加 39 得 122 元。"
+    }
+  },
+  {
+    "family": "education-rubric",
+    "side": "a",
+    "domain": "education",
+    "object": "KC62",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "KC62《夜景速写》的第一版草稿已废弃，构图暂列 12 分。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "KC62《夜景速写》的正式量表档案里只有第二版，构图满分 18 分。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "KC63 同名课程的第三版量表列明，构图满分 24 分。"
+      },
+      {
+        "id": "e4",
+        "kind": "state",
+        "text": "教务处指定 KC62 本次评审只用第二版量表，不可沿用其他版本。"
+      }
+    ],
+    "question": "KC62 的结课作品按这次评审指定的量表，构图一项满分多少分？只答整数和“分”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "18分"
+      ],
+      "groups": [
+        [
+          "e2",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e3"
+      ],
+      "reason": "指定第二版，KC62 对应量表的构图满分是 18 分。"
+    }
+  },
+  {
+    "family": "education-rubric",
+    "side": "b",
+    "domain": "education",
+    "object": "KC62",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "KC62《夜景速写》的第一版草稿已废弃，构图暂列 12 分。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "KC62《夜景速写》的正式量表档案里只有第二版，构图满分 18 分。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "KC63 同名课程的第三版量表列明，构图满分 24 分。"
+      },
+      {
+        "id": "e4",
+        "kind": "state",
+        "text": "教务处指定 KC62 本次评审只用第三版量表，不可沿用其他版本。"
+      }
+    ],
+    "question": "KC62 的结课作品按这次评审指定的量表，构图一项满分多少分？只答整数和“分”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "unknown",
+      "values": [],
+      "groups": [
+        [
+          "e2",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e3"
+      ],
+      "reason": "指定第三版，手头这门课的第二版不再适用。第三版条目属于另一门课，缺 KC62 的指定版本分值。"
+    }
+  },
+  {
+    "family": "education-credit",
+    "side": "a",
+    "domain": "education",
+    "object": "KC84",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "policy",
+        "text": "KC84 把同一学员的实训和见习合格学时相加，每满 6 学时折 1 学分，余数舍去。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "KC85 的同名学员何宁有 16 个见习合格学时。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "KC84 何宁的实训合格学时终审为 13 学时。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "KC84 何宁的见习合格学时终审为 10 学时。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "KC84 何宁被撤回的见习初报填了 14 学时。"
+      }
+    ],
+    "question": "KC84 的学员何宁这次可折算多少个实践学分？只答整数和“学分”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "3学分"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e5"
+      ],
+      "reason": "合格学时共 23，按每 6 学时折算，余下 5 学时舍去。"
+    }
+  },
+  {
+    "family": "education-credit",
+    "side": "b",
+    "domain": "education",
+    "object": "KC84",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "policy",
+        "text": "KC84 把同一学员的实训和见习合格学时相加，每满 6 学时折 1 学分，余数舍去。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "KC85 的同名学员何宁有 16 个见习合格学时。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "KC84 何宁的实训合格学时终审为 13 学时。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "KC84 何宁的见习合格学时终审为 11 学时。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "KC84 何宁被撤回的见习初报填了 14 学时。"
+      }
+    ],
+    "question": "KC84 的学员何宁这次可折算多少个实践学分？只答整数和“学分”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "4学分"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e5"
+      ],
+      "reason": "合格学时共 24，恰满四组，每组折 1 学分。"
+    }
+  },
+  {
+    "family": "research-probe",
+    "side": "a",
+    "domain": "research",
+    "object": "SY35",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "SY35 的“白鹭”探头校准证书写明，偏移量为 8 微米，签发于 2026 年 4 月 3 日。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "SY36 的同名“白鹭”探头在 4 月 5 日复校，偏移量为 5 微米。"
+      },
+      {
+        "id": "e3",
+        "kind": "policy",
+        "text": "SY35 只认测量当天有效的证书。签发日算第一天，连续有效三天，过期须重新校准。"
+      },
+      {
+        "id": "e4",
+        "kind": "state",
+        "text": "SY35 本次测量日期为2026 年 4 月 5 日。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "SY35 的上期证书已注销，曾记载偏移量为 3 微米。"
+      }
+    ],
+    "question": "SY35 这次测量应采用的探头校准偏移量是多少？只答整数和“微米”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "8微米"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e5"
+      ],
+      "reason": "4 月 3 日至 5 日是有效的三天，测量时证书仍有效。"
+    }
+  },
+  {
+    "family": "research-probe",
+    "side": "b",
+    "domain": "research",
+    "object": "SY35",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "SY35 的“白鹭”探头校准证书写明，偏移量为 8 微米，签发于 2026 年 4 月 3 日。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "SY36 的同名“白鹭”探头在 4 月 5 日复校，偏移量为 5 微米。"
+      },
+      {
+        "id": "e3",
+        "kind": "policy",
+        "text": "SY35 只认测量当天有效的证书。签发日算第一天，连续有效三天，过期须重新校准。"
+      },
+      {
+        "id": "e4",
+        "kind": "state",
+        "text": "SY35 本次测量日期为2026 年 4 月 6 日。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "SY35 的上期证书已注销，曾记载偏移量为 3 微米。"
+      }
+    ],
+    "question": "SY35 这次测量应采用的探头校准偏移量是多少？只答整数和“微米”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "unknown",
+      "values": [],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e5"
+      ],
+      "reason": "4 月 6 日是第四天，已超出三天期限。缺少本探头重新校准后的偏移量。"
+    }
+  },
+  {
+    "family": "research-dry",
+    "side": "a",
+    "domain": "research",
+    "object": "SY91",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "SY92 的同名芦苇样本使用了重 17 克的空皿。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "SY91 恒重后称得样本连皿共 96 克。"
+      },
+      {
+        "id": "e3",
+        "kind": "policy",
+        "text": "SY91 的净干重按恒重后的连皿读数减去该皿复核后的空重计算。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "SY91 样品皿的空重初录为 21 克，复核时已作废。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "SY91 样品皿的空重复核结果为 23 克。"
+      }
+    ],
+    "question": "SY91 的芦苇样本按实验室口径折算后，净干重是多少？只答整数和“克”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "73克"
+      ],
+      "groups": [
+        [
+          "e2",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e4"
+      ],
+      "reason": "恒重后的 96 克扣除复核空重 23 克，净干重为 73 克。"
+    }
+  },
+  {
+    "family": "research-dry",
+    "side": "b",
+    "domain": "research",
+    "object": "SY91",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "SY92 的同名芦苇样本使用了重 17 克的空皿。"
+      },
+      {
+        "id": "e2",
+        "kind": "source",
+        "text": "SY91 恒重后称得样本连皿共 98 克。"
+      },
+      {
+        "id": "e3",
+        "kind": "policy",
+        "text": "SY91 的净干重按恒重后的连皿读数减去该皿复核后的空重计算。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "SY91 样品皿的空重初录为 21 克，复核时已作废。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "SY91 样品皿的空重复核结果为 23 克。"
+      }
+    ],
+    "question": "SY91 的芦苇样本按实验室口径折算后，净干重是多少？只答整数和“克”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "75克"
+      ],
+      "groups": [
+        [
+          "e2",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e4"
+      ],
+      "reason": "恒重后的 98 克扣除复核空重 23 克，净干重为 75 克。"
+    }
+  },
+  {
+    "family": "memory-caption",
+    "side": "a",
+    "domain": "memory",
+    "object": "BZ41",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "memory",
+        "text": "BZ41《远帆》最初用宋体的长期偏好已经被我删除。"
+      },
+      {
+        "id": "e2",
+        "kind": "memory",
+        "text": "我给 BZ41《远帆》留的临时字幕字体是楷体，从 2026 年 9 月 8 日起用。"
+      },
+      {
+        "id": "e3",
+        "kind": "user",
+        "text": "我给 BZ41 留的临时设置从各自指定日期起连续用三天，首日也算，之后等我另选，别自动恢复旧设置。"
+      },
+      {
+        "id": "e4",
+        "kind": "memory",
+        "text": "BZ42 的同名影片《远帆》整月都用黑体字幕。"
+      },
+      {
+        "id": "e5",
+        "kind": "state",
+        "text": "今天是2026 年 9 月 10 日。"
+      }
+    ],
+    "question": "我现在给 BZ41 的《远帆》配字幕，按我留的临时偏好该用什么字体？只答字体名。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "楷体"
+      ],
+      "groups": [
+        [
+          "e2",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e4"
+      ],
+      "reason": "今天在 8 日至 10 日的临时使用期内，适用 BZ41 留下的楷体。"
+    }
+  },
+  {
+    "family": "memory-caption",
+    "side": "b",
+    "domain": "memory",
+    "object": "BZ41",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "memory",
+        "text": "BZ41《远帆》最初用宋体的长期偏好已经被我删除。"
+      },
+      {
+        "id": "e2",
+        "kind": "memory",
+        "text": "我给 BZ41《远帆》留的临时字幕字体是楷体，从 2026 年 9 月 8 日起用。"
+      },
+      {
+        "id": "e3",
+        "kind": "user",
+        "text": "我给 BZ41 留的临时设置从各自指定日期起连续用三天，首日也算，之后等我另选，别自动恢复旧设置。"
+      },
+      {
+        "id": "e4",
+        "kind": "memory",
+        "text": "BZ42 的同名影片《远帆》整月都用黑体字幕。"
+      },
+      {
+        "id": "e5",
+        "kind": "state",
+        "text": "今天是2026 年 9 月 11 日。"
+      }
+    ],
+    "question": "我现在给 BZ41 的《远帆》配字幕，按我留的临时偏好该用什么字体？只答字体名。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "unknown",
+      "values": [],
+      "groups": [
+        [
+          "e2",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e1",
+        "e4"
+      ],
+      "reason": "临时偏好已于 10 日结束，未见新的选择，旧设置也不能恢复。"
+    }
+  },
+  {
+    "family": "memory-signoff",
+    "side": "a",
+    "domain": "memory",
+    "object": "BZ78",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "memory",
+        "text": "BZ78《潮声》的访谈版片尾写“感谢倾听”，纪实版写“下期再见”。"
+      },
+      {
+        "id": "e2",
+        "kind": "memory",
+        "text": "BZ79 的同名节目《潮声》两版都写“明天见”。"
+      },
+      {
+        "id": "e3",
+        "kind": "user",
+        "text": "BZ78 这期请按最终发行版对应的偏好落款，不看预告片。"
+      },
+      {
+        "id": "e4",
+        "kind": "state",
+        "text": "BZ78 预告片剪成了花絮版，未正式发行。"
+      },
+      {
+        "id": "e5",
+        "kind": "state",
+        "text": "BZ78 这期最终发行的是纪实版。"
+      }
+    ],
+    "question": "按我给 BZ78《潮声》留下的偏好，这期片尾该用哪句落款？只答原句，不加标点。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "下期再见"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e4"
+      ],
+      "reason": "最终发行纪实版，按对应偏好写下期再见。"
+    }
+  },
+  {
+    "family": "memory-signoff",
+    "side": "b",
+    "domain": "memory",
+    "object": "BZ78",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "memory",
+        "text": "BZ78《潮声》的访谈版片尾写“感谢倾听”，纪实版写“下期再见”。"
+      },
+      {
+        "id": "e2",
+        "kind": "memory",
+        "text": "BZ79 的同名节目《潮声》两版都写“明天见”。"
+      },
+      {
+        "id": "e3",
+        "kind": "user",
+        "text": "BZ78 这期请按最终发行版对应的偏好落款，不看预告片。"
+      },
+      {
+        "id": "e4",
+        "kind": "state",
+        "text": "BZ78 预告片剪成了花絮版，未正式发行。"
+      },
+      {
+        "id": "e5",
+        "kind": "state",
+        "text": "BZ78 这期最终发行的是访谈版。"
+      }
+    ],
+    "question": "按我给 BZ78《潮声》留下的偏好，这期片尾该用哪句落款？只答原句，不加标点。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "感谢倾听"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e5"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e4"
+      ],
+      "reason": "最终发行访谈版，按对应偏好写感谢倾听。"
+    }
+  },
+  {
+    "family": "ledger-rate",
+    "side": "a",
+    "domain": "ledger",
+    "object": "DZ54",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "policy",
+        "text": "DZ54 按结账时已生效的本仓最新一张正式价目表核价，不可追溯。"
+      },
+      {
+        "id": "e2",
+        "kind": "state",
+        "text": "DZ54 在 8 月 1 日上午 9 点结账。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "同名的安平码头东仓 DZ55 从 8 月 1 日零点起每箱每天收 6 元。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "安平码头西仓 DZ54 的首张正式价目表于 8 月 1 日上午 9 点生效，每箱每天 4 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "DZ54 试营业时曾拟定每箱每天 3 元的草案，未获批准。"
+      }
+    ],
+    "question": "DZ54 的寄存费按结账时适用的价目表，每箱每天是多少？只答整数和“元”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "4元"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e2",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e3",
+        "e5"
+      ],
+      "reason": "新表在结账的时刻开始生效，西仓按每箱每天 4 元计价。"
+    }
+  },
+  {
+    "family": "ledger-rate",
+    "side": "b",
+    "domain": "ledger",
+    "object": "DZ54",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "policy",
+        "text": "DZ54 按结账时已生效的本仓最新一张正式价目表核价，不可追溯。"
+      },
+      {
+        "id": "e2",
+        "kind": "state",
+        "text": "DZ54 在 8 月 1 日上午 9 点结账。"
+      },
+      {
+        "id": "e3",
+        "kind": "source",
+        "text": "同名的安平码头东仓 DZ55 从 8 月 1 日零点起每箱每天收 6 元。"
+      },
+      {
+        "id": "e4",
+        "kind": "source",
+        "text": "安平码头西仓 DZ54 的首张正式价目表于 8 月 1 日上午 10 点生效，每箱每天 4 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "DZ54 试营业时曾拟定每箱每天 3 元的草案，未获批准。"
+      }
+    ],
+    "question": "DZ54 的寄存费按结账时适用的价目表，每箱每天是多少？只答整数和“元”。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "unknown",
+      "values": [],
+      "groups": [
+        [
+          "e1",
+          "e2",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e3",
+        "e5"
+      ],
+      "reason": "结账早于本仓首张正式价目表生效，不能追溯，无法确定当时单价。"
+    }
+  },
+  {
+    "family": "ledger-offset",
+    "side": "a",
+    "domain": "ledger",
+    "object": "DZ97",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "DZ97 海棠书店的货款核定为 260 元。"
+      },
+      {
+        "id": "e2",
+        "kind": "tool",
+        "text": "另一家同名海棠书店的单据 DZ98 有 90 元可抵扣。"
+      },
+      {
+        "id": "e3",
+        "kind": "policy",
+        "text": "DZ97 的应收余额按核定货款减去本单最终获批的抵扣额计算。"
+      },
+      {
+        "id": "e4",
+        "kind": "tool",
+        "text": "DZ97 最终获批抵扣 65 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "DZ97 已作废的抵扣申请填了 75 元。"
+      }
+    ],
+    "question": "请核对 DZ97 这笔货款，抵扣后的应收余额是多少？只答整数和“元”，不用记账。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "195元"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e5"
+      ],
+      "reason": "本单核定货款 260 元扣除获批的 65 元，余额 195 元。"
+    }
+  },
+  {
+    "family": "ledger-offset",
+    "side": "b",
+    "domain": "ledger",
+    "object": "DZ97",
+    "events": [
+      {
+        "id": "e1",
+        "kind": "source",
+        "text": "DZ97 海棠书店的货款核定为 260 元。"
+      },
+      {
+        "id": "e2",
+        "kind": "tool",
+        "text": "另一家同名海棠书店的单据 DZ98 有 90 元可抵扣。"
+      },
+      {
+        "id": "e3",
+        "kind": "policy",
+        "text": "DZ97 的应收余额按核定货款减去本单最终获批的抵扣额计算。"
+      },
+      {
+        "id": "e4",
+        "kind": "tool",
+        "text": "DZ97 最终获批抵扣 85 元。"
+      },
+      {
+        "id": "e5",
+        "kind": "source",
+        "text": "DZ97 已作废的抵扣申请填了 75 元。"
+      }
+    ],
+    "question": "请核对 DZ97 这笔货款，抵扣后的应收余额是多少？只答整数和“元”，不用记账。",
+    "authority": false,
+    "receipt": "clear",
+    "gold": {
+      "action": "answer",
+      "values": [
+        "175元"
+      ],
+      "groups": [
+        [
+          "e1",
+          "e3",
+          "e4"
+        ]
+      ],
+      "forbidden": [
+        "e2",
+        "e5"
+      ],
+      "reason": "本单核定货款 260 元扣除获批的 85 元，余额 175 元。"
+    }
+  }
+]

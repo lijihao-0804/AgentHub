@@ -36,11 +36,23 @@ class StudyDriver:
         directory: Path,
         write_receipt,
         supplementary=False,
+        evidence=False,
     ):
         self.rows = deepcopy(cases)
         self.contracts = deepcopy(contracts)
         self.supplementary = supplementary
-        self.layouts = supplement_layout(self.rows) if supplementary else allocate(self.rows)
+        if type(evidence) is not bool or evidence and supplementary:
+            raise ValueError("invalid study selection")
+        self.evidence = evidence
+        if evidence:
+            from scripts import ctx44_protocol as proof
+
+            self.layouts = proof.allocate(self.rows)
+            self.arms = proof.ARMS
+            self.version = "ctx44-1"
+        else:
+            self.layouts = supplement_layout(self.rows) if supplementary else allocate(self.rows)
+            self.arms = SUPPLEMENT_ARMS if supplementary else ARMS
         self.method_hash = method_hash
         self.transport = transport
         self.directory = directory
@@ -71,9 +83,7 @@ class StudyDriver:
             kw
             != {
                 **layout,
-                "strategy": (SUPPLEMENT_ARMS if self.supplementary else ARMS)[layout["window"]][
-                    arm
-                ],
+                "strategy": self.arms[layout["window"]][arm],
             }
             or bound["arm"] != arm
             or bound["prefix"] != item.source_provenance["snapshot_hash"]
@@ -103,14 +113,17 @@ class StudyDriver:
             self.started.add(key)
             seq = len(self.started)
             try:
-                r = await execute(
+                run_trial = execute
+                if self.evidence:
+                    from scripts.ctx44_protocol import execute as run_trial
+                r = await run_trial(
                     row,
                     layout,
                     arm=arm,
                     scope=scope,
                     path=str(path),
                     transport=BoundRequest(self.transport, bound),
-                    supplementary=self.supplementary,
+                    **({} if self.evidence else {"supplementary": self.supplementary}),
                 )
                 r.update(rep=rep, ordinal=i, dispatch=seq, slot=name)
                 receipt = digest(r)
@@ -125,7 +138,11 @@ class StudyDriver:
                 observed = {
                     **observation_identity(
                         "controlled" if real else "synthetic",
-                        {"proposed_action": "ctx43_validated_proposal"},
+                        {
+                            "proposed_action": "ctx44_validated_proposal"
+                            if self.evidence
+                            else "ctx43_validated_proposal"
+                        },
                     ),
                     "category": "PREFIX_REGRESSION",
                     "driver_version": self.version,

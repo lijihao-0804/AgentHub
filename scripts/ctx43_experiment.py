@@ -1,4 +1,4 @@
-"""Native paired PostgreSQL publication for ctx43. No provider or paper I/O on import.
+"""Native paired PostgreSQL publication for ctx43 and ctx44. No provider or paper I/O on import.
 
 The caller owns the outer transaction, private reviewed packet, spend controls
 and explicit driver. Use an isolated worker pool: a generic prefix worker cannot
@@ -7,9 +7,11 @@ reconstruct the private task or score its effect.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from copy import deepcopy
 from inspect import signature
+from pathlib import Path
 from re import fullmatch
 from uuid import UUID
 
@@ -57,6 +59,7 @@ from scripts import ctx43_protocol as protocol
 from scripts.eval41_experiment import _publication, _verify_exposure
 
 _SOURCE = "ctx43"
+_EVIDENCE = "ctx44-evidence-v1"
 _SUPPLEMENT = "ctx43-wide-supplement-v1"
 _DOMAINS = ("education", "ledger", "memory", "refund", "research")
 _LABELS = ("baseline", "candidate")
@@ -89,8 +92,43 @@ def _identities(case: dict) -> tuple[str, str]:
     return family, digest(history)
 
 
-def _arms(supplementary):
-    _require(type(supplementary) is bool, "Expected an explicit boolean study selection")
+def _evidence_protocol():
+    from scripts import ctx44_protocol
+
+    return ctx44_protocol
+
+
+def _evidence_prompt(spec, label):
+    from scripts.ctx43_trial import PROMPT
+    from scripts.ctx44_witness import FOCUS_PROMPT
+
+    method = _evidence_protocol().METHOD
+    _require(
+        method.get("prompt") == digest(PROMPT)
+        and method.get("candidate_prompt") == digest(FOCUS_PROMPT)
+        and PROMPT != FOCUS_PROMPT
+        and spec.system_prompt == {"baseline": PROMPT, "candidate": FOCUS_PROMPT}[label],
+        "Evidence system prompt differs from the frozen arm",
+    )
+
+
+def _selection(supplementary, evidence):
+    _require(
+        type(supplementary) is bool and type(evidence) is bool and not (supplementary and evidence),
+        "Invalid study selection",
+    )
+
+
+def _arms(supplementary, evidence=False):
+    _selection(supplementary, evidence)
+    if evidence:
+        arms = _evidence_protocol().ARMS
+        _require(
+            arms == {1536: {"baseline": "state", "candidate": "witness"}}
+            and _evidence_protocol().METHOD.get("arms") == {"1536": arms[1536]},
+            "Unexpected evidence strategies",
+        )
+        return arms
     if not supplementary:
         return ARMS
     arms = protocol.SUPPLEMENT_ARMS
@@ -101,12 +139,14 @@ def _arms(supplementary):
     return arms
 
 
-def _row(case: dict, ordinal: int, split: str, layout: dict, *, supplementary=False) -> dict:
+def _row(
+    case: dict, ordinal: int, split: str, layout: dict, *, supplementary=False, evidence=False
+) -> dict:
     window, seed = layout["window"], layout["seed"]
     _require(
         set(layout) == {"seed", "noise", "position", "window"}
         and type(window) is int
-        and window in _arms(supplementary)
+        and window in _arms(supplementary, evidence)
         and type(seed) is int,
         "Invalid history assignment",
     )
@@ -114,9 +154,9 @@ def _row(case: dict, ordinal: int, split: str, layout: dict, *, supplementary=Fa
     public, _ = prepare(case, events, seed=seed, stable_layout=True)
     family, history = _identities(case)
     extra = {}
-    if supplementary:
+    if supplementary or evidence:
         extra = {
-            "study": _SUPPLEMENT,
+            "study": _EVIDENCE if evidence else _SUPPLEMENT,
             "domain_hash": digest(normalized_identity(case["domain"])),
             "side": case["side"],
         }
@@ -178,31 +218,93 @@ def _supplement_pairs(rows):
     )
 
 
-def _items(cases: list[dict], split: str, *, supplementary=False) -> list[dict]:
+def _evidence_pairs(rows, split):
+    """Validate both sides and their shared assignment using only published rows."""
+    per_domain = 10 if split == "HOLDOUT" else 2
+    families = {}
+    counts = Counter()
+    for row in rows:
+        source = row["source_provenance"]
+        family = source["family_id"]
+        domain, side = source.get("domain_hash"), source.get("side")
+        layout = source["layout"]
+        _require(
+            source.get("study") == _EVIDENCE
+            and _hash(domain)
+            and _hash(family)
+            and family == source["source_group_id"]
+            and side in ("a", "b")
+            and set(layout) == {"seed", "noise", "position", "window"}
+            and type(layout["window"]) is int
+            and layout["window"] == 1536
+            and type(layout["seed"]) is int
+            and type(layout["noise"]) is int
+            and 3 <= layout["noise"] <= 14
+            and layout["position"] in ("front", "middle", "back"),
+            "Invalid evidence source",
+        )
+        if family not in families:
+            counts[domain] += 1
+            families[family] = (domain, layout, set())
+        prior, assignment, sides = families[family]
+        _require(
+            prior == domain and assignment == layout and side not in sides,
+            "Unpaired evidence source",
+        )
+        sides.add(side)
+    _require(
+        counts == {digest(d): per_domain for d in _DOMAINS} and len(rows) == 2 * len(families),
+        "Unbalanced evidence families",
+    )
+
+
+def _items(cases: list[dict], split: str, *, supplementary=False, evidence=False) -> list[dict]:
     cases = deepcopy(cases)
-    _require(split in _PURPOSE and type(supplementary) is bool, "Invalid split or study")
-    if supplementary:
+    _selection(supplementary, evidence)
+    _require(split in _PURPOSE, "Invalid split or study")
+    if evidence:
+        _require(len(cases) == (100 if split == "HOLDOUT" else 20), "Invalid evidence size")
+        validate_cases(cases)
+    elif supplementary:
         _require(len(cases) == 10, "Supplement requires ten new histories")
         validate_cases(cases)
         counts = Counter(normalized_identity(row["domain"]) for row in cases)
         _require(counts == dict.fromkeys(_DOMAINS, 2), "Expected five paired domains")
     elif split == "HOLDOUT":
         _require(len(cases) == 80, "Formal publication requires the full packet")
-    layouts = protocol.supplement_layout(cases) if supplementary else allocate(cases)
+    if evidence:
+        layouts = _evidence_protocol().allocate(cases)
+    else:
+        layouts = protocol.supplement_layout(cases) if supplementary else allocate(cases)
     if split == "HOLDOUT":
         # Published DEV may be a local artifact even in a fresh PostgreSQL database.
         seen = {key for row in development() for key in _identities(row)}
+        if evidence:
+            root = Path(__file__).resolve().parents[1]
+            dev = root / "benchmarks/evaluation/context_conflicts_v2.json"
+            public = json.loads(dev.read_text(encoding="utf-8"))
+            validate_cases(public)
+            seen.update(key for row in public for key in _identities(row))
         _require(
             all(seen.isdisjoint(_identities(row)) for row in cases),
             "Overlap with reviewed development data",
         )
     rows = validate_dataset_items(
         [
-            _row(case, i, split, layouts[case["family"]], supplementary=supplementary)
+            _row(
+                case,
+                i,
+                split,
+                layouts[case["family"]],
+                supplementary=supplementary,
+                evidence=evidence,
+            )
             for i, case in enumerate(cases)
         ]
     )
-    if supplementary:
+    if evidence:
+        _evidence_pairs(rows, split)
+    elif supplementary:
         _supplement_pairs(rows)
     return rows
 
@@ -242,25 +344,29 @@ def _budget(split, concurrency, *, supplementary=False):
     return policy
 
 
-def _metadata(split, evidence, method_hash, review_hash, *, supplementary=False):
+def _metadata(
+    split, evidence_level, method_hash, review_hash, *, supplementary=False, evidence=False
+):
+    _selection(supplementary, evidence)
     _require(
-        split in _PURPOSE and _hash(method_hash) and type(supplementary) is bool,
+        split in _PURPOSE and _hash(method_hash),
         "Invalid split, study or method digest",
     )
     if split == "HOLDOUT":
-        _require(evidence == "REAL_PROVIDER" and _hash(review_hash), "Formal review required")
-        if supplementary:
-            _require(review_hash != method_hash, "Separate supplement review required")
+        _require(evidence_level == "REAL_PROVIDER" and _hash(review_hash), "Formal review required")
+        if supplementary or evidence:
+            _require(review_hash != method_hash, "Separate study review required")
     else:
         _require(
-            evidence in ("CONTROLLED_SIMULATION", "REAL_PROVIDER") and review_hash is None,
+            evidence_level in ("CONTROLLED_SIMULATION", "REAL_PROVIDER") and review_hash is None,
             "Invalid DEV evidence",
         )
+    method = protocol.SUPPLEMENT_METHOD if supplementary else METHOD
     return dict(
-        protocol=_SUPPLEMENT if supplementary else _SOURCE,
+        protocol=_EVIDENCE if evidence else (_SUPPLEMENT if supplementary else _SOURCE),
         method_hash=method_hash,
         review_hash=review_hash,
-        protocol_hash=digest(protocol.SUPPLEMENT_METHOD if supplementary else METHOD),
+        protocol_hash=digest(_evidence_protocol().METHOD if evidence else method),
         scorer="ctx43_trial",
         layout_version=1,
     )
@@ -282,13 +388,13 @@ def _check_run(run, split, *, supplementary=False):
     )
 
 
-def _assignment(label, *, supplementary=False):
+def _assignment(label, *, supplementary=False, evidence=False):
     # Native variant_hash does not include label/ordinal. Distinguish arms even
     # when they share the exact same published model and immutable AgentVersion.
-    return {str(window): arms[label] for window, arms in _arms(supplementary).items()}
+    return {str(window): arms[label] for window, arms in _arms(supplementary, evidence).items()}
 
 
-def _check_variant(run, variant, method_hash, *, supplementary=False):
+def _check_variant(run, variant, method_hash, *, supplementary=False, evidence=False):
     metadata = variant.variant_metadata
     expected = _metadata(
         run.split,
@@ -296,27 +402,37 @@ def _check_variant(run, variant, method_hash, *, supplementary=False):
         method_hash,
         metadata.get("review_hash"),
         supplementary=supplementary,
+        evidence=evidence,
     )
     _require(
         variant.workspace_id == run.workspace_id
         and variant.experiment_id == run.experiment_id
         and variant.ordinal in (0, 1)
         and variant.label == _LABELS[variant.ordinal]
-        and metadata.get("assignment") == _assignment(variant.label, supplementary=supplementary)
+        and metadata.get("assignment")
+        == _assignment(variant.label, supplementary=supplementary, evidence=evidence)
         and _hash(metadata.get("contracts_hash"))
         and not variant.effective_knowledge_snapshots
         and not variant.effective_wiki_publications
         and all(k in metadata and metadata[k] == v for k, v in expected.items()),
-        "Unexpected ctx43 variant",
+        "Unexpected ctx43 variant" if not evidence else "Unexpected evidence variant",
     )
 
 
-def _study(variants, requested):
+def _studies(variants, requested, evidence):
     protocols = {v.variant_metadata.get("protocol") for v in variants}
-    _require(protocols in ({_SOURCE}, {_SUPPLEMENT}), "Mixed or unknown study bindings")
+    _require(
+        protocols in ({_SOURCE}, {_SUPPLEMENT}, {_EVIDENCE}), "Mixed or unknown study bindings"
+    )
     supplementary = protocols == {_SUPPLEMENT}
     _require(requested is None or requested is supplementary, "Study selection mismatch")
-    return supplementary
+    selected = protocols == {_EVIDENCE}
+    _require(evidence is None or evidence is selected, "Evidence study selection mismatch")
+    return supplementary, selected
+
+
+def _study(variants, requested):
+    return _studies(variants, requested, False)[0]
 
 
 def _supplement_model(spec):
@@ -358,11 +474,12 @@ def trial_kwargs(
     case_identity,
     method_hash: str,
     supplementary: bool | None = None,
+    evidence: bool | None = None,
 ) -> dict:
     """Verify the private sidecar and full reconstructed prefix before dispatch."""
-    supplementary = _study([variant], supplementary)
+    supplementary, evidence = _studies([variant], supplementary, evidence)
     _check_run(run, run.split, supplementary=supplementary)
-    _check_variant(run, variant, method_hash, supplementary=supplementary)
+    _check_variant(run, variant, method_hash, supplementary=supplementary, evidence=evidence)
     slot = case_identity
     _require(
         slot.workspace_id == run.workspace_id == item.workspace_id
@@ -378,12 +495,14 @@ def trial_kwargs(
         "Case outside active native run",
     )
     layout = item.source_provenance["layout"]
-    expected = _row(case, item.ordinal, run.split, layout, supplementary=supplementary)
+    expected = _row(
+        case, item.ordinal, run.split, layout, supplementary=supplementary, evidence=evidence
+    )
     _require(
         digest(expected) == digest({k: getattr(item, k) for k in _ROW}),
         "Private case or embedded history mismatch",
     )
-    return {**layout, "strategy": _arms(supplementary)[layout["window"]][variant.label]}
+    return {**layout, "strategy": _arms(supplementary, evidence)[layout["window"]][variant.label]}
 
 
 async def create_run(
@@ -401,6 +520,7 @@ async def create_run(
     review_hash: str | None = None,
     max_concurrency: int | None = None,
     supplementary: bool = False,
+    evidence: bool = False,
 ) -> UUID:
     """Publish and flush one run. Caller commits the outer PG transaction before dispatch."""
     versions = (baseline_version_id, candidate_version_id)
@@ -411,15 +531,22 @@ async def create_run(
         "Invalid version, price or build",
     )
     metadata = _metadata(
-        split, evidence_level, method_hash, review_hash, supplementary=supplementary
+        split,
+        evidence_level,
+        method_hash,
+        review_hash,
+        supplementary=supplementary,
+        evidence=evidence,
     )
     if max_concurrency is None:
         max_concurrency = 2 if supplementary else 1
     budget = _budget(split, max_concurrency, supplementary=supplementary)
     cases = deepcopy(cases)
-    rows = _items(cases, split, supplementary=supplementary)
+    rows = _items(cases, split, supplementary=supplementary, evidence=evidence)
     content = dataset_content_hash(rows)
     check = protocol.supplement_preflight if supplementary else preflight
+    if evidence:
+        check = _evidence_protocol().preflight
     contracts = await check(cases)
     _require(
         len(contracts) == 2 * len(rows)
@@ -428,6 +555,7 @@ async def create_run(
             and c["prefix"] == rows[i // 2]["source_provenance"]["snapshot_hash"]
             and c["window"] == rows[i // 2]["source_provenance"]["layout"]["window"]
             and _hash(c["wire"])
+            and (not evidence or _hash(c.get("context")))
             for i, c in enumerate(contracts)
         ),
         "Unmatched preflight contracts",
@@ -440,12 +568,12 @@ async def create_run(
         service._require_read(live)
         await _disjoint(work, workspace, rows)
         # Keep the same workspace lock and source namespace as the main study.
-        if supplementary and split == "HOLDOUT":
+        if (supplementary or evidence) and split == "HOLDOUT":
             arm = EvaluationExperimentVariant
             meta = arm.variant_metadata
             prior = select(arm.id).where(
                 arm.workspace_id == workspace,
-                meta["protocol"].astext.in_((_SOURCE, _SUPPLEMENT)),
+                meta["protocol"].astext.in_((_SOURCE, _SUPPLEMENT, _EVIDENCE)),
                 meta["review_hash"].astext.is_not(None),
                 or_(
                     meta["review_hash"].astext == review_hash,
@@ -454,19 +582,21 @@ async def create_run(
             )
             _require(
                 await work.scalar(prior.limit(1)) is None,
-                "Supplement requires an independent method and review",
+                "Study requires an independent method and review",
             )
         models = set()
-        for version_id in versions:
+        for label, version_id in zip(_LABELS, versions, strict=True):
             version = await service._load_agent_version(work, workspace, version_id)
             spec = verified_agent_spec(version)
+            if evidence:
+                _evidence_prompt(spec, label)
             _require(
                 not spec.knowledge_bindings and spec.wiki_binding is None,
                 "Only embedded history is allowed",
             )
+            if evidence or (supplementary and evidence_level == "REAL_PROVIDER"):
+                _supplement_model(spec)
             if evidence_level == "REAL_PROVIDER":
-                if supplementary:
-                    _supplement_model(spec)
                 plan = spec.model_plan
                 _require(
                     plan.primary.provider == "openai-compatible"
@@ -518,7 +648,9 @@ async def create_run(
                 pricing_snapshot_id=pricing_snapshot_id,
                 variant_metadata={
                     **metadata,
-                    "assignment": _assignment(_LABELS[i], supplementary=supplementary),
+                    "assignment": _assignment(
+                        _LABELS[i], supplementary=supplementary, evidence=evidence
+                    ),
                 },
             )
             variant_ids.append(variant.id)
@@ -548,7 +680,7 @@ async def create_run(
                 and variant.variant_metadata.get("review_hash") == review_hash,
                 "Unexpected release binding",
             )
-        await _audit(work, run, split, method_hash, supplementary=supplementary)
+        await _audit(work, run, split, method_hash, supplementary=supplementary, evidence=evidence)
         return run.id
 
 
@@ -589,7 +721,7 @@ def _slot_report(run, variants, items, slots, *, supplementary=False):
     )
 
 
-async def _audit(work, run, split, method_hash, *, supplementary=None):
+async def _audit(work, run, split, method_hash, *, supplementary=None, evidence=None):
     _require(run.split == split and split in _PURPOSE, "Split mismatch")
     workspace = run.workspace_id
     arm = EvaluationExperimentVariant
@@ -601,7 +733,7 @@ async def _audit(work, run, split, method_hash, *, supplementary=None):
         )
     )
     _require(tuple(v.label for v in variants) == _LABELS, "Expected two ordered variants")
-    supplementary = _study(variants, supplementary)
+    supplementary, evidence = _studies(variants, supplementary, evidence)
     _check_run(run, split, supplementary=supplementary)
     experiment = await work.scalar(
         select(EvaluationExperiment).where(
@@ -640,14 +772,20 @@ async def _audit(work, run, split, method_hash, *, supplementary=None):
         "Invalid frozen trial or dataset binding",
     )
     service = ExperimentService()
+    models = set()
     for variant in variants:
-        _check_variant(run, variant, method_hash, supplementary=supplementary)
-        if supplementary and run.evidence_level == "REAL_PROVIDER":
+        _check_variant(run, variant, method_hash, supplementary=supplementary, evidence=evidence)
+        if evidence or (supplementary and run.evidence_level == "REAL_PROVIDER"):
             version = await service._load_agent_version(work, workspace, variant.agent_version_id)
             _require(
                 version.resolved_spec_hash == variant.resolved_spec_hash, "Agent binding changed"
             )
-            _supplement_model(verified_agent_spec(version))
+            spec = verified_agent_spec(version)
+            if evidence:
+                _evidence_prompt(spec, variant.label)
+                models.add(digest(version.resolved_spec["model"]))
+            _supplement_model(spec)
+    _require(not evidence or len(models) == 1, "Mixed evidence models")
     _require(
         len({v.pricing_snapshot_id for v in variants}) == 1
         and len({v.variant_metadata["contracts_hash"] for v in variants}) == 1
@@ -676,7 +814,9 @@ async def _audit(work, run, split, method_hash, *, supplementary=None):
         )
     )
     rows = [{k: getattr(row, k) for k in _ROW} for row in items]
-    if supplementary:
+    if evidence:
+        _evidence_pairs(rows, split)
+    elif supplementary:
         _supplement_pairs(rows)
     else:
         _require(
@@ -685,7 +825,7 @@ async def _audit(work, run, split, method_hash, *, supplementary=None):
         )
     _require(
         bool(items)
-        and (split == "DEV" or len(items) == (10 if supplementary else 80))
+        and (split == "DEV" or evidence or len(items) == (10 if supplementary else 80))
         and all(
             x.workspace_id == workspace
             and x.dataset_version_id == dataset.id
@@ -718,6 +858,7 @@ async def _audit(work, run, split, method_hash, *, supplementary=None):
         contracts_hash=variants[0].variant_metadata["contracts_hash"],
         exposures=len(counters),
         **({"supplementary": True} if supplementary else {}),
+        **({"evidence": True} if evidence else {}),
         **_slot_report(run, variants, items, slots, supplementary=supplementary),
     )
 
@@ -730,6 +871,7 @@ async def verify_run(
     method_hash: str,
     split: str = "DEV",
     supplementary: bool | None = None,
+    evidence: bool | None = None,
 ) -> dict:
     """Read committed bindings and slots without accessing observations or sidecars."""
     async with _publication(session, context) as (work, live):
@@ -742,12 +884,14 @@ async def verify_run(
         _require(run.split == split and split in _PURPOSE, "Split mismatch")
         variants = await service.list_variants(work, context=live, experiment_id=run.experiment_id)
         _require(len(variants) == 2, "Invalid variant count")
-        supplementary = _study(variants, supplementary)
+        supplementary, evidence = _studies(variants, supplementary, evidence)
         _check_run(run, split, supplementary=supplementary)
         await service.verify_release_variants(
             work, context=live, run=run, variant_ids=tuple(v.id for v in variants)
         )
-        return await _audit(work, run, split, method_hash, supplementary=supplementary)
+        return await _audit(
+            work, run, split, method_hash, supplementary=supplementary, evidence=evidence
+        )
 
 
 async def execute(
@@ -760,6 +904,7 @@ async def execute(
     method_hash: str,
     split: str = "DEV",
     supplementary: bool = False,
+    evidence: bool | None = None,
 ) -> None:
     """Dispatch a committed QUEUED run once. Recovery requires separate reconciliation."""
     _require(
@@ -775,11 +920,16 @@ async def execute(
     async with factory() as work:
         run = await work.get(EvaluationExperimentRun, run_id)
         _require(run is not None and run.status == "QUEUED", "Expected a fresh queued run")
-        report = await _audit(work, run, split, method_hash, supplementary=supplementary)
+        report = await _audit(
+            work, run, split, method_hash, supplementary=supplementary, evidence=evidence
+        )
         contracts = getattr(driver, "contracts", None)
-        if split == "HOLDOUT" or contracts is not None:
+        selected = report.get("evidence", False)
+        _require(getattr(driver, "evidence", False) is selected, "Driver study mismatch")
+        if selected or split == "HOLDOUT" or contracts is not None:
             _require(
-                getattr(driver, "method_hash", None) == method_hash
+                contracts is not None
+                and getattr(driver, "method_hash", None) == method_hash
                 and digest(contracts) == report["contracts_hash"],
                 "Driver differs from frozen method or wire contracts",
             )
