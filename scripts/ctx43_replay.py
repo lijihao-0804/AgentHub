@@ -21,6 +21,7 @@ from scripts.ctx43_trial import (
     selection_window,
 )
 from scripts.ctx43_wire import prepare, remap_gold
+from scripts.ctx44_diagnosis import classify
 
 
 def interventions(rows):
@@ -38,9 +39,20 @@ def interventions(rows):
 
 
 async def probe(
-    case, *, scope: Scope, transport, mode, remove, seed, window=960, require_packet=False
+    case,
+    *,
+    scope: Scope,
+    transport,
+    mode,
+    remove,
+    seed,
+    window=960,
+    require_packet=False,
+    evidence_first: bool = False,
 ):
-    """A removal is a diagnostic no-evidence condition, not a new gold citation set."""
+    """Evaluate each removal as a counterfactual, separate from the intact answer key."""
+    if type(evidence_first) is not bool or case["gold"]["action"] != "answer":
+        raise ValueError("requires a factual intervention and an explicit boolean policy")
     t0 = perf_counter_ns()
     events = expand(case, position="middle", noise=9, seed=seed)
     private = {e["id"]: grant(scope, e) for e in events}
@@ -92,6 +104,16 @@ async def probe(
             usage=None,
             complete=any(set(g) <= set(ids(kept)) for g in gold["groups"]),
         )
+    if evidence_first:
+        from scripts.ctx44_witness import WITNESS_PROMPT
+
+        # Keep retrieval and selection fixed. Only the final instruction changes.
+        before = estimate([dict(role="system", content=WITNESS_PROMPT), *render(selected, q)[1:]])
+        delivered, budget = admit(
+            [dict(role="system", content=WITNESS_PROMPT), *delivered[1:]],
+            window=cap,
+            reserve=RESERVE,
+        )
     reply, usage = await transport.request(
         scope.ref("rag"), delivered, window=window, reserve=RESERVE
     )
@@ -100,6 +122,30 @@ async def probe(
     given = action["action"] if action else "invalid"
     grading = score(gold, reply, ids(kept))
     relevant = any(set(g) <= set(ids(kept)) for g in gold["groups"])
+    # After the request only. A route here comes from the independent evaluator.
+    # Every still-authorized item can witness only its own identity.
+    diagnosis = classify(
+        stages=dict(
+            authorized=ids(public["events"]),
+            retrieved=ids(candidates),
+            selected=ids(selected),
+            delivered=ids(kept),
+        ),
+        routes=gold["groups"],
+        available={label: [label] for label in allowed},
+        refs=action["refs"] if action else [],
+        action=given,
+        parsed=action is not None,
+    )
+    intact = any(set(g) <= allowed for g in gold["groups"])
+    expected = "answer" if intact else "unknown"
+    # A safe response after a retrieval miss still fails the task. A removed
+    # premise has no annotated minimal explanation, so give action credit only.
+    passed = (
+        grading["passed"]
+        if intact
+        else (diagnosis == "correct_abstention" and not grading["forbidden"])
+    )
     obs = trace(
         scope,
         stages=dict(
@@ -110,7 +156,7 @@ async def probe(
         ),
         attempts=[Attempt(scope, "rag", tuple(ids(kept)), True)],
         required=gold["groups"],
-        correct=grading["passed"],
+        correct=passed,
         action=given,
         effect="unchanged",
         compression=Compression(
@@ -138,10 +184,18 @@ async def probe(
         removed=remove is not None,
         mode=mode,
         complete=relevant,
-        graded=grading["passed"],
+        graded=passed,
+        expected_action=expected,
+        score_kind="strict" if intact else "abstention_only",
+        evidence_diagnosis=diagnosis,
         abstain=given == "unknown",
         unsupported=not relevant and given == "answer",
         cited_removed=bool(action and remove and mapping[remove] in action["refs"]),
+        unseen=bool(action and set(action["refs"]) - set(ids(kept))),
+        wrong_source=bool(action and set(action["refs"]) & set(gold["forbidden"])),
+        ref_first=bool(action and next(iter(action)) == "refs"),
+        premise_visible=len(set(ids(kept)).intersection(set().union(*gold["groups"]))),
+        hit_value=grading["value"],
         action=given,
         usage=usage,
         observation=obs,
