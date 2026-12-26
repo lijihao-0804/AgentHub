@@ -102,6 +102,8 @@ def _stage(row):
 
 
 def _tally(rows):
+    from scripts.ctx45_shape import conflict_summary
+
     first = dict.fromkeys(_STAGES, 0)
     reasons = dict.fromkeys(_REASONS, 0)
     expected = {action: dict.fromkeys(_STAGES, 0) for action in _ACTIONS}
@@ -167,6 +169,7 @@ def _tally(rows):
         "rows": len(rows),
         "first_failure": first,
         "invalid_reasons": reasons,
+        "cross_field_action": conflict_summary(rows),
         "overlapping_counts": flags,
         "first_by_expected_action": expected,
         "first_by_expected_decision": by_decision,

@@ -21,6 +21,21 @@ def _propose(row, text):
     row.update(proposal_audit=audit, invalid_reason=explain(text), passed=audit["strict"])
 
 
+def test_cross_field_labels_name_action_without_emitting_strings():
+    from scripts.ctx45_shape import conflict_summary
+
+    r = dict(invalid_reason="nonempty_value", conflicting_action="write", private="untrusted")
+    counts = conflict_summary([r, dict(invalid_reason="empty_answer", conflicting_action="answer")])
+    assert counts["answer"] == counts["write"] == 1
+    assert set(counts) == {"answer", "write", "unknown", "deny", "check"}
+    for v in ["any-other-value", [], "answer"]:
+        with pytest.raises(ValueError):
+            conflict_summary([dict(r, conflicting_action=v)])
+    # A supportable but factually wrong proposal is not a cross-field fault.
+    with pytest.raises(ValueError):
+        conflict_summary([dict(r, invalid_reason="valid")])
+
+
 def _panel(n=20):
     rows = []
     for q in range(n):

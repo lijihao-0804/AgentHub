@@ -274,6 +274,7 @@ SUITES = {
         "ctx45_native_wire",
         "ctx45_crossover",
         "ctx45_breakdown",
+        "ctx45_delivery",
         "ctx45_write_guard",
         "ctx45_experiment",
         "ctx45_driver",

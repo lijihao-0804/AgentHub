@@ -18,6 +18,22 @@ def conflicting_action(reply: str) -> str | None:
     return json.loads(reply, object_pairs_hook=strict._unique_object)["action"]
 
 
+def conflict_summary(rows: list[dict]) -> dict[str, int]:
+    """Allow only a typed cross-field fault label. Older receipts may lack it."""
+    counts = dict.fromkeys(strict._ACTIONS, 0)
+    for row in rows:
+        action = row.get("conflicting_action")
+        if action is None:
+            continue
+        if type(action) is not str or action not in counts:
+            raise ValueError("Unrecognized action diagnostic")
+        expected = "empty_answer" if action == "answer" else "nonempty_value"
+        if row.get("invalid_reason") != expected:
+            raise ValueError("Mismatched action diagnostic")
+        counts[action] += 1
+    return counts
+
+
 def explain(reply: str) -> str:
     """Only the original parser can accept. Check refs before attributing a number."""
     if strict._parse(reply) is not None:

@@ -151,7 +151,8 @@ def _index(rows):
     for q in range(15):
         plan = [labels[q, t] for t in _TURNS]
         _require(plan.count("write") == plan.count("check") == 1)
-        _require(plan.index("write") < plan.index("check"))
+        _require(plan[-2:] == ["write", "check"])
+        _require(set(plan[:-2]) <= {"answer", "unknown"})
         for rep in range(3):
             trajectories = tuple([slots[q, rep, t, arm] for t in _TURNS] for arm in _ARMS)
             for trajectory in trajectories:
@@ -175,7 +176,33 @@ def _stage(r):
     return "pass"
 
 
+def _decision_audit(rows):
+    """Distinguish an invalid assertion from an externally blocked effect.
+
+    Never award a pass for a block. Keep non-reachable checks out of model
+    refusal counts. The main trajectory denominator remains unchanged.
+    """
+    answerable = [r for r in rows if r["expected_action"] == "answer"]
+    gaps = [r for r in rows if r["expected_action"] == "unknown"]
+    refusals = [r for r in answerable if r["action"] == "unknown"]
+    guesses = [r for r in gaps if r["action"] == "answer"]
+    return {
+        "expected_answers": len(answerable),
+        "expected_unknowns": len(gaps),
+        "over_refusal": len(refusals),
+        "over_refusal_with_correct_refs": sum(r["refs_ok"] for r in refusals),
+        "unsupported": len(guesses),
+        "unsupported_blocked": sum(r["blocked"] for r in guesses),
+        "wrong_value_with_correct_refs": sum(
+            r["action_ok"] and r["refs_ok"] and not r["value_ok"] for r in answerable
+        ),
+        "unreachable": sum(not r["reachable"] for r in rows),
+    }
+
+
 def _tally(rows):
+    from scripts.ctx45_shape import conflict_summary
+
     stages = Counter(map(_stage, rows))
     cache = [r["cached_tokens"] for r in rows if r["cached_tokens"] is not None]
     total = fsum(r["cost_cny"] for r in rows)
@@ -186,6 +213,8 @@ def _tally(rows):
             "elapsed_ms"
         ],
         "successes": passed,
+        "decision_audit": _decision_audit(rows),
+        "cross_field_action": conflict_summary(rows),
         "accuracy": passed / len(rows),
         "attribution": {k: stages[k] for k in _STAGES},
         "invalid_reasons": dict(

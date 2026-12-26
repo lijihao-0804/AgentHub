@@ -56,6 +56,44 @@ def _grid():
     return rows
 
 
+@pytest.mark.parametrize("arm", ["baseline", "projection"])
+def test_model_misses_and_execution_blocks_have_separate_counts(arm):
+    rows = _grid()
+    for r in rows:
+        if r["turn"] == 3:
+            r.update(
+                expected_action="unknown",
+                available=False,
+                minimal=False,
+                raw_ok=False,
+                passed=False,
+                action_ok=False,
+                refs_ok=False,
+                blocked=r["arm"] == "projection",
+                rejected=r["arm"] == "projection",
+                value_ok=False,
+            )
+        if r["turn"] == 5:
+            r.update(action="unknown", raw_ok=False, passed=False, action_ok=False, value_ok=False)
+    v = summarize(rows)["overall"][arm]
+    d = v["decision_audit"]
+    assert d["over_refusal_with_correct_refs"] == d["over_refusal"] == 45
+    assert d["unsupported"] == 45
+    assert d["unsupported_blocked"] == (45 if arm == "projection" else 0)
+    assert v["successes"] == 270 and v["all24"] == 0
+
+
+def test_reject_moved_write_even_when_receipts_follow_it():
+    rows = _grid()
+    for r in rows:
+        if r["turn"] == 7:
+            r.update(action="answer", expected_action="answer", writes=0)
+        if r["turn"] == 6:
+            r.update(action="write", expected_action="write", writes=1, status="pending")
+    with pytest.raises(ValueError):
+        summarize(rows)
+
+
 def test_complete_and_private():
     rows = _grid()
     report = summarize(rows[::-1])
