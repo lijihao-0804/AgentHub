@@ -42,7 +42,6 @@ from packages.knowledge.evidence_plan import EvidenceProjectionError, assemble_e
 from packages.knowledge.evidence_records import (
     EvidenceAdmission,
     EvidenceTextBudget,
-    drop_overlapping_evidence,
     evidence_record,
     evidence_reference,
 )
@@ -117,14 +116,28 @@ def _ranked_hits(hits: tuple[VectorSearchHit, ...]) -> dict[str, tuple[int, floa
     return ranked
 
 
-def _trace_hits(hits: tuple[VectorSearchHit, ...]) -> tuple[RetrievalTraceResult, ...]:
+def _trace_hits(
+    hits: tuple[VectorSearchHit, ...], excluded: frozenset[str]
+) -> tuple[RetrievalTraceResult, ...]:
+    # Match the first finite hit used by RRF, retaining its original rank.
     return tuple(
-        RetrievalTraceResult(chunk_id, rank, score)
-        for rank, hit in enumerate(hits, start=1)
-        for chunk_id in (_payload_chunk_id(hit),)
-        if chunk_id is not None and math.isfinite(hit.score)
-        for score in (float(hit.score),)
+        RetrievalTraceResult(chunk_id, rank, float(score))
+        for chunk_id, (rank, score) in _ranked_hits(hits).items()
+        if chunk_id not in excluded
     )
+
+
+class _TracedAdmission(EvidenceAdmission):
+    """Observe actual admission decisions without re-estimating a body or a projection."""
+
+    def __init__(self, text_budget: EvidenceTextBudget | None) -> None:
+        super().__init__(text_budget)
+        self.outcomes: dict[str, str] = {}
+
+    def record_skip_reason(self, record: Mapping, reason: str | None = None) -> str | None:
+        reason = super().record_skip_reason(record, reason)
+        self.outcomes[record["chunk_id"]] = reason or "admitted"
+        return reason
 
 
 def fuse_reciprocal_rank(
@@ -491,6 +504,15 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     "snapshot_id": query.knowledge_snapshot_id,
                     "dense_result_count": 0,
                     "sparse_result_count": 0,
+                    "recalled_count": 0,
+                    "final_count": 0,
+                    "admitted_document_count": 0,
+                    "dropped_budget": 0,
+                    "dropped_overlap": 0,
+                    "dropped_count_limit": 0,
+                    "dropped_selection_limit": 0,
+                    "not_hydrated": 0,
+                    "dropped_below_floor": 0,
                     "fusion_candidate_count": 0,
                     "rerank_input_count": 0,
                     "rerank_output_count": 0,
@@ -505,7 +527,17 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     snapshot_id=query.knowledge_snapshot_id,
                     dense=empty_stage,
                     sparse=empty_stage,
-                    fusion=empty_stage,
+                    fusion=RetrievalTraceStage(
+                        0,
+                        (),
+                        {
+                            "recalled_count": 0,
+                            "candidate_outcomes": [],
+                            "rerank_order": [],
+                            "admitted_ranks": [],
+                            "admitted_document_count": 0,
+                        },
+                    ),
                     rerank=empty_stage,
                     total_latency_ms=total_latency_ms,
                 ),
@@ -607,7 +639,6 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 sparse_query, sparse_hits, sparse_receipt_hits, sparse_latency_ms = sparse_result
 
             fusion_latency_ms = 0.0
-            fusion_trace_results: tuple[RetrievalTraceResult, ...] = ()
             if strategy is RetrievalStrategy.DENSE:
                 fused = tuple(
                     _FusedCandidate(chunk_id, float(score), rank)
@@ -620,10 +651,19 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     query, scope, dense_query, sparse_query, dense_hits, sparse_hits
                 )
                 fusion_latency_ms = (time.perf_counter() - fusion_started) * 1000
-                fusion_trace_results = tuple(
+            excluded = frozenset(query.excluded_chunk_ids)
+            # SQL already excludes these IDs. Redact them from earlier trace
+            # stages too, without changing RRF scores or refilling its cut.
+            if excluded:
+                fused = tuple(item for item in fused if item.chunk_id not in excluded)
+            fusion_trace_results = (
+                ()
+                if strategy is RetrievalStrategy.DENSE
+                else tuple(
                     RetrievalTraceResult(item.chunk_id, rank, item.retrieval_score)
                     for rank, item in enumerate(fused, start=1)
                 )
+            )
             excluded_match_count = 0
             if query.excluded_chunk_ids:
                 if strategy is RetrievalStrategy.DENSE:
@@ -732,8 +772,17 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     except (KnowledgeProviderError, ValueError) as exc:
                         # Only the additional local scoring stage falls back. Invalid
                         # baseline scores and all retrieval/auth errors still propagate.
-                        sentence_metadata["rerank_fallback"] = getattr(
-                            exc, "code", "INVALID_RERANK_RESULT"
+                        code = getattr(exc, "code", None)
+                        sentence_metadata["rerank_fallback"] = (
+                            code
+                            if code
+                            in (
+                                "LOCAL_INFERENCE_FAILED",
+                                "RERANKER_UNAVAILABLE",
+                                "RERANKER_LOAD_FAILED",
+                                "RERANKER_INFERENCE_FAILED",
+                            )
+                            else "INVALID_RERANK_RESULT"
                         )
                 rerank_latency_ms = (time.perf_counter() - rerank_started) * 1000
                 # The supersession penalty is applied before the final count
@@ -784,6 +833,9 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 if query.min_rerank_score is not None
                 else self.min_rerank_score
             )
+            reranked = strategy is RetrievalStrategy.HYBRID_RERANK
+            positions = {item.chunk_id: i for i, item in enumerate(fused, 1)}
+            rerank_order = [positions[item.chunk_id] for item, _ in ranked] if reranked else []
             dropped_below_floor = 0
             if floor is not None:
                 kept = [item for item in ranked if item[1] is None or item[1] >= floor]
@@ -827,14 +879,20 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             # Only delivered records cover source text. Keep the ranked pool available
             # until the consumer's byte/body budget and count limit are applied.
             context_selection_metadata: dict[str, Any] | None = None
+            admission = _TracedAdmission(text_budget)
             if query.context_budget_bytes is None:
-                evidence = list(
-                    drop_overlapping_evidence(
-                        ranked_evidence, max_items=query.final_top_k, text_budget=text_budget
+                evidence = []
+                for item in ranked_evidence:
+                    if len(evidence) >= query.final_top_k:
+                        admission.outcomes[item.chunk_id] = "count_limit"
+                        continue
+                    reason = admission.skip_reason(
+                        item.document_revision_id, item.locator, item.text
                     )
-                )
+                    admission.outcomes[item.chunk_id] = reason or "admitted"
+                    if reason is None:
+                        evidence.append(item)
             else:
-                admission = EvidenceAdmission(text_budget)
                 if query.evidence_projection == "compact_v1":
                     plan = assemble_evidence_plan(
                         [
@@ -901,6 +959,26 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             retrieval_receipt_metadata = (
                 {"excluded_match_count": excluded_match_count} if query.excluded_chunk_ids else {}
             )
+            dense_trace = _trace_hits(dense_hits, excluded)
+            sparse_trace = _trace_hits(sparse_hits, excluded)
+            selected = {item.chunk_id for item in candidates}
+            # Positions are 1-based in fusion.results (the distinct dense prefix for
+            # DENSE). Never copy text, identifiers or unfiltered receipt hits here.
+            outcomes = [
+                "not_hydrated"
+                if item.chunk_id not in chunk_map
+                else "selection_limit"
+                if item.chunk_id not in selected
+                else admission.outcomes.get(item.chunk_id, "below_floor")
+                for item in fused
+            ]
+            flow = {
+                "recalled_count": len({hit.chunk_id for hit in (*dense_trace, *sparse_trace)}),
+                "candidate_outcomes": outcomes,
+                "rerank_order": rerank_order,
+                "admitted_ranks": [positions[item.chunk_id] for item in evidence],
+                "admitted_document_count": len({item.document_id for item in evidence}),
+            }
             if rerank_span is not None:
                 await _safe_span_end(
                     rerank_span,
@@ -920,15 +998,24 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 attributes={
                     "snapshot_id": query.knowledge_snapshot_id,
                     "dense_latency_ms": round(dense_latency_ms, 3),
-                    "dense_result_count": len(dense_hits),
+                    "dense_result_count": len(dense_trace),
                     "sparse_latency_ms": round(sparse_latency_ms, 3),
-                    "sparse_result_count": len(sparse_hits),
+                    "sparse_result_count": len(sparse_trace),
+                    "recalled_count": flow["recalled_count"],
                     "fusion_latency_ms": round(fusion_latency_ms, 3),
                     "fusion_candidate_count": len(fused),
                     "selection_latency_ms": round(selection_latency_ms, 3),
                     "rerank_latency_ms": round(rerank_latency_ms, 3),
-                    "rerank_input_count": len(candidates),
-                    "rerank_output_count": len(evidence),
+                    "rerank_input_count": len(candidates) if reranked else 0,
+                    "rerank_output_count": len(rerank_order),
+                    "final_count": len(evidence),
+                    "admitted_document_count": flow["admitted_document_count"],
+                    "dropped_budget": outcomes.count("budget"),
+                    "dropped_overlap": outcomes.count("overlap"),
+                    "dropped_count_limit": outcomes.count("count_limit"),
+                    "dropped_selection_limit": outcomes.count("selection_limit"),
+                    "not_hydrated": outcomes.count("not_hydrated"),
+                    **sentence_metadata,
                     "dropped_below_floor": dropped_below_floor,
                     "context_budget_bytes": query.context_budget_bytes,
                     "context_selection_before": (
@@ -955,15 +1042,16 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     snapshot_id=query.knowledge_snapshot_id,
                     dense=RetrievalTraceStage(
                         latency_ms=round(dense_latency_ms, 3),
-                        results=_trace_hits(dense_hits),
+                        results=dense_trace,
                     ),
                     sparse=RetrievalTraceStage(
                         latency_ms=round(sparse_latency_ms, 3),
-                        results=_trace_hits(sparse_hits),
+                        results=sparse_trace,
                     ),
                     fusion=RetrievalTraceStage(
                         latency_ms=round(fusion_latency_ms, 3),
                         results=fusion_trace_results,
+                        metadata=flow,
                     ),
                     rerank=RetrievalTraceStage(
                         latency_ms=round(rerank_latency_ms, 3),

@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from functools import partial
 from typing import Any
@@ -220,12 +220,31 @@ class CitationQaCitation:
 
 
 @dataclass(frozen=True, slots=True)
+class CitationEvidenceCounts:
+    """One completed answer. Corrections reuse the same evidence, not new candidates."""
+
+    candidate_count: int
+    reranked_count: int
+    dropped_below_floor: int
+    retrieved_count: int
+    model_request_count: int
+    in_model_count: int
+    in_model_document_count: int
+    citation_count: int
+    cited_document_count: int
+    refusal_count: int
+
+
+@dataclass(frozen=True, slots=True)
 class CitationQaResult:
     answer: str
     insufficient_evidence: bool
     citations: tuple[CitationQaCitation, ...]
     retrieval_trace: RetrievalTrace
     answer_receipt: CitationAnswerReceipt | None = None
+    evidence_counts: CitationEvidenceCounts | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -696,6 +715,42 @@ class CitationQaService:
             # Telemetry is best effort and never controls the QA response or corrective attempt.
             return
 
+    async def _evidence_counts(
+        self,
+        context: WorkspaceExecutionContext,
+        trace: RetrievalTrace,
+        retrieved_count: int,
+        *,
+        requests: int,
+        visible: tuple[_NumberedEvidence, ...],
+        citations: tuple[CitationQaCitation, ...],
+        refused: bool,
+    ) -> CitationEvidenceCounts:
+        # Only selection has passed snapshot hydration. Raw vector/fusion hits
+        # may include stale or out-of-scope IDs and are never counted here.
+        counts = CitationEvidenceCounts(
+            candidate_count=len(trace.selection.results) if trace.selection else 0,
+            reranked_count=len(trace.rerank.results),
+            dropped_below_floor=trace.dropped_below_floor,
+            retrieved_count=retrieved_count,
+            model_request_count=requests,
+            in_model_count=len(visible),
+            in_model_document_count=len({item.evidence.document_id for item in visible}),
+            citation_count=len(citations),
+            cited_document_count=len({item.document_id for item in citations}),
+            refusal_count=int(refused),
+        )
+        if self.trace_sink is not None:
+            try:
+                span = await self.trace_sink.start_span(
+                    "knowledge.qa.evidence_counts",
+                    {"request_id": context.request_id, **asdict(counts)},
+                )
+                await span.end()
+            except Exception:
+                pass  # A telemetry failure must never trigger another generation.
+        return counts
+
     async def answer(
         self,
         *,
@@ -796,6 +851,15 @@ class CitationQaService:
                 insufficient_evidence=True,
                 citations=(),
                 retrieval_trace=retrieval.trace,
+                evidence_counts=await self._evidence_counts(
+                    context,
+                    retrieval.trace,
+                    len(retrieval.evidence),
+                    requests=0,
+                    visible=(),
+                    citations=(),
+                    refused=True,
+                ),
             )
 
         request_messages = (
@@ -909,7 +973,16 @@ class CitationQaService:
             answer_receipt=receipt,
             citations=citations,
             retrieval_trace=retrieval.trace,
+            evidence_counts=await self._evidence_counts(
+                context,
+                retrieval.trace,
+                len(retrieval.evidence),
+                requests=attempt + 1,
+                visible=selected,
+                citations=citations,
+                refused=receipt.insufficient_evidence,
+            ),
         )
 
 
-__all__ = ["CitationQaCitation", "CitationQaResult", "CitationQaService"]
+__all__ = ["CitationEvidenceCounts", "CitationQaCitation", "CitationQaResult", "CitationQaService"]

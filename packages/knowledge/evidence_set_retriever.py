@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import time
 from collections.abc import Mapping
 from contextlib import ExitStack
@@ -66,7 +67,17 @@ def _fallback_reason(exc: Exception) -> str:
         ModelGatewayErrorCode.MODEL_PROFILE_DISABLED,
     }:
         raise exc
-    return str(getattr(exc, "code", type(exc).__name__))
+    # Tool receipts can reach the model. Adapter-supplied exception attributes
+    # and subclass names are not trusted telemetry labels.
+    if isinstance(exc, AgentHubError):
+        return "AGENT_CONTEXT_BUDGET_EXCEEDED"
+    if isinstance(exc, ModelGatewayError):
+        return (
+            exc.code.value if isinstance(exc.code, ModelGatewayErrorCode) else "ModelGatewayError"
+        )
+    if isinstance(exc, TimeoutError):
+        return "TimeoutError"
+    return "JSONDecodeError" if isinstance(exc, json.JSONDecodeError) else "ValueError"
 
 
 def _timeout():
@@ -195,9 +206,7 @@ class EvidenceSetKnowledgeRetriever:
                     reason = "adaptive_threshold_not_met"
             except ValueError:
                 reason = "strategy_fallback:ValueError"
-        return await self._finish(
-            context, query, pool, selector_name=self.strategy, reason=reason
-        )
+        return await self._finish(context, query, pool, selector_name=self.strategy, reason=reason)
 
     async def _pool(self, context, query):
         if (
@@ -273,11 +282,13 @@ class EvidenceSetKnowledgeRetriever:
         (decision, reason), pools = await parallel_route_and_retrieve(
             question, route_fn=route, retrieve_fn=retrieve
         )
+        fallback_stage = "router" if reason else None
         hops = ()
         reranker = getattr(getattr(self.retriever, "components", self.retriever), "reranker", None)
         if decision and decision.tier == 3 and any(pool.evidence for pool in pools):
             if reranker is None:
                 reason = "reranker_unavailable"
+                fallback_stage = "hop_rerank"
             else:
                 try:
                     async with _timeout():
@@ -297,6 +308,7 @@ class EvidenceSetKnowledgeRetriever:
                         hops = parse_subquestions(raw)
                 except (TimeoutError, ValueError, ModelGatewayError, AgentHubError) as exc:
                     reason = _fallback_reason(exc)
+                    fallback_stage = "decomposition"
 
         async def finish(query, pool):
             async with semaphore:
@@ -307,6 +319,7 @@ class EvidenceSetKnowledgeRetriever:
                     selector_name=selector,
                     decision=decision,
                     reason=reason,
+                    fallback_stage=fallback_stage,
                     hops=hops,
                     reranker=reranker,
                     per_hop_complementary=per_hop_complementary,
@@ -323,6 +336,7 @@ class EvidenceSetKnowledgeRetriever:
         selector_name="complementary_v1",
         decision=None,
         reason=None,
+        fallback_stage=None,
         hops=(),
         reranker=None,
         per_hop_complementary=True,
@@ -330,17 +344,22 @@ class EvidenceSetKnowledgeRetriever:
         started = time.perf_counter()
         plan = None
         ranked = pool.evidence
+        candidates = ranked
         direct = decision is not None and decision.tier == 1
         if self.product_fallback and self.selector is None:
             reason = "unconfigured"
+            fallback_stage = "configuration"
         elif self.product_fallback and not unpriced_auxiliary_calls_allowed():
             reason = "cost_budget_unpriced_selector"
+            fallback_stage = "cost_budget"
+        elif reason and not fallback_stage:
+            fallback_stage = "adaptive_threshold"
         if not reason and not direct:
             if self.selector is None:
                 raise ValueError("selector is missing")
+            stage = "hop_rerank" if hops and candidates else "selector"
             try:
                 async with _timeout() if self.product_fallback else asyncio.timeout(None):
-                    candidates = pool.evidence
                     if hops and candidates:
                         candidates = await asyncio.to_thread(
                             round_robin_rerank, reranker, hops, candidates, limit=12
@@ -349,6 +368,7 @@ class EvidenceSetKnowledgeRetriever:
                         ranked = candidates
                         direct = True
                     else:
+                        stage = "selector"
                         plan = await self.selector.select(
                             context, query.text, candidates, max_items=query.final_top_k
                         )
@@ -356,10 +376,12 @@ class EvidenceSetKnowledgeRetriever:
                 if not hops:
                     raise
                 reason = "reranker_failed"
+                fallback_stage = stage
             except (TimeoutError, ValueError, ModelGatewayError, AgentHubError) as exc:
                 if not self.product_fallback:
                     raise
                 reason = _fallback_reason(exc)
+                fallback_stage = stage
         hop_order = bool(hops and not reason and (direct or plan is not None))
         if plan is not None:
             originals = {item.chunk_id: item for item in candidates}
@@ -379,11 +401,37 @@ class EvidenceSetKnowledgeRetriever:
         )
         kept_ids = {r["chunk_id"] for r in records}
         evidence = tuple(item for item in ranked if item.chunk_id in kept_ids)
+        # No overlap pass here: the underlying scoped pool was already admitted.
+        # Mirror the byte selector's stopping point without serializing again.
+        outcomes = {item.chunk_id: "hop_limit" for item in pool.evidence}
+        if plan is not None:
+            outcomes.update(dict.fromkeys((item.chunk_id for item in candidates), "selector"))
+        admitted = 0
+        for item in ranked:
+            if item.chunk_id in kept_ids:
+                outcomes[item.chunk_id] = "admitted"
+                admitted += 1
+            else:
+                outcomes[item.chunk_id] = (
+                    "count_limit" if admitted >= query.final_top_k else "budget"
+                )
+        # The tool forwards evidence_set.metadata. Keep these diagnostics out of
+        # model input; pool_outcomes follows the base retriever's admitted_ranks.
+        flow = {
+            **(pool.trace.fusion.metadata or {}),
+            "evidence_set": {
+                "pool_outcomes": [outcomes[item.chunk_id] for item in pool.evidence],
+                "admitted_document_count": len({item.document_id for item in evidence}),
+                "fallback_stage": fallback_stage,
+                "hop_count": len(hops),
+            },
+        }
         elapsed = (time.perf_counter() - started) * 1000
         return RetrievalResult(
             evidence,
             replace(
                 pool.trace,
+                fusion=replace(pool.trace.fusion, metadata=flow),
                 total_latency_ms=pool.trace.total_latency_ms + elapsed,
                 evidence_set=RetrievalTraceStage(
                     elapsed,
