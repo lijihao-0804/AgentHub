@@ -1,0 +1,162 @@
+"""Loopback-only fixtures for scripts/voice_local.py --collab.
+
+Use the last delivered panel round so browser resampling and silence do not
+change the script. A cancelled question does not advance the sequence.
+No shared turn counter, recordings, external model or stored transcripts.
+"""
+
+import json
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from uuid import uuid4
+
+from apps.api.voice_interview import InterviewQuestions
+from apps.run_policies import run_policies
+from packages.agent_runtime.runtime import AgentRunService
+from packages.model_gateway.contracts import (
+    ModelResponse,
+    ModelStreamEvent,
+    ModelStreamEventType,
+    ModelUsage,
+)
+from packages.threads.context import SqlAlchemyThreadContextProvider
+from tests.voice_fake import FakeProvider
+
+_ROUND = ContextVar[int]("synthetic_panel_round")
+_TURNS = (
+    ("开始面试。", "这次验收中你负责哪一步？"),
+    ("我只核对了十二份交接单，主管负责审批。", "如何复核异常记录？"),
+    ("结束面试并复盘。", "把核对与审批分开说明。下次可用一份异常样本验证交接流程。"),
+)
+
+
+class LocalQuestions(InterviewQuestions):
+    def begin(self, grant):
+        panel, cue = super().begin(grant)
+        _ROUND.set(panel.practice.round if panel.practice else 0)
+        return panel, cue
+
+
+class PracticeProvider(FakeProvider):
+    async def recognize(self, frames, usage):
+        self.text, self.answer = _TURNS[min(_ROUND.get(), 2)]
+        return await super().recognize(frames, usage)
+
+
+class TextProvider:
+    async def stream_resolved(self, context, plan, request):
+        # Let the real planner resolve any explicitly supplied chart data.
+        # Other negotiated requests exercise the missing-view path.
+        task = request.messages[-1].content or ""
+        if "东区" in task and "西区" in task:
+            answer = "东区库存为 9，西区为 2，东区多 7。"
+        elif "饼图" in task:
+            answer = "可以用各项数量除以总量来计算占比。"
+        elif "learning_facts.profile" in task:
+            answer = "已收到本轮授权的学习画像。建议先独立尝试一道到期题，再检查边界条件。"
+        else:
+            answer = "建议先用一个小例子核对每一步的结果。"
+        usage = ModelUsage(input_tokens=8, output_tokens=4, total_tokens=12, cached_tokens=0)
+        yield ModelStreamEvent(ModelStreamEventType.MESSAGE_DELTA, message_delta=answer)
+        yield ModelStreamEvent(ModelStreamEventType.USAGE, usage=usage)
+        yield ModelStreamEvent(
+            ModelStreamEventType.COMPLETED,
+            response=ModelResponse(
+                content=answer, provider="fake", model="voice-fake", usage=usage
+            ),
+        )
+
+
+def install(app):
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def local_providers(application):
+        async with original(application) as state:
+            factory = application.state.db_session_factory
+            application.state.voice_questions = LocalQuestions()
+            application.state.voice_provider_factory = PracticeProvider
+            application.state.coach_run_service = AgentRunService(
+                factory,
+                model_gateway_factory=lambda _: TextProvider(),
+                thread_context_provider=SqlAlchemyThreadContextProvider(factory),
+                **run_policies(),
+            )
+            yield state
+
+    app.router.lifespan_context = local_providers
+
+
+def check_collaboration(info):
+    """Check actual HTTP and WS projections before handing the lab to the site."""
+    import httpx
+    from websockets.sync.client import connect
+
+    from scripts.voice_local import check
+
+    headers = {"Authorization": "Bearer " + info["token"], "X-Coach-Subject": str(uuid4())}
+    path = "/api/v1/coach/conversations/" + str(uuid4())
+    with httpx.Client(
+        base_url=info["base_url"], headers=headers, trust_env=False, timeout=25
+    ) as client:
+        check(client.put(path).status_code == 200, "bind")
+        try:
+            for text, status in (
+                ("请用柱状图展示库存：东区9，西区2。", "delivered"),
+                ("请用饼图展示甲乙的占比。", "unsupported"),
+            ):
+                body = dict(
+                    input_text=text, client_token=uuid4().hex, presentation="interactive-v1"
+                )
+                response = client.post(path + "/turns/stream", json=body)
+                check("event: run.completed" in response.text, "text completion")
+                run = response.headers["x-agenthub-run-id"]
+                detail = client.get(path + "/runs/" + run).json()
+                check(detail.get("presentation_status") == status, "status " + status)
+                check(bool(detail.get("interactive_view")) == (status == "delivered"), "view")
+                check(bool(detail.get("final_output")), "prose")
+        finally:
+            check(client.delete(path).status_code == 204, "text cleanup")
+        path = "/api/v1/coach/conversations/" + str(uuid4())
+        check(client.put(path).status_code == 200, "voice bind")
+        try:
+            for index in range(3):
+                with connect(
+                    info["ws_url"] + path + "/voice",
+                    additional_headers={**headers, "X-Voice-Request": uuid4().hex},
+                    proxy=None,
+                ) as ws:
+                    check(json.loads(ws.recv(timeout=15))["type"] == "ready", "ready")
+                    ws.send(
+                        json.dumps(
+                            dict(
+                                type="interview",
+                                consent=True,
+                                style="project",
+                                role="质检员",
+                                material="",
+                            )
+                        )
+                    )
+                    # At least 100 ms total, with distinct packet boundaries.
+                    for _ in range(2):
+                        ws.send(b"\x08\x00" * (800 + index * 100))
+                    ws.send('{"type":"commit"}')
+                    heard = False
+                    while True:
+                        message = ws.recv(timeout=15)
+                        if isinstance(message, bytes):
+                            if not heard:
+                                ws.send('{"type":"playback","first_sound_ms":50}')
+                                heard = True
+                            continue
+                        event = json.loads(message)
+                        check(event["type"] in ("transcript", "answer", "done"), "voice response")
+                        if event["type"] == "done":
+                            progress = event["practice"]
+                            check(heard and progress["finished"] == (index == 2), "practice")
+                            check(("review" in progress) == (index == 2), "review presence")
+                            break
+            check(progress["review"] == dict(scope="latest", answered=1, rounds=[1]), "review")
+        finally:
+            check(client.delete(path).status_code == 204, "voice cleanup")

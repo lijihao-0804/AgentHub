@@ -2,7 +2,8 @@
 
 Use .venv/Scripts/python.exe -IB scripts/voice_local.py --port 18184.
 --check runs the real socket smoke test then exits. --check-http needs no
-voice implementation and leaves voice disabled. PostgreSQL 16 binaries:
+voice implementation and leaves voice disabled. --collab enables synthetic
+Coach text and deterministic practice audio for local site QA. PostgreSQL 16 binaries:
 @embedded-postgres/windows-x64 16.16.0-beta.19 unpacked below LIVE/pg.
 Session lifecycle inspired by https://github.com/dbfixtures/pytest-postgresql
 and event assertions by https://docs.livekit.io/testing/unit-tests/.
@@ -22,6 +23,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -197,7 +199,7 @@ def only_db(port):
     sys.addaudithook(audit)
 
 
-def serve(port, pg_port, coach, voice, ready, done):
+def serve(port, pg_port, coach, voice, ready, done, collab=False):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
     if coach:
@@ -216,6 +218,10 @@ def serve(port, pg_port, coach, voice, ready, done):
         from tests.voice_fake import FakeProvider
 
         app.state.voice_provider_factory = FakeProvider
+        if collab:
+            from tests.voice_collab_fake import install
+
+            install(app)
 
     async def start():
         only_db(pg_port)
@@ -431,7 +437,15 @@ def launch(args, pg_port):
             ready = mp.Event()
             p = mp.Process(
                 target=serve,
-                args=(port, pg_port, auth, bool(auth) and not args.check_http, ready, done),
+                args=(
+                    port,
+                    pg_port,
+                    auth,
+                    bool(auth) and not args.check_http,
+                    ready,
+                    done,
+                    args.collab,
+                ),
             )
             p.start()
             children.append((p, ready))
@@ -442,6 +456,11 @@ def launch(args, pg_port):
                 check(process.is_alive(), "startup")
             check(ready.is_set(), "startup timeout")
         smoke(info, args.check)
+        if args.collab:
+            from tests.voice_collab_fake import check_collaboration
+
+            check_collaboration(info)
+            print("Synthetic Coach GET and three-turn practice passed", flush=True)
         print(
             "HTTP, control and WS passed" if args.check else "HTTP and control passed",
             flush=True,
@@ -453,8 +472,9 @@ def launch(args, pg_port):
         tmp.rename(CONNECTION)
         published = True
         print("Ready on loopback. Ctrl+C to stop.", flush=True)
+        deadline = time.monotonic() + 1800 if args.collab else None
         while not done.wait(0.5):
-            if not CONNECTION.exists():
+            if not CONNECTION.exists() or (deadline and time.monotonic() >= deadline):
                 break
             check(all(p.is_alive() for p, _ in children), "server exited")
     finally:
@@ -474,6 +494,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true")
     group.add_argument("--check-http", action="store_true")
+    group.add_argument("--collab", action="store_true")
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535 or args.port == 18185:
         parser.error("Invalid Coach port")
