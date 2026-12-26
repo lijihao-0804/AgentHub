@@ -34,8 +34,10 @@ def test_provider_selection_and_overlap():
     scopes, direct = test_plan.select(
         {PROVIDER, "README.md", "tests/unit/test_native_request_g4.py"}
     )
-    assert scopes == {"provider"}
-    unit, web = test_plan.plan(scopes, direct)
+    assert scopes == {"provider", "docs"}
+    docs, unit, web = test_plan.plan(scopes, direct)
+    assert docs[1] == [sys.executable, "-m", "scripts.convergence_docs", "README.md"]
+    assert "README.md" not in unit[1]
     assert unit[1].count("tests/unit/test_native_request_g4.py") == 1
     assert "tests/unit/test_model_gateway_contract.py" in unit[1]
     assert "tests/unit/test_native_stream_g2.py" in unit[1]
@@ -65,7 +67,8 @@ def test_changed_collects_staged_unstaged_and_untracked(monkeypatch):
         if "ls-files" in args:
             return b"untracked.py\0"
         assert "--no-renames" in args
-        return b"staged.py\0" if "--cached" in args else b"some file.py\0"
+        assert "--name-status" in args
+        return b"A\0staged.py\0" if "--cached" in args else b"M\0some file.py\0"
 
     monkeypatch.setattr(subprocess, "check_output", git)
     assert test_plan.changed_files() == {"untracked.py", "some file.py", "staged.py"}
@@ -129,6 +132,13 @@ def test_parallel_runs_and_idle_gaps():
 def test_verify_includes_the_whole_local_suite(tmp_path, monkeypatch):
     monkeypatch.setattr(dev, "git_files", lambda *args: {"scripts/dev.py"})
     steps = list(dev.verify_steps(tmp_path))
-    assert [s[0] for s in steps] == ["ruff:tracked", "architecture", "unit:all", *test_plan.WEB]
-    assert steps[2][1][-1] == "tests/unit"
+    assert [s[0] for s in steps] == [
+        "ruff:tracked",
+        "architecture",
+        "docs",
+        "unit:all",
+        *test_plan.WEB,
+    ]
+    assert steps[2][1] == [sys.executable, "-m", "scripts.convergence_docs"]
+    assert steps[3][1][-1] == "tests/unit"
     assert (tmp_path / "ruff-files").read_text().strip() == "./scripts/dev.py"

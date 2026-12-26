@@ -133,7 +133,6 @@ EVALUATION_MODULES = {
     "packages/evaluation/closed_diagnostics.py",
     "packages/evaluation/action_control.py",
     "packages/evaluation/tool_outcomes.py",
-    "packages/evaluation/execution_contract.py",
     "packages/evaluation/execution_outcomes.py",
     "packages/evaluation/execution_snapshot.py",
     "scripts/eval4_action_dialog.py",
@@ -189,7 +188,7 @@ SCOPES = {
         "*effort*",
         "durable_run_stream",
     ),
-    "voice": ("*voice*",),
+    "voice": ("*voice*", "convergence_practice_*", "convergence_proof_*", "convergence_inflight"),
     "coach": (
         "*coach*",
         "answer_*",
@@ -199,8 +198,19 @@ SCOPES = {
         "ui_*",
         "interactive_*",
         "caption_scope",
+        "convergence_project_*",
+        "convergence_repo_choice",
+        "convergence_inflight",
+        "convergence_practice_*",
     ),
-    "devtools": ("devtools", "e4_devtools"),
+    "devtools": (
+        "devtools",
+        "e4_devtools",
+        "ctx43_devtools",
+        "convergence_plan*",
+        "convergence_timings",
+    ),
+    "docs": (),
     "web": (),
     "all": (),
 }
@@ -422,27 +432,85 @@ def git_files(*args: str) -> set[str]:
     return {os.fsdecode(p) for p in data.split(b"\0") if p}
 
 
-def changed_files(base: str | None = None) -> set[str]:
-    ref = "HEAD"
+class Changes(set[str]):
+    """Keep deletion evidence even if a later layer recreates the same path."""
+
+    def __init__(self):
+        super().__init__()
+        self.deleted: set[str] = set()
+
+    def include_diff(self, *args: str) -> None:
+        raw = subprocess.check_output(
+            ["git", "diff", "--name-status", "-z", "--no-renames", *args, "--"], cwd=ROOT
+        )
+        fields = iter(raw.removesuffix(b"\0").split(b"\0") if raw else ())
+        for status, path in zip(fields, fields, strict=True):
+            name = os.fsdecode(path)
+            self.add(name)
+            if status not in (b"A", b"M"):
+                # Also expand unresolved conflicts and type changes.
+                self.deleted.add(name)
+
+
+def changed_files(base: str | None = None, *, staged: bool = False) -> Changes:
+    changes = Changes()
+    changes.include_diff("--cached", "HEAD")
+    if staged:
+        return changes
     if base:
         ref = subprocess.check_output(
             ["git", "merge-base", "--", "HEAD", base], cwd=ROOT, text=True
         ).strip()
-    # Considering both ends of moves prevents a rename into docs hiding a deletion.
-    diff = ("diff", "--name-only", "-z", "--no-renames")
-    return (
-        git_files(*diff, "--cached", ref, "--")
-        | git_files(*diff, "--")
-        | git_files("ls-files", "--others", "--exclude-standard", "-z")
-    )
+        changes.include_diff(ref, "HEAD")
+    changes.include_diff()
+    changes.update(git_files("ls-files", "--others", "--exclude-standard", "-z"))
+    return changes
+
+
+def _document(path: str) -> bool:
+    file = Path(path.lower())
+    suffix = file.suffix
+    if path.startswith("docs/"):
+        if suffix in {".md", ".rst", ".png", ".webp", ".jpg", ".jpeg"}:
+            return True
+        if suffix in {".txt", ".json", ".csv"}:
+            # Dependency inputs and runtime settings are not prose or evidence.
+            if any(
+                part in {"config", "configs", "requirements", ".vscode", "runtime"}
+                for part in file.parts
+            ):
+                return False
+            tokens = file.stem.replace("-", ".").replace("_", ".").split(".")
+            return not file.name.startswith((".", "requirements", "constraints")) and not (
+                {
+                    "package",
+                    "tsconfig",
+                    "jsconfig",
+                    "config",
+                    "settings",
+                    "runtime",
+                    "appsettings",
+                    "deno",
+                    "composer",
+                    "shrinkwrap",
+                }
+                & set(tokens)
+            )
+        return path.startswith("docs/reviews/evidence/") and (
+            suffix == ".log" or file.name.endswith("junit.xml")
+        )
+    return "/" not in path and suffix in {".md", ".rst"}
 
 
 def select(files: set[str]) -> tuple[set[str], set[str]]:
-    scopes, direct = set(), set()
-    for path in sorted(files):
+    documents = {p for p in files if _document(p)}
+    scopes = {"docs"} if documents else set()
+    direct = documents.copy()
+    fallback = (scopes | {"all"}, documents)
+    if isinstance(files, Changes) and files.deleted - documents:
+        return fallback
+    for path in sorted(files - documents):
         name = Path(path).name
-        if path.endswith((".md", ".rst")) and (path.startswith("docs/") or "/" not in path):
-            continue
         if path.startswith("tests/unit/") and name.startswith("test_") and path.endswith(".py"):
             if (ROOT / path).is_file() and "::" not in path:
                 direct.add(path)
@@ -468,13 +536,17 @@ def select(files: set[str]) -> tuple[set[str], set[str]]:
                 "models.py",
             )
         ):
-            return {"all"}, set()
+            return fallback
+        if path in {"scripts/eval4_gateway.py", "scripts/eval4_public_bytes.py"}:
+            return fallback
         if path == "scripts/dev.py" or path.startswith("scripts/devtools/"):
             scopes.add("devtools")
         elif path in EVALUATION_MODULES or (
             path == f"scripts/{name}" and name.startswith("eval4_") and name.endswith(".py")
         ):
             scopes.add("evaluation")
+            if path in {"scripts/eval4_agentprocess.py", "scripts/eval4_expertqa.py"}:
+                direct.add("tests/unit/test_convergence_public_bytes.py")
         elif path.startswith("apps/web/") or path in {f"scripts/{s}.cjs" for s in WEB}:
             scopes.add("web")
         elif path.startswith("packages/model_gateway/adapters/openai_compatible/providers/"):
@@ -494,7 +566,7 @@ def select(files: set[str]) -> tuple[set[str], set[str]]:
         elif path.startswith(("apps/api/coach", "apps/api/routes/coach", "scripts/coach_")):
             scopes.add("coach")
         else:
-            return {"all"}, set()
+            return fallback
     return scopes, direct
 
 
@@ -503,10 +575,13 @@ def pytest_step(label: str, targets: list[str]):
 
 
 def plan(scopes: set[str], direct: set[str]):
+    documents = {p for p in direct if _document(p)}
+    if scopes & {"docs", "all"}:
+        yield "docs", [PYTHON, "-m", "scripts.convergence_docs", *sorted(documents)]
     if "all" in scopes:
         yield pytest_step("unit:all", ["tests/unit"])
     else:
-        paths = direct.copy()
+        paths = direct - documents
         for scope in sorted(scopes):
             for pattern in SCOPES[scope]:
                 found = list((ROOT / "tests/unit").glob(f"test_{pattern}.py"))
@@ -514,7 +589,7 @@ def plan(scopes: set[str], direct: set[str]):
                     raise ValueError(f"Missing unit tests for {pattern}")
                 paths.update(p.relative_to(ROOT).as_posix() for p in found)
         if paths:
-            tag = "+".join(sorted(scopes - {"web"})) or "changed"
+            tag = "+".join(sorted(scopes - {"web", "docs"})) or "changed"
             yield pytest_step(f"unit:{tag}", sorted(paths))
     related = {"test_stream_timing": {"gateway", "provider"}, "test_voice_web_v2": {"voice"}}
     for script in WEB:

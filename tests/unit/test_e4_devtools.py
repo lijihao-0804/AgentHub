@@ -73,9 +73,19 @@ def test_offline_plan_is_explicit_and_unit_only(monkeypatch, args, label):
 
 def test_dry_run_and_input_refusal_do_not_dispatch(monkeypatch, capsys):
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("unexpected dispatch"))
+    run = dev.run
+
+    def inspect(task, steps, *, dry_run):
+        assert dry_run
+        assert steps[0][1].count("tests/unit/test_e4_review_matrix.py") == 1
+        return run(task, steps, dry_run=dry_run)
+
+    monkeypatch.setattr(dev, "run", inspect)
     for args in (["test", "--scope", "evaluation"], ["evaluate", "--suite", "evaluation"]):
         assert dev.main([*args, "--dry-run"]) == 0
-        assert "tests/unit/test_e4_review_matrix.py" in capsys.readouterr().out
+        output = capsys.readouterr().out
+        assert f"pytest tests/unit/ targets={len(test_plan.EVALUATION)}" in output
+        assert "test_e4_review_matrix.py" not in output
     with pytest.raises(SystemExit) as exc:
         dev.main(["evaluate", "--suite", "evaluation", "--input", "unused.json"])
     assert exc.value.code == 2
@@ -85,7 +95,6 @@ def test_dry_run_and_input_refusal_do_not_dispatch(monkeypatch, capsys):
     "path",
     [
         "scripts/eval4_new_check.py",
-        "scripts/eval4_gateway.py",
         "packages/evaluation/closed_report.py",
         "packages/evaluation/cross_domain.py",
         "packages/evaluation/environments/ops_health.py",
@@ -94,8 +103,10 @@ def test_dry_run_and_input_refusal_do_not_dispatch(monkeypatch, capsys):
 def test_evaluation_changes_merge_with_direct_tests(path):
     unit = "tests/unit/test_e4_review_matrix.py"
     scopes, direct = test_plan.select({path, unit, "docs/example.md"})
-    assert scopes == {"evaluation"}
-    (step,) = test_plan.plan(scopes, direct)
+    assert scopes == {"evaluation", "docs"}
+    docs, step = test_plan.plan(scopes, direct)
+    assert docs[1] == [sys.executable, "-m", "scripts.convergence_docs", "docs/example.md"]
+    assert "docs/example.md" not in step[1]
     assert step[1].count(unit) == 1
 
 
@@ -103,6 +114,9 @@ def test_evaluation_changes_merge_with_direct_tests(path):
     "shared",
     [
         "scripts/eval4_permissions.py",
+        "scripts/eval4_gateway.py",
+        "scripts/eval4_public_bytes.py",
+        "packages/evaluation/execution_contract.py",
         "packages/evaluation/models.py",
         "packages/evaluation/metrics.py",
         "packages/evaluation/runner.py",
@@ -114,7 +128,9 @@ def test_shared_files_still_expand_selection(shared):
     assert test_plan.select({"scripts/eval4_controls.py", shared}) == ({"all"}, set())
 
 
-def test_devtools_selection_includes_its_own_regression():
-    (step,) = test_plan.plan(*test_plan.select({"scripts/devtools/test_plan.py"}))
-    assert "tests/unit/test_devtools.py" in step[1]
-    assert "tests/unit/test_e4_devtools.py" in step[1]
+@pytest.mark.parametrize("path", ["scripts/dev.py", "scripts/devtools/test_plan.py"])
+def test_devtools_selection_includes_its_own_regression(path):
+    (step,) = test_plan.plan(*test_plan.select({path, "tests/unit/test_ctx43_devtools.py"}))
+    for name in ("devtools", "e4_devtools", "ctx43_devtools"):
+        assert step[1].count(f"tests/unit/test_{name}.py") == 1
+    assert "tests/unit/test_convergence_plan.py" in step[1]
