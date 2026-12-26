@@ -270,3 +270,93 @@ def test_shared_title_cannot_bridge_disjoint_sibling_identifiers():
     assert run(data) == data[:1]
     data[2]["text"] = "B3 的「青藤」转至 C8。"
     assert run(data) == data
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "D7 档案已封存。D8 的颜色为天青。",
+        "D7 仅列明数量，D8 的颜色为天青。",
+        "D8 的颜色为天青；D7 仍在登记。",
+        "D7 已签收. D70 的颜色为天青。",
+        "D7 完成登记\nX5 的颜色为天青。",
+        "D7 已归档而 D8 的颜色为天青。",
+        "D7 使用纸质档案而 D8 的颜色为天青。",
+        "D7 的名称为云雀  D8 的颜色为天青。",
+        "D7 已封存 D8 的颜色为天青。",
+    ],
+)
+def test_endpoint_must_belong_to_incoming_object(statement):
+    data = rows("M72 绑定 D7。", statement)
+    assert run(data, question="M72的颜色是什么？") == data[:1]
+
+
+def test_neither_anchor_nor_intermediate_can_borrow_another_clause():
+    data = rows("M72 已封存。M73 绑定 D7", "D7 签收点为南门")
+    assert run(data) == data[:1]
+    data = rows("M72 绑定 D7", "D7 已封存，D8 转交 F2", "F2 签收点为北门")
+    assert run(data) == data[:1]
+    assert run(data, (0, 1)) == data[:2]
+    data = rows("M72 使用青藤", "青藤已封存。D8 签收点为南门")
+    assert run(data) == data[:1]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "D7 档案已封存。D7 的颜色为天青。",
+        "D8 的颜色为杏黄，D7 的颜色为天青。",
+        "D7 的颜色为天青；D8 仅列明数量。",
+        "D7 已验收，颜色为天青。",
+        "D7 对应 K9。K9 的颜色为天青。",
+        "D7 的颜色为 VX731。",
+    ],
+)
+def test_complete_local_fact_returns_the_original_unsplit_record(statement):
+    data = rows("M72 绑定 D7。", statement)
+    assert run(data, question="M72的颜色是什么？", limit=2) == data
+    assert run(data[::-1], (1,), question="M72的颜色是什么？") == data[::-1]
+
+
+def test_only_connected_clause_can_supply_qualifier_or_next_hop():
+    data = rows(
+        "M72 对应 R7。",
+        "R7 转交 F2。R8 的正式件转交 F3。",
+        "R7 的正式件转交 F4。",
+        "F2 签收点为甲。",
+        "F3 签收点为乙。",
+        "F4 签收点为丙。",
+    )
+    assert run(data, question="M72 的正式件，签收点在哪？") == [data[i] for i in (0, 2, 5)]
+    assert run(data) == [data[i] for i in (0, 1, 2, 3, 5)]
+
+
+def test_wrong_clause_endpoint_must_not_stop_a_valid_explicit_relay():
+    data = rows("M72 绑定 D7", "D8 颜色为白。D7 转交 K2。", "K2 的颜色为灰。")
+    assert run(data, question="颜色是什么？") == data
+    assert run(data, question="颜色是什么？", limit=2) == data[:1]
+
+
+def test_local_fork_is_charged_once_and_scoped_to_each_explicit_id():
+    data = rows(
+        "M72 引用 D7 和 D8。",
+        "D7 指向 K2；D8 指向 K3；D9 指向 K4。",
+        "K2 签收点为甲。",
+        "K3 签收点为乙。",
+        "K4 签收点为丙。",
+    )
+    assert run(data, limit=4) == data[:4]
+    assert run(data, limit=3) == data[:1]
+
+
+def test_decimal_version_and_record_order_survive_clause_segmentation():
+    data = rows("D8 的颜色为白。D7 v1.2 的颜色为灰。", "M72 指向 D7。")
+    assert run(data, (1,), question="v1.2 颜色？") == data
+    assert run(data, (1,), question="v1.3 颜色？") == data[1:]
+
+
+def test_identifier_field_continuation_is_not_a_new_independent_subject():
+    data = rows("M72 绑定 D7", "D7 已签收，交接代码 F8", "F8 签收点为北厅")
+    assert run(data) == data
+    data[1]["text"] = "D7 已签收，交接代码 F8 的其他事项已归档。"
+    assert run(data) == data[:1]

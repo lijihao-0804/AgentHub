@@ -3,6 +3,7 @@
 import json
 from copy import deepcopy
 
+from packages.agent_runtime.context.evidence_focus import codes
 from scripts.ctx43_score import _parse
 
 
@@ -31,4 +32,29 @@ def bind_reply(reply, *, events, target, question):
         raise ValueError("Changed answer or undisclosed evidence")
     if set(checked["refs"]) == set(original["refs"]):
         return reply
+    # Validate the witness against this delivery, not the binder's copy.
+    # Never replace an entirely unrelated citation set, even if the value
+    # accidentally matches. Keep the raw attempt for scoring in every case.
+    from scripts.ctx50_minimum import _path, _query
+
+    original_ids, revised_ids = set(original["refs"]), set(checked["refs"])
+    if not original_ids & revised_ids:
+        return reply
+    query = _query(target, question)
+    proof = _path(events, *query) if query else None
+    value = original["value"]
+    if (
+        not proof
+        or proof[0] != revised_ids
+        or proof[1] not in (value, f"“{value}”", f"「{value}」", f'"{value}"')
+    ):
+        return reply
+    for row in events:
+        if row["id"] in original_ids - revised_ids and (
+            row["kind"] not in ("source", "tool", "memory")
+            or codes(row["text"])
+            or query[1] in row["text"]
+            or value in row["text"]
+        ):
+            return reply
     return json.dumps(checked, ensure_ascii=False, separators=(",", ":"))

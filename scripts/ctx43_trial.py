@@ -298,9 +298,19 @@ async def trial(
 ):
     t0 = perf_counter_ns()
     case = deepcopy(case)
-    events = (
-        history if history is not None else expand(case, position=position, noise=noise, seed=seed)
-    )
+    if history is None:
+        events = expand(case, position=position, noise=noise, seed=seed)
+    else:
+        # Never accept auxiliary rows merely because they use the noise prefix.
+        # Recover the expected public layout from the bound case before dispatch.
+        from scripts.ctx43_protocol import prefix
+
+        events = deepcopy(history)
+        if type(noise) is not int or noise < 0:
+            raise ValueError("case history changed")
+        factory = prefix if 3 <= noise <= 14 else expand
+        if events != factory(case, position=position, noise=noise, seed=seed):
+            raise ValueError("case history changed")
     if [e for e in events if e["id"].startswith("e")] != case["events"]:
         raise ValueError("case history changed")
     public, mapping = prepare(case, events, seed=seed, stable_layout=True)

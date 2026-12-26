@@ -7,7 +7,7 @@ Here the intermediate state consists solely of literal keys, never model output.
 
 import re
 from collections import defaultdict
-from itertools import combinations
+from itertools import combinations, pairwise
 
 from packages.agent_runtime.context.evidence_focus import codes
 from scripts.ctx47_closure import _DEF, _GENERIC, _REL, _normalize
@@ -16,6 +16,8 @@ from scripts.ctx49_retrieval import _EDITION, _VERSION, _parts, _versions
 
 _LIMIT = 4
 _SEARCH_LIMIT = 4096
+_CLAUSE_LIMIT = 128
+_BREAK = re.compile(r"[。;!?\r\n]|(?<!\d)\.|\.(?!\d)")
 _RELATION = re.compile(
     rf"{_REL}|{_DEF}|转交|转给|转至|转向|转入|转查|转接|对接|接续|交给|交由|"
     r"移交|查找|映射|分配给|指派给|派往|通往|流向|送往|接到|来自|通过|经由|"
@@ -34,6 +36,63 @@ _BARE_VALUE = re.compile(r"^(?:\s+|[“「『《\"'0-9])")
 _NON_FACT = re.compile(r"仅供举例|仅作背景|无关|示例|并非|不对应|不指向|未绑定")
 _LEFT = re.compile(r"(?:^|[^一-鿿a-z_/-]|[的把将由从向给经走按据依凭沿循])$")
 _RIGHT = re.compile(r"^(?:$|[^一-鿿a-z0-9_/-]|[的为是在])")
+
+
+_IDENTIFIER_FIELD = re.compile(r"[一-鿿]{0,8}(?:编号|号|代码|标识|代号)\s*(?:为|是|[:=])?\s*")
+
+
+def _handoff(between):
+    if "," in between and _IDENTIFIER_FIELD.fullmatch(between.rsplit(",", 1)[-1]):
+        return True
+    if between.endswith(("为", "是", ":", "=", "见")):
+        return True
+    relation = _RELATION.search(between)
+    if not relation:
+        return False
+    # A short role may precede the referenced ID. A completed assignment
+    # or adversative starts a new assertion, even without punctuation.
+    tail = between[relation.end() :].strip().rstrip("“「『《\"'").strip()
+    return bool(re.fullmatch(r"[一-鿿]{0,6}", tail) and not re.search(r"[为是而但却]|另有", tail))
+
+
+def _clauses(text, field):
+    """Keep independent subjects apart, including on a single physical line."""
+    for sentence in _BREAK.split(text):
+        clauses = []
+        for piece in sentence.split(","):
+            piece = piece.strip()
+            if not piece:
+                continue
+            # An implicit continuation needs a unique local owner. Never
+            # inherit an owner across a sentence boundary or a new subject.
+            if (
+                clauses
+                and len(codes(clauses[-1])) == 1
+                and (
+                    piece.startswith("另见")
+                    or re.fullmatch(_IDENTIFIER_FIELD.pattern + r"[a-z]+[0-9]+", piece)
+                    or (piece.startswith(field) and _VALUE.match(piece[len(field) :]))
+                )
+            ):
+                clauses[-1] += "," + piece
+            else:
+                clauses.append(piece)
+        for clause in clauses:
+            # Bare juxtaposition of different IDs cannot supply a handoff.
+            # Preserve explicit one-to-many links and code-valued fields.
+            identifiers = codes(_VERSION.sub(" ", clause))
+            tokens = [m for m in _RUN.finditer(clause) if m.group() in identifiers]
+            for first, second in pairwise(tokens):
+                between = clause[first.end() : second.start()].strip()
+                if first.group() == second.group() or _handoff(between):
+                    continue
+                if between in ("和", "与", "及", "、") and _RELATION.search(
+                    clause[: first.start()]
+                ):
+                    continue
+                break
+            else:
+                yield clause
 
 
 def _focus(query):
@@ -177,16 +236,26 @@ def expand(events, selected, *, target, question, fits):
     if not seek or len(requested) > 1:
         return selected
 
-    raw = [_normalize(e["text"]) for e in events]
-    nodes = {i for i in base if events[i]["kind"] not in ("user", "policy")}
-    anchors = {i for i in nodes if marker.search(raw[i])}
+    records = [_normalize(e["text"]) for e in events]
+    eligible = {i for i in base if events[i]["kind"] not in ("user", "policy")}
+    seen = {records[i] for i in eligible}
+    for i, event in enumerate(events):
+        if event["kind"] in ("source", "tool", "memory") and records[i] not in seen:
+            eligible.add(i)
+            seen.add(records[i])
+    # Search clauses, not whole records. Only restore original record indexes
+    # after endpoint and qualifier selection, before charging the budget.
+    raw, owners = [], []
+    for row in sorted(eligible):
+        for clause in _clauses(records[row], field):
+            if len(raw) >= _CLAUSE_LIMIT:
+                return selected
+            raw.append(clause)
+            owners.append(row)
+    nodes = range(len(raw))
+    anchors = {i for i in nodes if owners[i] in base and marker.search(raw[i])}
     if not anchors:
         return selected
-    seen = {raw[i] for i in nodes}
-    for i, event in enumerate(events):
-        if event["kind"] in ("source", "tool", "memory") and raw[i] not in seen:
-            nodes.add(i)
-            seen.add(raw[i])
     texts = [marker.sub(" ", t) for t in raw]
     versions = [_versions(t) for t in texts]
     if not requested and len(set().union(*(versions[i] for i in anchors))) > 1:
@@ -217,6 +286,8 @@ def expand(events, selected, *, target, question, fits):
             return
         for j, (weight, _, _, key, weak_here, weak_next) in edges[i].items():
             if j in path or j in anchors or key in labels:
+                continue
+            if owners[i] == owners[j] and weight < 4:
                 continue
             if (
                 weight < 4
@@ -267,7 +338,7 @@ def expand(events, selected, *, target, question, fits):
     keep = set()
     for path, found in coverage.items():
         if not any(found < other for other in coverage.values()):
-            keep.update(path)
+            keep.update(owners[i] for i in path)
     if not keep - base or len(keep - base) > _LIMIT:
         return selected
     proposal = [row for i, row in enumerate(events) if i in base or i in keep]
