@@ -48,6 +48,10 @@ async def sse_frames(
         if not pending.done():
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
+        elif not pending.cancelled():
+            # A disconnect can race with end-of-stream while a heartbeat
+            # is in flight. Observe the read even if the loop never resumed.
+            pending.exception()
         await stream.aclose()
 
 
