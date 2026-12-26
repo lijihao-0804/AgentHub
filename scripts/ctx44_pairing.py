@@ -1,4 +1,4 @@
-"""Aggregate a complete CTX44, CTX45 or CTX46 experiment without emitting individual identifiers.
+"""Aggregate a complete CTX44 through CTX47 experiment without emitting individual identifiers.
 
 accuracy counts attempts, all3/any3 count questions. Cost per success includes
 failed attempts. Common successes match question AND repetition. For first-token
@@ -32,8 +32,10 @@ _FIELDS = {
 def _index(
     rows: list[dict], families_per_domain: int, *, diagnostics: bool = False
 ) -> tuple[dict, dict]:
-    if type(families_per_domain) is not int or families_per_domain not in (10, 20, 22):
-        raise ValueError("expected 10 or 20 families per domain for legacy studies, 22 for CTX46")
+    if type(families_per_domain) is not int or families_per_domain not in (10, 16, 20, 22):
+        raise ValueError(
+            "expected 10 or 20 families per domain for legacy studies, 22 for CTX46, 16 for CTX47"
+        )
     question_count = 5 * families_per_domain * 2
     attempts = question_count * 3 * len(_ARMS)
     if type(rows) is not list or len(rows) != attempts:
@@ -43,7 +45,12 @@ def _index(
     )
     slots = {}
     sides = {}
-    explicit = families_per_domain == 22 and any(type(r) is dict and "side" in r for r in rows)
+    native = families_per_domain == 16
+    explicit = native or (
+        families_per_domain == 22 and any(type(r) is dict and "side" in r for r in rows)
+    )
+    # Reduced metrics projections may omit strategy throughout the panel.
+    strategies = native and any(type(r) is dict and "strategy" in r for r in rows)
     owners = {}
     questions = defaultdict(set)
     domains = defaultdict(set)
@@ -66,6 +73,12 @@ def _index(
             )
         ):
             raise ValueError("invalid attempt identity or outcome")
+        if native:
+            if domain not in ("refund", "research", "education", "memory", "ledger"):
+                raise ValueError("invalid CTX47 domain")
+            expected = "resolved" if arm == "baseline" else "adaptive"
+            if strategies and row.get("strategy") != expected:
+                raise ValueError("invalid CTX47 strategy")
         if (q, rep, arm) in slots:
             raise ValueError("duplicate attempt")
         if owners.setdefault(q, (family, domain)) != (family, domain):
@@ -163,7 +176,7 @@ def _enrich(block: dict, pairs: list[tuple]) -> None:
 def summarize(rows: list[dict], *, families_per_domain: int = 10) -> dict:
     """Return overall and by_domain statistics with paired family percentile CIs.
 
-    Use 20 families for CTX45 and 22 for CTX46.
+    Use 20 families for CTX45, 22 for CTX46 and 16 with explicit sides for CTX47.
     The legacy small_sample warning uses a separate threshold of 10 families.
     """
     try:
@@ -179,7 +192,9 @@ def summarize(rows: list[dict], *, families_per_domain: int = 10) -> dict:
                         {
                             "family": row["family"],
                             "domain": row["domain"],
-                            "side": "a" if q == min(questions[row["family"]]) else "b",
+                            "side": row["side"]
+                            if families_per_domain == 16
+                            else ("a" if q == min(questions[row["family"]]) else "b"),
                             "window": 1,
                             "arm": row["arm"],
                             "rep": rep,

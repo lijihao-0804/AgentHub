@@ -10,7 +10,7 @@ import re
 from contextlib import aclosing
 from decimal import Decimal
 from time import perf_counter_ns
-from uuid import uuid4
+from uuid import UUID, uuid4
 from weakref import WeakValueDictionary
 
 from scripts.ctx43_budget import admit
@@ -48,6 +48,33 @@ _blocked_ledgers = WeakValueDictionary()
 class ContextTransport(EvaluationGateway):
     """No hidden retries. A partial/invalid stream keeps the whole reservation."""
 
+    def bind_trial(self, workspace_id, organization_id, base_url):
+        """Pin the operator's authorized, non-secret destination before dispatch."""
+        if (
+            getattr(self, "_trial", None) is not None
+            or not all(
+                type(x) is str and str(UUID(x)) == x for x in (workspace_id, organization_id)
+            )
+            or type(base_url) is not str
+            or not base_url.startswith("https://")
+            or base_url != self._base
+        ):
+            raise PermissionError("Invalid trial binding")
+        self._workspace = workspace_id
+        self._organization = organization_id
+        self._trial = (workspace_id, organization_id, base_url, MODEL)
+
+    def verify_trial(self, workspace_id):
+        pinned = getattr(self, "_trial", None)
+        if (
+            not pinned
+            or type(workspace_id) is not str
+            or workspace_id != self._workspace
+            or pinned != (self._workspace, self._organization, self._base, MODEL)
+        ):
+            raise PermissionError("Foreign trial binding")
+        return True
+
     async def request(
         self, request_id, messages, *, window, reserve, strict_decision=False, authorize=None
     ):
@@ -74,7 +101,7 @@ class ContextTransport(EvaluationGateway):
         ctx = WorkspaceExecutionContext(
             workspace_id=self._workspace,
             organization=OrganizationContext(
-                organization_id=self._workspace,
+                organization_id=getattr(self, "_organization", self._workspace),
                 org_role="member",
                 principal=PrincipalContext(
                     request_id=hashlib.sha256(request_id.encode()).hexdigest(), trace_id=uuid4().hex
@@ -87,6 +114,7 @@ class ContextTransport(EvaluationGateway):
             provider="openai-compatible",
             model=MODEL,
             base_url=self._base,
+            temperature=Decimal("0"),
             api_key=self._key,
             max_tokens=reserve,
             timeout_seconds=Decimal("45"),
@@ -113,6 +141,10 @@ class ContextTransport(EvaluationGateway):
         # No suspension before _metered's first operation (irreversible reserve).
         # A denial here has no accounting effect. Errors inside reserve still
         # block the ledger, including PermissionError raised by the ledger.
+        if getattr(self, "_trial", None) is not None:
+            self.verify_trial(self._workspace)
+            if strict_decision or window != 1536 or reserve != 160:
+                raise PermissionError("Trial configuration changed")
         if authorize is not None:
             try:
                 decision = authorize()

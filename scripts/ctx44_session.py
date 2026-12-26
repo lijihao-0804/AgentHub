@@ -227,6 +227,7 @@ async def session(
     read_permit=None,
     study=None,
     read_revision=None,
+    read_contract=None,
 ):
     """Require a new world. A crash never implicitly replays an earlier decision."""
     from scripts.ctx44_episode_schema import validate
@@ -242,6 +243,10 @@ async def session(
     validate(frozen)
     total = len(frozen["steps"])
     controlled = study == "ctx47"
+    if read_contract is not None and (
+        not controlled or type(read_contract) is not str or read_contract != "scalar-and-receipt-v1"
+    ):
+        raise ValueError("Unsupported authenticated read contract")
     resolved = study == "ctx46" or controlled
     if study is not None and (not resolved or total != 8 or arm not in ("baseline", "candidate")):
         raise ValueError("unsupported paired study")
@@ -317,6 +322,22 @@ async def session(
             check_access()
             if proposal is not None:
                 route = "conflict"
+        if controlled and arm == "candidate" and proposal is None and read_contract is not None:
+            from scripts.ctx47_schedule import shortcut
+
+            proposal = shortcut(
+                scope=scope,
+                target=target,
+                turn=turn,
+                records=history,
+                visible=visible,
+                revoked=revoked_ids,
+                routes=step["routes"],
+                contract=read_contract,
+            )
+            check_access()
+            if proposal is not None:
+                route = "local"
         before = elapsed(t0)
         if proposal is None:
             reply, receipt = await transport.request(

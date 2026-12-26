@@ -1,4 +1,4 @@
-"""Native paired PostgreSQL publication for ctx43–ctx46. No provider or paper I/O on import.
+"""Native paired PostgreSQL publication for ctx43–ctx47. No provider or paper I/O on import.
 
 The caller owns the outer transaction, private reviewed packet, spend controls
 and explicit driver. Use an isolated worker pool: a generic prefix worker cannot
@@ -63,7 +63,8 @@ _SOURCE = "ctx43"
 _EVIDENCE = "ctx44-evidence-v1"
 _LINKED = "ctx45-evidence-v1"
 _RESOLVED = "ctx46-evidence-v1"
-_Evidence = bool | Literal["ctx45", "ctx46"]
+_ADAPTIVE = "ctx47-evidence-v1"
+_Evidence = bool | Literal["ctx45", "ctx46", "ctx47"]
 _SUPPLEMENT = "ctx43-wide-supplement-v1"
 _DOMAINS = ("education", "ledger", "memory", "refund", "research")
 _LABELS = ("baseline", "candidate")
@@ -97,6 +98,10 @@ def _identities(case: dict) -> tuple[str, str]:
 
 
 def _evidence_protocol(evidence=True):
+    if evidence == "ctx47":
+        from scripts import ctx47_protocol
+
+        return ctx47_protocol
     if evidence == "ctx46":
         from scripts import ctx46_protocol
 
@@ -111,10 +116,21 @@ def _evidence_protocol(evidence=True):
     return ctx44_protocol
 
 
-def _resolved_prompts():
+def _resolved_prompts(evidence="ctx46"):
     from scripts.ctx43_trial import PROMPT
 
-    module = _evidence_protocol("ctx46")
+    _require(evidence in ("ctx46", "ctx47"), "Unexpected resolved study")
+    module = _evidence_protocol(evidence)
+    if evidence == "ctx47":
+        shared = _resolved_prompts()["candidate"]
+        _require(
+            module.PROMPT == getattr(module, "CANDIDATE_PROMPT", None) == shared
+            and module.METHOD.get("prompt") == digest(shared)
+            and module.METHOD.get("candidate_prompt") == digest(shared),
+            "Invalid ctx47 method prompt binding",
+        )
+        return dict.fromkeys(_LABELS, shared)
+
     candidate = getattr(module, "CANDIDATE_PROMPT", None)
     _require(
         module.PROMPT == PROMPT
@@ -131,9 +147,9 @@ def _resolved_prompts():
 def _evidence_prompt(spec, label, evidence=True):
     from scripts.ctx43_trial import PROMPT
 
-    if evidence == "ctx46":
+    if evidence in ("ctx46", "ctx47"):
         _require(
-            label in _LABELS and spec.system_prompt == _resolved_prompts()[label],
+            label in _LABELS and spec.system_prompt == _resolved_prompts(evidence)[label],
             "Evidence system prompt differs from the frozen arm",
         )
         return
@@ -163,10 +179,12 @@ def _evidence_prompt(spec, label, evidence=True):
 
 
 def _valid_evidence(value):
-    return type(value) is bool or (type(value) is str and value in ("ctx45", "ctx46"))
+    return type(value) is bool or (type(value) is str and value in ("ctx45", "ctx46", "ctx47"))
 
 
 def _study_name(evidence):
+    if evidence == "ctx47":
+        return _ADAPTIVE
     if evidence == "ctx46":
         return _RESOLVED
     return _LINKED if evidence == "ctx45" else _EVIDENCE
@@ -175,6 +193,8 @@ def _study_name(evidence):
 def _families_per_domain(split, evidence):
     if split == "DEV":
         return 2
+    if evidence == "ctx47":
+        return 16
     if evidence == "ctx46":
         return 22
     return 20 if evidence == "ctx45" else 10
@@ -194,6 +214,21 @@ def _arms(supplementary, evidence=False):
     if evidence:
         module = _evidence_protocol(evidence)
         arms = module.ARMS
+        if evidence == "ctx47":
+            expected = {"baseline": "resolved", "candidate": "adaptive"}
+            _require(
+                arms == {1536: expected}
+                and type(next(iter(arms))) is int
+                and tuple(arms[1536]) == _LABELS
+                and module.METHOD.get("version") == "ctx47-1"
+                and module.METHOD.get("arms") == {"1536": expected}
+                and type(module.METHOD.get("families_per_domain")) is int
+                and module.METHOD["families_per_domain"] == 16
+                and REPETITIONS == 3,
+                "Unexpected evidence strategies or invalid ctx47 method",
+            )
+            _resolved_prompts(evidence)
+            return {1536: expected}
         if evidence == "ctx46":
             expected = {"baseline": "linked", "candidate": "resolved"}
             _require(
@@ -445,6 +480,8 @@ def _metadata(
             evidence_level in ("CONTROLLED_SIMULATION", "REAL_PROVIDER") and review_hash is None,
             "Invalid DEV evidence",
         )
+    if evidence == "ctx47":
+        _arms(supplementary, evidence)
     method = protocol.SUPPLEMENT_METHOD if supplementary else METHOD
     return dict(
         protocol=_study_name(evidence) if evidence else (_SUPPLEMENT if supplementary else _SOURCE),
@@ -506,14 +543,17 @@ def _check_variant(run, variant, method_hash, *, supplementary=False, evidence=F
 def _studies(variants, requested, evidence):
     protocols = {v.variant_metadata.get("protocol") for v in variants}
     _require(
-        protocols in ({_SOURCE}, {_SUPPLEMENT}, {_EVIDENCE}, {_LINKED}, {_RESOLVED}),
+        protocols in ({_SOURCE}, {_SUPPLEMENT}, {_EVIDENCE}, {_LINKED}, {_RESOLVED}, {_ADAPTIVE}),
         "Mixed or unknown study bindings",
     )
     supplementary = protocols == {_SUPPLEMENT}
     _require(requested is None or requested is supplementary, "Study selection mismatch")
-    selected = {_LINKED: "ctx45", _RESOLVED: "ctx46", _EVIDENCE: True}.get(
-        next(iter(protocols)), False
-    )
+    selected = {
+        _LINKED: "ctx45",
+        _RESOLVED: "ctx46",
+        _ADAPTIVE: "ctx47",
+        _EVIDENCE: True,
+    }.get(next(iter(protocols)), False)
     _require(
         evidence is None or (_valid_evidence(evidence) and evidence == selected),
         "Evidence study selection mismatch",
@@ -595,6 +635,36 @@ def trial_kwargs(
     return {**layout, "strategy": _arms(supplementary, evidence)[layout["window"]][variant.label]}
 
 
+def _contracts_hash(contracts, rows, evidence):
+    _require(
+        (evidence != "ctx47" or (type(contracts) is list and bool(rows)))
+        and len(contracts) == 2 * len(rows)
+        and all(
+            (
+                evidence != "ctx47"
+                or (type(c) is dict and {"arm", "prefix", "window", "wire"} <= c.keys())
+            )
+            and c["arm"] == _LABELS[i % 2]
+            and c["prefix"] == rows[i // 2]["source_provenance"]["snapshot_hash"]
+            and c["window"] == rows[i // 2]["source_provenance"]["layout"]["window"]
+            and _hash(c["wire"])
+            and (
+                evidence != "ctx47"
+                or (
+                    type(c["window"]) is int
+                    and type(c.get("size")) is int
+                    and 0 < c["size"] <= 6000
+                    and (i % 2 == 0 or c["size"] >= contracts[i - 1]["size"])
+                )
+            )
+            and (not evidence or _hash(c.get("context")))
+            for i, c in enumerate(contracts)
+        ),
+        "Unmatched preflight contracts",
+    )
+    return digest(contracts)
+
+
 async def create_run(
     session: AsyncSession,
     context: WorkspaceExecutionContext,
@@ -614,6 +684,8 @@ async def create_run(
 ) -> UUID:
     """Publish and flush one run. Caller commits the outer PG transaction before dispatch."""
     versions = (baseline_version_id, candidate_version_id)
+    if evidence == "ctx47":
+        _require(versions[0] == versions[1], "ctx47 requires one shared AgentVersion")
     _require(
         all(isinstance(v, UUID) for v in (*versions, pricing_snapshot_id))
         and type(build_sha) is str
@@ -638,19 +710,7 @@ async def create_run(
     if evidence:
         check = _evidence_protocol(evidence).preflight
     contracts = await check(cases)
-    _require(
-        len(contracts) == 2 * len(rows)
-        and all(
-            c["arm"] == _LABELS[i % 2]
-            and c["prefix"] == rows[i // 2]["source_provenance"]["snapshot_hash"]
-            and c["window"] == rows[i // 2]["source_provenance"]["layout"]["window"]
-            and _hash(c["wire"])
-            and (not evidence or _hash(c.get("context")))
-            for i, c in enumerate(contracts)
-        ),
-        "Unmatched preflight contracts",
-    )
-    metadata["contracts_hash"] = digest(contracts)
+    metadata["contracts_hash"] = _contracts_hash(contracts, rows, evidence)
     name = f"{metadata['protocol']}-{split}-{content}"
     async with _publication(session, context) as (work, live):
         workspace = UUID(live.workspace_id)
@@ -663,7 +723,9 @@ async def create_run(
             meta = arm.variant_metadata
             prior = select(arm.id).where(
                 arm.workspace_id == workspace,
-                meta["protocol"].astext.in_((_SOURCE, _SUPPLEMENT, _EVIDENCE, _LINKED, _RESOLVED)),
+                meta["protocol"].astext.in_(
+                    (_SOURCE, _SUPPLEMENT, _EVIDENCE, _LINKED, _RESOLVED, _ADAPTIVE)
+                ),
                 meta["review_hash"].astext.is_not(None),
                 or_(
                     meta["review_hash"].astext == review_hash,
@@ -811,6 +873,15 @@ def _slot_report(run, variants, items, slots, *, supplementary=False):
     )
 
 
+def _shared_version(variants):
+    left, right = variants
+    _require(
+        left.agent_version_id == right.agent_version_id
+        and left.resolved_spec_hash == right.resolved_spec_hash,
+        "ctx47 requires one shared AgentVersion",
+    )
+
+
 async def _audit(work, run, split, method_hash, *, supplementary=None, evidence=None):
     _require(run.split == split and split in _PURPOSE, "Split mismatch")
     workspace = run.workspace_id
@@ -825,6 +896,8 @@ async def _audit(work, run, split, method_hash, *, supplementary=None, evidence=
     _require(tuple(v.label for v in variants) == _LABELS, "Expected two ordered variants")
     supplementary, evidence = _studies(variants, supplementary, evidence)
     _check_run(run, split, supplementary=supplementary)
+    if evidence == "ctx47":
+        _shared_version(variants)
     experiment = await work.scalar(
         select(EvaluationExperiment).where(
             EvaluationExperiment.workspace_id == workspace,
@@ -940,7 +1013,20 @@ async def _audit(work, run, split, method_hash, *, supplementary=None, evidence=
             ).where(slot.workspace_id == workspace, slot.experiment_run_id == run.id)
         )
     ).all()
+    binding = {}
+    if evidence == "ctx47":
+        binding = dict(
+            workspace_id=str(workspace),
+            build_sha=run.git_commit,
+            dataset_version_id=str(run.dataset_version_id),
+            agent_version_id=str(variants[0].agent_version_id),
+            review_hash=variants[0].variant_metadata["review_hash"],
+            method_hash=method_hash,
+            split=split,
+            evidence_level=run.evidence_level,
+        )
     return dict(
+        **binding,
         run_id=str(run.id),
         status=str(run.status),
         dataset_hash=run.dataset_hash,
@@ -995,6 +1081,8 @@ async def execute(
     split: str = "DEV",
     supplementary: bool = False,
     evidence: _Evidence | None = None,
+    context: WorkspaceExecutionContext | None = None,
+    approved: dict | None = None,
 ) -> None:
     """Dispatch a committed QUEUED run once. Recovery requires separate reconciliation."""
     _require(
@@ -1007,12 +1095,53 @@ async def execute(
         and bool(owner.strip()),
         "An explicit fenced case driver and owner are required",
     )
-    async with factory() as work:
-        run = await work.get(EvaluationExperimentRun, run_id)
-        _require(run is not None and run.status == "QUEUED", "Expected a fresh queued run")
-        report = await _audit(
-            work, run, split, method_hash, supplementary=supplementary, evidence=evidence
+    trusted = evidence == "ctx47"
+    if trusted:
+        _require(
+            not supplementary and context is not None and type(approved) is dict,
+            "ctx47 requires workspace context and an approved report",
         )
+        workspace = UUID(context.workspace_id)
+        expected = approved.copy()
+        _require(
+            expected.get("run_id") == str(run_id)
+            and expected.get("workspace_id") == str(workspace)
+            and expected.get("status") == "QUEUED"
+            and expected.get("evidence") == "ctx47"
+            and getattr(driver, "evidence", None) == "ctx47"
+            and getattr(settings, "evaluation_sandbox_workspace_ids", None)
+            == frozenset({workspace}),
+            "Invalid ctx47 approved run or dedicated sandbox",
+        )
+    else:
+        _require(
+            context is None and approved is None and getattr(driver, "evidence", None) != "ctx47",
+            "Explicit ctx47 evidence required",
+        )
+    async with factory() as work:
+        if trusted:
+            # Re-enter live tenant authorization on a fresh session before lease acquisition.
+            report = await verify_run(
+                work,
+                context,
+                run_id=run_id,
+                method_hash=method_hash,
+                split=split,
+                supplementary=False,
+                evidence="ctx47",
+            )
+            _require(
+                report == expected
+                and all(type(value) is type(expected[key]) for key, value in report.items()),
+                "ctx47 report differs from approved publication",
+            )
+        else:
+            run = await work.get(EvaluationExperimentRun, run_id)
+            _require(run is not None and run.status == "QUEUED", "Expected a fresh queued run")
+            report = await _audit(
+                work, run, split, method_hash, supplementary=supplementary, evidence=evidence
+            )
+            _require(report.get("evidence") != "ctx47", "Explicit ctx47 evidence required")
         contracts = getattr(driver, "contracts", None)
         selected = report.get("evidence", False)
         declared = getattr(driver, "evidence", False)
@@ -1024,6 +1153,11 @@ async def execute(
                 and digest(contracts) == report["contracts_hash"],
                 "Driver differs from frozen method or wire contracts",
             )
+    if trusted:
+        _require(
+            getattr(settings, "evaluation_sandbox_workspace_ids", None) == frozenset({workspace}),
+            "Dedicated sandbox changed",
+        )
     await ExperimentRunner(factory, driver=driver).execute(
         run_id=run_id, owner=owner, settings=settings
     )

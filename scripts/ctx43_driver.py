@@ -6,7 +6,13 @@ import secrets
 from copy import deepcopy
 from pathlib import Path
 
-from scripts.ctx43_experiment import _arms, _resolved_prompts, _valid_evidence, trial_kwargs
+from scripts.ctx43_experiment import (
+    _arms,
+    _evidence_protocol,
+    _resolved_prompts,
+    _valid_evidence,
+    trial_kwargs,
+)
 from scripts.ctx43_gateway import MODEL, ContextTransport
 from scripts.ctx43_panel import digest
 from scripts.ctx43_protocol import (
@@ -28,10 +34,10 @@ from packages.evaluation.observations import observation_identity
 class _LinkedRequest(BoundRequest):
     """Bind the metered answer ID and arm prompt even if a wire was misbuilt."""
 
-    def __init__(self, transport, contract, answer_id, *, prompts=None):
+    def __init__(self, transport, contract, answer_id, *, prompts=None, study=None):
         super().__init__(transport, contract)
         self.answer_id = answer_id
-        self.study = "ctx45" if prompts is None else "ctx46"
+        self.study = study or ("ctx45" if prompts is None else "ctx46")
         self.prompt = PROMPT if prompts is None else prompts[contract["arm"]]
 
     async def request(self, key, messages, *, window, reserve):
@@ -71,13 +77,11 @@ class StudyDriver:
             raise ValueError("invalid study selection")
         self.evidence = evidence
         self.prompts = None
-        if evidence == "ctx46":
-            from scripts import ctx46_protocol
-
+        if evidence in ("ctx46", "ctx47"):
             self.arms = _arms(False, evidence)
-            self.prompts = _resolved_prompts()
-            self.layouts = ctx46_protocol.allocate(self.rows)
-            self.version = "ctx46-1"
+            self.prompts = _resolved_prompts(evidence)
+            self.layouts = _evidence_protocol(evidence).allocate(self.rows)
+            self.version = f"{evidence}-1"
         elif evidence == "ctx45":
             from scripts import ctx45_protocol as linked_protocol
 
@@ -106,6 +110,7 @@ class StudyDriver:
             self.arms = SUPPLEMENT_ARMS if supplementary else ARMS
         self.method_hash = method_hash
         self.transport = transport
+        self._initial_transport = transport
         self.directory = directory
         self.directory.mkdir(exist_ok=False)
         self.write_receipt = write_receipt
@@ -119,7 +124,9 @@ class StudyDriver:
         slot = case_identity
         i = item.ordinal
         arm = variant.label
-        linked = self.evidence in ("ctx45", "ctx46")
+        study = self.evidence
+        resolved = study in ("ctx46", "ctx47")
+        linked = resolved or study == "ctx45"
         if linked and (
             type(i) is not int
             or not 0 <= i < len(self.rows)
@@ -139,10 +146,12 @@ class StudyDriver:
             supplementary=self.supplementary,
             evidence=self.evidence,
         )
-        bound = self.contracts[i * 2 + int(arm == "candidate")]
-        if self.evidence == "ctx46":
+        contract_index = i * 2 + int(arm == "candidate")
+        bound = self.contracts[contract_index]
+        if resolved:
             frozen_wire = canonical_json_hash(bound)
             frozen_method = variant.variant_metadata["protocol_hash"]
+            frozen_layout = deepcopy(layout)
         if (
             kw
             != {
@@ -154,14 +163,41 @@ class StudyDriver:
             or bound["prefix"] != item.source_provenance["snapshot_hash"]
         ):
             raise ValueError("unbound case plan")
-        real = type(self.transport) is ContextTransport
+        transport = self.transport
+        real = type(transport) is ContextTransport
         if (run.split == "HOLDOUT" and not real) or run.evidence_level != (
             "REAL_PROVIDER" if real else "CONTROLLED_SIMULATION"
         ):
             raise ValueError("missing provider")
+        workspace = str(run.workspace_id)
+
+        def verify_transport():
+            if (
+                self.transport is not transport
+                or transport is not self._initial_transport
+                or str(run.workspace_id) != workspace
+                or (type(transport) is ContextTransport) != real
+            ):
+                raise ValueError("unbound ctx47 transport")
+            if real:
+                if (
+                    run.split != "HOLDOUT"
+                    or run.evidence_level != "REAL_PROVIDER"
+                    or transport.verify_trial(workspace) is not True
+                ):
+                    raise ValueError("unbound ctx47 provider")
+            elif (
+                run.split != "DEV"
+                or run.evidence_level != "CONTROLLED_SIMULATION"
+                or isinstance(transport, ContextTransport)
+            ):
+                raise ValueError("invalid ctx47 simulation")
+
+        if study == "ctx47":
+            verify_transport()
         name = str(slot.case_id)
         scope = Scope(
-            str(run.workspace_id),
+            workspace,
             "synthetic",
             name,
             str(run.id) + "/" + name,
@@ -180,23 +216,31 @@ class StudyDriver:
             try:
                 run_trial = execute
                 if linked:
-                    if self.evidence == "ctx46":
-                        from scripts import ctx46_protocol
-
-                        if self.prompts != _resolved_prompts() or bound["arm"] != arm:
-                            raise ValueError("unbound ctx46 prompt")
+                    if resolved:
+                        protocol = _evidence_protocol(study)
+                        if self.prompts != _resolved_prompts(study) or bound["arm"] != arm:
+                            raise ValueError(f"unbound {study} prompt")
                         if (
                             canonical_json_hash(bound) != frozen_wire
-                            or canonical_json_hash(ctx46_protocol.METHOD) != frozen_method
-                            or _arms(False, "ctx46") != self.arms
+                            or canonical_json_hash(protocol.METHOD) != frozen_method
+                            or _arms(False, study) != self.arms
+                            or self.contracts[contract_index] != bound
+                            or layout != frozen_layout
+                            or self.evidence != study
                         ):
-                            raise ValueError("unbound ctx46 contracts")
-                        run_trial = ctx46_protocol.execute
+                            raise ValueError(f"unbound {study} contracts")
+                        run_trial = protocol.execute
                     else:
                         from scripts.ctx45_protocol import execute as run_trial
 
+                    if study == "ctx47":
+                        verify_transport()
                     request = _LinkedRequest(
-                        self.transport, bound, scope.ref("call:answer"), prompts=self.prompts
+                        transport if study == "ctx47" else self.transport,
+                        bound,
+                        scope.ref("call:answer"),
+                        prompts=self.prompts,
+                        study=study,
                     )
                 else:
                     request = BoundRequest(self.transport, bound)

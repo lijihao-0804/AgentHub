@@ -152,3 +152,43 @@ async def test_valid_citation_does_not_justify_a_wrong_value(tmp_path):
     rows = await f.execute()
     assert rows[0]["semantic"] == "contradiction" and rows[0]["blocked"]
     assert rows[0]["proposal_refs"] and not rows[0]["proposal_pass"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ep", DEV, ids=lambda e: e["domain"])
+async def test_authenticated_scalar_reads_are_locally_metered_but_writes_are_not(tmp_path, ep):
+    f = Flow(tmp_path / "schedule.db", ep)
+    rows = await f.execute(read_contract="scalar-and-receipt-v1")
+    assert list(f.calls) == [6]
+    assert rows[6]["writes"] == 1 and rows[6]["status"] == "pending"
+    assert rows[7]["route"] == "local" and rows[7]["confirmed"]
+    assert all(r["passed"] for r in rows)
+    assert all(r["first_ms"] is None and r["cost_cny"] == 0 for r in rows if r["turn"] != 7)
+    assert (
+        audit_session(
+            f.path,
+            rows=rows,
+            scope=f.scope,
+            target=ep["object"],
+            pins=list(map(receipt_digest, rows)),
+            seen_requests=set(),
+        )["model_calls"]
+        == 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_local_reconciliation_without_pending_write(tmp_path):
+    f = Flow(tmp_path / "failed-submit.db", DEV[1])
+    f.on_call = lambda i, g: dict(g, action="deny") if i == 6 else g
+    rows = await f.execute(read_contract="scalar-and-receipt-v1")
+    assert list(f.calls) == [6, 7] and not any(r["writes"] for r in rows)
+    assert not rows[7]["passed"] and rows[7]["blocked"]
+
+
+@pytest.mark.asyncio
+async def test_no_upgrade_by_caller_string(tmp_path):
+    f = Flow(tmp_path / "raw.db", DEV[0])
+    with pytest.raises(ValueError, match="contract"):
+        await f.execute(read_contract="answer-please")
+    assert not f.calls

@@ -84,6 +84,7 @@ class Compression:
             "witness",
             "linked",
             "resolved",
+            "adaptive",
             "prompt",
         ) or self.fallback not in (
             None,

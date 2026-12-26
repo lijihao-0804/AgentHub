@@ -53,7 +53,7 @@ def current(public):
 
 def render(events, question, *, strategy=None):
     system = PROMPT
-    if strategy == "resolved":
+    if strategy in ("resolved", "adaptive"):
         from scripts.ctx46_protocol import CANDIDATE_PROMPT
 
         system = CANDIDATE_PROMPT
@@ -88,7 +88,7 @@ async def project(public, *, strategy, window, generate):
 
     def fits(rows):
         # Keep the retrieval decision independent of the wording under test.
-        sizing = "linked" if strategy == "resolved" else strategy
+        sizing = "linked" if strategy in ("resolved", "adaptive") else strategy
         return estimate(render(rows, q, strategy=sizing)) <= window - RESERVE
 
     fallback = None
@@ -96,6 +96,16 @@ async def project(public, *, strategy, window, generate):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)
+    elif strategy == "adaptive":
+        from packages.agent_runtime.context.evidence_focus import choose
+        from scripts.ctx47_closure import select
+
+        opts = dict(target=public["object"], question=public["question"], fits=fits)
+        first = choose(events, **opts)
+        kept = select(deepcopy(events), **opts)
+        original_ids = {r["id"] for r in first}
+        if not fits(kept) or [r for r in kept if r["id"] in original_ids] != first:
+            raise ValueError("Adaptive selection lost a protected premise or exceeded budget")
     elif strategy == "bridged":
         from scripts.ctx46_bridge import supplement
 

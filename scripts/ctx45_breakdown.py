@@ -177,9 +177,15 @@ def _tally(rows):
     }
 
 
-def summarize(rows: list[dict]) -> dict:
+def summarize(rows: list[dict], *, families_per_domain: int | None = None) -> dict:
     """Require a balanced complete panel. Citation counts overlap and count proposals."""
-    if type(rows) is not list or len(rows) not in (120, 1200, 1320):
+    # Keep historical automatic sizes unchanged. CTX47 requires explicit opt-in.
+    if families_per_domain is not None:
+        if type(families_per_domain) is not int or families_per_domain not in (2, 16, 20, 22):
+            raise ValueError("Invalid family count")
+        if type(rows) is not list or len(rows) != 60 * families_per_domain:
+            raise ValueError("Unexpected trial count")
+    elif type(rows) is not list or len(rows) not in (120, 1200, 1320):
         raise ValueError("Expected 20, 200 or 220 questions with six trials each")
     size = len(rows) // 6
     slots = set()
@@ -200,10 +206,10 @@ def summarize(rows: list[dict]) -> dict:
     if Counter(d for d, _ in labels.values()) != dict.fromkeys(_DOMAINS, size // 5):
         raise ValueError("Unbalanced evaluation domains")
 
-    if size == 220:
+    if size in (160, 220):
         from scripts.ctx44_pairing import _index
 
-        _index(rows, 22, diagnostics=True)
+        _index(rows, size // 10, diagnostics=True)
 
     def block(subset):
         return {arm: _tally([r for r in subset if r["arm"] == arm]) for arm in _ARMS}

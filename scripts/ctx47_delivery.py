@@ -1,0 +1,183 @@
+"""Offline CTX47 ordered delivery audit after native reconciliation.
+
+Unprefixed loss and coverage describe the common (baseline) subsequence.
+Arm-prefixed counters report each actual projection. As in CTX46, opaque
+scope labels are positional witnesses, not independent provider attestation.
+"""
+
+import json
+from collections import Counter
+from copy import deepcopy
+
+from scripts.ctx43_baselines import line
+from scripts.ctx43_budget import admit, estimate
+from scripts.ctx43_cases import validate_cases
+from scripts.ctx43_panel import digest
+from scripts.ctx43_protocol import prefix
+from scripts.ctx43_trial import RESERVE, current, project, ranges, render, selection_window
+from scripts.ctx43_wire import prepare, remap_gold
+from scripts.ctx44_protocol import WINDOW
+from scripts.ctx45_breakdown import summarize as validate
+from scripts.ctx46_delivery import _counts as shared_counts
+from scripts.ctx46_delivery import _receipt
+from scripts.ctx46_protocol import CANDIDATE_PROMPT as FROZEN
+
+from scripts import ctx47_protocol as protocol
+
+_ARMS = {"baseline": "resolved", "candidate": "adaptive"}
+_CAP = selection_window(WINDOW)
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("Inconsistent CTX47 delivery")
+
+
+def _match(row, **expected):
+    _require(type(row) is dict)
+    for key, value in expected.items():
+        _require(key in row and type(row[key]) is type(value) and row[key] == value)
+
+
+async def _rebuild(case, layout, bounds):
+    history = prefix(case, **{k: layout[k] for k in ("position", "seed", "noise")})
+    public, mapping = prepare(case, history, seed=layout["seed"], stable_layout=True)
+    full = public["events"]
+    q = current(public)
+    plans = {}
+    _require(protocol.PROMPT == protocol.CANDIDATE_PROMPT == FROZEN)
+    for (arm, strategy), bound in zip(_ARMS.items(), bounds, strict=True):
+        kept, fallback = await project(
+            deepcopy(public), strategy=strategy, window=_CAP, generate=None
+        )
+        regions = {}
+        selected = {e["id"] for e in kept}
+        _require(fallback is None and kept == [e for e in full if e["id"] in selected])
+        _require(all(e["id"] in selected for e in full if e["kind"] in ("user", "policy", "state")))
+        messages, report = admit(render(kept, q, strategy=strategy), window=_CAP, reserve=RESERVE)
+        prompt = protocol.PROMPT if arm == "baseline" else protocol.CANDIDATE_PROMPT
+        _require(messages[0] == {"role": "system", "content": prompt})
+        _require(
+            messages[1:]
+            == [{"role": "user", "content": line(e)} for e in kept]
+            + [{"role": "user", "content": q}]
+        )
+        _match(
+            bound,
+            arm=arm,
+            window=WINDOW,
+            prefix=digest(history),
+            wire=digest(messages),
+            context=digest(messages[1:]),
+            estimated=report["estimated"],
+            before=estimate(render(full, q, strategy=strategy)),
+            size=len(json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode()),
+        )
+        categories = report["by_category"]
+        regions[arm] = dict(
+            policy=categories.get("SYSTEM_PROMPT", 0),
+            history=categories.get("CONVERSATION", 0),
+            task=categories.get("CURRENT_USER_TASK", 0),
+        )
+        plans[arm] = _plan(case, mapping, full, selected, regions)
+    # Each arm already matched exact full-history rows in chronological order.
+    # Compare actual event objects, including kind and text, not set cardinality.
+    base, candidate = (plans[a]["positions"] for a in _ARMS)
+    stream = iter(full[i] for i in candidate)
+    _require(all(any(event == full[i] for event in stream) for i in base))
+    return plans
+
+
+def _plan(case, mapping, full, selected, regions):
+    business = {mapping[e["id"]] for e in case["events"]}
+    groups = remap_gold(case["gold"], mapping)["groups"]
+    best = max(groups, key=lambda g: len(selected.intersection(g)) / len(g))
+    return dict(
+        positions=[i for i, e in enumerate(full) if e["id"] in selected],
+        length=len(full),
+        regions=regions,
+        public_ids=[e["id"] for e in full],
+        replaced=tuple(ranges(full, selected)),
+        groups=[[i for i, e in enumerate(full) if e["id"] in g] for g in groups],
+        complete_groups=sum(set(g) <= selected for g in groups),
+        required_kept=len(selected.intersection(best)),
+        required_total=len(best),
+        lost=len(business - selected),
+        background=len(selected - business),
+    )
+
+
+def _counts(plans, layout, trials):
+    counts = shared_counts(plans["baseline"], layout, trials)
+    for arm, plan in plans.items():
+        for key, value in {
+            "business_lost": plan["lost"],
+            "background_kept": plan["background"],
+            "background_removed": layout["noise"] - plan["background"],
+            "complete_groups": plan["complete_groups"],
+            "incomplete": int(not plan["complete_groups"]),
+        }.items():
+            counts[f"{arm}_{key}"] = value
+        refused = counts[f"{arm}_over_refusal"]
+        counts[f"{arm}_over_refusal_without_delivery"] = 0 if plan["complete_groups"] else refused
+        counts[f"{arm}_over_refusal_despite_delivery"] = refused if plan["complete_groups"] else 0
+    counts["expanded"] = int(plans["baseline"]["positions"] != plans["candidate"]["positions"])
+    counts["restored"] = counts["baseline_incomplete"] - counts["candidate_incomplete"]
+    return counts
+
+
+async def summarize(cases, rows, *, case_digest: str, contracts_digest: str):
+    """Use enriched native rows with expected_action. No file or network access."""
+    _require(type(cases) is list and len(cases) == 160 and digest(cases) == case_digest)
+    _require(type(rows) is list and len(rows) == 960)
+    validate_cases(cases)
+    validate(rows, families_per_domain=16)
+    slots = {}
+    for r in rows:
+        case = cases[r["ordinal"]]
+        _match(
+            r,
+            **{k: case[k] for k in ("domain", "family", "side")},
+            expected_action=case["gold"]["action"],
+            strategy=_ARMS[r["arm"]],
+        )
+        slots[r["ordinal"], r["arm"], r["rep"]] = r
+    contracts = await protocol.preflight(cases)
+    _require(len(contracts) == 320 and digest(contracts) == contracts_digest)
+    layouts = protocol.allocate(cases)
+
+    def blocks():
+        return {k: Counter() for k in ("all", "unchanged", "background_only", "business_loss")}
+
+    total = blocks()
+    domains = {d: blocks() for d in sorted({r["domain"] for r in rows})}
+    for i, case in enumerate(cases):
+        layout = layouts[case["family"]]
+        bounds = contracts[2 * i : 2 * i + 2]
+        plans = await _rebuild(case, layout, bounds)
+        trials = {arm: [slots[i, arm, j] for j in range(3)] for arm in _ARMS}
+        for bound in bounds:
+            for row in trials[bound["arm"]]:
+                _receipt(row, bound, plans[bound["arm"]], layout)
+        plan = plans["baseline"]
+        label = (
+            "business_loss"
+            if plan["lost"]
+            else "background_only"
+            if plan["replaced"]
+            else "unchanged"
+        )
+        counts = _counts(plans, layout, trials)
+        for blocks_here in (total, domains[case["domain"]]):
+            for key in ("all", label):
+                blocks_here[key].update(counts)
+    for block in (total, *domains.values()):
+        for key, values in block.items():
+            block[key] = {k: values[k] for k in total["all"]}
+    return dict(
+        schema="ctx47.delivery.v1",
+        matched_pairs=len(cases),
+        verified_rows=len(rows),
+        overall=total,
+        by_domain=domains,
+    )
