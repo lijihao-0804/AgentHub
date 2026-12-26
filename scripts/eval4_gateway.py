@@ -8,6 +8,7 @@ import hashlib
 import re
 import sqlite3
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
 from time import perf_counter_ns
 from uuid import uuid4
@@ -26,12 +27,14 @@ from packages.model_gateway.adapters.openai_compatible.adapter import NativeProv
 from packages.model_gateway.configured_route import ConfiguredRoute, Endpoint, build_gateway
 from packages.model_gateway.contracts import ModelMessage, ModelRequest, RetryPolicy
 from packages.model_gateway.egress import ProviderEgressPolicy
+from packages.model_gateway.errors import ModelGatewayErrorCode
 
 _HOST = re.compile(r"ws-[a-z0-9]+\.cn-beijing\.maas\.aliyuncs\.com")
 _MODEL = "deepseek-v4.1-flash-1214"
-_MAX_CALLS = 850
 _RESERVE_FEN = 5
+_SHORT_FEN = 2
 _LIMIT_FEN = 4250
+_HARD_FEN = 5000
 
 
 def _request_hash(request_id: str) -> str:
@@ -57,6 +60,25 @@ class IncompleteAttempt(RuntimeError):
     """A dispatched request did not yield an admissible completion."""
 
 
+class ShortStop(StrEnum):
+    """Only closed codes may cross into the local diagnostic record."""
+
+    OTHER = "other"
+    RESERVATION = "reservation"
+    CANCELLED = "cancelled"
+    TIMEOUT = "stream_timeout"
+    STREAM = "stream"
+    NO_FINAL = "no_final"
+    OUTPUT_LIMIT = "output_limit"
+    BAD_FINISH = "bad_finish"
+    MISSING_USAGE = "missing_usage"
+    TOOL_CALL = "tool_call"
+    EMPTY = "empty"
+    MISMATCH = "delta_mismatch"
+    USAGE_LIMIT = "usage_limit"
+    SETTLEMENT = "settlement"
+
+
 class EvaluationLedger:
     """Synchronous, single-event-loop worker ledger shared with EvaluationGateway.
 
@@ -65,9 +87,27 @@ class EvaluationLedger:
     settlement. Closing the context never releases or adopts reservations.
     """
 
-    def __init__(self, ledger_dir: Path, *, extended: bool = False):
-        if type(extended) is not bool:
+    def __init__(
+        self,
+        ledger_dir: Path,
+        *,
+        extended: bool = False,
+        reservation_fen: int = _LIMIT_FEN,
+        short_context: bool = False,
+    ):
+        # Only short non-thinking probes. At 8192 input + 160 output the
+        # locked 2/8 per-million rate gives 0.017664 CNY before cache credits.
+        self._unit = _SHORT_FEN if short_context else _RESERVE_FEN
+        if (
+            type(extended) is not bool
+            or type(short_context) is not bool
+            or (short_context and extended)
+            or type(reservation_fen) is not int
+            or not self._unit <= reservation_fen <= _HARD_FEN
+            or reservation_fen % self._unit
+        ):
             raise ValueError("Invalid evaluation limit")
+        self._reservation_fen = reservation_fen
         self._extended = extended
         self._dir = ledger_dir
         self._db: sqlite3.Connection | None = None
@@ -81,13 +121,26 @@ class EvaluationLedger:
         try:
             db.execute("PRAGMA synchronous=FULL")
             db.execute(
-                """CREATE TABLE IF NOT EXISTS attempts (
+                f"""CREATE TABLE IF NOT EXISTS attempts (
                     request_hash TEXT PRIMARY KEY NOT NULL,
-                    reserved_fen INTEGER NOT NULL CHECK(reserved_fen = 5),
+                    reserved_fen INTEGER NOT NULL CHECK(reserved_fen = {self._unit}),
                     status TEXT NOT NULL DEFAULT 'RESERVED_OR_UNKNOWN',
                     input_tokens INTEGER, output_tokens INTEGER, cost_cny TEXT
                 )"""
             )
+            if self._unit == _SHORT_FEN:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("""CREATE TABLE IF NOT EXISTS short_policy (
+                     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                     ceiling INTEGER NOT NULL, stopped INTEGER NOT NULL DEFAULT 0)""")
+                    if not db.execute("SELECT 1 FROM short_policy").fetchone():
+                        if db.execute("SELECT 1 FROM attempts LIMIT 1").fetchone():
+                            raise ValueError("Cannot adopt an existing ledger")
+                        db.execute(
+                            "INSERT INTO short_policy VALUES (1, ?, 0)", (self._reservation_fen,)
+                        )
+                    self._check_policy(db)
         except Exception:
             db.close()
             raise
@@ -109,23 +162,77 @@ class EvaluationLedger:
         """Number of permanently reserved calls, including outcomes still unknown."""
         return self._connection().execute("SELECT count(*) FROM attempts").fetchone()[0]
 
+    def require_clean_start(self):
+        """Never start a new short run behind an unconfirmed reservation."""
+        db = self._connection()
+        self._check_policy(db)
+        if db.execute(
+            "SELECT 1 FROM attempts WHERE status <> 'SETTLED_ESTIMATE' LIMIT 1"
+        ).fetchone():
+            raise ValueError("Unconfirmed model reservation requires reconciliation")
+
+    def _check_policy(self, db):
+        if db.execute("SELECT ceiling,stopped FROM short_policy").fetchall() != [
+            (self._reservation_fen, 0)
+        ]:
+            raise ValueError("Short budget unavailable or changed")
+
+    def stop_short(
+        self,
+        reason: ShortStop = ShortStop.OTHER,
+        provider_code: ModelGatewayErrorCode | None = None,
+    ):
+        if self._unit == _SHORT_FEN:
+            db = self._connection()
+            with db:
+                changed = db.execute(
+                    "UPDATE short_policy SET stopped=1 WHERE singleton=1 AND stopped=0"
+                ).rowcount
+            # Commit the stop *before* optional diagnostics. A disk or schema
+            # error in this second transaction must not reopen the budget.
+            if changed != 1:
+                return
+            code = reason if type(reason) is ShortStop else ShortStop.OTHER
+            provider = provider_code if type(provider_code) is ModelGatewayErrorCode else None
+            try:
+                with db:
+                    db.execute("""CREATE TABLE IF NOT EXISTS short_stop (
+                        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                        reason TEXT NOT NULL, gateway_code TEXT)""")
+                    db.execute(
+                        "INSERT INTO short_stop VALUES (1, ?, ?)",
+                        (code.value, provider.value if provider is not None else None),
+                    )
+            except sqlite3.Error:
+                # Do not mask the original failure or a caller's cancellation.
+                return
+
     def reserve(self, request_id: str, *, input_bytes: int, max_tokens: int) -> None:
         """Commit before one physical call. Count all admitted input including system."""
         db = self._connection()
         digest = _request_hash(request_id)
         _validate_limits(input_bytes, max_tokens, extended=self._extended)
+        if self._unit == _SHORT_FEN and max_tokens > 160:
+            raise ValueError("Short evaluation output exceeds 160 tokens")
         # No await inside this transaction. Network waits never hold a DB lock.
         with db:
             db.execute("BEGIN IMMEDIATE")
+            if self._unit == _SHORT_FEN:
+                self._check_policy(db)
             count, fen = db.execute(
                 "SELECT count(*), coalesce(sum(reserved_fen), 0) FROM attempts"
             ).fetchone()
-            if count >= _MAX_CALLS or fen + _RESERVE_FEN > _LIMIT_FEN:
+            if fen != count * self._unit:
+                raise ValueError("Do not mix reservation classes")
+            if (
+                count >= self._reservation_fen // self._unit
+                or fen + self._unit > self._reservation_fen
+            ):
                 raise RuntimeError("Evaluation budget exhausted")
             try:
                 db.execute(
                     "INSERT INTO attempts(request_hash, reserved_fen) VALUES (?, ?)",
-                    (digest, _RESERVE_FEN),
+                    (digest, self._unit),
                 )
             except sqlite3.IntegrityError:
                 raise ValueError("Duplicate evaluation request") from None
@@ -150,7 +257,7 @@ class EvaluationLedger:
         ):
             raise ValueError("Invalid provider token usage")
         micro_cny = 2 * input_tokens + 8 * output_tokens
-        if micro_cny > _RESERVE_FEN * 10_000:
+        if micro_cny > self._unit * 10_000 or (self._unit == _SHORT_FEN and input_tokens > 8192):
             raise RuntimeError("Estimate exceeds reservation")
         cost = f"0.{micro_cny:06d}"
         with db:
@@ -159,7 +266,7 @@ class EvaluationLedger:
                    output_tokens=?, cost_cny=? WHERE request_hash=?
                    AND status='RESERVED_OR_UNKNOWN' AND reserved_fen=?
                    AND input_tokens IS NULL AND output_tokens IS NULL AND cost_cny IS NULL""",
-                (input_tokens, output_tokens, cost, digest, _RESERVE_FEN),
+                (input_tokens, output_tokens, cost, digest, self._unit),
             )
             if updated.rowcount != 1:
                 raise RuntimeError("Reservation changed before settlement")
@@ -167,7 +274,16 @@ class EvaluationLedger:
 
 
 class EvaluationGateway:
-    def __init__(self, host: str, key: str, ledger_dir: Path, *, extended: bool = False):
+    def __init__(
+        self,
+        host: str,
+        key: str,
+        ledger_dir: Path,
+        *,
+        extended: bool = False,
+        reservation_fen: int = _LIMIT_FEN,
+        short_context: bool = False,
+    ):
         if type(host) is not str or not _HOST.fullmatch(host):
             raise ValueError("Invalid Beijing workspace host")
         if (
@@ -179,9 +295,15 @@ class EvaluationGateway:
         ):
             raise ValueError("Invalid provider credential")
         self._base = f"https://{host}/compatible-mode/v1"
+        self._short_context = short_context
         self._key = key
         self._extended = extended
-        self._ledger = EvaluationLedger(ledger_dir, extended=extended)
+        self._ledger = EvaluationLedger(
+            ledger_dir,
+            extended=extended,
+            reservation_fen=reservation_fen,
+            short_context=short_context,
+        )
         self._workspace = str(uuid4())
         self._adapter = NativeProviderAdapter(egress_policy=ProviderEgressPolicy())
 
@@ -201,6 +323,8 @@ class EvaluationGateway:
         max_tokens: int = 512,
         thinking: bool = False,
     ) -> dict:
+        if self._short_context:
+            raise ValueError("Short context requires a bounded streamed request")
         digest = _request_hash(request_id)
         if type(thinking) is not bool:
             raise ValueError("Invalid generation options")

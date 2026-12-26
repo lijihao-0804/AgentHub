@@ -48,6 +48,22 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[评测 V5.0 · 工具已经写对，为什么用户还是拿到错答？](docs/reviews/context-evaluation-v50.md) 状态约束下，八轮工具卷前两遍整段通过从 229 增至 252/256，第三遍超时停发。跨记录卷中，16 次引用完整却答错值，全部来自同一记录内多个候选值的映射。未切换默认策略。[聚合指标与中断上下界](docs/reviews/context-evaluation-v50-results.json)
+
+[评测 V4.9 · 工具写入全对，为什么仍未发布？](docs/reviews/context-evaluation-v49.md) 在 30 个合成领域检验检索、语义核对和八轮执行。候选写入 96/96，整段成功从 189 降至 170/192。冻结后的发布检查保留默认策略。[分域指标和风险上界](docs/reviews/context-evaluation-v49-results.json)
+
+[评测 V4.8 · 引用正确，为什么还是没办成？](docs/reviews/context-evaluation-v48.md) 从证据送达追踪到工具落库。主卷 960 次派发全部对账，发现 54 次本应写入却违反字段约束。独立补卷只明确字段规则，写入通过从 2/24 恢复到 24/24。仍有无据作答和自然语言误拒，保留默认。
+
+[评测 V4.7 · 哪些步骤可以交给确定性规则？](docs/reviews/context-evaluation-v47.md) 40 个新八轮场景，模型调用减少 73.75%，整段通过保持 101/120，候选多漏写 3 笔。原生主卷中断后追查出写入金标与执行门不兼容，已加发布前检查，未切默认。
+
+[评测 V4.6 · 证据送到了，为什么还会选错？](docs/reviews/context-evaluation-v46.md) 220 道新题、20 个八轮任务。缺证时仍给确定答案从 18/81 降至 4/81，整段三遍全过仍为 17/20。拆开同版冲突、跨记录漏证和核账多引，保留默认策略。
+
+[评测 V4.5 · 引对了，为什么还会拒答？](docs/reviews/context-evaluation-v45.md) 200 道独立新题，三次全过从 128 题增至 157 题，估算成本降低 56.9%。八轮整段通过从 0/45 增至 26/45。误拒上升，暂不切换默认策略。
+
+[评测 V4.4 · 证据齐了为什么仍会答错？](docs/reviews/context-evaluation-v44.md) 主卷 100 题、双策略各三次。候选把无据作答从 11/81 降至 4/81，估算成本下降 42.9%，但三次全过从 68/100 降至 62/100。另用六轮会话核验版本冲突、撤回、提交与核账。保留现行策略。
+
+[评测 V4.3 · 哪些历史值得留下？](docs/reviews/context-evaluation-v43.md) 在五个领域的短窗口试验里，按任务选取证据将严格通过率从 36.7% 提至 68.3%，但不适用的引用也从 8 次增至 20 次，暂时保留现行策略。运行 `python -m scripts.dev evaluate --suite context` 可离线检查压缩、隔离与恢复，无需模型密钥。
+
 [评测 V4.2 · 一笔退款为什么连续五轮失败？](docs/reviews/evaluation-v42-decisions.md) 在同一批新题上，收窄模型负责的字段后，五轮任务通过从 16/63 提到 44/63。科研和教育仍有分项退步，默认方案保持不变。[RAG 实验](docs/reviews/evaluation-v42-retrieval.md)把找回材料、模型实际看见和引用正确分开计量。[48 条 AI 评审金标](docs/reviews/evaluation-v42-gold.md)可在本机检查裁判误放与误拒。
 
 [评测 V4 使用指南](docs/deployment/evaluation-v4.md)介绍如何核对业务事实与完整证据、比较跨领域稳定性，并接入编码回归和多轮面试的签名回执。[首轮验收](docs/reviews/evaluation-v4-first-run.md)记录了三领域 72 题、432 次真实模型调用的配对结果与未通过项。

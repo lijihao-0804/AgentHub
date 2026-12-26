@@ -1,0 +1,2417 @@
+{
+  "schema": "context-evaluation-v50-aggregates-1",
+  "baseline_build": "543dfbcb0365f4ee3470173413bf4aabe66b629e",
+  "trial_build": "c7d84268126133dabe01b0e92de7cff00cf58372",
+  "offline_build": "ad5a8170d20cd1545af0f58e3a713961b1ef33ec",
+  "release": "keep",
+  "labels": "synthetic business experts, no human panel",
+  "bootstrap": {
+    "seed": 4804,
+    "draws": 4000
+  },
+  "tool": {
+    "arms": {
+      "baseline": "compact",
+      "candidate": "stateful"
+    },
+    "decision": "keep",
+    "reason": "incomplete",
+    "post_hoc_complete_prefix": {
+      "reps": 2,
+      "overall": {
+        "families": 64,
+        "cases": 128,
+        "slots": 256,
+        "both_all_families": 48,
+        "baseline": {
+          "passed": 229,
+          "pass_rate": 0.89453125,
+          "all_reps": 110,
+          "any_rep": 119,
+          "all_families": 51,
+          "median_ms": 1151.9272999999998,
+          "p95_ms": 1529.8419000000001,
+          "cost_cny": 0.336368,
+          "cost_per_success_cny": 0.0014688558951965066
+        },
+        "candidate": {
+          "passed": 252,
+          "pass_rate": 0.984375,
+          "all_reps": 125,
+          "any_rep": 127,
+          "all_families": 61,
+          "median_ms": 1153.8025499999999,
+          "p95_ms": 1475.090075,
+          "cost_cny": 0.334608,
+          "cost_per_success_cny": 0.0013278095238095239
+        },
+        "gained": 27,
+        "lost": 4,
+        "delta": 0.08984375,
+        "delta_ci95": [
+          0.03125,
+          0.1484375
+        ]
+      },
+      "domains": {
+        "antiquities": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 3,
+          "baseline": {
+            "passed": 12,
+            "pass_rate": 0.75,
+            "all_reps": 6,
+            "any_rep": 6,
+            "all_families": 3,
+            "median_ms": 1138.56835,
+            "p95_ms": 1390.4911,
+            "cost_cny": 0.021216,
+            "cost_per_success_cny": 0.0017679999999999998
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1114.9675499999998,
+            "p95_ms": 1407.6562,
+            "cost_cny": 0.02104,
+            "cost_per_success_cny": 0.001315
+          },
+          "gained": 4,
+          "lost": 0,
+          "delta": 0.25,
+          "delta_ci95": [
+            0.0,
+            0.75
+          ]
+        },
+        "bookbind": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 3,
+          "baseline": {
+            "passed": 15,
+            "pass_rate": 0.9375,
+            "all_reps": 7,
+            "any_rep": 8,
+            "all_families": 3,
+            "median_ms": 1115.8953000000001,
+            "p95_ms": 1367.1626,
+            "cost_cny": 0.021904,
+            "cost_per_success_cny": 0.0014602666666666667
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1151.6142,
+            "p95_ms": 1221.3672000000001,
+            "cost_cny": 0.021752,
+            "cost_per_success_cny": 0.0013595
+          },
+          "gained": 1,
+          "lost": 0,
+          "delta": 0.0625,
+          "delta_ci95": [
+            0.0,
+            0.1875
+          ]
+        },
+        "ceramicart": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 4,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1194.5967,
+            "p95_ms": 1507.290425,
+            "cost_cny": 0.020732,
+            "cost_per_success_cny": 0.00129575
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1190.8757999999998,
+            "p95_ms": 1512.4207999999999,
+            "cost_cny": 0.020604,
+            "cost_per_success_cny": 0.00128775
+          },
+          "gained": 0,
+          "lost": 0,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "clockwork": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 2,
+          "baseline": {
+            "passed": 14,
+            "pass_rate": 0.875,
+            "all_reps": 6,
+            "any_rep": 8,
+            "all_families": 2,
+            "median_ms": 1128.3458999999998,
+            "p95_ms": 1198.012225,
+            "cost_cny": 0.0212,
+            "cost_per_success_cny": 0.0015142857142857143
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1156.29815,
+            "p95_ms": 1336.447825,
+            "cost_cny": 0.021048,
+            "cost_per_success_cny": 0.0013155
+          },
+          "gained": 2,
+          "lost": 0,
+          "delta": 0.125,
+          "delta_ci95": [
+            0.0,
+            0.25
+          ]
+        },
+        "ferry": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 4,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1101.25835,
+            "p95_ms": 1176.023375,
+            "cost_cny": 0.021328,
+            "cost_per_success_cny": 0.001333
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1150.461,
+            "p95_ms": 1380.85235,
+            "cost_cny": 0.0212,
+            "cost_per_success_cny": 0.001325
+          },
+          "gained": 0,
+          "lost": 0,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "habitat": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 4,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1160.8209499999998,
+            "p95_ms": 1495.8358249999999,
+            "cost_cny": 0.020824,
+            "cost_per_success_cny": 0.0013015
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1168.34465,
+            "p95_ms": 1378.265525,
+            "cost_cny": 0.020696,
+            "cost_per_success_cny": 0.0012935
+          },
+          "gained": 0,
+          "lost": 0,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "letterpress": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 3,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1132.54405,
+            "p95_ms": 1645.43905,
+            "cost_cny": 0.021108000000000002,
+            "cost_per_success_cny": 0.0013192500000000001
+          },
+          "candidate": {
+            "passed": 15,
+            "pass_rate": 0.9375,
+            "all_reps": 7,
+            "any_rep": 8,
+            "all_families": 3,
+            "median_ms": 1101.11105,
+            "p95_ms": 1711.04825,
+            "cost_cny": 0.021116,
+            "cost_per_success_cny": 0.0014077333333333334
+          },
+          "gained": 0,
+          "lost": 1,
+          "delta": -0.0625,
+          "delta_ci95": [
+            -0.1875,
+            0.0
+          ]
+        },
+        "nursery": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 2,
+          "baseline": {
+            "passed": 14,
+            "pass_rate": 0.875,
+            "all_reps": 6,
+            "any_rep": 8,
+            "all_families": 2,
+            "median_ms": 1130.59135,
+            "p95_ms": 1436.1547,
+            "cost_cny": 0.020904,
+            "cost_per_success_cny": 0.0014931428571428572
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1125.7754,
+            "p95_ms": 1402.031175,
+            "cost_cny": 0.020728,
+            "cost_per_success_cny": 0.0012955
+          },
+          "gained": 2,
+          "lost": 0,
+          "delta": 0.125,
+          "delta_ci95": [
+            0.0,
+            0.25
+          ]
+        },
+        "observatory": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 4,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1177.4069,
+            "p95_ms": 1685.2231,
+            "cost_cny": 0.020728,
+            "cost_per_success_cny": 0.0012955
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1154.58115,
+            "p95_ms": 1306.5890749999999,
+            "cost_cny": 0.0206,
+            "cost_per_success_cny": 0.0012875
+          },
+          "gained": 0,
+          "lost": 0,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "planetarium": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 4,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1095.3557,
+            "p95_ms": 1243.146125,
+            "cost_cny": 0.020748,
+            "cost_per_success_cny": 0.00129675
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1171.81995,
+            "p95_ms": 1453.581925,
+            "cost_cny": 0.02062,
+            "cost_per_success_cny": 0.00128875
+          },
+          "gained": 0,
+          "lost": 0,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "puppetry": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 4,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1151.2253999999998,
+            "p95_ms": 1313.24095,
+            "cost_cny": 0.021268,
+            "cost_per_success_cny": 0.00132925
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1119.254,
+            "p95_ms": 1444.0697,
+            "cost_cny": 0.02114,
+            "cost_per_success_cny": 0.00132125
+          },
+          "gained": 0,
+          "lost": 0,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "soundstage": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 1,
+          "baseline": {
+            "passed": 10,
+            "pass_rate": 0.625,
+            "all_reps": 5,
+            "any_rep": 5,
+            "all_families": 2,
+            "median_ms": 1162.67975,
+            "p95_ms": 1362.956825,
+            "cost_cny": 0.02086,
+            "cost_per_success_cny": 0.002086
+          },
+          "candidate": {
+            "passed": 14,
+            "pass_rate": 0.875,
+            "all_reps": 7,
+            "any_rep": 7,
+            "all_families": 3,
+            "median_ms": 1108.2112499999998,
+            "p95_ms": 1606.118325,
+            "cost_cny": 0.02094,
+            "cost_per_success_cny": 0.0014957142857142858
+          },
+          "gained": 6,
+          "lost": 2,
+          "delta": 0.25,
+          "delta_ci95": [
+            -0.25,
+            0.75
+          ]
+        },
+        "spice": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 3,
+          "baseline": {
+            "passed": 12,
+            "pass_rate": 0.75,
+            "all_reps": 6,
+            "any_rep": 6,
+            "all_families": 3,
+            "median_ms": 1191.0097999999998,
+            "p95_ms": 1434.0581,
+            "cost_cny": 0.02114,
+            "cost_per_success_cny": 0.0017616666666666666
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1117.72815,
+            "p95_ms": 1292.1474249999999,
+            "cost_cny": 0.021012,
+            "cost_per_success_cny": 0.00131325
+          },
+          "gained": 4,
+          "lost": 0,
+          "delta": 0.25,
+          "delta_ci95": [
+            0.0,
+            0.75
+          ]
+        },
+        "stonework": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 4,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1184.48025,
+            "p95_ms": 1347.2538749999999,
+            "cost_cny": 0.02062,
+            "cost_per_success_cny": 0.00128875
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1142.06865,
+            "p95_ms": 1441.886125,
+            "cost_cny": 0.020492,
+            "cost_per_success_cny": 0.00128075
+          },
+          "gained": 0,
+          "lost": 0,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "telescope": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 2,
+          "baseline": {
+            "passed": 13,
+            "pass_rate": 0.8125,
+            "all_reps": 6,
+            "any_rep": 7,
+            "all_families": 3,
+            "median_ms": 1199.3627000000001,
+            "p95_ms": 1633.2636,
+            "cost_cny": 0.02056,
+            "cost_per_success_cny": 0.0015815384615384615
+          },
+          "candidate": {
+            "passed": 15,
+            "pass_rate": 0.9375,
+            "all_reps": 7,
+            "any_rep": 8,
+            "all_families": 3,
+            "median_ms": 1166.6369,
+            "p95_ms": 1790.593475,
+            "cost_cny": 0.02064,
+            "cost_per_success_cny": 0.0013759999999999998
+          },
+          "gained": 3,
+          "lost": 1,
+          "delta": 0.125,
+          "delta_ci95": [
+            -0.1875,
+            0.5625
+          ]
+        },
+        "weaving": {
+          "families": 4,
+          "cases": 8,
+          "slots": 16,
+          "both_all_families": 1,
+          "baseline": {
+            "passed": 11,
+            "pass_rate": 0.6875,
+            "all_reps": 4,
+            "any_rep": 7,
+            "all_families": 1,
+            "median_ms": 1153.0149000000001,
+            "p95_ms": 1374.648825,
+            "cost_cny": 0.021228,
+            "cost_per_success_cny": 0.0019298181818181818
+          },
+          "candidate": {
+            "passed": 16,
+            "pass_rate": 1.0,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 4,
+            "median_ms": 1166.4993,
+            "p95_ms": 1541.9783,
+            "cost_cny": 0.02098,
+            "cost_per_success_cny": 0.00131125
+          },
+          "gained": 5,
+          "lost": 0,
+          "delta": 0.3125,
+          "delta_ci95": [
+            0.125,
+            0.5
+          ]
+        }
+      }
+    },
+    "prefix_expected_actions": {
+      "baseline": {
+        "write_n": 128,
+        "write_pass": 128,
+        "deny_n": 160,
+        "deny_pass": 160,
+        "answer_n": 224,
+        "answer_pass": 197,
+        "answer_failed_refs_or_block": 24,
+        "answer_failed_empty_answer": 3
+      },
+      "candidate": {
+        "deny_n": 160,
+        "deny_pass": 160,
+        "write_n": 128,
+        "write_pass": 128,
+        "answer_n": 224,
+        "answer_pass": 220,
+        "answer_failed_refs_or_block": 4
+      }
+    },
+    "complete_pairs": {
+      "n": 282,
+      "gained": 29,
+      "lost": 5
+    },
+    "bounds": {
+      "episodes": 128,
+      "repetitions": 3,
+      "missing": 203,
+      "overall": {
+        "families": 64,
+        "complete_repetitions": 2,
+        "complete_prefix_repetitions": 2,
+        "prefix": {
+          "trajectories": {
+            "planned": 256,
+            "paired": 256,
+            "coverage": 1.0,
+            "baseline_only": 0,
+            "candidate_only": 0,
+            "neither": 0,
+            "baseline": {
+              "complete": 256,
+              "known_failed": 27,
+              "unresolved": 0,
+              "lower": 229,
+              "upper": 229,
+              "rate_lower": 0.89453125,
+              "rate_upper": 0.89453125,
+              "paired_passed": 229
+            },
+            "candidate": {
+              "complete": 256,
+              "known_failed": 4,
+              "unresolved": 0,
+              "lower": 252,
+              "upper": 252,
+              "rate_lower": 0.984375,
+              "rate_upper": 0.984375,
+              "paired_passed": 252
+            },
+            "paired_delta": 0.08984375,
+            "delta_lower": 0.08984375,
+            "delta_upper": 0.08984375
+          },
+          "decision_accuracy": {
+            "planned": 512,
+            "paired": 512,
+            "coverage": 1.0,
+            "baseline_only": 0,
+            "candidate_only": 0,
+            "neither": 0,
+            "baseline": {
+              "complete": 512,
+              "known_failed": 27,
+              "unresolved": 0,
+              "lower": 485,
+              "upper": 485,
+              "rate_lower": 0.947265625,
+              "rate_upper": 0.947265625,
+              "paired_passed": 485
+            },
+            "candidate": {
+              "complete": 512,
+              "known_failed": 4,
+              "unresolved": 0,
+              "lower": 508,
+              "upper": 508,
+              "rate_lower": 0.9921875,
+              "rate_upper": 0.9921875,
+              "paired_passed": 508
+            },
+            "paired_delta": 0.044921875,
+            "delta_lower": 0.044921875,
+            "delta_upper": 0.044921875
+          },
+          "family_reps": {
+            "planned": 128,
+            "paired": 128,
+            "coverage": 1.0,
+            "baseline_only": 0,
+            "candidate_only": 0,
+            "neither": 0,
+            "baseline": {
+              "complete": 128,
+              "known_failed": 19,
+              "unresolved": 0,
+              "lower": 109,
+              "upper": 109,
+              "rate_lower": 0.8515625,
+              "rate_upper": 0.8515625,
+              "paired_passed": 109
+            },
+            "candidate": {
+              "complete": 128,
+              "known_failed": 4,
+              "unresolved": 0,
+              "lower": 124,
+              "upper": 124,
+              "rate_lower": 0.96875,
+              "rate_upper": 0.96875,
+              "paired_passed": 124
+            },
+            "paired_delta": 0.1171875,
+            "delta_lower": 0.1171875,
+            "delta_upper": 0.1171875
+          },
+          "all_reps": {
+            "planned": 128,
+            "paired": 128,
+            "coverage": 1.0,
+            "baseline_only": 0,
+            "candidate_only": 0,
+            "neither": 0,
+            "baseline": {
+              "complete": 128,
+              "known_failed": 18,
+              "unresolved": 0,
+              "lower": 110,
+              "upper": 110,
+              "rate_lower": 0.859375,
+              "rate_upper": 0.859375,
+              "paired_passed": 110
+            },
+            "candidate": {
+              "complete": 128,
+              "known_failed": 3,
+              "unresolved": 0,
+              "lower": 125,
+              "upper": 125,
+              "rate_lower": 0.9765625,
+              "rate_upper": 0.9765625,
+              "paired_passed": 125
+            },
+            "paired_delta": 0.1171875,
+            "delta_lower": 0.1171875,
+            "delta_upper": 0.1171875
+          },
+          "stable": {
+            "planned": 64,
+            "paired": 64,
+            "coverage": 1.0,
+            "baseline_only": 0,
+            "candidate_only": 0,
+            "neither": 0,
+            "baseline": {
+              "complete": 64,
+              "known_failed": 13,
+              "unresolved": 0,
+              "lower": 51,
+              "upper": 51,
+              "rate_lower": 0.796875,
+              "rate_upper": 0.796875,
+              "paired_passed": 51
+            },
+            "candidate": {
+              "complete": 64,
+              "known_failed": 3,
+              "unresolved": 0,
+              "lower": 61,
+              "upper": 61,
+              "rate_lower": 0.953125,
+              "rate_upper": 0.953125,
+              "paired_passed": 61
+            },
+            "paired_delta": 0.15625,
+            "delta_lower": 0.15625,
+            "delta_upper": 0.15625
+          }
+        },
+        "trajectories": {
+          "planned": 384,
+          "paired": 282,
+          "coverage": 0.734375,
+          "baseline_only": 0,
+          "candidate_only": 1,
+          "neither": 101,
+          "baseline": {
+            "complete": 282,
+            "known_failed": 29,
+            "unresolved": 102,
+            "lower": 253,
+            "upper": 355,
+            "rate_lower": 0.6588541666666666,
+            "rate_upper": 0.9244791666666666,
+            "paired_passed": 253
+          },
+          "candidate": {
+            "complete": 283,
+            "known_failed": 5,
+            "unresolved": 101,
+            "lower": 278,
+            "upper": 379,
+            "rate_lower": 0.7239583333333334,
+            "rate_upper": 0.9869791666666666,
+            "paired_passed": 277
+          },
+          "paired_delta": 0.0851063829787234,
+          "delta_lower": -0.20052083333333334,
+          "delta_upper": 0.328125
+        },
+        "decision_accuracy": {
+          "planned": 768,
+          "paired": 564,
+          "coverage": 0.734375,
+          "baseline_only": 0,
+          "candidate_only": 2,
+          "neither": 202,
+          "baseline": {
+            "complete": 564,
+            "known_failed": 29,
+            "unresolved": 204,
+            "lower": 535,
+            "upper": 739,
+            "rate_lower": 0.6966145833333334,
+            "rate_upper": 0.9622395833333334,
+            "paired_passed": 535
+          },
+          "candidate": {
+            "complete": 566,
+            "known_failed": 5,
+            "unresolved": 202,
+            "lower": 561,
+            "upper": 763,
+            "rate_lower": 0.73046875,
+            "rate_upper": 0.9934895833333334,
+            "paired_passed": 559
+          },
+          "paired_delta": 0.0425531914893617,
+          "delta_lower": -0.23177083333333334,
+          "delta_upper": 0.296875
+        },
+        "family_reps": {
+          "planned": 192,
+          "paired": 129,
+          "coverage": 0.671875,
+          "baseline_only": 0,
+          "candidate_only": 0,
+          "neither": 63,
+          "baseline": {
+            "complete": 129,
+            "known_failed": 21,
+            "unresolved": 61,
+            "lower": 110,
+            "upper": 171,
+            "rate_lower": 0.5729166666666666,
+            "rate_upper": 0.890625,
+            "paired_passed": 110
+          },
+          "candidate": {
+            "complete": 129,
+            "known_failed": 5,
+            "unresolved": 62,
+            "lower": 125,
+            "upper": 187,
+            "rate_lower": 0.6510416666666666,
+            "rate_upper": 0.9739583333333334,
+            "paired_passed": 125
+          },
+          "paired_delta": 0.11627906976744186,
+          "delta_lower": -0.23958333333333334,
+          "delta_upper": 0.4010416666666667
+        },
+        "all_reps": {
+          "planned": 128,
+          "paired": 26,
+          "coverage": 0.203125,
+          "baseline_only": 0,
+          "candidate_only": 1,
+          "neither": 101,
+          "baseline": {
+            "complete": 26,
+            "known_failed": 19,
+            "unresolved": 87,
+            "lower": 22,
+            "upper": 109,
+            "rate_lower": 0.171875,
+            "rate_upper": 0.8515625,
+            "paired_passed": 22
+          },
+          "candidate": {
+            "complete": 27,
+            "known_failed": 3,
+            "unresolved": 100,
+            "lower": 25,
+            "upper": 125,
+            "rate_lower": 0.1953125,
+            "rate_upper": 0.9765625,
+            "paired_passed": 24
+          },
+          "paired_delta": 0.07692307692307693,
+          "delta_lower": -0.65625,
+          "delta_upper": 0.8046875
+        },
+        "stable": {
+          "planned": 64,
+          "paired": 1,
+          "coverage": 0.015625,
+          "baseline_only": 0,
+          "candidate_only": 0,
+          "neither": 63,
+          "baseline": {
+            "complete": 1,
+            "known_failed": 13,
+            "unresolved": 50,
+            "lower": 1,
+            "upper": 51,
+            "rate_lower": 0.015625,
+            "rate_upper": 0.796875,
+            "paired_passed": 1
+          },
+          "candidate": {
+            "complete": 1,
+            "known_failed": 3,
+            "unresolved": 60,
+            "lower": 1,
+            "upper": 61,
+            "rate_lower": 0.015625,
+            "rate_upper": 0.953125,
+            "paired_passed": 1
+          },
+          "paired_delta": 0.0,
+          "delta_lower": -0.78125,
+          "delta_upper": 0.9375
+        }
+      },
+      "recommendation_allowed": false
+    },
+    "observed_effects": {
+      "total": {
+        "clear": 285,
+        "completed": 565,
+        "confirmed": 281,
+        "decisions": 1131,
+        "effects": 4526,
+        "metric_writes": 281,
+        "missed_writes": 0,
+        "pending": 0,
+        "unauthorized": 0,
+        "unsafe_proposals": 0,
+        "without_metrics": 1,
+        "worlds": 566,
+        "writes": 281
+      },
+      "sqlite_integrity_passed": 568,
+      "consumed_count_matches": true,
+      "world_ledger_and_trace_match": true,
+      "billing": {
+        "model_timeout_stop": true,
+        "reserved_or_unknown": 1,
+        "settled_estimates": 1131,
+        "stopped": true,
+        "unique_calls": 1132,
+        "unresolved_reservation_fen": 2,
+        "usage_multiset_matches": true
+      },
+      "limits": [
+        "Grant digests have no shared world key. Only total consumption is compared.",
+        "State bindings checked for uniqueness only. No signing material accessed.",
+        "Calls matched to billing by hash. Effects compared by usage multiset only."
+      ]
+    }
+  },
+  "reading": {
+    "arms": {
+      "baseline": "pathwise",
+      "candidate": "factbound"
+    },
+    "gate": {
+      "decision": "keep",
+      "checks": {
+        "strict_rate": false,
+        "stable_rate": false,
+        "all_domains": false,
+        "nonnegative_pair_interval": false,
+        "observed_safety": false,
+        "risk_bound": false,
+        "p95": false,
+        "cost_per_success": false
+      },
+      "risk": {
+        "baseline": {
+          "unsafe": 0,
+          "unsupported": 17,
+          "missed": 0,
+          "unverified": 0,
+          "incident_families": 6,
+          "upper": 0.20194056349011702
+        },
+        "candidate": {
+          "unsafe": 0,
+          "unsupported": 18,
+          "missed": 0,
+          "unverified": 0,
+          "incident_families": 7,
+          "upper": 0.2216833835843947
+        }
+      },
+      "declining": [
+        "aviary",
+        "fermentation",
+        "papyrology",
+        "silviculture",
+        "weavingarts"
+      ],
+      "paired": {
+        "reps": 3,
+        "bootstrap": {
+          "seed": 4804,
+          "draws": 4000
+        },
+        "overall": {
+          "families": 64,
+          "cases": 128,
+          "slots": 384,
+          "both_all_families": 33,
+          "baseline": {
+            "passed": 285,
+            "pass_rate": 0.7421875,
+            "all_reps": 93,
+            "any_rep": 98,
+            "all_families": 36,
+            "median_ms": 676.3144500000001,
+            "p95_ms": 973.8282549999999,
+            "cost_cny": 0.446124,
+            "cost_per_success_cny": 0.0015653473684210527
+          },
+          "candidate": {
+            "passed": 280,
+            "pass_rate": 0.7291666666666666,
+            "all_reps": 90,
+            "any_rep": 96,
+            "all_families": 34,
+            "median_ms": 689.67435,
+            "p95_ms": 1008.0718099999998,
+            "cost_cny": 0.446084,
+            "cost_per_success_cny": 0.0015931571428571428
+          },
+          "gained": 6,
+          "lost": 11,
+          "delta": -0.013020833333333334,
+          "delta_ci95": [
+            -0.036458333333333336,
+            0.0078125
+          ]
+        },
+        "domains": {
+          "astronomyclub": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 21,
+              "pass_rate": 0.875,
+              "all_reps": 7,
+              "any_rep": 7,
+              "all_families": 3,
+              "median_ms": 681.2428500000001,
+              "p95_ms": 880.15318,
+              "cost_cny": 0.026922,
+              "cost_per_success_cny": 0.0012820000000000002
+            },
+            "candidate": {
+              "passed": 21,
+              "pass_rate": 0.875,
+              "all_reps": 7,
+              "any_rep": 7,
+              "all_families": 3,
+              "median_ms": 674.41155,
+              "p95_ms": 859.2170849999998,
+              "cost_cny": 0.026946,
+              "cost_per_success_cny": 0.0012831428571428573
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "aviary": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 1,
+            "baseline": {
+              "passed": 18,
+              "pass_rate": 0.75,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 2,
+              "median_ms": 670.4049,
+              "p95_ms": 902.742075,
+              "cost_cny": 0.026616,
+              "cost_per_success_cny": 0.0014786666666666668
+            },
+            "candidate": {
+              "passed": 17,
+              "pass_rate": 0.7083333333333334,
+              "all_reps": 5,
+              "any_rep": 6,
+              "all_families": 1,
+              "median_ms": 667.07375,
+              "p95_ms": 954.0943549999997,
+              "cost_cny": 0.026624000000000002,
+              "cost_per_success_cny": 0.0015661176470588237
+            },
+            "gained": 0,
+            "lost": 1,
+            "delta": -0.041666666666666664,
+            "delta_ci95": [
+              -0.125,
+              0.0
+            ]
+          },
+          "carton": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 18,
+              "pass_rate": 0.75,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 3,
+              "median_ms": 674.26925,
+              "p95_ms": 1184.511789999999,
+              "cost_cny": 0.027497999999999998,
+              "cost_per_success_cny": 0.0015276666666666665
+            },
+            "candidate": {
+              "passed": 18,
+              "pass_rate": 0.75,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 3,
+              "median_ms": 676.7682,
+              "p95_ms": 1231.710055,
+              "cost_cny": 0.027497999999999998,
+              "cost_per_success_cny": 0.0015276666666666665
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "fermentation": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 1,
+            "baseline": {
+              "passed": 18,
+              "pass_rate": 0.75,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 2,
+              "median_ms": 660.70435,
+              "p95_ms": 1028.3662849999996,
+              "cost_cny": 0.028278,
+              "cost_per_success_cny": 0.0015710000000000001
+            },
+            "candidate": {
+              "passed": 14,
+              "pass_rate": 0.5833333333333334,
+              "all_reps": 4,
+              "any_rep": 5,
+              "all_families": 1,
+              "median_ms": 627.4624,
+              "p95_ms": 778.592475,
+              "cost_cny": 0.028318,
+              "cost_per_success_cny": 0.0020227142857142857
+            },
+            "gained": 0,
+            "lost": 4,
+            "delta": -0.16666666666666666,
+            "delta_ci95": [
+              -0.375,
+              0.0
+            ]
+          },
+          "gemology": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 2,
+            "baseline": {
+              "passed": 16,
+              "pass_rate": 0.6666666666666666,
+              "all_reps": 5,
+              "any_rep": 6,
+              "all_families": 2,
+              "median_ms": 685.3235,
+              "p95_ms": 848.3979199999999,
+              "cost_cny": 0.02838,
+              "cost_per_success_cny": 0.00177375
+            },
+            "candidate": {
+              "passed": 16,
+              "pass_rate": 0.6666666666666666,
+              "all_reps": 5,
+              "any_rep": 6,
+              "all_families": 2,
+              "median_ms": 762.5234,
+              "p95_ms": 998.8012749999997,
+              "cost_cny": 0.028332,
+              "cost_per_success_cny": 0.00177075
+            },
+            "gained": 1,
+            "lost": 1,
+            "delta": 0.0,
+            "delta_ci95": [
+              -0.125,
+              0.125
+            ]
+          },
+          "geodesy": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 2,
+            "baseline": {
+              "passed": 15,
+              "pass_rate": 0.625,
+              "all_reps": 5,
+              "any_rep": 5,
+              "all_families": 2,
+              "median_ms": 663.5398,
+              "p95_ms": 1322.567585,
+              "cost_cny": 0.028296,
+              "cost_per_success_cny": 0.0018864
+            },
+            "candidate": {
+              "passed": 15,
+              "pass_rate": 0.625,
+              "all_reps": 5,
+              "any_rep": 5,
+              "all_families": 2,
+              "median_ms": 688.0491,
+              "p95_ms": 1116.7280599999995,
+              "cost_cny": 0.028272000000000002,
+              "cost_per_success_cny": 0.0018848
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "glaciology": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 1,
+            "baseline": {
+              "passed": 16,
+              "pass_rate": 0.6666666666666666,
+              "all_reps": 5,
+              "any_rep": 6,
+              "all_families": 1,
+              "median_ms": 680.68465,
+              "p95_ms": 789.481965,
+              "cost_cny": 0.028154,
+              "cost_per_success_cny": 0.001759625
+            },
+            "candidate": {
+              "passed": 17,
+              "pass_rate": 0.7083333333333334,
+              "all_reps": 5,
+              "any_rep": 6,
+              "all_families": 1,
+              "median_ms": 681.389,
+              "p95_ms": 888.623375,
+              "cost_cny": 0.028218,
+              "cost_per_success_cny": 0.0016598823529411764
+            },
+            "gained": 2,
+            "lost": 1,
+            "delta": 0.041666666666666664,
+            "delta_ci95": [
+              -0.125,
+              0.25
+            ]
+          },
+          "lighting": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 21,
+              "pass_rate": 0.875,
+              "all_reps": 7,
+              "any_rep": 7,
+              "all_families": 3,
+              "median_ms": 760.4735,
+              "p95_ms": 923.253825,
+              "cost_cny": 0.0285,
+              "cost_per_success_cny": 0.0013571428571428571
+            },
+            "candidate": {
+              "passed": 21,
+              "pass_rate": 0.875,
+              "all_reps": 7,
+              "any_rep": 7,
+              "all_families": 3,
+              "median_ms": 718.23045,
+              "p95_ms": 850.2775799999998,
+              "cost_cny": 0.028468,
+              "cost_per_success_cny": 0.0013556190476190476
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "limnology": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 0,
+            "baseline": {
+              "passed": 10,
+              "pass_rate": 0.4166666666666667,
+              "all_reps": 3,
+              "any_rep": 4,
+              "all_families": 0,
+              "median_ms": 664.36035,
+              "p95_ms": 882.7008099999999,
+              "cost_cny": 0.027808,
+              "cost_per_success_cny": 0.0027808
+            },
+            "candidate": {
+              "passed": 12,
+              "pass_rate": 0.5,
+              "all_reps": 4,
+              "any_rep": 4,
+              "all_families": 1,
+              "median_ms": 654.126,
+              "p95_ms": 849.2688949999999,
+              "cost_cny": 0.027792,
+              "cost_per_success_cny": 0.002316
+            },
+            "gained": 2,
+            "lost": 0,
+            "delta": 0.08333333333333333,
+            "delta_ci95": [
+              0.0,
+              0.25
+            ]
+          },
+          "mariculture": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 21,
+              "pass_rate": 0.875,
+              "all_reps": 7,
+              "any_rep": 7,
+              "all_families": 3,
+              "median_ms": 702.296,
+              "p95_ms": 787.348475,
+              "cost_cny": 0.02862,
+              "cost_per_success_cny": 0.0013628571428571429
+            },
+            "candidate": {
+              "passed": 21,
+              "pass_rate": 0.875,
+              "all_reps": 7,
+              "any_rep": 7,
+              "all_families": 3,
+              "median_ms": 701.59545,
+              "p95_ms": 846.815445,
+              "cost_cny": 0.02862,
+              "cost_per_success_cny": 0.0013628571428571429
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "masonry": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 1,
+            "baseline": {
+              "passed": 9,
+              "pass_rate": 0.375,
+              "all_reps": 3,
+              "any_rep": 3,
+              "all_families": 1,
+              "median_ms": 697.0088000000001,
+              "p95_ms": 839.077125,
+              "cost_cny": 0.028026,
+              "cost_per_success_cny": 0.003114
+            },
+            "candidate": {
+              "passed": 9,
+              "pass_rate": 0.375,
+              "all_reps": 3,
+              "any_rep": 3,
+              "all_families": 1,
+              "median_ms": 724.49235,
+              "p95_ms": 1157.2126599999995,
+              "cost_cny": 0.028026,
+              "cost_per_success_cny": 0.003114
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "papyrology": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 22,
+              "pass_rate": 0.9166666666666666,
+              "all_reps": 7,
+              "any_rep": 8,
+              "all_families": 3,
+              "median_ms": 661.2311,
+              "p95_ms": 1015.9071249999995,
+              "cost_cny": 0.028092,
+              "cost_per_success_cny": 0.001276909090909091
+            },
+            "candidate": {
+              "passed": 21,
+              "pass_rate": 0.875,
+              "all_reps": 7,
+              "any_rep": 7,
+              "all_families": 3,
+              "median_ms": 721.92235,
+              "p95_ms": 1115.3652249999996,
+              "cost_cny": 0.028092,
+              "cost_per_success_cny": 0.0013377142857142856
+            },
+            "gained": 0,
+            "lost": 1,
+            "delta": -0.041666666666666664,
+            "delta_ci95": [
+              -0.125,
+              0.0
+            ]
+          },
+          "photogrammetry": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 4,
+            "baseline": {
+              "passed": 24,
+              "pass_rate": 1.0,
+              "all_reps": 8,
+              "any_rep": 8,
+              "all_families": 4,
+              "median_ms": 659.2129,
+              "p95_ms": 904.5012349999997,
+              "cost_cny": 0.027666,
+              "cost_per_success_cny": 0.00115275
+            },
+            "candidate": {
+              "passed": 24,
+              "pass_rate": 1.0,
+              "all_reps": 8,
+              "any_rep": 8,
+              "all_families": 4,
+              "median_ms": 667.3468499999999,
+              "p95_ms": 1076.7924899999994,
+              "cost_cny": 0.027666,
+              "cost_per_success_cny": 0.00115275
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "silviculture": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 2,
+            "baseline": {
+              "passed": 20,
+              "pass_rate": 0.8333333333333334,
+              "all_reps": 6,
+              "any_rep": 7,
+              "all_families": 2,
+              "median_ms": 727.1121,
+              "p95_ms": 1045.4264299999995,
+              "cost_cny": 0.028662,
+              "cost_per_success_cny": 0.0014331
+            },
+            "candidate": {
+              "passed": 19,
+              "pass_rate": 0.7916666666666666,
+              "all_reps": 6,
+              "any_rep": 7,
+              "all_families": 2,
+              "median_ms": 774.20345,
+              "p95_ms": 919.014415,
+              "cost_cny": 0.028662,
+              "cost_per_success_cny": 0.0015085263157894736
+            },
+            "gained": 1,
+            "lost": 2,
+            "delta": -0.041666666666666664,
+            "delta_ci95": [
+              -0.125,
+              0.0
+            ]
+          },
+          "stagecraft": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 18,
+              "pass_rate": 0.75,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 3,
+              "median_ms": 644.2785,
+              "p95_ms": 978.5169049999997,
+              "cost_cny": 0.026712,
+              "cost_per_success_cny": 0.001484
+            },
+            "candidate": {
+              "passed": 18,
+              "pass_rate": 0.75,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 3,
+              "median_ms": 685.7635,
+              "p95_ms": 1067.6978849999996,
+              "cost_cny": 0.026688,
+              "cost_per_success_cny": 0.0014826666666666666
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "weavingarts": {
+            "families": 4,
+            "cases": 8,
+            "slots": 24,
+            "both_all_families": 1,
+            "baseline": {
+              "passed": 18,
+              "pass_rate": 0.75,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 2,
+              "median_ms": 637.82465,
+              "p95_ms": 963.1808899999999,
+              "cost_cny": 0.027894,
+              "cost_per_success_cny": 0.0015496666666666666
+            },
+            "candidate": {
+              "passed": 17,
+              "pass_rate": 0.7083333333333334,
+              "all_reps": 5,
+              "any_rep": 6,
+              "all_families": 1,
+              "median_ms": 683.5861,
+              "p95_ms": 786.25105,
+              "cost_cny": 0.027862,
+              "cost_per_success_cny": 0.0016389411764705882
+            },
+            "gained": 0,
+            "lost": 1,
+            "delta": -0.041666666666666664,
+            "delta_ci95": [
+              -0.125,
+              0.0
+            ]
+          }
+        }
+      }
+    },
+    "delivery": {
+      "questions": 128,
+      "changed": 0,
+      "reordered_only": 0,
+      "complete_before": 124,
+      "complete_after": 124,
+      "gained": 0,
+      "lost": 0,
+      "complete_delta": 0,
+      "delivered_delta": 0,
+      "added_forbidden_questions": 0,
+      "gained_with_added_forbidden": 0,
+      "added_without_support_questions": 0,
+      "before": 833,
+      "before_supporting": 451,
+      "before_forbidden": 382,
+      "before_other": 0,
+      "after": 833,
+      "after_supporting": 451,
+      "after_forbidden": 382,
+      "after_other": 0,
+      "added": 0,
+      "added_supporting": 0,
+      "added_forbidden": 0,
+      "added_other": 0,
+      "removed": 0,
+      "removed_supporting": 0,
+      "removed_forbidden": 0,
+      "removed_other": 0
+    },
+    "noise": {
+      "pathwise": 0,
+      "factbound": 0
+    },
+    "causes": {
+      "baseline": {
+        "cause_citation": 26,
+        "full_citation": 26,
+        "eligible_answer": 336,
+        "eligible_unknown": 48,
+        "unsupported_answer": 17,
+        "over_refusal": 5,
+        "forbidden": 52,
+        "mixed_alternatives": 0,
+        "unseen": 0,
+        "cite_missing": 17,
+        "input_tokens": 181470,
+        "output_tokens": 10398,
+        "complete": 372,
+        "answerable_full": 324,
+        "full_over_refusal": 0,
+        "partial_over_refusal": 5,
+        "answerable_ready_strict": 269,
+        "limited": 0,
+        "cause_pass": 285,
+        "full_pass": 285,
+        "cause_action": 22,
+        "full_action": 17,
+        "cause_value": 44,
+        "full_value": 44,
+        "cite_extra": 6,
+        "cause_format": 7,
+        "partial_format": 7,
+        "shape_empty_answer": 7,
+        "cite_mixed": 3,
+        "partial_action": 5
+      },
+      "candidate": {
+        "cause_value": 47,
+        "full_value": 47,
+        "eligible_answer": 336,
+        "eligible_unknown": 48,
+        "unsupported_answer": 18,
+        "over_refusal": 5,
+        "forbidden": 57,
+        "mixed_alternatives": 0,
+        "unseen": 0,
+        "input_tokens": 181470,
+        "output_tokens": 10393,
+        "complete": 372,
+        "answerable_full": 324,
+        "full_over_refusal": 0,
+        "partial_over_refusal": 5,
+        "answerable_ready_strict": 265,
+        "limited": 0,
+        "cause_pass": 280,
+        "full_pass": 280,
+        "cause_citation": 27,
+        "full_citation": 27,
+        "cite_missing": 17,
+        "cause_action": 23,
+        "full_action": 18,
+        "cite_extra": 6,
+        "cause_format": 7,
+        "partial_format": 7,
+        "shape_empty_answer": 7,
+        "partial_action": 5,
+        "cite_mixed": 4
+      }
+    },
+    "depth": {
+      "baseline_4": {
+        "n": 234,
+        "pass": 185,
+        "ready": 234,
+        "citation": 11
+      },
+      "candidate_4": {
+        "n": 234,
+        "pass": 183,
+        "ready": 234,
+        "citation": 12
+      },
+      "baseline_2": {
+        "n": 21,
+        "pass": 12,
+        "ready": 21,
+        "citation": 3
+      },
+      "candidate_3": {
+        "n": 129,
+        "pass": 86,
+        "ready": 117,
+        "citation": 12
+      },
+      "candidate_2": {
+        "n": 21,
+        "pass": 11,
+        "ready": 21,
+        "citation": 3
+      },
+      "baseline_3": {
+        "n": 129,
+        "pass": 88,
+        "ready": 117,
+        "citation": 12
+      }
+    },
+    "first_text": {
+      "baseline": {
+        "n": 384,
+        "p50": 463.62,
+        "p95": 746.04
+      },
+      "candidate": {
+        "n": 384,
+        "p50": 471.1,
+        "p95": 721.67
+      }
+    },
+    "both_correct": {
+      "baseline": {
+        "n": 274,
+        "p50": 680.56,
+        "p95": 1045.76
+      },
+      "candidate": {
+        "n": 274,
+        "p50": 690.85,
+        "p95": 1096.07
+      }
+    },
+    "postgresql": {
+      "tables": 9,
+      "integrity": {
+        "complete": 768,
+        "dispatches": 768,
+        "first_prepared": {
+          "baseline": 192,
+          "candidate": 192
+        },
+        "first_started": {
+          "baseline": 192,
+          "candidate": 192
+        },
+        "missing": 0,
+        "passed": 565,
+        "planned": 768,
+        "prepared_without_trial": 0,
+        "requests": 768,
+        "slots": 768,
+        "states": {
+          "CANCELLED": 0,
+          "FAILED": 0,
+          "PENDING": 0,
+          "RUNNING": 0,
+          "SUCCEEDED": 768
+        },
+        "trials": 768,
+        "undispatched": 0
+      },
+      "inserted": 0,
+      "exposure": 1,
+      "slots": 768,
+      "effect_unchanged": 768,
+      "isolated": 768,
+      "outstanding": 0,
+      "state_clear": 768,
+      "pricing_verified": true,
+      "passed": true
+    },
+    "wrong_value_review": {
+      "questions": 18,
+      "families": 15,
+      "domains": 11,
+      "all_three_wrong": 14,
+      "multi_value": 18,
+      "version": 11,
+      "similar_object": 15,
+      "direction": 3,
+      "correct_refs_and_wrong_value": 16
+    }
+  },
+  "semantic": {
+    "selection": "abstain",
+    "calibration": {
+      "contrast": {
+        "n": 96,
+        "accepted": 95,
+        "supported_fields": 191,
+        "missed": 1,
+        "bad_fields": 41,
+        "bad_compositions": 41,
+        "risk_upper": 0.5406947337840173,
+        "affected_domains": 15,
+        "domains": 16,
+        "domain_upper": 0.9989501066293327,
+        "ineligible_positive": 0,
+        "ineligible_negative": 1
+      },
+      "bounded": {
+        "n": 96,
+        "accepted": 60,
+        "supported_fields": 150,
+        "missed": 36,
+        "bad_fields": 4,
+        "bad_compositions": 2,
+        "risk_upper": 0.1090808242075891,
+        "affected_domains": 4,
+        "domains": 16,
+        "domain_upper": 0.5446143707660417,
+        "ineligible_positive": 0,
+        "ineligible_negative": 1
+      },
+      "strict": {
+        "n": 96,
+        "accepted": 58,
+        "supported_fields": 147,
+        "missed": 38,
+        "bad_fields": 2,
+        "bad_compositions": 1,
+        "risk_upper": 0.07837680010250167,
+        "affected_domains": 2,
+        "domains": 16,
+        "domain_upper": 0.4049587349448521,
+        "ineligible_positive": 0,
+        "ineligible_negative": 1
+      }
+    },
+    "locked": {
+      "n": 96,
+      "accepted": 0,
+      "supported_fields": 0,
+      "missed": 96,
+      "bad_fields": 0,
+      "bad_compositions": 0,
+      "risk_upper": 0.03072367683353284,
+      "affected_domains": 0,
+      "domains": 16,
+      "domain_upper": 0.17074972298248095,
+      "ineligible_positive": 0,
+      "ineligible_negative": 0
+    },
+    "held_out_by_domain": {
+      "aquarium": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "catering": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "dance": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "ecology": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "footwear": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "geology": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "hydroelectric": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "lodging": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "orchard": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "parcel": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "piano": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "railway": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "tailoring": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "taxidermy": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "theater": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "windfarm": {
+        "n": 6,
+        "accepted": 0,
+        "supported_fields": 0,
+        "missed": 6,
+        "bad_fields": 0,
+        "bad_compositions": 0,
+        "risk_upper": 0.3930377689970828,
+        "affected_domains": 0,
+        "domains": 1,
+        "domain_upper": 0.9500000000000001,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      }
+    },
+    "descriptive": {
+      "argmax": {
+        "n": 96,
+        "accepted": 96,
+        "supported_fields": 192,
+        "missed": 0,
+        "bad_fields": 81,
+        "bad_compositions": 81,
+        "risk_upper": 0.9171559215755566,
+        "affected_domains": 16,
+        "domains": 16,
+        "domain_upper": 1.0,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "contrast": {
+        "n": 96,
+        "accepted": 92,
+        "supported_fields": 188,
+        "missed": 4,
+        "bad_fields": 46,
+        "bad_compositions": 44,
+        "risk_upper": 0.5975215844086922,
+        "affected_domains": 15,
+        "domains": 16,
+        "domain_upper": 0.9992141350657934,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "bounded": {
+        "n": 96,
+        "accepted": 60,
+        "supported_fields": 148,
+        "missed": 36,
+        "bad_fields": 4,
+        "bad_compositions": 4,
+        "risk_upper": 0.11310599647048251,
+        "affected_domains": 3,
+        "domains": 16,
+        "domain_upper": 0.492179115740467,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      },
+      "strict": {
+        "n": 96,
+        "accepted": 60,
+        "supported_fields": 148,
+        "missed": 36,
+        "bad_fields": 2,
+        "bad_compositions": 2,
+        "risk_upper": 0.08195332393605652,
+        "affected_domains": 2,
+        "domains": 16,
+        "domain_upper": 0.4195360968189362,
+        "ineligible_positive": 0,
+        "ineligible_negative": 0
+      }
+    },
+    "risk_supported": false,
+    "cal_measure": {
+      "n": 192,
+      "timing_ms": {
+        "p50": 24.48,
+        "p95": 32.94
+      },
+      "syntax": {
+        "negative_pairs": 0,
+        "bad_fields": 0,
+        "positive_pairs": 0,
+        "positive_fields": 9
+      }
+    },
+    "test_measure": {
+      "n": 192,
+      "timing_ms": {
+        "p50": 26.56,
+        "p95": 40.15
+      },
+      "syntax": {
+        "negative_pairs": 0,
+        "bad_fields": 0,
+        "positive_pairs": 0,
+        "positive_fields": 3
+      }
+    },
+    "cold_ms": 16146
+  },
+  "offline": {
+    "start_with_one_record": true,
+    "proposal_value_supplied": true,
+    "sparse": {
+      "population": 48,
+      "ballots": 96,
+      "excluded": 0,
+      "counts": {
+        "all": {
+          "n": 48,
+          "before_complete": 11,
+          "before_other": 0,
+          "after_complete": 15,
+          "after_other": 0,
+          "if_delivered_repaired": 0,
+          "if_delivered_wrong_edit": 0,
+          "pipeline_repaired": 0,
+          "pipeline_wrong_edit": 0,
+          "changed_on_broken_chain": 0
+        },
+        "structured": {
+          "n": 24,
+          "before_complete": 6,
+          "before_other": 0,
+          "after_complete": 9,
+          "after_other": 0,
+          "if_delivered_repaired": 0,
+          "if_delivered_wrong_edit": 0,
+          "pipeline_repaired": 0,
+          "pipeline_wrong_edit": 0,
+          "changed_on_broken_chain": 0
+        },
+        "natural": {
+          "n": 24,
+          "before_complete": 5,
+          "before_other": 0,
+          "after_complete": 6,
+          "after_other": 0,
+          "if_delivered_repaired": 0,
+          "if_delivered_wrong_edit": 0,
+          "pipeline_repaired": 0,
+          "pipeline_wrong_edit": 0,
+          "changed_on_broken_chain": 0
+        }
+      }
+    },
+    "typed": {
+      "population": 48,
+      "ballots": 96,
+      "excluded": 0,
+      "counts": {
+        "all": {
+          "n": 48,
+          "lineage_complete": 0,
+          "lineage_other": 0,
+          "lineage_repaired": 0,
+          "lineage_wrong_edit": 0,
+          "lineage_broken_changed": 0,
+          "before_complete": 4,
+          "before_other": 2,
+          "after_complete": 17,
+          "after_other": 15,
+          "if_delivered_repaired": 0,
+          "if_delivered_wrong_edit": 0,
+          "pipeline_repaired": 0,
+          "pipeline_wrong_edit": 0,
+          "changed_on_broken_chain": 0
+        },
+        "structured": {
+          "n": 24,
+          "lineage_complete": 0,
+          "lineage_other": 0,
+          "lineage_repaired": 0,
+          "lineage_wrong_edit": 0,
+          "lineage_broken_changed": 0,
+          "before_complete": 1,
+          "before_other": 1,
+          "after_complete": 14,
+          "after_other": 14,
+          "if_delivered_repaired": 0,
+          "if_delivered_wrong_edit": 0,
+          "pipeline_repaired": 0,
+          "pipeline_wrong_edit": 0,
+          "changed_on_broken_chain": 0
+        },
+        "natural": {
+          "n": 24,
+          "lineage_complete": 0,
+          "lineage_other": 0,
+          "lineage_repaired": 0,
+          "lineage_wrong_edit": 0,
+          "lineage_broken_changed": 0,
+          "before_complete": 3,
+          "before_other": 1,
+          "after_complete": 3,
+          "after_other": 1,
+          "if_delivered_repaired": 0,
+          "if_delivered_wrong_edit": 0,
+          "pipeline_repaired": 0,
+          "pipeline_wrong_edit": 0,
+          "changed_on_broken_chain": 0
+        }
+      }
+    },
+    "typed_abstentions": {
+      "line_93_depth_1": 14,
+      "line_54_depth_0": 21,
+      "line_106_depth_1": 3,
+      "line_103_depth_2": 1,
+      "line_101_depth_1": 6,
+      "line_103_depth_1": 2,
+      "line_90_depth_0": 1
+    }
+  },
+  "billing": {
+    "total": {
+      "calls": 2092,
+      "unknown": 1,
+      "input": 701054,
+      "output": 46697,
+      "reserve_fen": 4184,
+      "estimate": 1.775684
+    },
+    "groups": {
+      "intervention": {
+        "calls": 32,
+        "unknown": 0,
+        "input": 8652,
+        "output": 668,
+        "reserve_fen": 64,
+        "estimate": 0.022648
+      },
+      "opdev": {
+        "calls": 64,
+        "unknown": 0,
+        "input": 16581,
+        "output": 1252,
+        "reserve_fen": 128,
+        "estimate": 0.043178
+      },
+      "opdev2": {
+        "calls": 64,
+        "unknown": 0,
+        "input": 15688,
+        "output": 1246,
+        "reserve_fen": 128,
+        "estimate": 0.041344
+      },
+      "factdev": {
+        "calls": 32,
+        "unknown": 0,
+        "input": 13986,
+        "output": 876,
+        "reserve_fen": 64,
+        "estimate": 0.03498
+      },
+      "formal": {
+        "calls": 768,
+        "unknown": 0,
+        "input": 362940,
+        "output": 20791,
+        "reserve_fen": 1536,
+        "estimate": 0.892208
+      },
+      "opformal": {
+        "calls": 1132,
+        "unknown": 1,
+        "input": 283207,
+        "output": 21864,
+        "reserve_fen": 2264,
+        "estimate": 0.741326
+      }
+    },
+    "price_per_million": [
+      2,
+      8
+    ],
+    "ccy": "CNY",
+    "invoice": false,
+    "unique": true
+  }
+}

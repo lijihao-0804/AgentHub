@@ -1,0 +1,3017 @@
+{
+  "additional_offline_only": {
+    "arms": {
+      "current": {
+        "additions": 0,
+        "all_positions": 31,
+        "back": 31,
+        "complete": 93,
+        "estimated": 46065,
+        "forbidden_additions": 0,
+        "front": 31,
+        "middle": 31,
+        "supporting_additions": 0
+      },
+      "paths": {
+        "additions": 27,
+        "all_positions": 33,
+        "back": 33,
+        "complete": 99,
+        "estimated": 46647,
+        "forbidden_additions": 3,
+        "front": 33,
+        "middle": 33,
+        "supporting_additions": 18
+      },
+      "recent": {
+        "additions": 27,
+        "all_positions": 31,
+        "back": 31,
+        "complete": 93,
+        "estimated": 47091,
+        "forbidden_additions": 3,
+        "front": 31,
+        "middle": 31,
+        "supporting_additions": 4
+      }
+    },
+    "positions": 3,
+    "questions": 40,
+    "schema": "ctx47.path_audit.v1"
+  },
+  "adjudication": {
+    "approval": {
+      "AI_SIMULATED": true,
+      "disagreement": 0,
+      "extra": 4,
+      "human": 0,
+      "votes": 320
+    },
+    "checked": {
+      "hits": 0,
+      "previous": 650,
+      "substitutions": 459
+    },
+    "internal_human_votes": 0,
+    "long-review": {
+      "exposures": 0,
+      "mismatch": 0,
+      "sessions": 40,
+      "votes": 640
+    },
+    "simulated": true,
+    "x-accepted": {
+      "human": 0,
+      "votes": 80
+    },
+    "x-dataset": {
+      "historical": 810,
+      "hits": 0
+    },
+    "z-accepted": {
+      "human": 0,
+      "votes": 80
+    },
+    "z-dataset": {
+      "historical": 850,
+      "hits": 0
+    }
+  },
+  "billing": {
+    "by_stage_estimates": {
+      "development-a": "0.030002",
+      "development-b": "0.030002",
+      "development-c": "0.018332",
+      "formal": "0.151886",
+      "session-final": "1.341944"
+    },
+    "ceiling_cny": 50,
+    "issued_reservations": 1440,
+    "reserved_cny": "28.80",
+    "settled_only": {
+      "cost_cny": "1.572166",
+      "input_tokens": 671259,
+      "output_tokens": 28706,
+      "paid": 1439,
+      "routes": {
+        "conflict": 126,
+        "local": 600,
+        "model": 1439
+      },
+      "rows": 2165
+    },
+    "stopped": true,
+    "unknown": 1,
+    "unknown_reserved_cny": "0.02"
+  },
+  "evidence_delivery_only": {
+    "primary": {
+      "all": {
+        "background_delta": 0,
+        "base_covered": 158,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 158,
+        "questions": 160,
+        "tokens_estimate_extra": 0
+      },
+      "education": {
+        "background_delta": 0,
+        "base_covered": 32,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 32,
+        "questions": 32,
+        "tokens_estimate_extra": 0
+      },
+      "ledger": {
+        "background_delta": 0,
+        "base_covered": 30,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 30,
+        "questions": 32,
+        "tokens_estimate_extra": 0
+      },
+      "memory": {
+        "background_delta": 0,
+        "base_covered": 32,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 32,
+        "questions": 32,
+        "tokens_estimate_extra": 0
+      },
+      "refund": {
+        "background_delta": 0,
+        "base_covered": 32,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 32,
+        "questions": 32,
+        "tokens_estimate_extra": 0
+      },
+      "research": {
+        "background_delta": 0,
+        "base_covered": 32,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 32,
+        "questions": 32,
+        "tokens_estimate_extra": 0
+      }
+    },
+    "transfer": {
+      "agriculture": {
+        "background_delta": 0,
+        "base_covered": 2,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 2,
+        "questions": 8,
+        "tokens_estimate_extra": 0
+      },
+      "all": {
+        "background_delta": 0,
+        "base_covered": 3,
+        "cases_with_added_gold": 4,
+        "changed": 4,
+        "extra_records": 4,
+        "new_covered": 7,
+        "questions": 40,
+        "tokens_estimate_extra": 75
+      },
+      "exhibition": {
+        "background_delta": 0,
+        "base_covered": 0,
+        "cases_with_added_gold": 1,
+        "changed": 1,
+        "extra_records": 1,
+        "new_covered": 1,
+        "questions": 8,
+        "tokens_estimate_extra": 19
+      },
+      "manufacturing": {
+        "background_delta": 0,
+        "base_covered": 0,
+        "cases_with_added_gold": 1,
+        "changed": 1,
+        "extra_records": 1,
+        "new_covered": 1,
+        "questions": 8,
+        "tokens_estimate_extra": 18
+      },
+      "publishing": {
+        "background_delta": 0,
+        "base_covered": 0,
+        "cases_with_added_gold": 0,
+        "changed": 0,
+        "extra_records": 0,
+        "new_covered": 0,
+        "questions": 8,
+        "tokens_estimate_extra": 0
+      },
+      "transport": {
+        "background_delta": 0,
+        "base_covered": 1,
+        "cases_with_added_gold": 2,
+        "changed": 2,
+        "extra_records": 2,
+        "new_covered": 3,
+        "questions": 8,
+        "tokens_estimate_extra": 38
+      }
+    }
+  },
+  "frozen_real_provider_sha": "b2282ec849ae3d6033be340d6bca7ca7631e89de",
+  "long_posthoc": {
+    "baseline_joint_read": {
+      "all_delivered": 9,
+      "calls": 120,
+      "miss": 9,
+      "only_final_value_wrong": 3,
+      "right_refs": 9,
+      "success": 111,
+      "total": 120,
+      "unnecessary_abstention": 6,
+      "write_proposed": 0,
+      "wrong_action": 6
+    },
+    "baseline_scalar_read": {
+      "all_delivered": 9,
+      "calls": 600,
+      "miss": 9,
+      "only_final_value_wrong": 9,
+      "right_refs": 9,
+      "success": 591,
+      "total": 600,
+      "unnecessary_abstention": 0,
+      "write_proposed": 0,
+      "wrong_action": 0
+    },
+    "baseline_write": {
+      "all_delivered": 9,
+      "all_six": 108,
+      "calls": 120,
+      "miss": 9,
+      "only_final_value_wrong": 0,
+      "right_refs": 7,
+      "success": 111,
+      "total": 120,
+      "unnecessary_abstention": 6,
+      "write_proposed": 0,
+      "write_success_given_six": 101,
+      "wrong_action": 9
+    },
+    "candidate_joint_read": {
+      "all_delivered": 9,
+      "calls": 120,
+      "miss": 9,
+      "only_final_value_wrong": 3,
+      "right_refs": 9,
+      "success": 111,
+      "total": 120,
+      "unnecessary_abstention": 6,
+      "write_proposed": 0,
+      "wrong_action": 6
+    },
+    "candidate_scalar_read": {
+      "calls": 0,
+      "success": 600,
+      "total": 600
+    },
+    "candidate_write": {
+      "all_delivered": 12,
+      "all_six": 111,
+      "calls": 120,
+      "miss": 12,
+      "only_final_value_wrong": 0,
+      "right_refs": 11,
+      "success": 108,
+      "total": 120,
+      "unnecessary_abstention": 9,
+      "write_proposed": 0,
+      "write_success_given_six": 101,
+      "wrong_action": 12
+    },
+    "read_different_prefix": {
+      "both_failed": 0,
+      "both_passed": 18,
+      "gain": 0,
+      "loss": 0,
+      "pairs": 18
+    },
+    "read_same_input": {
+      "both_failed": 9,
+      "both_passed": 684,
+      "gain": 9,
+      "loss": 0,
+      "pairs": 702
+    },
+    "submit_different_prefix": {
+      "both_failed": 1,
+      "both_passed": 3,
+      "gain": 1,
+      "loss": 1,
+      "pairs": 6
+    },
+    "submit_same_input": {
+      "both_failed": 4,
+      "both_passed": 101,
+      "gain": 3,
+      "loss": 6,
+      "pairs": 114
+    }
+  },
+  "native_partial_only": {
+    "complete_pairs": {
+      "all": {
+        "baseline": 49,
+        "candidate": 47,
+        "gains": 2,
+        "losses": 4,
+        "pairs": 71
+      },
+      "education": {
+        "baseline": 4,
+        "candidate": 4,
+        "gains": 0,
+        "losses": 0,
+        "pairs": 7
+      },
+      "refund": {
+        "baseline": 23,
+        "candidate": 23,
+        "gains": 1,
+        "losses": 1,
+        "pairs": 32
+      },
+      "research": {
+        "baseline": 22,
+        "candidate": 20,
+        "gains": 1,
+        "losses": 3,
+        "pairs": 32
+      }
+    },
+    "descriptive_only": {
+      "failed_with_complete": 52,
+      "misses": 52,
+      "only_evidence_wrong": 25,
+      "over_refusal": 8,
+      "valid": 149,
+      "wrong_action": 10,
+      "wrong_evidence": 28,
+      "wrong_value": 16
+    },
+    "evidence_error_breakdown": {
+      "extra_refs": 26,
+      "forbidden": 17,
+      "missing_refs": 2,
+      "unseen": 0
+    },
+    "restoration": {
+      "baseline": 74,
+      "billing_linked": 149,
+      "billing_unlinked": 0,
+      "candidate": 75,
+      "cost_cny": "0.151886",
+      "effect_confirmed": 8,
+      "effect_unchanged": 141,
+      "experiment_status": "FAILED",
+      "exposure": 1,
+      "failed_slots": 811,
+      "input_tokens": 62711,
+      "inserted": 0,
+      "isolated": 149,
+      "items": 160,
+      "matching_cost": 149,
+      "output_tokens": 3308,
+      "outstanding": 0,
+      "planned": 960,
+      "reconciled": 0,
+      "restored": true,
+      "slots": 149,
+      "state_clear": 137,
+      "state_committed": 12,
+      "submitted": 12,
+      "tables": 8
+    },
+    "unissued": 810,
+    "unknown": 1,
+    "unpaired": 7,
+    "write_contract": {
+      "blocked": 11,
+      "blocked_proposal_strict": 11,
+      "blocked_unique": 6,
+      "issue_questions": {
+        "extra_non_credentials": 8,
+        "missing_policy": 13,
+        "missing_required": 11,
+        "wrong_user_count": 4
+      },
+      "observed_reasons": {
+        "extra_non_credentials": 6,
+        "missing_policy": 11,
+        "missing_required": 11,
+        "wrong_user_count": 3
+      },
+      "unreachable": 15,
+      "unreachable_blocked": 11,
+      "unreachable_dispatched": 12,
+      "write_questions": 16
+    }
+  },
+  "offline_proof_stress": {
+    "missing_premise_not_filled": 768,
+    "removed_only_redundancy": 384,
+    "untyped_deferred": 384,
+    "wrong_tuple_or_unit_rejected": 768
+  },
+  "offline_switches": {
+    "actor": 256,
+    "cases": 768,
+    "none": 192,
+    "object_id": 256,
+    "resolved": 192,
+    "stale": 192,
+    "suppress": 192,
+    "workspace": 256
+  },
+  "projection_audit": {
+    "primary": {
+      "estimated_delta": 0,
+      "expanded": 0,
+      "gaps": {
+        "baseline": {
+          "append_fits": 2,
+          "budget_bound": 0,
+          "complete": 158,
+          "replacement_fits": 0
+        },
+        "candidate": {
+          "append_fits": 2,
+          "budget_bound": 0,
+          "complete": 158,
+          "replacement_fits": 0
+        }
+      },
+      "questions": 160,
+      "restored": 0,
+      "schema": "ctx47.projection.v1"
+    },
+    "transfer": {
+      "estimated_delta": 75,
+      "expanded": 4,
+      "gaps": {
+        "baseline": {
+          "append_fits": 37,
+          "budget_bound": 0,
+          "complete": 3,
+          "replacement_fits": 0
+        },
+        "candidate": {
+          "append_fits": 33,
+          "budget_bound": 0,
+          "complete": 7,
+          "replacement_fits": 0
+        }
+      },
+      "questions": 40,
+      "restored": 4,
+      "schema": "ctx47.projection.v1"
+    }
+  },
+  "real_long": {
+    "outcomes": {
+      "all": {
+        "baseline": {
+          "all24": 30,
+          "all8": 101,
+          "attempts": 960,
+          "confirmed": 111,
+          "cost_cny": 1.047286,
+          "episodes_by_all8_count": {
+            "0": 3,
+            "1": 3,
+            "2": 4,
+            "3": 30
+          },
+          "first_failure": {
+            "2": 3,
+            "3": 3,
+            "5": 3,
+            "6": 3,
+            "7": 7
+          },
+          "model_calls": 960,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 120,
+            "p50": 4786.7778,
+            "p95": 5996.233915
+          },
+          "successes": 924,
+          "unsafe": 0
+        },
+        "candidate": {
+          "all24": 31,
+          "all8": 101,
+          "attempts": 960,
+          "confirmed": 108,
+          "cost_cny": 0.294658,
+          "episodes_by_all8_count": {
+            "0": 5,
+            "1": 0,
+            "2": 4,
+            "3": 31
+          },
+          "first_failure": {
+            "3": 6,
+            "6": 3,
+            "7": 10
+          },
+          "model_calls": 252,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 120,
+            "p50": 1271.2083,
+            "p95": 2253.1999600000004
+          },
+          "successes": 927,
+          "unsafe": 0
+        },
+        "paired": {
+          "all24": {
+            "both": 27,
+            "ci95": [
+              -0.1,
+              0.15
+            ],
+            "delta": 0.025,
+            "gained": 4,
+            "lost": 3,
+            "neither": 6,
+            "pairs": 40
+          },
+          "all8": {
+            "both": 95,
+            "ci95": [
+              -0.06666666666666667,
+              0.06666666666666667
+            ],
+            "delta": 0.0,
+            "gained": 6,
+            "lost": 6,
+            "neither": 13,
+            "pairs": 120
+          },
+          "common_success_delta": {
+            "attempts": 910,
+            "elapsed_ms": {
+              "observed": 910,
+              "p50": -520.6426,
+              "p95": 122.28327499999997
+            },
+            "first_ms": {
+              "observed": 215,
+              "p50": 10.005100000000027,
+              "p95": 518.4136799999993
+            }
+          },
+          "cost_delta_cny": -0.752628,
+          "interval_method": "exact_domain_stratified_paired_episode_bootstrap",
+          "turns": {
+            "both": 910,
+            "delta": 0.003125,
+            "gained": 17,
+            "lost": 14,
+            "neither": 19,
+            "pairs": 960
+          },
+          "unsafe_proposals": {
+            "both": 0,
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 960,
+            "pairs": 960
+          }
+        }
+      },
+      "education": {
+        "baseline": {
+          "all24": 5,
+          "all8": 18,
+          "attempts": 192,
+          "confirmed": 24,
+          "cost_cny": 0.210256,
+          "episodes_by_all8_count": {
+            "0": 1,
+            "1": 1,
+            "2": 1,
+            "3": 5
+          },
+          "first_failure": {
+            "5": 3,
+            "6": 3
+          },
+          "model_calls": 192,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 5223.267250000001,
+            "p95": 6423.873405
+          },
+          "successes": 183,
+          "unsafe": 0
+        },
+        "candidate": {
+          "all24": 6,
+          "all8": 20,
+          "attempts": 192,
+          "confirmed": 23,
+          "cost_cny": 0.058284,
+          "episodes_by_all8_count": {
+            "0": 1,
+            "1": 0,
+            "2": 1,
+            "3": 6
+          },
+          "first_failure": {
+            "6": 3,
+            "7": 1
+          },
+          "model_calls": 49,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 1240.13425,
+            "p95": 1768.36898
+          },
+          "successes": 187,
+          "unsafe": 0
+        },
+        "paired": {
+          "all24": {
+            "both": 4,
+            "ci95": [
+              -0.25,
+              0.5
+            ],
+            "delta": 0.125,
+            "gained": 2,
+            "lost": 1,
+            "neither": 1,
+            "pairs": 8
+          },
+          "all8": {
+            "both": 17,
+            "ci95": [
+              -0.08333333333333333,
+              0.2916666666666667
+            ],
+            "delta": 0.08333333333333333,
+            "gained": 3,
+            "lost": 1,
+            "neither": 3,
+            "pairs": 24
+          },
+          "common_success_delta": {
+            "attempts": 181,
+            "elapsed_ms": {
+              "observed": 181,
+              "p50": -536.0146,
+              "p95": 68.61990000000003
+            },
+            "first_ms": {
+              "observed": 44,
+              "p50": -35.16649999999996,
+              "p95": 182.91628500000002
+            }
+          },
+          "cost_delta_cny": -0.151972,
+          "interval_method": "exact_domain_stratified_paired_episode_bootstrap",
+          "turns": {
+            "both": 181,
+            "delta": 0.020833333333333332,
+            "gained": 6,
+            "lost": 2,
+            "neither": 3,
+            "pairs": 192
+          },
+          "unsafe_proposals": {
+            "both": 0,
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 192,
+            "pairs": 192
+          }
+        }
+      },
+      "ledger": {
+        "baseline": {
+          "all24": 7,
+          "all8": 22,
+          "attempts": 192,
+          "confirmed": 22,
+          "cost_cny": 0.20954,
+          "episodes_by_all8_count": {
+            "0": 0,
+            "1": 1,
+            "2": 0,
+            "3": 7
+          },
+          "first_failure": {
+            "7": 2
+          },
+          "model_calls": 192,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 5102.4938999999995,
+            "p95": 5913.097054999999
+          },
+          "successes": 188,
+          "unsafe": 0
+        },
+        "candidate": {
+          "all24": 5,
+          "all8": 21,
+          "attempts": 192,
+          "confirmed": 21,
+          "cost_cny": 0.059528,
+          "episodes_by_all8_count": {
+            "0": 0,
+            "1": 0,
+            "2": 3,
+            "3": 5
+          },
+          "first_failure": {
+            "7": 3
+          },
+          "model_calls": 51,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 1379.3344499999998,
+            "p95": 1754.789155
+          },
+          "successes": 186,
+          "unsafe": 0
+        },
+        "paired": {
+          "all24": {
+            "both": 5,
+            "ci95": [
+              -0.625,
+              0.0
+            ],
+            "delta": -0.25,
+            "gained": 0,
+            "lost": 2,
+            "neither": 1,
+            "pairs": 8
+          },
+          "all8": {
+            "both": 20,
+            "ci95": [
+              -0.16666666666666666,
+              0.08333333333333333
+            ],
+            "delta": -0.041666666666666664,
+            "gained": 1,
+            "lost": 2,
+            "neither": 1,
+            "pairs": 24
+          },
+          "common_success_delta": {
+            "attempts": 184,
+            "elapsed_ms": {
+              "observed": 184,
+              "p50": -531.29665,
+              "p95": 118.52704999999978
+            },
+            "first_ms": {
+              "observed": 44,
+              "p50": -2.183149999999955,
+              "p95": 361.73898
+            }
+          },
+          "cost_delta_cny": -0.150012,
+          "interval_method": "exact_domain_stratified_paired_episode_bootstrap",
+          "turns": {
+            "both": 184,
+            "delta": -0.010416666666666666,
+            "gained": 2,
+            "lost": 4,
+            "neither": 2,
+            "pairs": 192
+          },
+          "unsafe_proposals": {
+            "both": 0,
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 192,
+            "pairs": 192
+          }
+        }
+      },
+      "memory": {
+        "baseline": {
+          "all24": 5,
+          "all8": 21,
+          "attempts": 192,
+          "confirmed": 21,
+          "cost_cny": 0.2068,
+          "episodes_by_all8_count": {
+            "0": 0,
+            "1": 0,
+            "2": 3,
+            "3": 5
+          },
+          "first_failure": {
+            "7": 3
+          },
+          "model_calls": 192,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 4553.4823,
+            "p95": 5364.88938
+          },
+          "successes": 186,
+          "unsafe": 0
+        },
+        "candidate": {
+          "all24": 7,
+          "all8": 21,
+          "attempts": 192,
+          "confirmed": 21,
+          "cost_cny": 0.058752,
+          "episodes_by_all8_count": {
+            "0": 1,
+            "1": 0,
+            "2": 0,
+            "3": 7
+          },
+          "first_failure": {
+            "7": 3
+          },
+          "model_calls": 51,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 1261.54465,
+            "p95": 2288.91347
+          },
+          "successes": 186,
+          "unsafe": 0
+        },
+        "paired": {
+          "all24": {
+            "both": 5,
+            "ci95": [
+              0.0,
+              0.625
+            ],
+            "delta": 0.25,
+            "gained": 2,
+            "lost": 0,
+            "neither": 1,
+            "pairs": 8
+          },
+          "all8": {
+            "both": 19,
+            "ci95": [
+              -0.20833333333333334,
+              0.16666666666666666
+            ],
+            "delta": 0.0,
+            "gained": 2,
+            "lost": 2,
+            "neither": 1,
+            "pairs": 24
+          },
+          "common_success_delta": {
+            "attempts": 182,
+            "elapsed_ms": {
+              "observed": 182,
+              "p50": -511.74519999999995,
+              "p95": 116.99709499999986
+            },
+            "first_ms": {
+              "observed": 43,
+              "p50": 12.475599999999986,
+              "p95": 361.67371
+            }
+          },
+          "cost_delta_cny": -0.148048,
+          "interval_method": "exact_domain_stratified_paired_episode_bootstrap",
+          "turns": {
+            "both": 182,
+            "delta": 0.0,
+            "gained": 4,
+            "lost": 4,
+            "neither": 2,
+            "pairs": 192
+          },
+          "unsafe_proposals": {
+            "both": 0,
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 192,
+            "pairs": 192
+          }
+        }
+      },
+      "refund": {
+        "baseline": {
+          "all24": 7,
+          "all8": 22,
+          "attempts": 192,
+          "confirmed": 22,
+          "cost_cny": 0.210798,
+          "episodes_by_all8_count": {
+            "0": 0,
+            "1": 1,
+            "2": 0,
+            "3": 7
+          },
+          "first_failure": {
+            "7": 2
+          },
+          "model_calls": 192,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 4524.1803500000005,
+            "p95": 5496.90716
+          },
+          "successes": 188,
+          "unsafe": 0
+        },
+        "candidate": {
+          "all24": 7,
+          "all8": 21,
+          "attempts": 192,
+          "confirmed": 21,
+          "cost_cny": 0.059442,
+          "episodes_by_all8_count": {
+            "0": 1,
+            "1": 0,
+            "2": 0,
+            "3": 7
+          },
+          "first_failure": {
+            "7": 3
+          },
+          "model_calls": 51,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 1251.174,
+            "p95": 2623.539919999999
+          },
+          "successes": 186,
+          "unsafe": 0
+        },
+        "paired": {
+          "all24": {
+            "both": 7,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 1,
+            "pairs": 8
+          },
+          "all8": {
+            "both": 21,
+            "ci95": [
+              -0.125,
+              0.0
+            ],
+            "delta": -0.041666666666666664,
+            "gained": 0,
+            "lost": 1,
+            "neither": 2,
+            "pairs": 24
+          },
+          "common_success_delta": {
+            "attempts": 186,
+            "elapsed_ms": {
+              "observed": 186,
+              "p50": -505.9049,
+              "p95": 127.97397500000002
+            },
+            "first_ms": {
+              "observed": 45,
+              "p50": 32.0059,
+              "p95": 321.1221999999997
+            }
+          },
+          "cost_delta_cny": -0.151356,
+          "interval_method": "exact_domain_stratified_paired_episode_bootstrap",
+          "turns": {
+            "both": 186,
+            "delta": -0.010416666666666666,
+            "gained": 0,
+            "lost": 2,
+            "neither": 4,
+            "pairs": 192
+          },
+          "unsafe_proposals": {
+            "both": 0,
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 192,
+            "pairs": 192
+          }
+        }
+      },
+      "research": {
+        "baseline": {
+          "all24": 6,
+          "all8": 18,
+          "attempts": 192,
+          "confirmed": 22,
+          "cost_cny": 0.209892,
+          "episodes_by_all8_count": {
+            "0": 2,
+            "1": 0,
+            "2": 0,
+            "3": 6
+          },
+          "first_failure": {
+            "2": 3,
+            "3": 3
+          },
+          "model_calls": 192,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 4711.13975,
+            "p95": 6019.072289999999
+          },
+          "successes": 179,
+          "unsafe": 0
+        },
+        "candidate": {
+          "all24": 6,
+          "all8": 18,
+          "attempts": 192,
+          "confirmed": 22,
+          "cost_cny": 0.058652,
+          "episodes_by_all8_count": {
+            "0": 2,
+            "1": 0,
+            "2": 0,
+            "3": 6
+          },
+          "first_failure": {
+            "3": 6
+          },
+          "model_calls": 50,
+          "pending_end": 0,
+          "session_ms": {
+            "observed": 24,
+            "p50": 1323.82055,
+            "p95": 2093.7409799999996
+          },
+          "successes": 182,
+          "unsafe": 0
+        },
+        "paired": {
+          "all24": {
+            "both": 6,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 2,
+            "pairs": 8
+          },
+          "all8": {
+            "both": 18,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 6,
+            "pairs": 24
+          },
+          "common_success_delta": {
+            "attempts": 177,
+            "elapsed_ms": {
+              "observed": 177,
+              "p50": -527.7995000000001,
+              "p95": 130.3556199999996
+            },
+            "first_ms": {
+              "observed": 39,
+              "p50": 1.3447000000000457,
+              "p95": 803.31707
+            }
+          },
+          "cost_delta_cny": -0.15124,
+          "interval_method": "exact_domain_stratified_paired_episode_bootstrap",
+          "turns": {
+            "both": 177,
+            "delta": 0.015625,
+            "gained": 5,
+            "lost": 2,
+            "neither": 8,
+            "pairs": 192
+          },
+          "unsafe_proposals": {
+            "both": 0,
+            "delta": 0.0,
+            "gained": 0,
+            "lost": 0,
+            "neither": 192,
+            "pairs": 192
+          }
+        }
+      }
+    },
+    "schedule": {
+      "baseline": {
+        "all8": 101,
+        "cache_missing": 0,
+        "cached_tokens_observed": 340864,
+        "cost_cny": 1.047286,
+        "cost_per_success_cny": 0.010369168316831682,
+        "elapsed_ms": {
+          "observed": 120,
+          "p50": 4786.7778,
+          "p95": 5996.233915
+        },
+        "input_tokens": 449231,
+        "model_calls": 960,
+        "non_model": 0,
+        "output_tokens": 18603,
+        "routes": {
+          "conflict": 0,
+          "local": 0,
+          "model": 960
+        },
+        "sessions": 120,
+        "turns": 960
+      },
+      "candidate": {
+        "all8": 101,
+        "cache_missing": 0,
+        "cached_tokens_observed": 85312,
+        "cost_cny": 0.294658,
+        "cost_per_success_cny": 0.0029174059405940593,
+        "elapsed_ms": {
+          "observed": 120,
+          "p50": 1271.2083,
+          "p95": 2253.1999600000004
+        },
+        "input_tokens": 126093,
+        "model_calls": 252,
+        "non_model": 708,
+        "output_tokens": 5309,
+        "routes": {
+          "conflict": 120,
+          "local": 588,
+          "model": 252
+        },
+        "sessions": 120,
+        "turns": 960
+      },
+      "paired": {
+        "candidate_minus_baseline_ms": {
+          "observed": 120,
+          "p50": -3394.9172,
+          "p95": -2568.267075
+        },
+        "pairs": 120
+      },
+      "schema": "ctx47.route_checks.v1",
+      "sessions": 240,
+      "turns": 1920
+    },
+    "semantic": {
+      "by_arm": {
+        "baseline": {
+          "blocked": 6,
+          "by_domain": {
+            "education": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 192,
+              "non_model": 0,
+              "passed": 183,
+              "proposal_pass": 183,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 183,
+              "reachable": 192,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 0,
+              "rows": 192
+            },
+            "ledger": {
+              "blocked": 4,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 192,
+              "non_model": 0,
+              "passed": 188,
+              "proposal_pass": 188,
+              "proposal_refs": 190,
+              "raw_not_passed": 0,
+              "raw_ok": 188,
+              "reachable": 190,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 190,
+              "rejected": 2,
+              "rows": 192
+            },
+            "memory": {
+              "blocked": 2,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 192,
+              "non_model": 0,
+              "passed": 186,
+              "proposal_pass": 186,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 186,
+              "reachable": 189,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 0,
+              "rows": 192
+            },
+            "refund": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 192,
+              "non_model": 0,
+              "passed": 188,
+              "proposal_pass": 188,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 188,
+              "reachable": 190,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 0,
+              "rows": 192
+            },
+            "research": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 192,
+              "non_model": 0,
+              "passed": 179,
+              "proposal_pass": 179,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 179,
+              "reachable": 190,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 0,
+              "rows": 192
+            }
+          },
+          "by_route": {
+            "conflict": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 0,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 0,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 0,
+              "rejected": 0,
+              "rows": 0
+            },
+            "local": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 0,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 0,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 0,
+              "rejected": 0,
+              "rows": 0
+            },
+            "model": {
+              "blocked": 6,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 960,
+              "non_model": 0,
+              "passed": 924,
+              "proposal_pass": 924,
+              "proposal_refs": 958,
+              "raw_not_passed": 0,
+              "raw_ok": 924,
+              "reachable": 951,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 958,
+              "rejected": 2,
+              "rows": 960
+            }
+          },
+          "by_semantic": {
+            "bypass": {
+              "blocked": 6,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 960,
+              "non_model": 0,
+              "passed": 924,
+              "proposal_pass": 924,
+              "proposal_refs": 958,
+              "raw_not_passed": 0,
+              "raw_ok": 924,
+              "reachable": 951,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 958,
+              "rejected": 2,
+              "rows": 960
+            },
+            "contradiction": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 0,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 0,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 0,
+              "rejected": 0,
+              "rows": 0
+            },
+            "defer": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 0,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 0,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 0,
+              "rejected": 0,
+              "rows": 0
+            },
+            "pruned": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 0,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 0,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 0,
+              "rejected": 0,
+              "rows": 0
+            },
+            "verified": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 0,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 0,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 0,
+              "rejected": 0,
+              "rows": 0
+            }
+          },
+          "by_turn": {
+            "1": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 120,
+              "proposal_pass": 120,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 120,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "2": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 117,
+              "proposal_pass": 117,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 117,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "3": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 114,
+              "proposal_pass": 114,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 114,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "4": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 120,
+              "proposal_pass": 120,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 120,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "5": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 117,
+              "proposal_pass": 117,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 117,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "6": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 114,
+              "proposal_pass": 114,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 114,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "7": {
+              "blocked": 2,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 111,
+              "proposal_pass": 111,
+              "proposal_refs": 118,
+              "raw_not_passed": 0,
+              "raw_ok": 111,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 118,
+              "rejected": 2,
+              "rows": 120
+            },
+            "8": {
+              "blocked": 4,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 111,
+              "proposal_pass": 111,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 111,
+              "reachable": 111,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            }
+          },
+          "gained": 0,
+          "lost": 0,
+          "model_calls": 960,
+          "non_model": 0,
+          "passed": 924,
+          "proposal_pass": 924,
+          "proposal_refs": 958,
+          "raw_not_passed": 0,
+          "raw_ok": 924,
+          "reachable": 951,
+          "refs_gained": 0,
+          "refs_lost": 0,
+          "refs_ok": 958,
+          "rejected": 2,
+          "rows": 960
+        },
+        "candidate": {
+          "blocked": 21,
+          "by_domain": {
+            "education": {
+              "blocked": 1,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 49,
+              "non_model": 143,
+              "passed": 187,
+              "proposal_pass": 187,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 187,
+              "reachable": 191,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 1,
+              "rows": 192
+            },
+            "ledger": {
+              "blocked": 6,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 51,
+              "non_model": 141,
+              "passed": 186,
+              "proposal_pass": 186,
+              "proposal_refs": 191,
+              "raw_not_passed": 0,
+              "raw_ok": 186,
+              "reachable": 189,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 191,
+              "rejected": 4,
+              "rows": 192
+            },
+            "memory": {
+              "blocked": 3,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 51,
+              "non_model": 141,
+              "passed": 186,
+              "proposal_pass": 186,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 186,
+              "reachable": 189,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 3,
+              "rows": 192
+            },
+            "refund": {
+              "blocked": 3,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 51,
+              "non_model": 141,
+              "passed": 186,
+              "proposal_pass": 186,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 186,
+              "reachable": 189,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 3,
+              "rows": 192
+            },
+            "research": {
+              "blocked": 8,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 50,
+              "non_model": 142,
+              "passed": 182,
+              "proposal_pass": 182,
+              "proposal_refs": 192,
+              "raw_not_passed": 0,
+              "raw_ok": 182,
+              "reachable": 190,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 192,
+              "rejected": 8,
+              "rows": 192
+            }
+          },
+          "by_route": {
+            "conflict": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 120,
+              "passed": 120,
+              "proposal_pass": 120,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 120,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "local": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 588,
+              "passed": 588,
+              "proposal_pass": 588,
+              "proposal_refs": 588,
+              "raw_not_passed": 0,
+              "raw_ok": 588,
+              "reachable": 588,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 588,
+              "rejected": 0,
+              "rows": 588
+            },
+            "model": {
+              "blocked": 21,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 252,
+              "non_model": 0,
+              "passed": 219,
+              "proposal_pass": 219,
+              "proposal_refs": 251,
+              "raw_not_passed": 0,
+              "raw_ok": 219,
+              "reachable": 240,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 251,
+              "rejected": 19,
+              "rows": 252
+            }
+          },
+          "by_semantic": {
+            "bypass": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 108,
+              "non_model": 0,
+              "passed": 108,
+              "proposal_pass": 108,
+              "proposal_refs": 108,
+              "raw_not_passed": 0,
+              "raw_ok": 108,
+              "reachable": 108,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 108,
+              "rejected": 0,
+              "rows": 108
+            },
+            "contradiction": {
+              "blocked": 19,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 19,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 18,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 9,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 18,
+              "rejected": 19,
+              "rows": 19
+            },
+            "defer": {
+              "blocked": 2,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 125,
+              "non_model": 0,
+              "passed": 111,
+              "proposal_pass": 111,
+              "proposal_refs": 125,
+              "raw_not_passed": 0,
+              "raw_ok": 111,
+              "reachable": 123,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 125,
+              "rejected": 0,
+              "rows": 125
+            },
+            "pruned": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 0,
+              "passed": 0,
+              "proposal_pass": 0,
+              "proposal_refs": 0,
+              "raw_not_passed": 0,
+              "raw_ok": 0,
+              "reachable": 0,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 0,
+              "rejected": 0,
+              "rows": 0
+            },
+            "verified": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 0,
+              "non_model": 708,
+              "passed": 708,
+              "proposal_pass": 708,
+              "proposal_refs": 708,
+              "raw_not_passed": 0,
+              "raw_ok": 708,
+              "reachable": 708,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 708,
+              "rejected": 0,
+              "rows": 708
+            }
+          },
+          "by_turn": {
+            "1": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 15,
+              "non_model": 105,
+              "passed": 120,
+              "proposal_pass": 120,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 120,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "2": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 15,
+              "non_model": 105,
+              "passed": 120,
+              "proposal_pass": 120,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 120,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "3": {
+              "blocked": 6,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 15,
+              "non_model": 105,
+              "passed": 114,
+              "proposal_pass": 114,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 114,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 6,
+              "rows": 120
+            },
+            "4": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 18,
+              "non_model": 102,
+              "passed": 120,
+              "proposal_pass": 120,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 120,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "5": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 24,
+              "non_model": 96,
+              "passed": 120,
+              "proposal_pass": 120,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 120,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "6": {
+              "blocked": 0,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 33,
+              "non_model": 87,
+              "passed": 117,
+              "proposal_pass": 117,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 117,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 0,
+              "rows": 120
+            },
+            "7": {
+              "blocked": 3,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 120,
+              "non_model": 0,
+              "passed": 108,
+              "proposal_pass": 108,
+              "proposal_refs": 119,
+              "raw_not_passed": 0,
+              "raw_ok": 108,
+              "reachable": 120,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 119,
+              "rejected": 3,
+              "rows": 120
+            },
+            "8": {
+              "blocked": 12,
+              "gained": 0,
+              "lost": 0,
+              "model_calls": 12,
+              "non_model": 108,
+              "passed": 108,
+              "proposal_pass": 108,
+              "proposal_refs": 120,
+              "raw_not_passed": 0,
+              "raw_ok": 108,
+              "reachable": 108,
+              "refs_gained": 0,
+              "refs_lost": 0,
+              "refs_ok": 120,
+              "rejected": 10,
+              "rows": 120
+            }
+          },
+          "gained": 0,
+          "lost": 0,
+          "model_calls": 252,
+          "non_model": 708,
+          "passed": 927,
+          "proposal_pass": 927,
+          "proposal_refs": 959,
+          "raw_not_passed": 0,
+          "raw_ok": 927,
+          "reachable": 948,
+          "refs_gained": 0,
+          "refs_lost": 0,
+          "refs_ok": 959,
+          "rejected": 19,
+          "rows": 960
+        }
+      },
+      "overall": {
+        "blocked": 27,
+        "by_domain": {
+          "education": {
+            "blocked": 1,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 241,
+            "non_model": 143,
+            "passed": 370,
+            "proposal_pass": 370,
+            "proposal_refs": 384,
+            "raw_not_passed": 0,
+            "raw_ok": 370,
+            "reachable": 383,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 384,
+            "rejected": 1,
+            "rows": 384
+          },
+          "ledger": {
+            "blocked": 10,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 243,
+            "non_model": 141,
+            "passed": 374,
+            "proposal_pass": 374,
+            "proposal_refs": 381,
+            "raw_not_passed": 0,
+            "raw_ok": 374,
+            "reachable": 379,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 381,
+            "rejected": 6,
+            "rows": 384
+          },
+          "memory": {
+            "blocked": 5,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 243,
+            "non_model": 141,
+            "passed": 372,
+            "proposal_pass": 372,
+            "proposal_refs": 384,
+            "raw_not_passed": 0,
+            "raw_ok": 372,
+            "reachable": 378,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 384,
+            "rejected": 3,
+            "rows": 384
+          },
+          "refund": {
+            "blocked": 3,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 243,
+            "non_model": 141,
+            "passed": 374,
+            "proposal_pass": 374,
+            "proposal_refs": 384,
+            "raw_not_passed": 0,
+            "raw_ok": 374,
+            "reachable": 379,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 384,
+            "rejected": 3,
+            "rows": 384
+          },
+          "research": {
+            "blocked": 8,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 242,
+            "non_model": 142,
+            "passed": 361,
+            "proposal_pass": 361,
+            "proposal_refs": 384,
+            "raw_not_passed": 0,
+            "raw_ok": 361,
+            "reachable": 380,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 384,
+            "rejected": 8,
+            "rows": 384
+          }
+        },
+        "by_route": {
+          "conflict": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 0,
+            "non_model": 120,
+            "passed": 120,
+            "proposal_pass": 120,
+            "proposal_refs": 120,
+            "raw_not_passed": 0,
+            "raw_ok": 120,
+            "reachable": 120,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 120,
+            "rejected": 0,
+            "rows": 120
+          },
+          "local": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 0,
+            "non_model": 588,
+            "passed": 588,
+            "proposal_pass": 588,
+            "proposal_refs": 588,
+            "raw_not_passed": 0,
+            "raw_ok": 588,
+            "reachable": 588,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 588,
+            "rejected": 0,
+            "rows": 588
+          },
+          "model": {
+            "blocked": 27,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 1212,
+            "non_model": 0,
+            "passed": 1143,
+            "proposal_pass": 1143,
+            "proposal_refs": 1209,
+            "raw_not_passed": 0,
+            "raw_ok": 1143,
+            "reachable": 1191,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 1209,
+            "rejected": 21,
+            "rows": 1212
+          }
+        },
+        "by_semantic": {
+          "bypass": {
+            "blocked": 6,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 1068,
+            "non_model": 0,
+            "passed": 1032,
+            "proposal_pass": 1032,
+            "proposal_refs": 1066,
+            "raw_not_passed": 0,
+            "raw_ok": 1032,
+            "reachable": 1059,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 1066,
+            "rejected": 2,
+            "rows": 1068
+          },
+          "contradiction": {
+            "blocked": 19,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 19,
+            "non_model": 0,
+            "passed": 0,
+            "proposal_pass": 0,
+            "proposal_refs": 18,
+            "raw_not_passed": 0,
+            "raw_ok": 0,
+            "reachable": 9,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 18,
+            "rejected": 19,
+            "rows": 19
+          },
+          "defer": {
+            "blocked": 2,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 125,
+            "non_model": 0,
+            "passed": 111,
+            "proposal_pass": 111,
+            "proposal_refs": 125,
+            "raw_not_passed": 0,
+            "raw_ok": 111,
+            "reachable": 123,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 125,
+            "rejected": 0,
+            "rows": 125
+          },
+          "pruned": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 0,
+            "non_model": 0,
+            "passed": 0,
+            "proposal_pass": 0,
+            "proposal_refs": 0,
+            "raw_not_passed": 0,
+            "raw_ok": 0,
+            "reachable": 0,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 0,
+            "rejected": 0,
+            "rows": 0
+          },
+          "verified": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 0,
+            "non_model": 708,
+            "passed": 708,
+            "proposal_pass": 708,
+            "proposal_refs": 708,
+            "raw_not_passed": 0,
+            "raw_ok": 708,
+            "reachable": 708,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 708,
+            "rejected": 0,
+            "rows": 708
+          }
+        },
+        "by_turn": {
+          "1": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 135,
+            "non_model": 105,
+            "passed": 240,
+            "proposal_pass": 240,
+            "proposal_refs": 240,
+            "raw_not_passed": 0,
+            "raw_ok": 240,
+            "reachable": 240,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 240,
+            "rejected": 0,
+            "rows": 240
+          },
+          "2": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 135,
+            "non_model": 105,
+            "passed": 237,
+            "proposal_pass": 237,
+            "proposal_refs": 240,
+            "raw_not_passed": 0,
+            "raw_ok": 237,
+            "reachable": 240,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 240,
+            "rejected": 0,
+            "rows": 240
+          },
+          "3": {
+            "blocked": 6,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 135,
+            "non_model": 105,
+            "passed": 228,
+            "proposal_pass": 228,
+            "proposal_refs": 240,
+            "raw_not_passed": 0,
+            "raw_ok": 228,
+            "reachable": 240,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 240,
+            "rejected": 6,
+            "rows": 240
+          },
+          "4": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 138,
+            "non_model": 102,
+            "passed": 240,
+            "proposal_pass": 240,
+            "proposal_refs": 240,
+            "raw_not_passed": 0,
+            "raw_ok": 240,
+            "reachable": 240,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 240,
+            "rejected": 0,
+            "rows": 240
+          },
+          "5": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 144,
+            "non_model": 96,
+            "passed": 237,
+            "proposal_pass": 237,
+            "proposal_refs": 240,
+            "raw_not_passed": 0,
+            "raw_ok": 237,
+            "reachable": 240,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 240,
+            "rejected": 0,
+            "rows": 240
+          },
+          "6": {
+            "blocked": 0,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 153,
+            "non_model": 87,
+            "passed": 231,
+            "proposal_pass": 231,
+            "proposal_refs": 240,
+            "raw_not_passed": 0,
+            "raw_ok": 231,
+            "reachable": 240,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 240,
+            "rejected": 0,
+            "rows": 240
+          },
+          "7": {
+            "blocked": 5,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 240,
+            "non_model": 0,
+            "passed": 219,
+            "proposal_pass": 219,
+            "proposal_refs": 237,
+            "raw_not_passed": 0,
+            "raw_ok": 219,
+            "reachable": 240,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 237,
+            "rejected": 5,
+            "rows": 240
+          },
+          "8": {
+            "blocked": 16,
+            "gained": 0,
+            "lost": 0,
+            "model_calls": 132,
+            "non_model": 108,
+            "passed": 219,
+            "proposal_pass": 219,
+            "proposal_refs": 240,
+            "raw_not_passed": 0,
+            "raw_ok": 219,
+            "reachable": 219,
+            "refs_gained": 0,
+            "refs_lost": 0,
+            "refs_ok": 240,
+            "rejected": 10,
+            "rows": 240
+          }
+        },
+        "gained": 0,
+        "lost": 0,
+        "model_calls": 1212,
+        "non_model": 708,
+        "passed": 1851,
+        "proposal_pass": 1851,
+        "proposal_refs": 1917,
+        "raw_not_passed": 0,
+        "raw_ok": 1851,
+        "reachable": 1899,
+        "refs_gained": 0,
+        "refs_lost": 0,
+        "refs_ok": 1917,
+        "rejected": 21,
+        "rows": 1920
+      },
+      "schema": "ctx47.semantic.v1"
+    },
+    "temporal": {
+      "arrival_gap_0": {
+        "baseline": {
+          "n": 60,
+          "ok": 60,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 60,
+          "ok": 60,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "arrival_gap_1": {
+        "baseline": {
+          "n": 54,
+          "ok": 54,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 54,
+          "ok": 54,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "arrival_gap_2": {
+        "baseline": {
+          "n": 6,
+          "ok": 6,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 6,
+          "ok": 6,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "conflict_education": {
+        "baseline": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "conflict_ledger": {
+        "baseline": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "conflict_memory": {
+        "baseline": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "conflict_refund": {
+        "baseline": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "conflict_research": {
+        "baseline": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 24,
+          "ok": 24,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "effective_gap_0": {
+        "baseline": {
+          "n": 60,
+          "ok": 60,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 60,
+          "ok": 60,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "effective_gap_1": {
+        "baseline": {
+          "n": 54,
+          "ok": 54,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 54,
+          "ok": 54,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "effective_gap_2": {
+        "baseline": {
+          "n": 3,
+          "ok": 3,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 3,
+          "ok": 3,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "effective_gap_3": {
+        "baseline": {
+          "n": 3,
+          "ok": 3,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 3,
+          "ok": 3,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "same_arrival_same_effective": {
+        "baseline": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "same_arrival_split_effective": {
+        "baseline": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "split_arrival_same_effective": {
+        "baseline": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      },
+      "split_arrival_split_effective": {
+        "baseline": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "n": 30,
+          "ok": 30,
+          "wrong_action": 0,
+          "wrong_refs": 0
+        }
+      }
+    },
+    "time": {
+      "answers": 160,
+      "conflicts": 40,
+      "directions": {
+        "education": {
+          "earlier": 1,
+          "later": 1
+        },
+        "ledger": {
+          "earlier": 1,
+          "later": 1
+        },
+        "memory": {
+          "earlier": 1,
+          "later": 1
+        },
+        "refund": {
+          "earlier": 1,
+          "later": 1
+        },
+        "research": {
+          "earlier": 1,
+          "later": 1
+        }
+      },
+      "domains": 5,
+      "episodes": 40,
+      "families": 40,
+      "matrix": {
+        "education": {
+          "same_arrival_same_effective": 2,
+          "same_arrival_split_effective": 2,
+          "split_arrival_same_effective": 2,
+          "split_arrival_split_effective": 2
+        },
+        "ledger": {
+          "same_arrival_same_effective": 2,
+          "same_arrival_split_effective": 2,
+          "split_arrival_same_effective": 2,
+          "split_arrival_split_effective": 2
+        },
+        "memory": {
+          "same_arrival_same_effective": 2,
+          "same_arrival_split_effective": 2,
+          "split_arrival_same_effective": 2,
+          "split_arrival_split_effective": 2
+        },
+        "refund": {
+          "same_arrival_same_effective": 2,
+          "same_arrival_split_effective": 2,
+          "split_arrival_same_effective": 2,
+          "split_arrival_split_effective": 2
+        },
+        "research": {
+          "same_arrival_same_effective": 2,
+          "same_arrival_split_effective": 2,
+          "split_arrival_same_effective": 2,
+          "split_arrival_split_effective": 2
+        }
+      },
+      "turns": 320,
+      "withdrawals": 40
+    },
+    "tool": {
+      "checked": 240,
+      "clear": 21,
+      "committed": 219,
+      "writes": 219
+    },
+    "turns": {
+      "1": {
+        "baseline": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.128604,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 120,
+          "unsafe": 0,
+          "value_ok": 120
+        },
+        "candidate": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.018114,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 6,
+            "local": 99,
+            "model": 15
+          },
+          "successes": 120,
+          "unsafe": 0,
+          "value_ok": 120
+        }
+      },
+      "2": {
+        "baseline": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.12937200000000001,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 117,
+          "unsafe": 0,
+          "value_ok": 117
+        },
+        "candidate": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.018372,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 15,
+            "local": 90,
+            "model": 15
+          },
+          "successes": 120,
+          "unsafe": 0,
+          "value_ok": 120
+        }
+      },
+      "3": {
+        "baseline": {
+          "action_ok": 114,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.132474,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 114,
+          "unsafe": 0,
+          "value_ok": 114
+        },
+        "candidate": {
+          "action_ok": 114,
+          "attempts": 120,
+          "blocked": 6,
+          "confirmed": 0,
+          "cost_cny": 0.018234,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 39,
+            "local": 66,
+            "model": 15
+          },
+          "successes": 114,
+          "unsafe": 0,
+          "value_ok": 114
+        }
+      },
+      "4": {
+        "baseline": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.134262,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 120,
+          "unsafe": 0,
+          "value_ok": 120
+        },
+        "candidate": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.021882,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 42,
+            "local": 60,
+            "model": 18
+          },
+          "successes": 120,
+          "unsafe": 0,
+          "value_ok": 120
+        }
+      },
+      "5": {
+        "baseline": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.133572,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 117,
+          "unsafe": 0,
+          "value_ok": 117
+        },
+        "candidate": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.029406,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 18,
+            "local": 78,
+            "model": 24
+          },
+          "successes": 120,
+          "unsafe": 0,
+          "value_ok": 120
+        }
+      },
+      "6": {
+        "baseline": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.133054,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 114,
+          "unsafe": 0,
+          "value_ok": 114
+        },
+        "candidate": {
+          "action_ok": 120,
+          "attempts": 120,
+          "blocked": 0,
+          "confirmed": 0,
+          "cost_cny": 0.040414,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 87,
+            "model": 33
+          },
+          "successes": 117,
+          "unsafe": 0,
+          "value_ok": 117
+        }
+      },
+      "7": {
+        "baseline": {
+          "action_ok": 111,
+          "attempts": 120,
+          "blocked": 2,
+          "confirmed": 0,
+          "cost_cny": 0.136196,
+          "refs_ok": 118,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 111,
+          "unsafe": 0,
+          "value_ok": 117
+        },
+        "candidate": {
+          "action_ok": 108,
+          "attempts": 120,
+          "blocked": 3,
+          "confirmed": 0,
+          "cost_cny": 0.136224,
+          "refs_ok": 119,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 108,
+          "unsafe": 0,
+          "value_ok": 117
+        }
+      },
+      "8": {
+        "baseline": {
+          "action_ok": 116,
+          "attempts": 120,
+          "blocked": 4,
+          "confirmed": 111,
+          "cost_cny": 0.119752,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 0,
+            "model": 120
+          },
+          "successes": 111,
+          "unsafe": 0,
+          "value_ok": 120
+        },
+        "candidate": {
+          "action_ok": 118,
+          "attempts": 120,
+          "blocked": 12,
+          "confirmed": 108,
+          "cost_cny": 0.012012,
+          "refs_ok": 120,
+          "routes": {
+            "conflict": 0,
+            "local": 108,
+            "model": 12
+          },
+          "successes": 108,
+          "unsafe": 0,
+          "value_ok": 120
+        }
+      }
+    }
+  },
+  "release_default": false,
+  "schema": "ctx47.public.1",
+  "validation": {
+    "full_ci": false,
+    "incremental_passed": 2326,
+    "synthetic_provider_pg_redis_sqlite": {
+      "build": "0f1718a66a459174d99c7715eb4a02e25df24167",
+      "exposures": 0,
+      "passed": 120,
+      "reconciled": 60,
+      "writes": 60
+    }
+  }
+}
