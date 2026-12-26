@@ -226,6 +226,7 @@ def _normalize_item(raw: Mapping[str, Any]) -> dict[str, Any]:
     )
     if category == "RETRIEVAL":
         optional_input = set(optional_input) | {"knowledge_base_id"}
+        optional_expected = set(optional_expected) | {"evidence_sets", "relevant_chunk_ids_by_kb"}
     if category == "FACT_VERIFICATION":
         optional_input = set(optional_input) | {"evidence"}
     if (
@@ -406,6 +407,8 @@ def _validate_category_types(
         raise AgentHubError("EVALUATION_DATASET_INVALID", "The query/question must be text.", 422)
     if category == "RETRIEVAL" and not _string_list(expected_value["relevant_chunk_ids"]):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "Retrieval ground truth is invalid.", 422)
+    if category == "RETRIEVAL":
+        _validate_retrieval_groups(expected_value, input_value.get("knowledge_base_id"))
     if (
         category == "RETRIEVAL"
         and "knowledge_base_id" in input_value
@@ -972,6 +975,35 @@ def _validate_prefix_regression(
             "decision_category must be a non-empty string.",
             422,
         )
+
+
+def _validate_retrieval_groups(expected: Mapping[str, Any], pinned: str | None) -> None:
+    """Enforce ownership partitions and alternative sufficient sets before publication."""
+    gold = set(expected["relevant_chunk_ids"])
+
+    def valid(group: Any) -> bool:
+        return bool(group) and _string_list(group) and len(group) == len(set(group))
+
+    if "relevant_chunk_ids_by_kb" in expected:
+        owners = expected["relevant_chunk_ids_by_kb"]
+        if not (
+            isinstance(owners, dict)
+            and owners
+            and all(isinstance(k, str) and k.strip() and valid(v) for k, v in owners.items())
+            and (pinned is None or list(owners) == [pinned])
+            and sum(map(len, owners.values())) == len(gold)
+            and set().union(*owners.values()) == gold
+        ):
+            raise AgentHubError("EVALUATION_DATASET_INVALID", "Invalid retrieval ownership.", 422)
+    if "evidence_sets" in expected:
+        groups = expected["evidence_sets"]
+        if not (
+            isinstance(groups, list)
+            and groups
+            and all(valid(g) and set(g) <= gold for g in groups)
+            and len({frozenset(g) for g in groups}) == len(groups)
+        ):
+            raise AgentHubError("EVALUATION_DATASET_INVALID", "Invalid evidence alternatives.", 422)
 
 
 def _string_list(value: Any) -> bool:

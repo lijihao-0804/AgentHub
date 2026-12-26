@@ -2257,6 +2257,13 @@ _PROFILE_METRICS: dict[str, tuple[MetricDirection, MetricAggregationKind, bool]]
         False,
     ),
 }
+METRIC_DEFINITIONS["runtime_complete_evidence_set_rate"] = MetricDefinition(
+    name="runtime_complete_evidence_set_rate",
+    direction=MetricDirection.HIGHER_IS_BETTER,
+    aggregation_kind=MetricAggregationKind.RATE,
+    task_success_relevant=False,
+    version="retrieval-v4",
+)
 for _name, (_direction, _aggregation, _task_relevant) in _PROFILE_METRICS.items():
     METRIC_DEFINITIONS[_name] = MetricDefinition(
         name=_name,

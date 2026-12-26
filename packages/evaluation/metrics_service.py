@@ -52,6 +52,203 @@ from packages.evaluation.models import (
 
 _TERMINAL_RUNS = {"SUCCEEDED", "FAILED", "CANCELLED"}
 _TERMINAL_CASES = {"SUCCEEDED", "FAILED", "CANCELLED"}
+_COMPLETE_SET = "runtime_complete_evidence_set_rate"
+
+
+def _require_retrieval(condition: object) -> None:
+    if not condition:
+        raise AgentHubError(
+            "EVALUATION_RETRIEVAL_BINDING_MISMATCH",
+            "Retrieval evidence does not match the frozen bindings.",
+            409,
+        )
+
+
+def _retrieval_id(value: Any) -> str:
+    _require_retrieval(isinstance(value, str) and value and value.strip() == value)
+    return value
+
+
+def _chunk_ids(value: Any) -> list[str] | None:
+    """Missing/null means unmeasured. A measured empty stage is a real observation."""
+    if value is None:
+        return None
+    _require_retrieval(isinstance(value, list))
+    return [_retrieval_id(chunk) for chunk in value]
+
+
+def _binding_kb(row: Mapping) -> str:
+    _require_retrieval(isinstance(row, Mapping))
+    kb = _retrieval_id(row.get("knowledge_base_id", row.get("kb_id")))
+    _require_retrieval(row.get("kb_id", kb) == kb)
+    return kb
+
+
+def _retrieval_scope(observation, item, variant):
+    """Join by (KB, snapshot), never by binding position or the live latest version."""
+    requested = (getattr(item, "input", None) or {}).get("knowledge_base_id")
+    frozen = getattr(variant, "effective_knowledge_snapshots", None) or []
+    _require_retrieval(isinstance(frozen, list))
+    plan = {}
+    for ref in frozen:
+        kb = _binding_kb(ref)
+        if requested is not None and kb != requested:
+            continue
+        key = kb, _retrieval_id(ref.get("snapshot_id"))
+        _require_retrieval(key not in plan)
+        plan[key] = ref
+    _require_retrieval(not frozen or plan)
+    if "variant_hash" in observation and getattr(variant, "variant_hash", None):
+        _require_retrieval(observation["variant_hash"] == variant.variant_hash)
+
+    nested = "knowledge_bindings" in observation
+    if nested:
+        rows = observation["knowledge_bindings"]
+        _require_retrieval(isinstance(rows, list))
+    elif "knowledge_base_id" in observation or "kb_id" in observation:
+        rows = [observation]
+    else:
+        # Old unbound projections have no per-KB ranking. Do not manufacture one.
+        _require_retrieval(
+            "snapshot_id" not in observation and "snapshot_content_hash" not in observation
+        )
+        _require_retrieval(
+            not plan
+            or not any(
+                observation.get(field)
+                for field in (
+                    "candidate_chunk_ids",
+                    "final_chunk_ids",
+                    "model_context_chunk_ids",
+                    "context_chunk_ids",
+                )
+            )
+        )
+        return [], plan
+
+    def identity(row):
+        kb = _binding_kb(row)
+        _require_retrieval(requested is None or kb == requested)
+        sid = row.get("snapshot_id")
+        if sid is None and plan:
+            # Pre-schema nested observations only named the KB.
+            # Never infer a snapshot for a versioned projection or a hashed plan.
+            matches = [key for key in plan if key[0] == kb]
+            _require_retrieval(
+                nested
+                and "snapshot_id" not in row
+                and len(matches) == 1
+                and "observation_schema_version" not in observation
+                and "snapshot_content_hash" not in plan[matches[0]]
+            )
+            sid = matches[0][1]
+        key = kb, _retrieval_id(sid) if sid is not None else None
+        _require_retrieval(not plan or key in plan)
+        if "snapshot_content_hash" in row:
+            _require_retrieval(
+                _retrieval_id(row["snapshot_content_hash"])
+                == plan.get(key, {}).get("snapshot_content_hash")
+            )
+        return key
+
+    observed = set()
+    for row in rows:
+        key = identity(row)
+        _require_retrieval(key not in observed)
+        observed.add(key)
+    if nested and any(
+        k in observation
+        for k in ("knowledge_base_id", "kb_id", "snapshot_id", "snapshot_content_hash")
+    ):
+        # The driver's union preserves the first binding's identity at the top level.
+        _require_retrieval(identity(observation) in observed)
+    if plan and (
+        "observation_schema_version" in observation
+        or any("snapshot_content_hash" in ref for ref in plan.values())
+    ):
+        _require_retrieval(observed == plan.keys())
+    return rows, plan
+
+
+def _retrieval_trial(case, item, variant):
+    """One call per evaluated sample. Keep candidate, final and visible stages disjoint."""
+    from packages.evaluation.scoring.retrieval import (
+        BindingRanking,
+        component_metrics,
+        runtime_evidence_metrics,
+    )
+
+    obs = {} if case.observation is None else case.observation
+    _require_retrieval(isinstance(obs, Mapping))
+    if obs.get("driver_kind") == "synthetic" and not any(
+        key in obs for key in ("knowledge_base_id", "kb_id", "knowledge_bindings", "snapshot_id")
+    ):
+        # The deterministic driver copies expected fixtures. It has no snapshot
+        # provenance and cannot testify to what a model saw.
+        return {}
+    rows, plan = _retrieval_scope(obs, item, variant)
+    expected = item.expected or {}
+    gold = _chunk_ids(expected.get("relevant_chunk_ids")) or []
+    owners = (
+        expected.get("relevant_chunk_ids_by_kb") or expected.get("relevant_chunk_ids_per_kb") or {}
+    )
+    _require_retrieval(isinstance(owners, Mapping))
+    requested = (getattr(item, "input", None) or {}).get("knowledge_base_id")
+    if requested is not None and owners:
+        gold = _chunk_ids(owners.get(requested)) or []
+
+    kb_ids = {kb for kb, _ in plan} or set(owners) or {_binding_kb(row) for row in rows}
+    if requested is not None:
+        kb_ids = {requested}
+    candidates = defaultdict(list)
+    # Explicit legacy [] means a measured miss. A missing candidate stage is unknown.
+    measured = bool(rows) or obs.get("knowledge_bindings") == []
+    for row in rows:
+        ranked = _chunk_ids(row.get("candidate_chunk_ids"))
+        if ranked is None:
+            measured = False
+            continue
+        k = row.get("candidate_top_k")
+        _require_retrieval(k is None or (type(k) is int and k > 0))
+        candidates[_binding_kb(row)].extend(ranked[:k])
+    values = {}
+    if measured and kb_ids:
+        rankings = []
+        hits = total = 0
+        for kb in sorted(kb_ids):
+            relevant = gold if len(kb_ids) == 1 else []
+            if owners:
+                relevant = _chunk_ids(owners.get(kb)) or []
+            targets = frozenset(relevant)
+            rankings.append(BindingRanking(kb, targets, candidates[kb]))
+            hits += len(targets.intersection(candidates[kb]))
+            total += len(targets)
+        values["retrieval_component_macro_recall"] = component_metrics(rankings).macro_recall
+        if total:
+            values["retrieval_component_micro_recall"] = (hits, total)
+        if gold:
+            union = {chunk for ranked in candidates.values() for chunk in ranked}
+            targets = set(gold)
+            values["retrieval_component_union_recall"] = len(targets & union) / len(targets)
+
+    final = _chunk_ids(obs.get("final_chunk_ids"))
+    visible = _chunk_ids(obs.get("model_context_chunk_ids", obs.get("context_chunk_ids")))
+    for prefix, ids in (("retrieval_final_evidence", final), ("runtime_evidence", visible)):
+        if ids is None or not gold:
+            continue
+        stage = runtime_evidence_metrics(ids, gold)
+        values[prefix + "_recall"] = stage["context_recall"]
+        values[prefix + "_precision"] = stage["context_precision"]
+        values[prefix + "_coverage"] = stage["evidence_coverage"]
+    if visible is not None and gold:
+        # One successful alternative suffices. A partial match across alternatives does not.
+        groups = expected.get("evidence_sets", [gold])
+        _require_retrieval(isinstance(groups, list) and groups)
+        alternatives = [_chunk_ids(group) for group in groups]
+        _require_retrieval(all(group and set(group) <= set(gold) for group in alternatives))
+        context = set(visible)
+        values[_COMPLETE_SET] = int(any(context.issuperset(group) for group in alternatives))
+    return values
 
 
 def is_external_run(run: EvaluationExperimentRun) -> bool:
@@ -1046,7 +1243,17 @@ class EvaluationMetricsService:
                 continue
             if _closed_item(item):
                 closed_items.add(item.id)
-            if metric_name.startswith("profile_"):
+            if metric_name == _COMPLETE_SET:
+                if item.category != "RETRIEVAL":
+                    continue
+                value = _retrieval_trial(case, item, variant).get(metric_name)
+                metric = MetricValue(
+                    metric_name,
+                    MetricStatus.AVAILABLE if value is not None else MetricStatus.NOT_AVAILABLE,
+                    value,
+                    int(value is not None),
+                )
+            elif metric_name.startswith("profile_"):
                 metric = profile_trials.get(case.id, {}).get(metric_name)
             else:
                 evaluated = self.registry.evaluate(
@@ -1057,7 +1264,7 @@ class EvaluationMetricsService:
             if metric is None and self.registry.version_for("RETRIEVAL") == "v2":
                 metric = foundation_metrics([(case, item, variant)]).get(metric_name)
             if metric is not None:
-                if metric_name in EXECUTION_METRICS:
+                if metric_name in EXECUTION_METRICS or metric_name == _COMPLETE_SET:
                     # Retain repetition identity through matching. Two arms with
                     # evidence on disjoint attempts cannot form a paired win.
                     keys = attempts[(item.id, variant.id)]
@@ -1067,7 +1274,7 @@ class EvaluationMetricsService:
                         )
                     keys[case.repetition_index] = metric.status
                 by_item[item.id][variant.id].append(metric)
-        if metric_name in EXECUTION_METRICS:
+        if metric_name in EXECUTION_METRICS or metric_name == _COMPLETE_SET:
             for item_id, values in by_item.items():
                 before = attempts[(item_id, baseline_variant_id)]
                 after = attempts[(item_id, candidate_variant_id)]
@@ -1264,178 +1471,38 @@ class EvaluationMetricsService:
     def _retrieval_component_records(
         self, workspace_id: UUID, run_id: UUID, rows
     ) -> list[EvaluationMetricResult]:
-        from collections import defaultdict
-
-        from packages.evaluation.scoring.retrieval import (
-            BindingRanking,
-            component_metrics,
-            runtime_evidence_metrics,
-        )
-
-        grouped: dict[UUID, dict[str, Any]] = defaultdict(
-            lambda: {
-                "macro": [],
-                "micro_hits": 0.0,
-                "micro_gold": 0.0,
-                "micro_samples": [],
-                "union": [],
-                "final_recall": [],
-                "final_precision": [],
-                "final_coverage": [],
-                "runtime_recall": [],
-                "runtime_precision": [],
-                "runtime_coverage": [],
-            }
-        )
+        grouped = defaultdict(list)
         for case, item, variant in rows:
-            if getattr(item, "category", None) != "RETRIEVAL" or variant is None:
-                continue
-            observation = case.observation or {}
-            expected = item.expected or {}
-            global_gold = list(expected.get("relevant_chunk_ids") or [])
-            per_kb_gold = (
-                expected.get("relevant_chunk_ids_by_kb")
-                or expected.get("relevant_chunk_ids_per_kb")
-                or {}
-            )
-            observed_rows = list(observation.get("knowledge_bindings") or [])
-            expected_rows = list(getattr(variant, "effective_knowledge_snapshots", []) or [])
-            item_input = getattr(item, "input", None) or {}
-            requested = item_input.get("knowledge_base_id") if hasattr(item_input, "get") else None
-            if requested is not None:
-                expected_rows = [
-                    row
-                    for row in expected_rows
-                    if str(row.get("knowledge_base_id")) == str(requested)
-                ]
-            expected_ids = [
-                str(row.get("knowledge_base_id") or row.get("kb_id") or "") for row in expected_rows
-            ]
-            if not expected_ids and per_kb_gold:
-                expected_ids = [str(kb_id) for kb_id in per_kb_gold]
-            binding_rows = list(observed_rows)
-            observed_ids = {
-                str(row.get("knowledge_base_id") or row.get("kb_id") or "") for row in observed_rows
-            }
-            # A missing expected KB must be scored as zero recall, not silently omitted.
-            for kb_id in expected_ids:
-                if kb_id and kb_id not in observed_ids:
-                    binding_rows.append(
-                        {
-                            "knowledge_base_id": kb_id,
-                            "candidate_chunk_ids": [],
-                            "candidate_top_k": None,
-                        }
-                    )
-            expected_count = len(expected_ids) or len(observed_rows)
-            bindings: list[BindingRanking] = []
-            for binding in binding_rows:
-                kb_id = str(binding.get("knowledge_base_id") or binding.get("kb_id") or "")
-                if per_kb_gold:
-                    gold = list(per_kb_gold.get(kb_id) or [])
-                elif expected_count == 1:
-                    gold = global_gold
+            if getattr(item, "category", None) == "RETRIEVAL" and variant is not None:
+                grouped[variant.id].append(_retrieval_trial(case, item, variant))
+
+        records = []
+        for variant_id, trials in grouped.items():
+            for name in (
+                "retrieval_component_macro_recall",
+                "retrieval_component_micro_recall",
+                "retrieval_component_union_recall",
+                "retrieval_final_evidence_recall",
+                "retrieval_final_evidence_precision",
+                "retrieval_final_evidence_coverage",
+                "runtime_evidence_recall",
+                "runtime_evidence_precision",
+                "runtime_evidence_coverage",
+                _COMPLETE_SET,
+            ):
+                samples = [t[name] for t in trials if t.get(name) is not None]
+                numerator = denominator = None
+                count = len(samples)
+                if name == "retrieval_component_micro_recall":
+                    # Count gold chunks across samples, not the mean of per-case recalls.
+                    numerator = sum(hits for hits, _ in samples)
+                    denominator = count = sum(total for _, total in samples)
+                    value = numerator / denominator if denominator else None
+                elif name == _COMPLETE_SET:
+                    numerator, denominator = sum(samples), count
+                    value = numerator / denominator if denominator else None
                 else:
-                    # No per-KB ownership: component macro/micro would be fabricated.
-                    gold = []
-                bindings.append(
-                    BindingRanking(
-                        kb_id=kb_id,
-                        gold=frozenset(gold),
-                        ranked=list(binding.get("candidate_chunk_ids") or []),
-                        k=binding.get("candidate_top_k"),
-                    )
-                )
-            result = component_metrics(bindings) if bindings else None
-            bucket = grouped[variant.id]
-            ownership_known = bool(per_kb_gold) or expected_count == 1
-            if result is not None and ownership_known:
-                if result.macro_recall is not None:
-                    bucket["macro"].append(result.macro_recall)
-            # Run-level micro recall is cumulative hits/gold over all cases, not a mean
-            # of per-case recall values.
-            for binding in bindings:
-                if not binding.gold:
-                    continue
-                top = binding.ranked[: binding.k] if binding.k is not None else binding.ranked
-                bucket["micro_hits"] += len(binding.gold & set(top))
-                bucket["micro_gold"] += len(binding.gold)
-            if bucket["micro_gold"]:
-                bucket["micro_samples"].append(1.0)
-            union_gold = set(global_gold)
-            union_ranked: list[str] = []
-            for binding in binding_rows:
-                for chunk_id in binding.get("candidate_chunk_ids") or []:
-                    if chunk_id not in union_ranked:
-                        union_ranked.append(chunk_id)
-            if union_gold:
-                bucket["union"].append(len(union_gold & set(union_ranked)) / len(union_gold))
-            final_evidence = runtime_evidence_metrics(
-                list(observation.get("final_chunk_ids") or []), global_gold
-            )
-            if final_evidence.get("context_recall") is not None:
-                bucket["final_recall"].append(float(final_evidence["context_recall"]))
-            if final_evidence.get("context_precision") is not None:
-                bucket["final_precision"].append(float(final_evidence["context_precision"]))
-            if final_evidence.get("evidence_coverage") is not None:
-                bucket["final_coverage"].append(float(final_evidence["evidence_coverage"]))
-            model_context = list(
-                observation.get("model_context_chunk_ids")
-                or observation.get("context_chunk_ids")
-                or []
-            )
-            if model_context:
-                runtime = runtime_evidence_metrics(model_context, global_gold)
-                if runtime.get("context_recall") is not None:
-                    bucket["runtime_recall"].append(float(runtime["context_recall"]))
-                if runtime.get("context_precision") is not None:
-                    bucket["runtime_precision"].append(float(runtime["context_precision"]))
-                if runtime.get("evidence_coverage") is not None:
-                    bucket["runtime_coverage"].append(float(runtime["evidence_coverage"]))
-
-        def mean(values: list[float]) -> float | None:
-            return sum(values) / len(values) if values else None
-
-        records: list[EvaluationMetricResult] = []
-        for variant_id, bucket in grouped.items():
-            micro_value = (
-                bucket["micro_hits"] / bucket["micro_gold"] if bucket["micro_gold"] else None
-            )
-            for name, values, direction in [
-                ("retrieval_component_macro_recall", bucket["macro"], "HIGHER_IS_BETTER"),
-                ("retrieval_component_micro_recall", bucket["micro_samples"], "HIGHER_IS_BETTER"),
-                ("retrieval_component_union_recall", bucket["union"], "HIGHER_IS_BETTER"),
-                (
-                    "retrieval_final_evidence_recall",
-                    bucket["final_recall"],
-                    "HIGHER_IS_BETTER",
-                ),
-                (
-                    "retrieval_final_evidence_precision",
-                    bucket["final_precision"],
-                    "HIGHER_IS_BETTER",
-                ),
-                (
-                    "retrieval_final_evidence_coverage",
-                    bucket["final_coverage"],
-                    "HIGHER_IS_BETTER",
-                ),
-                ("runtime_evidence_recall", bucket["runtime_recall"], "HIGHER_IS_BETTER"),
-                ("runtime_evidence_precision", bucket["runtime_precision"], "HIGHER_IS_BETTER"),
-                ("runtime_evidence_coverage", bucket["runtime_coverage"], "HIGHER_IS_BETTER"),
-            ]:
-                value = micro_value if name == "retrieval_component_micro_recall" else mean(values)
-                sample_count = (
-                    int(bucket["micro_gold"])
-                    if name == "retrieval_component_micro_recall"
-                    else len(values)
-                )
-                numerator = (
-                    bucket["micro_hits"] if name == "retrieval_component_micro_recall" else None
-                )
-                denominator = (
-                    bucket["micro_gold"] if name == "retrieval_component_micro_recall" else None
-                )
+                    value = mean(samples) if samples else None
                 records.append(
                     EvaluationMetricResult(
                         workspace_id=workspace_id,
@@ -1446,12 +1513,12 @@ class EvaluationMetricsService:
                         metric_name=name,
                         status="AVAILABLE" if value is not None else "NOT_AVAILABLE",
                         value=value,
-                        sample_count=sample_count,
+                        sample_count=count,
                         numerator=numerator,
                         denominator=denominator,
                         reason=None if value is not None else "no_applicable_cases",
-                        evaluator_version="retrieval-v3",
-                        direction=direction,
+                        evaluator_version="retrieval-v4",
+                        direction=self.registry.direction_for(name).value,
                     )
                 )
         return records
