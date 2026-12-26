@@ -185,6 +185,55 @@ def approved_steps(text: str, *, rule: bool = False) -> tuple[str, ...]:
     return steps
 
 
+def method_question(draft: str, evidence: tuple[str, ...]) -> str | None:
+    """Accept a standalone investigation question, never a rewritten test premise."""
+    if (
+        not 14 <= len(draft) <= 88
+        or not re.fullmatch(r"[\u4e00-\u9fff，、, ]+[？?]", draft)
+        or len(re.findall(r"怎样|如何|怎么|哪|什么|为何|能否", draft)) != 1
+        or any(part and part in draft for part in evidence)
+    ):
+        return None
+    # Counts of proposed controls and idioms are not new measurements of
+    # the system. Any other quantity belongs only in the bound premise.
+    body = re.sub(r"^你会(?=如何|怎样|怎么)", "", draft[:-1])
+    body = re.sub(
+        r"哪一|[一两](?:组|个|种|项|条|步|份|类|处)|一致|逐一|唯一|一一|同一|进一步|"
+        r"不一致|一旦|之一|两者|两种|两侧|两边|双方",
+        "",
+        body,
+    )
+    if (
+        _MEASURE.search(body)
+        or _UNSAFE.search(body)
+        or _RISK.search(body)
+        or re.search(
+            r"您|编写了|实施了|已经|实测|上线|部署|改动|新旧|版本|修改|变更|替换为|"
+            r"改为|写死|禁止|跳过|只看|仅凭|返回结果|响应内容|未通过|已通过|"
+            r"必然|证明了|小于|大于|不低于|不高于|等于|超过|翻倍|之前|而非",
+            body,
+        )
+        or not re.search(
+            r"核|验|证|查|排除|区分|判断|判定|识别|设计|构造|发现|观察|定位|"
+            r"反例|误判|失败|原因|边界|对照|比对|覆盖|关联|依据|暴露|比较|漏测",
+            body,
+        )
+    ):
+        return None
+    # A method may mention an existing mechanism, but cannot introduce
+    # another storage layer or execution mode as an established fact.
+    context = "".join(evidence)
+    if any(
+        term not in context
+        for term in re.findall(
+            r"数据库|日志|缓存|队列|并发|超时|回滚|重试|满载|锁|事务|网关|接口|异步|告警",
+            body,
+        )
+    ):
+        return None
+    return draft[:-1] + "？"
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class TestFacts:
     """Short approved spans. All fields are data, including the expected result."""
@@ -201,6 +250,26 @@ class TestFacts:
         return tuple(
             s for s in (self.guard, *self.inputs, self.stage, self.target, *self.assertions) if s
         )
+
+    def describe(self) -> str:
+        """Keep the published conditions independent of the model's question."""
+        rule = f"对照“{self.guard}”这一条件，" if self.guard else ""
+        if self.scenario:
+            return (
+                rule
+                + "用例涉及"
+                + "、".join(f"“{s}”" for s in self.inputs + self.assertions)
+                + "。"
+            )
+        parts = list(self.inputs)
+        focus = ""
+        if parts and parts[0].endswith(("测试", "用例", "验证", "回归", "检查")):
+            focus = f"在{parts.pop(0)}中，"
+        inputs = "，".join(parts) + "，" if parts else ""
+        stage = f"等{self.stage}后，" if self.stage else ""
+        check = f"核对{self.target}时，" if self.target else ""
+        expected = "，".join(self.assertions)
+        return f"{rule}{focus}{inputs}{stage}{check}{expected}。"
 
     def accepts(self, question: str) -> bool:
         """Require exact comparisons, units, polarities and time order before publication."""

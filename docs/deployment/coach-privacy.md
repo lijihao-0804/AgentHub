@@ -226,17 +226,19 @@ required premise or just its verification question. A draft that drops the
 condition, reverses the change, or invents a new premise cannot replace the
 approved check. This is structural validation of explicit anchors. It cannot
 establish arbitrary semantic entailment.
-For explicit assertions outside the recognized measurements, the model can
-write the entire question around the selected, ordered phrases. A missed
-input, comparator, unit or assertion causes a local question to use those
-phrases instead. This path checks for unsupported roles and measurements.
-It cannot detect every unsupported explanation. The selector may link a
+For approved test scenarios AH supplies the ordered conditions and expected
+results. The model can ask one open question about a counterexample, a
+control, a possible cause of failure or independent evidence without repeating
+the premise. When a draft restates the case it must preserve the selected
+phrases in order. An incomplete restatement cannot replace the original
+conditions. AH checks for unsupported roles and measurements but cannot
+detect every unsupported explanation. The selector may link a
 verification role to an implementation and its expected outcomes even if the
 test omits the object name. Explicit project and version conflicts still veto
 the link.
-The model writes a question and AH adds the citations and scope. Selected
-phrases must appear in order. Keep the draft only if it passes the checks
-for a single question, attribution, measurements and unsupported claims.
+AH adds citations and the role boundary. If the draft fails validation,
+the local question retains the same evidence. A completed Run alone does
+not establish that the question came from the model.
 The safe comparison can include short approved phrases in the saved answer.
 Long or ambiguous evidence can yield a narrower question about attribution.
 An untyped status summary excludes the literal status and leaves authorship open.

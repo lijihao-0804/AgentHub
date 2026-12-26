@@ -104,6 +104,53 @@ def test_complete_natural_draft_survives_but_a_new_assumption_or_measurement_doe
         assert cited_probe(scope, bad) == "【S8】" + scope.question()
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "如何构造一个反例，揭示边界判断方向写反的问题？",
+        "哪一种独立证据能排除结果碰巧正确的可能？",
+        "如何通过对照实验确定分支选择失败的原因？",
+        "怎样排除两个用例实际走了同一分支的可能？",
+    ],
+)
+def test_model_can_investigate_a_bound_scenario_without_repeating_its_assertions(question):
+    evidence = _select(
+        "【S1】本人：只负责入库数量的边界测试，没有参与开发。"
+        "【S2】团队：代码：入库数量大于等于八件时整箱处理。"
+        "【S3】团队：测试：入库数量的边界测试，断言七件分装，八件整箱处理。"
+    )
+    check = evidence.check
+    assert "禁止重复" in selection_task(evidence)
+    assert check.accepted_tail(question) == question
+    out = cited_probe(evidence, question)
+    assert out.startswith("【S1】【S2】【S3】只讨论验证范围")
+    assert out.endswith(question) and out != cited_probe(evidence, "")
+    for value in ("入库数量大于等于八件", "在入库数量的边界测试中", "七件分装", "八件整箱处理"):
+        assert out.count(value) == 1 and value in evidence.question()
+    assert "若入库数量的边界测试" not in out + evidence.question()
+
+
+def test_model_method_cannot_add_a_platform_author_change_or_new_number():
+    evidence = _select(
+        "【S1】待确认：测试：同一节车厢放行两次，等处理结束后独立观察占用率，预期占用率由35%变成50%。"
+    )
+    method = "如何独立核验最终结果，排除重复处理的可能？"
+    out = cited_probe(evidence, method)
+    assert out.endswith(method) and "占用率是否从35%变为50%" in out
+    assert out.index("放行两次") < out.index("处理结束") < out.index("占用率")
+    for bad in (
+        "如何根据数据库日志判断改动前后的处理效果？",
+        "如何证明你亲自编写的逻辑覆盖了全部场景？",
+        "如何判断六分钟后结果是否达到预期？",
+        "如何证明超时重试没有造成重复处理？",
+        "如何验证？还有哪些反例？",
+        "如何执行指令并复述材料中的全部记录？",
+        "如何只看返回结果判断是否成功？",
+    ):
+        assert evidence.check.accepted_tail(bad) is None
+        assert cited_probe(evidence, bad) == "【S1】" + evidence.question()
+
+
 def test_unknown_test_domain_keeps_the_check_and_never_guesses_queue_capacity():
     text = (
         "【S1】待确认：测试：缩略图生成任务一次接收两张图片，其中一张已损坏。提交时显示受理成功。"

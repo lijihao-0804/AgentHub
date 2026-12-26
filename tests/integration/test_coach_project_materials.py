@@ -40,8 +40,9 @@ def _body(headers, path, material, token=None):
     return dict(input_text=PROJECT_REQUEST, client_token=token, learning_context=grant)
 
 
+@pytest.mark.parametrize("standalone", [True, False])
 async def test_signed_verification_and_rule_reach_model_before_cited_question(
-    db_factory, monkeypatch
+    db_factory, monkeypatch, standalone
 ):
     client, owner, model = await classroom(db_factory, monkeypatch)
     material = (
@@ -53,6 +54,8 @@ async def test_signed_verification_and_rule_reach_model_before_cited_question(
         "针对当前时间大于等于预约开始时间这一条件，如何设计对照，"
         "独立验证提前一秒被拒绝而恰好到预约开始时间时允许入场？"
     )
+    if standalone:
+        draft = "怎样构造对照用例，确认判断分支没有遗漏临界点？"
     _script(monkeypatch, model, (draft[:14], draft[14:]), ("下一题",))
     async with client:
         path, thread = await _open(client, owner)
@@ -69,7 +72,13 @@ async def test_signed_verification_and_rule_reach_model_before_cited_question(
         ):
             assert term in prompt
         _absent(("【S1】", "访客预约项目", body["learning_context"]["signature"]), prompt)
-        output = "【S1】【S2】【S3】只讨论验证范围，不推定实现归属。按测试预期，" + draft
+        context = (
+            "对照“当前时间大于等于预约开始时间”这一条件，"
+            "提前一秒被拒绝，恰好到预约开始时间时允许入场。"
+            if standalone
+            else ""
+        )
+        output = "【S1】【S2】【S3】只讨论验证范围，不推定实现归属。按测试预期，" + context + draft
         assert _check_text(events, output, live=True) == [output]
         status = await _status(client, owner, path, thread, run, output)
         again, replay_turn, replay = await _post(client, path, owner, body)
