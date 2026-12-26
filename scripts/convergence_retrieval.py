@@ -10,6 +10,7 @@ Shared encoding/recall latency is recorded once per question, arm times are extr
 import asyncio
 import hashlib
 import json
+from collections import Counter
 from time import perf_counter_ns
 from types import SimpleNamespace
 from uuid import UUID
@@ -223,7 +224,7 @@ def _deliver(question, ranked, *, budget, cap, receiver):
         ],
         [None, "turn", "turn"],
     )
-    received = receiver(ModelRequest(messages=admitted.messages))
+    received = tuple(receiver(ModelRequest(messages=admitted.messages)))
     original = {item["id"]: item for item in plan.payload["results"]} if plan else {}
     visible = {
         registry[item["id"]]["reference"]["chunk_id"]
@@ -231,7 +232,18 @@ def _deliver(question, ranked, *, budget, cap, receiver):
         if item.get("id") in original and item == original[item["id"]]
     }
     kept = {entry["reference"]["chunk_id"] for entry in registry.values()}
-    return kept, visible, _bytes(payload) if plan else 0, admitted.usage.estimated_input_after
+    # Ignore renumbering, metadata noise and order changes. Only a different
+    # set of delivered facts qualifies for the development comparison.
+    snippets = frozenset(
+        item["snippet"] for item in received if item == original.get(item.get("id"))
+    )
+    return (
+        kept,
+        visible,
+        _bytes(payload) if plan else 0,
+        admitted.usage.estimated_input_after,
+        snippets,
+    )
 
 
 def _arm(question, result, *, use_hops, budget, cap, receiver, reranker):
@@ -254,7 +266,7 @@ def _arm(question, result, *, use_hops, budget, cap, receiver, reranker):
             fallback = 1
     ranked = ranked[:3]
     ranked_at = perf_counter_ns()
-    kept, visible, used, estimated = _deliver(
+    kept, visible, used, estimated, snippets = _deliver(
         question, ranked, budget=budget, cap=cap, receiver=receiver
     )
     stages = (
@@ -263,16 +275,20 @@ def _arm(question, result, *, use_hops, budget, cap, receiver, reranker):
         kept,
         visible,
     )
-    return stages, dict(
-        fallback=fallback,
-        extra_rerank_pairs=pairs,
-        evidence_bytes=used,
-        extra_rerank_bytes=pair_bytes,
-        estimated_input_tokens=estimated,
-        budget_chunks=len(kept),
-        model_chunks=len(visible),
-        ordering_us=(ranked_at - start) // 1000,
-        latency_us=(perf_counter_ns() - start) // 1000,
+    return (
+        stages,
+        snippets,
+        dict(
+            fallback=fallback,
+            extra_rerank_pairs=pairs,
+            evidence_bytes=used,
+            extra_rerank_bytes=pair_bytes,
+            estimated_input_tokens=estimated,
+            budget_chunks=len(kept),
+            model_chunks=len(visible),
+            ordering_us=(ranked_at - start) // 1000,
+            latency_us=(perf_counter_ns() - start) // 1000,
+        ),
     )
 
 
@@ -383,14 +399,96 @@ async def evaluate(*, budget=840, cap=135, receiver=_record_request, reranker=No
         "single": [],
         "multi": [],
     }
-    for i, ((metrics, (a, base), (b, trial)), support) in enumerate(zip(rows, GOLD, strict=True)):
+    for i, ((metrics, (a, base_text, base), (b, trial_text, trial)), support) in enumerate(
+        zip(rows, GOLD, strict=True)
+    ):
         size, counts = _paired(a, b, support)
         report["single" if size == 1 else "multi"].append(
-            dict(index=i, support_docs=size, **metrics, base=base, trial=trial, **counts)
+            dict(
+                index=i,
+                support_docs=size,
+                distinct_evidence=int(base_text != trial_text),
+                **metrics,
+                base=base,
+                trial=trial,
+                **counts,
+            )
         )
     report["totals"] = {group: _totals(report[group]) for group in ("single", "multi")}
     return report
 
 
+def _minimum_families():
+    # Repeat attempts within one family do not add independent observations.
+    from scripts.ctx49_risk import upper
+    from scripts.ctx50_gate import LIMITS
+
+    tests = LIMITS["risk_tests"]
+    risk = LIMITS["risk"]
+    n = 1
+    while upper(0, n, tests=tests) > risk:
+        n += 1
+    return {
+        "independent_families": n,
+        "risk_tests": tests,
+        "target": risk,
+        "upper_if_clean": upper(0, n, tests=tests),
+    }
+
+
+def _observations(report):
+    return tuple(
+        (
+            row["index"],
+            row["distinct_evidence"],
+            tuple((row[s]["base_complete"], row[s]["trial_complete"]) for s in STAGES),
+        )
+        for row in sorted(report["single"] + report["multi"], key=lambda row: row["index"])
+    )
+
+
+async def review(*, receiver=_record_request):
+    """Reproduce a development gap. No grant, formal data or paid model here."""
+    first = await evaluate(receiver=receiver)
+    repeat = await evaluate(receiver=receiver)
+    observations = _observations(first)
+    reasons = ["synthetic_only", "no_independent_business_validation"]
+    initial_gaps = Counter()
+    changed = gained = lost = 0
+    for _, distinct, pairs in observations:
+        changed += int(distinct)
+        if not pairs[-1][0]:
+            # Identify where evidence ceased being complete, even after
+            # a temporary miss recovered at a subsequent stage.
+            last = max((i for i, (a, _) in enumerate(pairs) if a), default=-1)
+            initial_gaps[STAGES[last + 1]] += 1
+        gained += int(distinct and pairs[-1] == (0, 1))
+        lost += int(pairs[-1] == (1, 0))
+    if observations != _observations(repeat):
+        reasons.append("unstable_development_fixture")
+    if not changed:
+        reasons.append("no_effective_input_difference")
+    if not gained:
+        reasons.append("no_recovered_context")
+    if lost:
+        reasons.append("previously_complete_context_lost")
+    return {
+        "decision": "engineering_only",
+        "reasons": reasons,
+        "fixture_count": len(observations),
+        "repeat_passes": 2,
+        "baseline_incomplete_by_stage": dict(initial_gaps),
+        "changed_evidence": changed,
+        "gained_complete": gained,
+        "lost_complete": lost,
+        "zero_event_plan": _minimum_families(),
+        "formal_exposures": 0,
+    }
+
+
 if __name__ == "__main__":
-    print(_json(asyncio.run(evaluate())))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--review", action="store_true", help="Check development readiness only")
+    print(_json(asyncio.run(review() if parser.parse_args().review else evaluate())))
