@@ -113,9 +113,7 @@ async def test_invalid_selection_falls_back_atomically_without_unmasking(raw):
 @pytest.mark.parametrize(
     ("outcome", "reason"),
     [
-        (TimeoutError(), "timeout"),
-        (RuntimeError("offline"), "unavailable"),
-        (ValueError("admission denied"), "budget"),
+        (ctx43_summary.SummaryAdmissionError("admission denied"), "budget"),
         ('["e31","e8"]', "budget"),
         (" " * 127 + "[]", "budget"),
     ],
@@ -170,3 +168,18 @@ async def test_invalid_input_rejected_before_prompt(change):
     with pytest.raises(ValueError):
         await _run(generate, events=events)
     generate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("err", "expected"),
+    [
+        (TimeoutError(), ctx43_summary.SummaryHardFailure),
+        (RuntimeError("offline"), RuntimeError),
+        (ValueError("admission denied"), ValueError),
+    ],
+)
+async def test_unclassified_errors_abort_instead_of_second_dispatch(err, expected):
+    generate = AsyncMock(side_effect=err)
+    with pytest.raises(expected):
+        await _run(generate)
+    generate.assert_awaited_once()

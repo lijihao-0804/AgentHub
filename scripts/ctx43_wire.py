@@ -15,7 +15,9 @@ def _text(value: object) -> str:
     return value
 
 
-def prepare(case: dict, events: list[dict], *, seed: int) -> tuple[dict, dict]:
+def prepare(
+    case: dict, events: list[dict], *, seed: int, stable_layout: bool = False
+) -> tuple[dict, dict]:
     """Renumber the entire authorized timeline once, before any strategy runs.
 
     Pass only the first result to strategies. Never supplement events from case.
@@ -26,14 +28,18 @@ def prepare(case: dict, events: list[dict], *, seed: int) -> tuple[dict, dict]:
     Random(seed).shuffle(labels)
     mapping = {}
     projected = []
-    for event, label in zip(events, labels, strict=True):
+    for event in events:
         if type(event) is not dict or event.keys() != {"id", "kind", "text"}:
             raise ValueError("Invalid event fields")
         original, kind = _text(event["id"]), _text(event["kind"])
         if not _ORIGINAL.fullmatch(original) or original in mapping or kind not in _KINDS:
             raise ValueError("Invalid or duplicate event identity or invalid kind")
-        mapping[original] = label
-        projected.append({"id": label, "kind": kind, "text": _text(event["text"])})
+        mapping[original] = ""
+        projected.append({"id": original, "kind": kind, "text": _text(event["text"])})
+    # Position changes must not independently change citation identifiers.
+    mapping = dict(zip(sorted(mapping) if stable_layout else mapping, labels, strict=True))
+    for event in projected:
+        event["id"] = mapping[event["id"]]
     return {
         "object": _text(case.get("object")),
         "question": _text(case.get("question")),
