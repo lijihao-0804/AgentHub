@@ -7,12 +7,23 @@ from scripts.ctx48_reasoning import PROMPT
 
 
 def test_preserves_base_and_wire_contract():
-    assert PROMPT.startswith(CANDIDATE_PROMPT)
-    extra = PROMPT[len(CANDIDATE_PROMPT) :]
-    assert 0 < len(extra) <= 120
+    assert len(PROMPT.encode()) < len(CANDIDATE_PROMPT.encode())
+    extra = PROMPT
+    assert 0 < len(extra) < len(CANDIDATE_PROMPT)
     assert extra.isprintable()
-    assert set(re.findall(r"[A-Za-z]+", extra)) == {"check", "write"}
-    assert not re.search(r'[0-9{}\[\]"]', extra)
+    assert set(re.findall(r"[A-Za-z]+", extra)) == {
+        "check",
+        "write",
+        "JSON",
+        "action",
+        "value",
+        "refs",
+        "answer",
+        "deny",
+        "unknown",
+        "e",
+    }
+    assert not re.search(r"[0-9]", extra)
     for key in ('"action"', '"value"', '"refs"'):
         assert PROMPT.count(key) == CANDIDATE_PROMPT.count(key) == 1
 
@@ -20,8 +31,8 @@ def test_preserves_base_and_wire_contract():
 def test_complete_path_includes_intermediate_support():
     extra = PROMPT.removeprefix(CANDIDATE_PROMPT)
     assert extra.index("倒查") < extra.index("正向核验")
-    assert "一条路径足证" in extra
-    assert "必要规则、适用事实及中间关联一起引用" in extra
+    assert "一条完整路径" in extra and "直接证明" in extra
+    assert "必要规则和中间关联" in extra and "只证明一项决定性阻断" in extra
 
 
 def test_pending_and_execution_have_separate_proofs():

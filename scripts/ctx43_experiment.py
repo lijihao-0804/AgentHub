@@ -672,6 +672,10 @@ def trial_kwargs(
 
 
 def _contracts_hash(contracts, rows, evidence):
+    if evidence == "ctx48":
+        from scripts.ctx48_protocol import prompt_delta
+
+        size_delta = prompt_delta()
     _require(
         (evidence not in ("ctx47", "ctx48") or (type(contracts) is list and bool(rows)))
         and len(contracts) == 2 * len(rows)
@@ -690,7 +694,7 @@ def _contracts_hash(contracts, rows, evidence):
                     type(c["window"]) is int
                     and type(c.get("size")) is int
                     and 0 < c["size"] <= 6000
-                    and (i % 2 == 0 or c["size"] >= contracts[i - 1]["size"])
+                    and (evidence == "ctx48" or i % 2 == 0 or c["size"] >= contracts[i - 1]["size"])
                 )
             )
             and (not evidence or _hash(c.get("context")))
@@ -700,7 +704,7 @@ def _contracts_hash(contracts, rows, evidence):
                 or (
                     c["context"] == contracts[i - 1]["context"]
                     and c["wire"] != contracts[i - 1]["wire"]
-                    and c["size"] > contracts[i - 1]["size"]
+                    and c["size"] - contracts[i - 1]["size"] == size_delta
                 )
             )
             for i, c in enumerate(contracts)
