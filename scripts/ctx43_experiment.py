@@ -13,6 +13,7 @@ from inspect import signature
 from re import fullmatch
 from uuid import UUID
 
+from scripts.ctx43_cases import validate_cases
 from scripts.ctx43_gateway import MODEL
 from scripts.ctx43_panel import development
 from scripts.ctx43_protocol import ARMS, METHOD, allocate, prefix, preflight
@@ -48,9 +49,16 @@ from packages.evaluation.policy.policy import policy_version_hash
 from packages.evaluation.policy.service import EvaluationPolicyService
 from packages.evaluation.reproducibility import case_execution_key
 from packages.evaluation.runner import ExperimentRunner
+from packages.model_gateway.contracts import ModelRequest
+from packages.model_gateway.errors import ModelGatewayError
+from packages.model_gateway.provider_policy import resolve_options, sampling_options
+from packages.model_gateway.repositories import ProviderRoute
+from scripts import ctx43_protocol as protocol
 from scripts.eval41_experiment import _publication, _verify_exposure
 
 _SOURCE = "ctx43"
+_SUPPLEMENT = "ctx43-wide-supplement-v1"
+_DOMAINS = ("education", "ledger", "memory", "refund", "research")
 _LABELS = ("baseline", "candidate")
 _PURPOSE = {"DEV": "DEVELOPMENT", "HOLDOUT": "HOLDOUT_VALIDATION"}
 _SANDBOX = {"mode": "SANDBOX", "effect_allowlist": ["READ", "WRITE"]}
@@ -81,18 +89,37 @@ def _identities(case: dict) -> tuple[str, str]:
     return family, digest(history)
 
 
-def _row(case: dict, ordinal: int, split: str, layout: dict) -> dict:
+def _arms(supplementary):
+    _require(type(supplementary) is bool, "Expected an explicit boolean study selection")
+    if not supplementary:
+        return ARMS
+    arms = protocol.SUPPLEMENT_ARMS
+    _require(
+        arms == {4096: {"baseline": "full", "candidate": "selective"}},
+        "Unexpected supplemental strategies",
+    )
+    return arms
+
+
+def _row(case: dict, ordinal: int, split: str, layout: dict, *, supplementary=False) -> dict:
     window, seed = layout["window"], layout["seed"]
     _require(
         set(layout) == {"seed", "noise", "position", "window"}
         and type(window) is int
-        and window in ARMS
+        and window in _arms(supplementary)
         and type(seed) is int,
         "Invalid history assignment",
     )
     events = prefix(case, position=layout["position"], noise=layout["noise"], seed=seed)
     public, _ = prepare(case, events, seed=seed, stable_layout=True)
     family, history = _identities(case)
+    extra = {}
+    if supplementary:
+        extra = {
+            "study": _SUPPLEMENT,
+            "domain_hash": digest(normalized_identity(case["domain"])),
+            "side": case["side"],
+        }
     return {
         "case_key": f"ctx43-{ordinal}",
         "category": "PREFIX_REGRESSION",
@@ -113,16 +140,55 @@ def _row(case: dict, ordinal: int, split: str, layout: dict) -> dict:
             "prompt_hash": history,
             "layout": dict(layout),
             "snapshot_hash": digest(events),
+            **extra,
         },
     }
 
 
-def _items(cases: list[dict], split: str) -> list[dict]:
+def _supplement_pairs(rows):
+    """Recheck the five paired domains from persisted provenance without private cases."""
+    domains = {}
+    families = set()
+    for row in rows:
+        source = row["source_provenance"]
+        domain = source.get("domain_hash")
+        family = source["family_id"]
+        side = source.get("side")
+        layout = source["layout"]
+        _require(
+            source.get("study") == _SUPPLEMENT
+            and _hash(domain)
+            and _hash(family)
+            and family == source["source_group_id"]
+            and side in ("a", "b")
+            and type(layout.get("window")) is int
+            and layout["window"] == 4096,
+            "Invalid supplementary source",
+        )
+        previous, assignment, sides = domains.setdefault(domain, (family, layout, set()))
+        _require(
+            previous == family and assignment == layout and side not in sides,
+            "Unpaired supplementary source",
+        )
+        sides.add(side)
+        families.add(family)
+    _require(
+        len(rows) == 10 and len(families) == 5 and set(domains) == {digest(d) for d in _DOMAINS},
+        "Expected one pair per supplementary domain",
+    )
+
+
+def _items(cases: list[dict], split: str, *, supplementary=False) -> list[dict]:
     cases = deepcopy(cases)
-    _require(split in _PURPOSE, "Invalid split")
-    if split == "HOLDOUT":
+    _require(split in _PURPOSE and type(supplementary) is bool, "Invalid split or study")
+    if supplementary:
+        _require(len(cases) == 10, "Supplement requires ten new histories")
+        validate_cases(cases)
+        counts = Counter(normalized_identity(row["domain"]) for row in cases)
+        _require(counts == dict.fromkeys(_DOMAINS, 2), "Expected five paired domains")
+    elif split == "HOLDOUT":
         _require(len(cases) == 80, "Formal publication requires the full packet")
-    layouts = allocate(cases)
+    layouts = protocol.supplement_layout(cases) if supplementary else allocate(cases)
     if split == "HOLDOUT":
         # Published DEV may be a local artifact even in a fresh PostgreSQL database.
         seen = {key for row in development() for key in _identities(row)}
@@ -130,9 +196,15 @@ def _items(cases: list[dict], split: str) -> list[dict]:
             all(seen.isdisjoint(_identities(row)) for row in cases),
             "Overlap with reviewed development data",
         )
-    return validate_dataset_items(
-        [_row(case, i, split, layouts[case["family"]]) for i, case in enumerate(cases)]
+    rows = validate_dataset_items(
+        [
+            _row(case, i, split, layouts[case["family"]], supplementary=supplementary)
+            for i, case in enumerate(cases)
+        ]
     )
+    if supplementary:
+        _supplement_pairs(rows)
+    return rows
 
 
 async def _disjoint(work, workspace_id, rows):
@@ -157,61 +229,80 @@ async def _disjoint(work, workspace_id, rows):
     _require(await work.scalar(stmt.limit(1)) is None, "Prior family or history overlap")
 
 
-def _budget(split, concurrency):
+def _budget(split, concurrency, *, supplementary=False):
+    _require(type(supplementary) is bool, "Invalid study selection")
     _require(type(concurrency) is int and 1 <= concurrency <= 32, "Invalid concurrency")
-    policy = dict(max_concurrency=concurrency, case_timeout_seconds=180, case_order=PAIRED_WAVES_V1)
+    policy = dict(max_concurrency=concurrency, case_timeout_seconds=180)
+    if supplementary:
+        _require(concurrency == 2, "Supplement requires concurrency two")
+    else:
+        policy["case_order"] = PAIRED_WAVES_V1
     if split == "HOLDOUT":
         policy["holdout_max_exposures"] = 1
     return policy
 
 
-def _metadata(split, evidence, method_hash, review_hash):
-    _require(split in _PURPOSE and _hash(method_hash), "Invalid split or method digest")
+def _metadata(split, evidence, method_hash, review_hash, *, supplementary=False):
+    _require(
+        split in _PURPOSE and _hash(method_hash) and type(supplementary) is bool,
+        "Invalid split, study or method digest",
+    )
     if split == "HOLDOUT":
         _require(evidence == "REAL_PROVIDER" and _hash(review_hash), "Formal review required")
+        if supplementary:
+            _require(review_hash != method_hash, "Separate supplement review required")
     else:
         _require(
             evidence in ("CONTROLLED_SIMULATION", "REAL_PROVIDER") and review_hash is None,
             "Invalid DEV evidence",
         )
     return dict(
-        protocol=_SOURCE,
+        protocol=_SUPPLEMENT if supplementary else _SOURCE,
         method_hash=method_hash,
         review_hash=review_hash,
-        protocol_hash=digest(METHOD),
+        protocol_hash=digest(protocol.SUPPLEMENT_METHOD if supplementary else METHOD),
         scorer="ctx43_trial",
         layout_version=1,
     )
 
 
-def _check_run(run, split):
+def _check_run(run, split, *, supplementary=False):
     _require(
         split in _PURPOSE
         and run.split == split
         and run.purpose == _PURPOSE[split]
         and run.external_execution is None
-        and run.repetitions == REPETITIONS
+        and type(run.repetitions) is int
+        and run.repetitions == (1 if supplementary else REPETITIONS)
         and digest(run.budget_policy)
-        == digest(_budget(split, run.budget_policy["max_concurrency"])),
+        == digest(
+            _budget(split, run.budget_policy["max_concurrency"], supplementary=supplementary)
+        ),
         "Unexpected native run or split",
     )
 
 
-def _assignment(label):
+def _assignment(label, *, supplementary=False):
     # Native variant_hash does not include label/ordinal. Distinguish arms even
     # when they share the exact same published model and immutable AgentVersion.
-    return {str(window): arms[label] for window, arms in ARMS.items()}
+    return {str(window): arms[label] for window, arms in _arms(supplementary).items()}
 
 
-def _check_variant(run, variant, method_hash):
+def _check_variant(run, variant, method_hash, *, supplementary=False):
     metadata = variant.variant_metadata
-    expected = _metadata(run.split, run.evidence_level, method_hash, metadata.get("review_hash"))
+    expected = _metadata(
+        run.split,
+        run.evidence_level,
+        method_hash,
+        metadata.get("review_hash"),
+        supplementary=supplementary,
+    )
     _require(
         variant.workspace_id == run.workspace_id
         and variant.experiment_id == run.experiment_id
         and variant.ordinal in (0, 1)
         and variant.label == _LABELS[variant.ordinal]
-        and metadata.get("assignment") == _assignment(variant.label)
+        and metadata.get("assignment") == _assignment(variant.label, supplementary=supplementary)
         and _hash(metadata.get("contracts_hash"))
         and not variant.effective_knowledge_snapshots
         and not variant.effective_wiki_publications
@@ -220,10 +311,58 @@ def _check_variant(run, variant, method_hash):
     )
 
 
-def trial_kwargs(case: dict, *, run, variant, item, case_identity, method_hash: str) -> dict:
+def _study(variants, requested):
+    protocols = {v.variant_metadata.get("protocol") for v in variants}
+    _require(protocols in ({_SOURCE}, {_SUPPLEMENT}), "Mixed or unknown study bindings")
+    supplementary = protocols == {_SUPPLEMENT}
+    _require(requested is None or requested is supplementary, "Study selection mismatch")
+    return supplementary
+
+
+def _supplement_model(spec):
+    """Validate the resolved nonsecret route offline before exposure and on readback."""
+    plan = spec.model_plan
+    primary = plan.primary
+    caps = primary.capabilities
+    _require(
+        primary.provider == "openai-compatible"
+        and primary.model == MODEL == "deepseek-v4.1-flash-1214"
+        and primary.temperature == 0
+        and primary.max_tokens == RESERVE == 160
+        and not plan.fallbacks
+        and plan.retry_policy.max_attempts == 1
+        and primary.provider_egress is not None
+        and caps.reasoning_mode == "off"
+        and (not caps.context_metadata or caps.context_metadata.resolved_model == primary.model),
+        "Supplement requires the frozen non-thinking 1214 route at temperature zero and cap 160",
+    )
+    endpoint = ProviderRoute(primary.provider, primary.provider_egress.base_url)
+    try:
+        options = resolve_options(primary, endpoint, ModelRequest(messages=()), stream=True)
+        sampling = sampling_options(primary, endpoint, options)
+    except ModelGatewayError:
+        raise ValueError("Unsupported frozen supplementary route") from None
+    _require(
+        options == {"enable_thinking": False}
+        and sampling == {"max_tokens": 160, "temperature": 0.0},
+        "Unverified supplementary sampling policy",
+    )
+
+
+def trial_kwargs(
+    case: dict,
+    *,
+    run,
+    variant,
+    item,
+    case_identity,
+    method_hash: str,
+    supplementary: bool | None = None,
+) -> dict:
     """Verify the private sidecar and full reconstructed prefix before dispatch."""
-    _check_run(run, run.split)
-    _check_variant(run, variant, method_hash)
+    supplementary = _study([variant], supplementary)
+    _check_run(run, run.split, supplementary=supplementary)
+    _check_variant(run, variant, method_hash, supplementary=supplementary)
     slot = case_identity
     _require(
         slot.workspace_id == run.workspace_id == item.workspace_id
@@ -233,18 +372,18 @@ def trial_kwargs(case: dict, *, run, variant, item, case_identity, method_hash: 
         and slot.owner == run.lease_owner
         and slot.generation == run.lease_generation
         and type(slot.repetition_index) is int
-        and 0 <= slot.repetition_index < REPETITIONS
+        and 0 <= slot.repetition_index < run.repetitions
         and item.dataset_version_id == run.dataset_version_id
         and run.status == "RUNNING",
         "Case outside active native run",
     )
     layout = item.source_provenance["layout"]
-    expected = _row(case, item.ordinal, run.split, layout)
+    expected = _row(case, item.ordinal, run.split, layout, supplementary=supplementary)
     _require(
         digest(expected) == digest({k: getattr(item, k) for k in _ROW}),
         "Private case or embedded history mismatch",
     )
-    return {**layout, "strategy": ARMS[layout["window"]][variant.label]}
+    return {**layout, "strategy": _arms(supplementary)[layout["window"]][variant.label]}
 
 
 async def create_run(
@@ -260,7 +399,8 @@ async def create_run(
     split: str = "DEV",
     evidence_level: str = "CONTROLLED_SIMULATION",
     review_hash: str | None = None,
-    max_concurrency: int = 1,
+    max_concurrency: int | None = None,
+    supplementary: bool = False,
 ) -> UUID:
     """Publish and flush one run. Caller commits the outer PG transaction before dispatch."""
     versions = (baseline_version_id, candidate_version_id)
@@ -270,12 +410,17 @@ async def create_run(
         and fullmatch("[0-9a-f]{40}", build_sha) is not None,
         "Invalid version, price or build",
     )
-    metadata = _metadata(split, evidence_level, method_hash, review_hash)
-    budget = _budget(split, max_concurrency)
+    metadata = _metadata(
+        split, evidence_level, method_hash, review_hash, supplementary=supplementary
+    )
+    if max_concurrency is None:
+        max_concurrency = 2 if supplementary else 1
+    budget = _budget(split, max_concurrency, supplementary=supplementary)
     cases = deepcopy(cases)
-    rows = _items(cases, split)
+    rows = _items(cases, split, supplementary=supplementary)
     content = dataset_content_hash(rows)
-    contracts = await preflight(cases)
+    check = protocol.supplement_preflight if supplementary else preflight
+    contracts = await check(cases)
     _require(
         len(contracts) == 2 * len(rows)
         and all(
@@ -288,12 +433,29 @@ async def create_run(
         "Unmatched preflight contracts",
     )
     metadata["contracts_hash"] = digest(contracts)
-    name = f"{_SOURCE}-{split}-{content}"
+    name = f"{metadata['protocol']}-{split}-{content}"
     async with _publication(session, context) as (work, live):
         workspace = UUID(live.workspace_id)
         service = ExperimentService()
         service._require_read(live)
         await _disjoint(work, workspace, rows)
+        # Keep the same workspace lock and source namespace as the main study.
+        if supplementary and split == "HOLDOUT":
+            arm = EvaluationExperimentVariant
+            meta = arm.variant_metadata
+            prior = select(arm.id).where(
+                arm.workspace_id == workspace,
+                meta["protocol"].astext.in_((_SOURCE, _SUPPLEMENT)),
+                meta["review_hash"].astext.is_not(None),
+                or_(
+                    meta["review_hash"].astext == review_hash,
+                    meta["method_hash"].astext == method_hash,
+                ),
+            )
+            _require(
+                await work.scalar(prior.limit(1)) is None,
+                "Supplement requires an independent method and review",
+            )
         models = set()
         for version_id in versions:
             version = await service._load_agent_version(work, workspace, version_id)
@@ -303,6 +465,8 @@ async def create_run(
                 "Only embedded history is allowed",
             )
             if evidence_level == "REAL_PROVIDER":
+                if supplementary:
+                    _supplement_model(spec)
                 plan = spec.model_plan
                 _require(
                     plan.primary.provider == "openai-compatible"
@@ -336,7 +500,7 @@ async def create_run(
             dataset_version_id=published.id,
             split=split,
             purpose=_PURPOSE[split],
-            repetitions=REPETITIONS,
+            repetitions=1 if supplementary else REPETITIONS,
             evidence_level=evidence_level,
             budget_policy=dict(budget),
             execution_policy_version_id=policy.id,
@@ -352,7 +516,10 @@ async def create_run(
                 ordinal=i,
                 agent_version_id=version_id,
                 pricing_snapshot_id=pricing_snapshot_id,
-                variant_metadata={**metadata, "assignment": _assignment(_LABELS[i])},
+                variant_metadata={
+                    **metadata,
+                    "assignment": _assignment(_LABELS[i], supplementary=supplementary),
+                },
             )
             variant_ids.append(variant.id)
         frozen = await service.finalize_experiment(work, context=live, experiment_id=exp.id)
@@ -381,12 +548,19 @@ async def create_run(
                 and variant.variant_metadata.get("review_hash") == review_hash,
                 "Unexpected release binding",
             )
-        await _audit(work, run, split, method_hash)
+        await _audit(work, run, split, method_hash, supplementary=supplementary)
         return run.id
 
 
-def _slot_report(run, variants, items, slots):
-    plan = {(variants[v].id, items[i].id, r) for i, v, r in order_slots(len(items))}
+def _slot_report(run, variants, items, slots, *, supplementary=False):
+    if supplementary:
+        _require(
+            len(items) == 10 and len(variants) == 2 and run.repetitions == 1,
+            "Invalid supplementary plan",
+        )
+        plan = {(variant.id, item.id, 0) for item in items for variant in variants}
+    else:
+        plan = {(variants[v].id, items[i].id, r) for i, v, r in order_slots(len(items))}
     remaining = plan.copy()
     counts = Counter()
     for variant, item, repetition, key, status in slots:
@@ -415,25 +589,47 @@ def _slot_report(run, variants, items, slots):
     )
 
 
-async def _audit(work, run, split, method_hash):
-    _check_run(run, split)
+async def _audit(work, run, split, method_hash, *, supplementary=None):
+    _require(run.split == split and split in _PURPOSE, "Split mismatch")
     workspace = run.workspace_id
-    experiment = await work.get(EvaluationExperiment, run.experiment_id)
-    dataset = await work.get(EvaluationDatasetVersion, run.dataset_version_id)
+    arm = EvaluationExperimentVariant
+    variants = list(
+        await work.scalars(
+            select(arm)
+            .where(arm.workspace_id == workspace, arm.experiment_id == run.experiment_id)
+            .order_by(arm.ordinal)
+        )
+    )
+    _require(tuple(v.label for v in variants) == _LABELS, "Expected two ordered variants")
+    supplementary = _study(variants, supplementary)
+    _check_run(run, split, supplementary=supplementary)
+    experiment = await work.scalar(
+        select(EvaluationExperiment).where(
+            EvaluationExperiment.workspace_id == workspace,
+            EvaluationExperiment.id == run.experiment_id,
+        )
+    )
+    dataset = await work.scalar(
+        select(EvaluationDatasetVersion).where(
+            EvaluationDatasetVersion.workspace_id == workspace,
+            EvaluationDatasetVersion.id == run.dataset_version_id,
+        )
+    )
     _require(
         dataset is not None
         and experiment is not None
+        and experiment.id == run.experiment_id
         and dataset.workspace_id == experiment.workspace_id == workspace
         and dataset.status == "PUBLISHED"
         and experiment.status == "READY"
-        and dataset.id == experiment.dataset_version_id
+        and dataset.id == experiment.dataset_version_id == run.dataset_version_id
         and dataset.schema_version == experiment.dataset_schema_version == 1
         and dataset.content_hash == run.dataset_hash == experiment.dataset_content_hash
         and experiment.spec_hash == run.experiment_spec_hash == digest(experiment.spec_json)
         and experiment.build_sha == run.git_commit
         and experiment.split == split
         and experiment.purpose == run.purpose
-        and experiment.repetitions == REPETITIONS
+        and experiment.repetitions == run.repetitions
         and experiment.holdout_exposure_index == (1 if split == "HOLDOUT" else None)
         and experiment.spec_json["runtime"]["execution_policy"]
         == {
@@ -443,24 +639,22 @@ async def _audit(work, run, split, method_hash):
         },
         "Invalid frozen trial or dataset binding",
     )
-    arm = EvaluationExperimentVariant
-    variants = list(
-        await work.scalars(
-            select(arm)
-            .where(arm.workspace_id == workspace, arm.experiment_id == experiment.id)
-            .order_by(arm.ordinal)
-        )
-    )
-    _require(tuple(v.label for v in variants) == _LABELS, "Expected two ordered variants")
+    service = ExperimentService()
     for variant in variants:
-        _check_variant(run, variant, method_hash)
+        _check_variant(run, variant, method_hash, supplementary=supplementary)
+        if supplementary and run.evidence_level == "REAL_PROVIDER":
+            version = await service._load_agent_version(work, workspace, variant.agent_version_id)
+            _require(
+                version.resolved_spec_hash == variant.resolved_spec_hash, "Agent binding changed"
+            )
+            _supplement_model(verified_agent_spec(version))
     _require(
         len({v.pricing_snapshot_id for v in variants}) == 1
         and len({v.variant_metadata["contracts_hash"] for v in variants}) == 1
         and len({v.variant_metadata.get("review_hash") for v in variants}) == 1,
         "Mixed releases",
     )
-    await ExperimentService().verify_ready_bindings(work, experiment, variants=variants, run=run)
+    await service.verify_ready_bindings(work, experiment, variants=variants, run=run)
     await _verify_exposure(work, run)
     budget = EvaluationHoldoutBudget
     counters = (
@@ -482,11 +676,20 @@ async def _audit(work, run, split, method_hash):
         )
     )
     rows = [{k: getattr(row, k) for k in _ROW} for row in items]
+    if supplementary:
+        _supplement_pairs(rows)
+    else:
+        _require(
+            all("study" not in x.source_provenance for x in items),
+            "Supplementary rows in main publication",
+        )
     _require(
         bool(items)
-        and (split == "DEV" or len(items) == 80)
+        and (split == "DEV" or len(items) == (10 if supplementary else 80))
         and all(
-            x.split == split
+            x.workspace_id == workspace
+            and x.dataset_version_id == dataset.id
+            and x.split == split
             and x.category == "PREFIX_REGRESSION"
             and x.ordinal == i
             and x.source_provenance["source_kind"] == _SOURCE
@@ -514,7 +717,8 @@ async def _audit(work, run, split, method_hash):
         spec_hash=run.experiment_spec_hash,
         contracts_hash=variants[0].variant_metadata["contracts_hash"],
         exposures=len(counters),
-        **_slot_report(run, variants, items, slots),
+        **({"supplementary": True} if supplementary else {}),
+        **_slot_report(run, variants, items, slots, supplementary=supplementary),
     )
 
 
@@ -525,26 +729,43 @@ async def verify_run(
     run_id: UUID,
     method_hash: str,
     split: str = "DEV",
+    supplementary: bool | None = None,
 ) -> dict:
     """Read committed bindings and slots without accessing observations or sidecars."""
     async with _publication(session, context) as (work, live):
         service = ExperimentService()
         run, _ = await service.get_run(work, context=live, run_id=run_id)
-        _check_run(run, split)
+        _require(
+            run.workspace_id == UUID(live.workspace_id) and run.id == run_id,
+            "Run outside the requesting workspace",
+        )
+        _require(run.split == split and split in _PURPOSE, "Split mismatch")
         variants = await service.list_variants(work, context=live, experiment_id=run.experiment_id)
         _require(len(variants) == 2, "Invalid variant count")
+        supplementary = _study(variants, supplementary)
+        _check_run(run, split, supplementary=supplementary)
         await service.verify_release_variants(
             work, context=live, run=run, variant_ids=tuple(v.id for v in variants)
         )
-        return await _audit(work, run, split, method_hash)
+        return await _audit(work, run, split, method_hash, supplementary=supplementary)
 
 
 async def execute(
-    factory, *, run_id: UUID, driver, owner: str, settings, method_hash: str, split: str = "DEV"
+    factory,
+    *,
+    run_id: UUID,
+    driver,
+    owner: str,
+    settings,
+    method_hash: str,
+    split: str = "DEV",
+    supplementary: bool = False,
 ) -> None:
     """Dispatch a committed QUEUED run once. Recovery requires separate reconciliation."""
     _require(
-        bool(driver)
+        type(supplementary) is bool
+        and bool(driver)
+        and getattr(driver, "supplementary", False) is supplementary
         and callable(getattr(driver, "prepare", None))
         and "case_identity" in signature(driver.prepare).parameters
         and type(owner) is str
@@ -554,7 +775,7 @@ async def execute(
     async with factory() as work:
         run = await work.get(EvaluationExperimentRun, run_id)
         _require(run is not None and run.status == "QUEUED", "Expected a fresh queued run")
-        report = await _audit(work, run, split, method_hash)
+        report = await _audit(work, run, split, method_hash, supplementary=supplementary)
         contracts = getattr(driver, "contracts", None)
         if split == "HOLDOUT" or contracts is not None:
             _require(

@@ -83,6 +83,24 @@ async def project(public, *, strategy, window, generate):
     fallback = None
     if strategy == "runtime":
         kept = runtime_events(events, system=PROMPT, question=q, window=window, reserve=RESERVE)
+    elif strategy == "selective":
+        # Preserve the same external limit. Target half of reducible history
+        # by estimated size. Presentation labels must not become query terms.
+        required = [e for e in events if e["kind"] in ("user", "state", "policy")]
+        floor = estimate(render(required, q))
+        target = floor + (estimate(render(events, q)) - floor) // 2
+
+        def reduced(rows):
+            return estimate(render(rows, q)) <= min(target, window - RESERVE)
+
+        kept = select_events(
+            events,
+            question=public["question"],
+            target=public["object"],
+            fits=reduced,
+            recent=2,
+            filter_common=True,
+        )
     elif strategy == "state":
         kept = select_events(events, question=q, target=public["object"], fits=fits, recent=2)
     elif strategy in ("summary", "hybrid"):
@@ -278,7 +296,21 @@ async def trial(
         strategy,
         window,
         RESERVE,
-        effective - RESERVE,
+        min(
+            effective - RESERVE,
+            (
+                before
+                + estimate(
+                    render(
+                        [e for e in full if e["kind"] in ("user", "state", "policy")],
+                        current(public),
+                    )
+                )
+            )
+            // 2,
+        )
+        if strategy == "selective"
+        else effective - RESERVE,
         before,
         admission["estimated"],
         tuple(ranges(full, actual)),

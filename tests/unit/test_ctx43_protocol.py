@@ -96,3 +96,39 @@ async def test_omitted_original_or_tampered_observation_never_dispatched(monkeyp
     monkeypatch.setattr("scripts.ctx43_trial.project", rewrite)
     with pytest.raises(ValueError, match="projection"):
         await trial(row, **args)
+
+
+@pytest.mark.asyncio
+async def test_supplementary_is_a_real_reduction_and_does_not_move_the_primary():
+    from scripts.ctx43_protocol import supplement_layout, supplement_preflight
+
+    rows = [r for i, r in enumerate(development()) if i % 4 < 2]
+    plans = supplement_layout(rows)
+    contracts = await supplement_preflight(rows)
+    assert len(contracts) == 20
+    for j, row in enumerate(rows):
+        before, after = contracts[2 * j : 2 * j + 2]
+        assert before["window"] == after["window"] == 4096 and before["prefix"] == after["prefix"]
+        assert before["wire"] != after["wire"] and before["estimated"] > after["estimated"]
+        result = await execute(
+            row,
+            plans[row["family"]],
+            arm="candidate",
+            scope=scope(),
+            path=":memory:",
+            transport=BoundRequest(Once(), after),
+            supplementary=True,
+        )
+        assert result["strategy"] == "selective" and result["before"] > result["estimated"]
+    with pytest.raises(ValueError):
+        supplement_layout(development())
+
+
+def test_repeated_headers_dont_grant_relevance_elsewhere():
+    from packages.agent_runtime.context.evidence_compaction import select_events
+
+    events = [dict(id=f"e{i}", kind="source", text=f"文档号：Q{i}。") for i in range(1, 15)]
+    events.insert(0, dict(id="e30", kind="user", text="按最新确认的值。"))
+    common = dict(events=events, question="文档号", target="Q1", fits=lambda _: True, recent=0)
+    assert len(select_events(**common)) == 15
+    assert [e["id"] for e in select_events(**common, filter_common=True)] == ["e30", "e1"]

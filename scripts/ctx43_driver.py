@@ -9,7 +9,14 @@ from pathlib import Path
 from scripts.ctx43_experiment import trial_kwargs
 from scripts.ctx43_gateway import MODEL, ContextTransport
 from scripts.ctx43_panel import digest
-from scripts.ctx43_protocol import ARMS, BoundRequest, allocate, execute
+from scripts.ctx43_protocol import (
+    ARMS,
+    SUPPLEMENT_ARMS,
+    BoundRequest,
+    allocate,
+    execute,
+    supplement_layout,
+)
 from scripts.ctx43_trace import Scope
 
 from packages.evaluation.execution.contracts import CaseExecutionObservation, PreparedCaseExecution
@@ -19,10 +26,21 @@ from packages.evaluation.observations import observation_identity
 class StudyDriver:
     version = "ctx43-1"
 
-    def __init__(self, *, cases, contracts, method_hash, transport, directory: Path, write_receipt):
+    def __init__(
+        self,
+        *,
+        cases,
+        contracts,
+        method_hash,
+        transport,
+        directory: Path,
+        write_receipt,
+        supplementary=False,
+    ):
         self.rows = deepcopy(cases)
         self.contracts = deepcopy(contracts)
-        self.layouts = allocate(self.rows)
+        self.supplementary = supplementary
+        self.layouts = supplement_layout(self.rows) if supplementary else allocate(self.rows)
         self.method_hash = method_hash
         self.transport = transport
         self.directory = directory
@@ -50,13 +68,21 @@ class StudyDriver:
         )
         bound = self.contracts[i * 2 + int(arm == "candidate")]
         if (
-            kw != {**layout, "strategy": ARMS[layout["window"]][arm]}
+            kw
+            != {
+                **layout,
+                "strategy": (SUPPLEMENT_ARMS if self.supplementary else ARMS)[layout["window"]][
+                    arm
+                ],
+            }
             or bound["arm"] != arm
             or bound["prefix"] != item.source_provenance["snapshot_hash"]
         ):
             raise ValueError("unbound case plan")
         real = type(self.transport) is ContextTransport
-        if run.split == "HOLDOUT" and not real:
+        if (run.split == "HOLDOUT" and not real) or run.evidence_level != (
+            "REAL_PROVIDER" if real else "CONTROLLED_SIMULATION"
+        ):
             raise ValueError("missing provider")
         name = str(slot.case_id)
         scope = Scope(
@@ -84,6 +110,7 @@ class StudyDriver:
                     scope=scope,
                     path=str(path),
                     transport=BoundRequest(self.transport, bound),
+                    supplementary=self.supplementary,
                 )
                 r.update(rep=rep, ordinal=i, dispatch=seq, slot=name)
                 receipt = digest(r)

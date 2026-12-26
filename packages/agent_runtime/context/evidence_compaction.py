@@ -47,6 +47,7 @@ def select_events(
     target: str,
     fits: Callable[[list[dict]], bool],
     recent: int = 2,
+    filter_common: bool = False,
 ) -> list[dict]:
     """Keep protected events, then rank whole observations under the caller's budget.
 
@@ -87,6 +88,11 @@ def select_events(
     links: dict[str, float] = {}
     # Shared boilerplate is a poor join key. Allow pairs even in tiny views.
     max_frequency = max(2, len(sentences) // 2)
+
+    if filter_common:
+        # Repeating metadata is not a reason to retain a record by itself.
+        # Exact object matches, protected events and the tail are independent.
+        query = {word for word in query if frequency[word] <= max_frequency}
 
     def bridge(words: set[str]) -> float:
         return max((links.get(word, 0.0) for word in words), default=0.0)

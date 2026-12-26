@@ -111,7 +111,7 @@ def prefix(row, *, position, seed, noise):
     return events
 
 
-async def execute(row, layout, *, arm, scope, path, transport):
+async def execute(row, layout, *, arm, scope, path, transport, supplementary=False):
     window = layout["window"]
     events = prefix(row, **{k: layout[k] for k in ("seed", "noise", "position")})
     # Synthetic packet issuance. Grants cannot be derived from a live chat history this way.
@@ -126,15 +126,15 @@ async def execute(row, layout, *, arm, scope, path, transport):
         path=path,
         transport=transport,
         history=authorized,
-        strategy=ARMS[window][arm],
+        strategy=(SUPPLEMENT_ARMS if supplementary else ARMS)[window][arm],
         lose_reply=True,
     )
     return dict(**result, domain=row["domain"], family=row["family"], side=row["side"], arm=arm)
 
 
-async def preflight(cases):
+async def preflight(cases, *, supplementary=False):
     """Fully exercise each distinct wire shape *before* accepting any exposure."""
-    layouts = allocate(cases)
+    layouts = supplement_layout(cases) if supplementary else allocate(cases)
     results = []
     for row in cases:
         cfg = layouts[row["family"]]
@@ -144,7 +144,7 @@ async def preflight(cases):
         caps = selection_window(w)
         q = current(public)
         before = estimate(render(public["events"], q))
-        for arm, strategy in ARMS[w].items():
+        for arm, strategy in (SUPPLEMENT_ARMS if supplementary else ARMS)[w].items():
             kept, _ = await project(public, strategy=strategy, window=caps, generate=None)
             messages, report = admit(render(kept, q), window=caps, reserve=RESERVE)
             size = len(json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode())
@@ -162,6 +162,41 @@ async def preflight(cases):
                 )
             )
     return results
+
+
+# A separate, explicitly registered diagnostic. Never use these cases to
+# fill a primary gap or to infer three-repetition stability.
+SUPPLEMENT_ARMS = {4096: {"baseline": "full", "candidate": "selective"}}
+SUPPLEMENT_METHOD = {
+    **METHOD,
+    "compression": "half of estimated optional history plus the protected floor",
+    "version": "ctx43-wide-probe-1",
+    "repetitions": 1,
+    "arms": {"4096": SUPPLEMENT_ARMS[4096]},
+    "order": "native default",
+    "primary": "matched full vs selective pilot, all cases retained including identical inputs",
+    "decision": "diagnostic only; not eligible for promotion",
+}
+
+
+def supplement_layout(cases):
+    validate_cases(cases)
+    domains = sorted({c["domain"] for c in cases})
+    if len(cases) != 10 or domains != ["education", "ledger", "memory", "refund", "research"]:
+        raise ValueError("one new family per domain required")
+    return {
+        r["family"]: dict(
+            seed=int(_key("aux/" + r["family"])[:12], 16),
+            position=("middle", "back", "front")[domains.index(r["domain"]) % 3],
+            noise=14,
+            window=4096,
+        )
+        for r in cases
+    }
+
+
+async def supplement_preflight(cases):
+    return await preflight(cases, supplementary=True)
 
 
 class BoundRequest:
