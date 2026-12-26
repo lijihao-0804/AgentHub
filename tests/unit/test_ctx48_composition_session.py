@@ -156,11 +156,11 @@ async def test_both_read_boundaries_require_contract(tmp_path, contract):
         assert r["proposal_pass"] and r["passed"]
 
 
-async def test_deferred_correct_order_can_still_be_verified(tmp_path):
+async def test_model_cannot_reinstate_a_nonliteral_after_deferral(tmp_path):
     rows, calls = await _run(tmp_path, "ctx48", "candidate", contract=CONTRACT, fallback=True)
     assert list(calls) == [3, 7]
-    assert rows[2]["route"] == "model" and rows[2]["semantic"] == "verified"
-    assert rows[2]["passed"]
+    assert rows[2]["route"] == "model" and rows[2]["semantic"] == "contradiction"
+    assert not rows[2]["passed"] and rows[2]["rejected"]
 
 
 @pytest.mark.parametrize("contract", [None, CONTRACT])

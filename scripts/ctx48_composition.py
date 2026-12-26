@@ -38,6 +38,26 @@ def _literal(value, text):
     return re.search(left + re.escape(value) + right, text) is not None
 
 
+def supports_record(row):
+    """Accept a whole, single-field rendering from a trusted structured source.
+
+    The host owns the field, object and literal. Free prose, paraphrases,
+    corrections and unit conversions need a different proof. No extraction
+    based on merely finding the given value somewhere in a paragraph.
+    """
+    text, value, slot, target = (row.get(k) for k in ("text", "value", "slot", "object_id"))
+    if not all(_clear(s) for s in (text, value, slot, target)):
+        return False
+    # A terminal stop is optional. In particular, never strip a decimal or
+    # normalize full-width punctuation into a match.
+    if text in {value, value + "。", "记录" + value, "记录" + value + "。"}:
+        return True
+    lead = r"(?:" + re.escape(target) + r"(?:的|[：:] ?| )?)?"
+    field = r"(?:(?:登记|记录|核定)的?)?" + re.escape(slot)
+    copula = r" *(?:为|是|选用|采用|等于|设为|[：:=])? *"
+    return re.fullmatch(lead + field + copula + re.escape(value) + "。?", text) is not None
+
+
 def _compose(*, scope, target, turn, records, visible, revoked, routes):
     path = routes[0]
     if not all(_field(slot) and slot not in _CONTROL for slot in path):
@@ -69,7 +89,7 @@ def _compose(*, scope, target, turn, records, visible, revoked, routes):
     for slot in path:
         row = fields[slot]
         value, text = row["value"], row["text"]
-        if not _literal(value, text):
+        if not _literal(value, text) or not supports_record(row):
             return None
         if not _EVENT.fullmatch(row["id"]):
             return None

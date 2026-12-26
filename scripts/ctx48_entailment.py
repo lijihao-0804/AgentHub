@@ -2,6 +2,8 @@
 
 import json
 
+from scripts.ctx48_composition import supports_record
+
 from scripts import ctx47_semantics
 
 
@@ -61,6 +63,21 @@ def verify(
         probe = dict(parsed, value=json.dumps(parts, ensure_ascii=False))
 
     checked, verdict = ctx47_semantics.verify(probe, **args)
+    if verdict in ("verified", "pruned"):
+        # Bind the final (possibly reduced) citations to the delivered text
+        # too. A rejected local read must not be accepted via model fallback.
+        shown, _ = ctx47_semantics.snapshot(
+            scope=scope,
+            records=records,
+            target=target,
+            turn=turn,
+            routes=routes,
+            visible=visible,
+            revoked=revoked,
+        )
+        check_access()
+        if not all(key in shown and supports_record(shown[key]) for key in checked["refs"]):
+            return parsed, "contradiction"
     if verdict == "pruned":
         return dict(parsed, refs=checked["refs"]), verdict
     if verdict == "defer":
