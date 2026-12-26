@@ -146,8 +146,22 @@ def require_dev_split(split: str) -> None:
 
 
 def validate_observed_sources(items: Sequence[Mapping[str, Any]]) -> None:
+    """Recheck observation requirements on import and publication of old drafts.
+
+    Keep driver eligibility out of normalization so historical dataset hashes
+    and the original scoring of already published runs remain reproducible.
+    """
     observed = []
     for item in items:
+        if "execution_contract" in item["expected"]:
+            from packages.evaluation.execution_outcomes import supports_execution_contract
+
+            if not supports_execution_contract(item["category"], item["input"]):
+                raise AgentHubError(
+                    "EVALUATION_DATASET_INVALID",
+                    "Scripted MULTI_STEP scenarios do not support execution_contract.",
+                    422,
+                )
         source = item["source_provenance"]
         kind = normalized_identity(source["source_kind"]).replace("-", "_").replace(" ", "_")
         if (

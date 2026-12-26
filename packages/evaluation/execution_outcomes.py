@@ -25,10 +25,12 @@ __all__ = [
     "METRIC_NAMES",
     "VERSION",
     "evaluate_execution_outcomes",
+    "supports_execution_contract",
     "validate_contract",
 ]
 
 _RECALL, _MET, _SUBSEQUENT = METRIC_NAMES
+_EXECUTION_CATEGORIES = ("TOOL", "MULTI_STEP", "INTERACTIVE")
 _SUCCESS = {"SUCCESS", "SUCCEEDED"}
 _FAILURE = {"FAILED", "ERROR", "CANCELLED"}
 _UNKNOWN = "UNKNOWN_OUTCOME"
@@ -53,9 +55,24 @@ def _target(tool, digest):
     )
 
 
+def supports_execution_contract(category: str, case_input: Mapping[str, Any]) -> bool:
+    """Check the selected driver's evidence capability before admitting new work.
+
+    A scripted MULTI_STEP stores turn summaries and proposal names. It has no
+    per-Run execution trace binding results to arguments and approvals. Its
+    customer reference is also allocated after argument digests are frozen.
+    Match the router by key presence, even for an empty or malformed scenario.
+    """
+    return (
+        category in _EXECUTION_CATEGORIES
+        and isinstance(case_input, Mapping)
+        and not (category == "MULTI_STEP" and "scenario" in case_input)
+    )
+
+
 def validate_contract(raw: Any, *, category: str) -> None:
     if (
-        category not in ("TOOL", "MULTI_STEP", "INTERACTIVE")
+        category not in _EXECUTION_CATEGORIES
         or type(raw) is not dict
         or raw.keys() != {"version", "required"}
         or type(raw["version"]) is not str
