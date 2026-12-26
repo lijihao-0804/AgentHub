@@ -361,6 +361,8 @@ SUITES = {
         "ctx50_decompose",
         "ctx50_effect_metrics",
         "ctx50_gate",
+        "ctx50_interruption",
+        "ctx50_lineage",
         "ctx50_minimum",
         "ctx50_paths",
         "ctx50_projection_guard",
