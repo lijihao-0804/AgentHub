@@ -249,6 +249,7 @@ SUITES = {
         "ctx44_identity",
         "ctx44_isolation",
         "ctx44_affordances",
+        "ctx44_report",
         "ctx44_long_controls",
         "ctx44_long_metrics",
         "ctx44_pairing",
