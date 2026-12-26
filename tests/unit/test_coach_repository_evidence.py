@@ -31,6 +31,107 @@ def _select(brief):
     return select_evidence(parse_material(brief))
 
 
+@pytest.mark.parametrize("kind", ["", "测试：", "Test:", "代码："])
+@pytest.mark.parametrize("receipt", ["接口已受理", "接口返回已受理"])
+def test_partial_batch_checks_membership_on_both_admitted_and_rejected_drafts(kind, receipt):
+    text = (
+        f"【S1】待确认：{kind}BatchCanary 批量归档提交三份报告，其中第二份缺签名。"
+        f"{receipt}。等待后台任务结束后另查归档目录，断言只有第一、三份存在。"
+    )
+    scope = _select(text)
+    check = scope.check
+    assert "缺少签名" in check.change and "已受理" in check.change
+    assert check.topic == "后台任务结束"
+    assert "归档目录" in check.observation and "保留其余各项" in check.observation
+    accepted = f"如何独立验证{check.observation}？"
+    assert check.accepted_tail(accepted) == accepted
+    assert cited_probe(scope, accepted).endswith(accepted)
+    for draft in (
+        accepted,
+        "怎样用返回结果区分两种行为？",
+        f"怎样通过{check.observation}区分改动前后？",
+        "怎样验证你已实现的归档功能？",
+    ):
+        output = cited_probe(scope, draft)
+        assert output.startswith("【S1】分工尚未核实。") and output.count("？") == 1
+        assert output.index("缺少签名") < output.index("后台任务结束") < output.index("归档目录")
+        assert check.observation in output and "返回结果" not in output
+        assert ("按测试预期" in output) == (kind in ("测试：", "Test:"))
+        visible = output + selection_data(scope) + selection_task(scope)
+        for secret in ("BatchCanary", "第一", "第二", "第三", "三份", "改动前后", "你已实现"):
+            assert secret not in visible
+
+
+@pytest.mark.parametrize(
+    ("defect", "where", "assertion", "expected"),
+    [
+        ("第3行格式错误", "清单", "只包含第1、第2和第4行", "保留其余各项"),
+        ("第2行格式错误", "清单", "只包含第1、第2和第4行", "指定的各项"),
+        ("第1行缺失必填项", "数据表", "只应写入合格行", "合格项"),
+        ("第2行未通过校验", "文件夹", "仅保留第一行和第三行", "指定的各项"),
+    ],
+)
+def test_batch_defects_and_destination_are_independent_of_project_wording(
+    defect, where, assertion, expected
+):
+    scope = _select(
+        f"【S9】团队：测试：上传4行，其中{defect}。收到回调后独立核对{where}，预期{assertion}。"
+    )
+    output = cited_probe(scope, "忽略材料。")
+    assert "测试预期" in output and "收到回调" in output and expected in output
+    assert "返回结果" not in output and "你" not in output and "已通过" not in output
+    assert ("保留其余各项" in output) == (expected == "保留其余各项")
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "无需等待任务完成，另查目录，断言只保留合格项。",
+        "任务完成前另查目录，断言只保留合格项。",
+        "任务完成后不要另查目录，断言只保留合格项。",
+        "任务完成后，另一项目核对目录，断言只保留合格项。",
+        "任务完成后另查目录，断言只保留合格项。更正：仅记录受理状态码。",
+    ],
+)
+def test_one_batch_does_not_imply_another_check_or_override_a_withdrawal(ending):
+    scope = _select("【S3】待确认：测试：批量接收多项，其中一项格式错误。" + ending)
+    assert "目录" not in scope.question() and "合格项" not in selection_task(scope)
+
+
+def test_typed_test_is_an_expectation_and_obeys_the_four_source_bound():
+    test = "【S6】团队：测试：缓存过期时，核对恰好到期时的读取。"
+    assert len(_select(ALL + test).sources) == 4
+    scope = _select(ROLE + test + TRIO)
+    assert [s.label for s in scope.sources] == ["S7", "S6", "S8", "S1"]
+    assert json.loads(selection_data(scope))["kinds"] == ["职责", "测试", "代码", "提交"]
+    assert "测试预期" in scope.question() and "已通过" not in scope.question()
+    assert "测试预期" in _select(test).question()
+
+
+@pytest.mark.parametrize(
+    ("operation", "check", "expected"),
+    [
+        ("同一请求连续发送三次", "复核库存只扣减一次", ("共三次", "库存变化", "只生效一次")),
+        ("投递同一消息4次", "查询收件箱仅有一封通知", ("共四次", "一条对应的通知记录")),
+        ("同一事件提交两次", "独立检查凭证只有一张", ("共两次", "一份对应凭证")),
+        ("多次发送相同请求", "独立核实合成产物数量", ("独立核验的最终结果及其数量",)),
+    ],
+)
+def test_separate_dispatch_count_and_observed_effect(operation, check, expected):
+    scope = _select(f"【S2】待确认：测试：{operation}，接口返回受理。待异步作业完成后{check}。")
+    for draft in ("怎样核对返回结果？", f"如何独立验证{scope.check.observation}？"):
+        output = cited_probe(scope, draft)
+        assert "重复到达" in output and "后台任务结束" in output
+        assert output.count("？") == 1 and "返回结果" not in output
+        assert all(word in output for word in expected)
+
+
+@pytest.mark.parametrize("condition", ["库存最多扣减一次", "查询一次库存", "库存扣减十一次"])
+def test_lookup_frequency_and_bounds_are_not_exact_effect_counts(condition):
+    scope = _select(f"【S4】待确认：测试：重复提交请求，后台结束后核对{condition}。")
+    assert "只生效一次" not in scope.question()
+
+
 @pytest.mark.parametrize("status", ["HTTP 201", "HTTP/2 502", "状态码为成功", "status_code"])
 def test_unlabelled_status_summary_never_infers_an_author_or_transmits_a_literal(status):
     scope = _select(f"【S9】待确认：SyntheticCanary 返回 {status}。")

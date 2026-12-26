@@ -67,3 +67,18 @@ def test_spoken_duplicate_check_never_invents_an_upgrade(panel):
     assert "清单中是否恰好有一条对应记录" in answer["text"]
     assert answer["text"].count("？") == 1
     assert all(t not in str(panel.spoken) for t in ("新旧", "版本", "S6", "预约"))
+
+
+@pytest.mark.parametrize("prefix", ["", "测试："])
+def test_spoken_batch_probe_keeps_eligibility_and_the_independent_destination(panel, prefix):
+    material = (
+        f"【S9】待确认：{prefix}BatchCanary 批量上传四项，第三项格式错误，接口返回受理。"
+        "等异步处理完毕后另查清单，确认仅包含第一、第二和第四项。"
+    )
+    frame = dict(EVENT, style="project", material=material)
+    answer = _done(panel, frame, answer="怎样通过返回结果判断成功？")["text"]
+    assert "分工尚未核实" in answer and "保留其余各项" in answer
+    assert answer.index("格式有误") < answer.index("后台任务结束") < answer.index("清单")
+    assert answer.count("？") == 1 and ("测试预期" in answer) == bool(prefix)
+    for text in ("S9", "BatchCanary", "第三项", "返回结果", "版本"):
+        assert text not in str(panel.spoken) + str(panel.prompts)

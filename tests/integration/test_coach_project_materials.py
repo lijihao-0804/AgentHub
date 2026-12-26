@@ -60,6 +60,53 @@ async def test_late_check_is_in_the_prompt_and_final_read_without_the_summary(
         assert (await client.delete(path, headers=owner)).status_code == 204
 
 
+@pytest.mark.parametrize("kind", ["", "测试："])
+async def test_partial_batch_import_checks_only_eligible_items_after_completion(
+    db_factory, monkeypatch, kind
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    brief = (
+        f"【S8】待确认：{kind}ImportCanary 一次批量导入多项，其中一项缺少必填字段，接口返回受理。"
+        "等后台任务完成后另查结果清单，断言只有合格项存在。"
+    )
+    _script(monkeypatch, model, ("怎样只看响应内容", "判断返回结果是否正确？"))
+    async with client:
+        path, thread = await _open(client, owner)
+        run, turn, events = await _post(client, path, owner, _body(owner, path, brief))
+        output = events[-1]["payload"]["output"]
+        assert _check_text(events, output, live=True) == [output]
+        status = await _status(client, owner, path, thread, run, output)
+        assert output.startswith("【S8】分工尚未核实。")
+        assert output.endswith("？") and output.count("？") == 1 and "?" not in output
+
+        assert len(model.requests) == 1
+        messages = model.requests[0].messages
+        prompt = messages[-1].content
+        assert "只问一个" in prompt and "分工尚未核实" in prompt
+        (evidence,) = [json.loads(line) for line in prompt.splitlines() if line.startswith("{")]
+        assert evidence["kinds"] == (["测试"] if kind else ["项目摘要"])
+        for text in (output, prompt):
+            assert text.index("必填字段") < text.index("后台任务结束") < text.index("清单")
+            _absent(("只看响应", "响应内容", "返回结果", "改动前后", "修改前后", "版本"), text)
+        for condition in (output.partition("后台任务结束")[0], evidence["hypothesis"]):
+            assert "批" in condition and "必填字段" in condition
+            assert any(word in condition for word in ("缺", "漏", "未填", "未提供", "为空"))
+        for check in (output.partition("后台任务结束")[2], evidence["observation"]):
+            assert "清单" in check and "合格" in check
+            assert any(word in check for word in ("仅", "只", "恰好"))
+
+        private = (
+            "ImportCanary",
+            "一次批量导入多项",
+            "等后台任务完成后另查",
+            "断言只有合格项存在",
+        )
+        _absent(private, (events, status, messages))
+        await _check_storage(db_factory, thread, {run: (turn, PROJECT_REQUEST)}, private)
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        assert (await client.get(f"{path}/runs/{run}", headers=owner)).status_code == 404
+
+
 @pytest.mark.parametrize("long_brief", [False, True])
 async def test_confirmed_repository_summaries_are_scoped_to_one_grant_and_binding(
     db_factory, monkeypatch, long_brief

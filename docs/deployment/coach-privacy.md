@@ -167,15 +167,19 @@ in this flow. It cannot attest to the origin, authorship or freshness of a
 summary, or learn of a revocation until IF withdraws the binding.
 
 Use the same single-turn project grant or the approved voice brief. Start
-each repository fact with `代码：`, `提交：` or `PR：` after the ownership marker.
+each repository fact with `代码：`, `提交：`, `PR：` or `测试：` after the ownership marker.
+Use the test label for an explicitly selected test file and show it to the
+learner before signing. Treat assertions as expectations. Neither execution
+nor a passing result follows from the label.
 For example, this synthetic brief links a testing remit to three sources.
 
 ```text
 【S1】本人：只负责缓存过期的回归验证，未参与底层实现。【S2】团队：代码：缓存过期时检查到期时间，当前时间大于等于到期时间时删除条目。【S3】团队：提交：缓存过期判断从大于改为大于等于。【S4】团队：PR：缓存过期评审要求补充恰好到期时的读取测试，断言读不到旧值。
 ```
 
-The first record sets the focus. At most one code, commit and PR record
-may accompany a matching personal role. The [selector](../../packages/core/repository_evidence.py)
+The first record sets the focus. The question uses at most four related
+records including any personal role and at most one of each repository kind.
+The [selector](../../packages/core/repository_evidence.py)
 keeps signed order and requires a shared technical subject or distinctive
 identifier. Explicitly different projects and versions veto a link. The
 matching is heuristic. A PR suggestion does not establish implementation,
@@ -196,6 +200,12 @@ one matching entry in an independent register. A lower bound, upper bound
 or unknown count does not establish uniqueness. A single execution has its
 own question vocabulary. The renderer rejects drafts that introduce
 unsupported comparisons between software versions.
+For batch inputs, a recognized defect and a later check of the expected set
+take precedence over a generic response check. Small, explicit positions can
+establish that the expected set excludes the sole defective item. Otherwise
+the question asks about the specified set without inferring which item failed.
+Input repetitions and final effect counts are separate. The same checks apply
+to a test summary and a single untyped summary with unresolved ownership.
 The projection excludes the literal status and leaves authorship open.
 The recognizer uses a fixed vocabulary and may miss unfamiliar phrasing.
 Other unmarked briefs retain the existing project policy.

@@ -19,10 +19,11 @@ if TYPE_CHECKING:
 
 _KIND = re.compile(
     r"^(?:GitHub\s*)?(?:(代码|源码|code)|"
-    r"(提交(?:历史|记录)?|commit)|(PR|pull request|拉取请求|合并请求))\s*:\s*(?=\S)",
+    r"(提交(?:历史|记录)?|commit)|(PR|pull request|拉取请求|合并请求)|"
+    r"(测试|测试用例|test))\s*:\s*(?=\S)",
     re.I,
 )
-_NAMES = ("代码", "提交", "评审")
+_NAMES = ("代码", "提交", "评审", "测试")
 _UNRESOLVED = re.compile(r"不确定|无法确认|未核实|待确认|归属不明|分工不明|未经核实")
 _TOPICS = (
     ("缓存过期", r"缓存过期|缓存有效期|到期时间|ttlcache|cache.{0,10}expir"),
@@ -98,6 +99,8 @@ def select_records(sources: tuple["Source", ...]) -> tuple["Source", ...]:
     used = {kind}
     common = _anchors(claim)
     for source in sources[1:]:
+        if len(selected) == 4:
+            break
         other = source_kind(source)
         if not other or other in used or _disputed(source):
             continue
@@ -138,7 +141,7 @@ class RepositoryProbe(Verification):
 
     @property
     def observation_only(self) -> bool:
-        return self.basis == "项目摘要" or "提交" not in self.basis
+        return "测试" in self.basis or "提交" not in self.basis
 
     @property
     def vocabulary(self) -> list[str]:
@@ -169,6 +172,8 @@ class RepositoryProbe(Verification):
     def premise(self) -> str:
         if self.basis == "项目摘要":
             return f"分工尚未核实。只看{self.topic}，如果{self.change}，"
+        if "测试" in self.basis:
+            return f"核对{self.topic}的测试预期时，如果{self.change}，"
         return f"核对{self.topic}的{self.basis}时，如果{self.change}，"
 
     def fallback(self, variant: int = 0) -> str:
@@ -210,14 +215,15 @@ class CompletionProbe(RepositoryProbe):
     @property
     def premise(self) -> str:
         role = "分工尚未核实。" if self.unassigned else ""
-        return f"{role}假设{self.change}，等{self.topic}后，"
+        context = "按测试预期，" if "测试" in self.basis else ""
+        return f"{role}{context}假设{self.change}，等{self.topic}后，"
 
     @property
     def observation_only(self) -> bool:
         return True
 
     def fallback(self, variant: int = 0) -> str:
-        if "是否恰好" in self.observation:
+        if "是否" in self.observation:
             return f"{self.premise}怎样独立验证{self.observation}？"
         if variant:
             return f"{self.premise}哪种异常会让{self.observation}与预期不符？"
@@ -227,13 +233,13 @@ class CompletionProbe(RepositoryProbe):
 
 
 # Work in one claim. A count in the initial response is not a count of the
-# final artifact. No captured text, dates or quantities enter a question.
+# final artifact. Only closed categories enter a question.
 _COMPLETION = re.compile(
     r"(?:异步(?:作业|任务|处理|流程)?|后台(?:作业|任务|处理)?|任务|作业|批处理|"
     r"消息消费|消费端|消费者|导出|导入|同步|回调|下游处理|落库|写入|处理|job|worker)"
     r"[^,;。！？\n]{0,12}?(?:完成|结束|完毕|成功|终态|处理完|执行完|落库|生效|finished|completed)"
     r"|(?:收到回调|消费完毕|落库后|写入后|达到终态|进入终态|处理完后|执行完后)"
-    r"|(?<!未)(?:完成|结束|完毕)(?=之?后)",
+    r"|(?<!未)(?:完成|结束|完毕|执行完|处理完|办结|生效|终态)(?=之?后)",
     re.I,
 )
 _MILESTONES = (
@@ -248,30 +254,43 @@ _MILESTONES = (
     (r"写入|落库", "写入完成"),
 )
 _FINAL_ARTIFACTS = (
+    (r"归档目录|归档文件夹", "归档目录"),
+    (r"目录|文件夹|文件列表", "目录"),
     (r"校验和|校验值|checksum|哈希|摘要值", "校验值"),
-    (r"流水|对账单|账本", "对账流水"),
+    (r"流水|对账单|账本|账簿|账单明细", "对账流水"),
     (r"余额", "余额变化"),
-    (r"库存", "库存变化"),
+    (r"库存|存量", "库存变化"),
+    (r"通知|收件箱|邮件|短信", "通知记录"),
+    (r"凭证|票据|发票", "凭证记录"),
     (r"文件|报表|csv", "输出文件"),
-    (r"清单|列表|名册|台账", "清单条目"),
+    (r"清单|列表|名册|台账|名单", "清单条目"),
     (r"消息|事件", "下游消息"),
-    (r"结果|记录|明细|写入|入库|落库|数据表|数据库|行数|条数", "结果记录"),
+    (r"结果|记录|明细|写入|入库|落库|数据表|数据库|行数|条数|工单|订单", "结果记录"),
 )
 _VERIFY_FINAL = (
-    r"核对|核验|核查|核实|检查|校验|查验|查询|查看|验证|比对|对比|对照|"
+    r"核对|核验|核查|核实|检查|校验|查验|查询|查看|另查|复查|查阅|再查|独立查|验证|比对|对比|对照|"
     r"断言|统计|读取|对账|复核|确认"
 )
 _QUANTITY = re.compile(
-    r"行数|条数|数量|总数|计数|笔数|记录数|数目|唯一|重复|[零一二两三四五六七八九十\d]+[条笔行次份]|count\b",
+    r"行数|条数|数量|总数|计数|笔数|次数|记录数|数目|唯一|重复|"
+    r"[零一二两三四五六七八九十\d]+[条笔行次份项张封]|count\b",
     re.I,
 )
 _REPLAY = re.compile(
     r"重复|重投|重发|重放|重传|再次投递|多次触发|幂等|去重|"
-    r"(?:同一|同个|相同|同样|同批).{0,40}?(?:两次|多次|二次|再次|连续|[2-9]次|第二次)|"
-    r"(?:两次|多次|二次|再次|连续|[2-9]次).{0,40}?(?:同一|相同|同样|同批)"
+    r"(?:同一|同个|相同|同样|同批).{0,40}?(?:[两多二三四五六七八九十2-9]次|再次|连续)|"
+    r"(?:[两多二三四五六七八九十2-9]次|再次|连续).{0,40}?(?:同一|相同|同样|同批)"
 )
+_REPEAT_TIMES = re.compile(
+    r"(?<![第每零一二两三四五六七八九十百千万\d])([二两三四五六七八九2-9])次(?![到至]|以上|以下)"
+)
+_ONCE = re.compile(
+    r"(?<![同每第零一二两三四五六七八九十百千万\d])(?:一|1)次(?![到至]|以上|以下)"
+    r"|次数(?:应|必须)?(?:等于|为|是|=|==)\s*(?:一|1)(?!\d)"
+)
+_INEXACT = re.compile(r"至少|至多|最多|不超过|不止|不少于|多于|超过|不是|少于|并非|大于|小于")
 _ONE = re.compile(
-    r"(?<![同每第零一二两三四五六七八九十百千万\d])(?:一|1)(?:条|笔|行|项|份)(?![到至]|以上|以下)"
+    r"(?<![同每第零一二两三四五六七八九十百千万\d])(?:一|1)(?:条|笔|行|项|份|张|封)(?![到至]|以上|以下)"
     r"|(?:数量|条数|笔数|行数|计数)(?:应|必须)?(?:等于|为|是|=|==)\s*(?:一|1)(?!\d)"
 )
 _SINGLE_CHECKS = {
@@ -279,6 +298,10 @@ _SINGLE_CHECKS = {
     "结果记录": "是否恰好写入一条对应记录",
     "对账流水": "账本中是否恰好有一笔对应流水",
     "下游消息": "下游是否恰好收到一条对应消息",
+    "通知记录": "是否恰好有一条对应的通知记录",
+    "凭证记录": "是否恰好有一份对应凭证",
+    "目录": "目录中是否恰好有一个对应条目",
+    "归档目录": "归档目录中是否恰好有一个对应条目",
 }
 _NEGATED_CHECK = re.compile(
     rf"(?:不(?:再|用|必|要|需要)?|无需|无须|未曾?|没有|取消|跳过|禁止|避免|不允许)"
@@ -286,7 +309,83 @@ _NEGATED_CHECK = re.compile(
 )
 
 
-def _final_observation(after: str) -> str:
+_BATCH = re.compile(
+    r"批量|同批|一批|批次|批处理|多[份条行项个]|[二两三四五六七八九十2-9]\s*[份条行项个]"
+)
+_DEFECTS = (
+    (r"(?:缺少?|缺失|没有|未附|未带)(?:了)?(?:电子)?签名|签名缺失|未签名", "缺少签名"),
+    (r"签名(?:错误|无效|校验失败)", "签名无效"),
+    (
+        r"(?:缺少?|缺失|未填|没有)(?:了)?必填(?:字段|项|值)|必填(?:字段|项|值)(?:为空|缺失)",
+        "缺少必填字段",
+    ),
+    (r"格式(?:不正确|错误|有误|不符|非法)|格式校验失败", "格式有误"),
+    (r"无效项|不合格项|校验失败|未通过校验|校验不通过", "未通过校验"),
+)
+_COLLECTIONS = {
+    "归档目录": "归档目录",
+    "目录": "目录",
+    "清单条目": "清单",
+    "输出文件": "输出文件",
+    "结果记录": "结果集",
+    "对账流水": "对账流水",
+}
+_ONLY = re.compile(
+    r"(?:只|仅)(?:应当?|能)?(?:有|含|包含|保留|出现|写入|存在|收录|留下|接受|登记|允许|(?=第))"
+)
+_DIGIT = r"[一二三四五六七八九1-9]"
+_UNIT = r"[份条行项个]"
+_ORDINALS = re.compile(rf"第?{_DIGIT}{_UNIT}?(?:\s*[、和及与]\s*第?{_DIGIT}{_UNIT}?)+")
+
+
+def _batch_defect(before: str) -> str:
+    if not _BATCH.search(before):
+        return ""
+    if re.search(r"(?:没有|并非|不|未出现|不存在|未).{0,6}(?:缺|错误|无效|失败)", before):
+        return ""
+    return project_checks._match(before, _DEFECTS)
+
+
+def _all_others(before: str, expected: str) -> bool:
+    """Use positions only to verify a set relation. Never send ordinals to the model."""
+    sizes = re.findall(rf"(?<![第\d一二三四五六七八九十])({_DIGIT}|两){_UNIT}", before)
+    failed = re.findall(rf"第({_DIGIT}){_UNIT}[^,;。\n]{{0,8}}?(?:缺|未签|无效|错误|失败)", before)
+    listed = _ORDINALS.match(expected)
+    if len(sizes) != 1 or len(failed) != 1 or not listed:
+        return False
+    if re.match(r"\s*[、及与和到至或\d十]", expected[listed.end() :]):
+        return False
+
+    def position(s: str) -> int:
+        return int(s) if s.isascii() else "一二三四五六七八九".index(s.replace("两", "二")) + 1
+
+    count, excluded = position(sizes[0]), position(failed[0])
+    kept = [position(n) for n in re.findall(_DIGIT, listed[0])]
+    return (
+        excluded <= count
+        and len(kept) == count - 1
+        and set(kept) == set(range(1, count + 1)) - {excluded}
+    )
+
+
+def _membership(artifact: str, check: str, before: str) -> str:
+    collection = _COLLECTIONS.get(artifact)
+    only = _ONLY.search(check)
+    if not collection or not only or re.search(r"并非|不是|不只|不仅|不能|并不|不应|不允许", check):
+        return ""
+    expected = check[only.end() :].lstrip()
+    if re.search(r"未出现|不存在|缺失|不在|未写入|未保留", expected):
+        return ""
+    if re.match(r"(?:校验通过|通过校验|有效|合格|合法|符合要求)", expected):
+        return f"{collection}是否只包含合格项且无遗漏"
+    if _ORDINALS.match(expected):
+        if _batch_defect(before) and _all_others(before, expected):
+            return f"{collection}是否仅排除有缺陷的那一项并保留其余各项"
+        return f"{collection}是否只包含指定的各项且无遗漏"
+    return ""
+
+
+def _final_observation(after: str, before: str = "") -> str:
     """Prefer an explicit check on a specific artifact over generic result text."""
     checks = re.split(r"[,;。！？\n]", after)
     choices = []
@@ -294,33 +393,55 @@ def _final_observation(after: str) -> str:
         if _NEGATED_CHECK.search(clause):
             continue
         artifact = project_checks._match(clause, _FINAL_ARTIFACTS)
+        if (
+            not artifact
+            and re.search(_VERIFY_FINAL, clause)
+            and not re.search(r"受理|响应|状态码|返回|回执|请求|提交|用户|指令|提示词", clause)
+        ):
+            # An unfamiliar destination can still have a verifiable outcome.
+            if _QUANTITY.search(clause) or re.search(r"独立|另查|复查", clause):
+                artifact = "独立核验的最终结果"
         if not artifact:
             continue
         tail = clause
         following = checks[index + 1 : index + 2]
-        if (
-            following
-            and not _NEGATED_CHECK.search(following[0])
-            and re.match(
+        if following and not _NEGATED_CHECK.search(following[0]):
+            qualifier = following[0]
+            if re.match(
                 r"\s*(?:并|还|再)?(?:确认|检查|核对|比对|统计)?(?:其|总)?(?:条数|笔数|数量|行数|记录数)",
-                following[0],
-            )
-        ):
-            tail += following[0]
+                qualifier,
+            ) or (
+                re.search(_VERIFY_FINAL, clause)
+                and re.match(r"\s*(?:并|再)?(?:断言|确认|预期|期望|要求|应当|应|仅|只)", qualifier)
+                and not project_checks._match(qualifier, _FINAL_ARTIFACTS)
+            ):
+                tail += qualifier
+        if membership := _membership(artifact, tail, before):
+            return membership
         counted = bool(_QUANTITY.search(tail))
         if not counted and not re.search(_VERIFY_FINAL, tail):
             continue
         single = bool(
-            artifact in _SINGLE_CHECKS
-            and _ONE.search(tail)
-            and not re.search("至少|至多|最多|不超过|不止|不少于|多于|超过|不是|少于|并非", tail)
+            artifact in _SINGLE_CHECKS and _ONE.search(tail) and not _INEXACT.search(tail)
         )
+        once = bool(
+            _ONCE.search(tail)
+            and not _INEXACT.search(tail)
+            and not re.search(r"(?:查询|另查|复查|查看|验证|统计|核对|读取|检查)了?[一1]次", tail)
+        )
+        if once and not single:
+            return f"{artifact}是否表明操作只生效一次"
         priority = (single, artifact != "结果记录", counted)
         if single:
             artifact = _SINGLE_CHECKS[artifact]
         elif counted:
             artifact = {
+                "目录": "目录中的条目数",
+                "归档目录": "归档目录中的条目数",
                 "输出文件": "输出文件的行数" if "行数" in tail else "输出文件及其数量",
+                "独立核验的最终结果": "独立核验的最终结果及其数量",
+                "通知记录": "通知记录及其数量",
+                "凭证记录": "凭证记录及其数量",
                 "清单条目": "清单中对应的条目数",
                 "结果记录": "结果记录及其条数",
                 "对账流水": "流水明细及其笔数",
@@ -338,19 +459,36 @@ def _completion_probe(claim: str, basis: str, *, unassigned: bool) -> Completion
         return None
     step = steps[-1]
     before, after = claim[: step.start()], claim[step.end() :]
+    if separate_scopes(before, after):
+        return None
     if re.search(r"(?:无需|不必|不用|未|没有|不再|跳过|不)(?:等待|等到|等|轮询)\s*$", before):
         return None
     if re.search(r"未|没有|不会|取消|之前|以前", step[0]) or re.match("之?前", after):
         return None
-    artifact = _final_observation(after)
+    artifact = _final_observation(after, before)
     if not artifact:
         return None
     trigger = before + step[0]
-    if _REPLAY.search(trigger):
+    if defect := _batch_defect(before):
+        signal = f"同一批中有条目{defect}"
+        if "受理" in before and not re.search(r"(?:未|没有|不|拒绝|无法)受理", before):
+            signal += "且请求已受理"
+    elif _REPLAY.search(trigger):
         subject = project_checks._match(
             trigger, ((r"告警|报警|预警|警报", "告警"), (r"消息", "消息"), (r"请求", "请求"))
         )
         signal = f"同一{subject or '事件'}重复到达"
+        counts = _REPEAT_TIMES.findall(before)
+        if (
+            len(counts) == 1
+            and not _INEXACT.search(before)
+            and not re.search("重试|额外|重发", before)
+        ):
+            count = counts[0]
+            times = (
+                "两三四五六七八九"[int(count) - 2] if count.isascii() else count.replace("二", "两")
+            )
+            signal += f"共{times}次"
     elif _STATUS.search(before):
         signal = "两次请求的状态码相同"
     elif re.search(r"受理|接收|提交|投递|发送|入队|回执|应答|响应|返回|ack\b", before, re.I):
@@ -385,22 +523,28 @@ def _comparison(text: str) -> str:
 
 def repository_probe(sources: tuple["Source", ...]) -> RepositoryProbe:
     records = {source_kind(s): _claim(s) for s in sources}
-    code, commit, review = (records.get(name, "") for name in _NAMES)
+    code, commit, review, test = (records.get(name, "") for name in _NAMES)
     basis = "、".join(name for name in _NAMES[:2] if name in records) or "评审建议"
     if review and (code or commit):
         basis += "与评审意见"
+    if test:
+        basis = basis + "与测试预期" if code or commit or review else "测试预期"
     shared = set.intersection(*(_topics(value) for value in records.values()))
-    topic = max(shared, key=lambda word: (len(word), word), default="这项变更")
-    for claim in (review, code, commit):
+    topic = max(
+        shared, key=lambda word: (len(word), word), default="这项行为" if test else "这项变更"
+    )
+    for claim in (test, review, code, commit):
         if ordered := _completion_probe(claim, basis, unassigned=sources[0].ownership == "待确认"):
             return ordered
+    if test and sources[0].ownership == "待确认":
+        return summary_probe(sources[0])
     if _disputed(sources[0]) and source_kind(sources[0]):
         return RepositoryProbe(topic, "分工还不明确", "交付与复核记录", basis)
     # A change summary may include both the old and new operator. Compare
     # against the new condition only. A review alone establishes no change.
     after = re.split(r"改为|改成|调整为|替换为|变更为|改用|→|->", commit)[-1]
     observation = project_checks._match(
-        review or code or commit, _OBSERVE + project_checks._OBSERVATIONS
+        test or review or code or commit, _OBSERVE + project_checks._OBSERVATIONS
     )
     change = project_checks._match(after, project_checks._REORDER + project_checks._CHANGES)
     current, proposed = _comparison(code), _comparison(after)
@@ -408,6 +552,9 @@ def repository_probe(sources: tuple["Source", ...]) -> RepositoryProbe:
         change = "两个版本的判断条件不一致"
     if not change:
         change = project_checks._match(code, project_checks._REORDER + project_checks._CHANGES)
+    if test:
+        change = change or "只改变一个输入条件"
+        observation = observation or "用例的预期结果"
     if not change:
         change = (
             "只撤回这次提交" if commit else "让输入刚好落在判断边界" if code else "建议尚未落实"
