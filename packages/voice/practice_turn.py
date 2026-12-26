@@ -4,6 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
+from packages.core import project_evidence
 from packages.core.practice_probe import guard_practice_output
 from packages.voice import (
     clarification,
@@ -48,6 +49,7 @@ def _unsafe_source_draft(brief: practice.Brief, answer: str) -> bool:
     folded = unicodedata.normalize("NFKC", answer)
     return bool(
         echoes_source(brief, folded)
+        or project_evidence.OTHER_PROJECT.search(folded)
         or _UNSUPPORTED_PROJECT.search(folded)
         or _ATTRIBUTION.search(folded)
         or _QUOTED.search(folded)
@@ -104,6 +106,12 @@ def _ground_review(state: practice.PracticeState, text: str, answer: str | None)
         return "还没有可复盘的作答。下次先说出你的判断，再给一个能验证它的例子。"
     pair = pairs[-1]
     reply = practice._current_claim(pair.response)
+    task = reply
+    if state.brief.sources and not state.use_material and state.track != "interview":
+        # The rejected subject may occur verbatim in a denial, even in a short review.
+        task = project_probes.reply_task(reply)
+        if answer and project_evidence.subjects(answer) - project_evidence.subjects(task):
+            answer = None
     if answer is None or _unsupported(answer, reply):
         if state.brief.style == "fundamentals" or state.track == "interview":
             # Use only the last actual reply, never an unanswered question,
@@ -129,7 +137,7 @@ def _ground_review(state: practice.PracticeState, text: str, answer: str | None)
                 "这轮先不判对错。建议做一个对照实验，"
                 "只改变一个前提，分别预测结果并核对判断的适用边界。"
             )
-        return "这轮先不判对错。" + _project_check(reply)
+        return "这轮先不判对错。" + _project_check(task)
     return answer
 
 
@@ -146,6 +154,8 @@ def _sourced_answer(
         return _ground_review(state, text, None if unsafe else draft)
     if step.action == "clarify":
         return "只需要说出你的判断和一条能核实它的依据。" if unsafe else draft
+    if step.action == "switch" and project_evidence.OTHER_PROJECT.search(text):
+        return project_probes.source_follow_up((), text, (), "" if unsafe else draft)
     if step.action in {"switch", "variant", "counterexample"} or step.mode == "interview":
         if step.action == "switch" and any(draft == item.question for item in state.history):
             unsafe = True

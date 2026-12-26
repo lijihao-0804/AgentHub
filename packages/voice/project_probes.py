@@ -238,14 +238,16 @@ def _key(text: str) -> str:
     return text.removesuffix("呢")
 
 
-def _reply_task(candidate: str) -> str:
+def reply_task(candidate: str) -> str:
     # A denial may name the exact mechanism the candidate did NOT own.
     # Prefer the speaker's stated task after a contrast over that mechanism.
-    claim = re.split(r"而是|我(?:只|仅)(?:负责)?", current_claim(candidate))[-1]
+    claim = re.split(r"而是|我做的是|我(?:只|仅)(?:负责)?", current_claim(candidate))[-1]
     clauses = [
         part
         for part in re.split(r"[,，。；;]", claim)
         if part.strip()
+        and not project_evidence.DISOWNED.search(part)
+        and not project_evidence.OTHER_PROJECT.search(part)
         and not re.search(r"不是|并非|没有|没做|不负责|未(?:参与|负责|做|实现)", part)
     ]
     personal = [part for part in clauses if not re.search("团队|同事|主管|别人|他人", part)]
@@ -289,7 +291,7 @@ def source_follow_up(
 ) -> str:
     """Keep an anchored question or pick one closed alternative without raw text."""
     prior = {_key(q) for q in asked}
-    claim = _reply_task(candidate)
+    claim = reply_task(candidate)
     terms = _anchors(claim)
     subjects = project_evidence.subjects(claim)
     if (
