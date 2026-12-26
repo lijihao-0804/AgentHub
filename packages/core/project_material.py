@@ -5,7 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from packages.core.project_evidence import comparison
+from packages.core.project_evidence import comparison, denies_role, effective_fact
 from packages.core.redaction import redact_value
 
 PROJECT_REQUEST = "请根据本次确认的项目材料追问我一个问题。"
@@ -151,8 +151,13 @@ _PROBES = (
 
 def probe(source: Source, *, variant: int = 0) -> str:
     """Render only allowlisted questions, even for contradictory or quoted claims."""
-    fact = unicodedata.normalize("NFKC", source.fact).lower()
-    fact = re.split(r"更正为?|准确地说|而是|纠正一下", fact)[-1]
+    fact = unicodedata.normalize("NFKC", effective_fact(source.fact)).lower()
+    if denies_role(fact):
+        return (
+            "如果需要核实分工，哪条交接记录能划清实施与验证的边界？",
+            "哪项独立证据能区分团队交付和实际参与的范围？",
+        )[variant]
+    fact = fact.split("而是")[-1]
     if source.ownership == "待确认":
         return (
             "这项工作的分工还不明确，哪条记录可以核实你是否参与？",
@@ -225,7 +230,7 @@ def selection_task(source: ProjectEvidence) -> str:
 
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
-    facts = [{"ownership": s.ownership, "fact": s.fact} for s in source.sources]
+    facts = [{"ownership": s.ownership, "fact": effective_fact(s.fact)} for s in source.sources]
     return json.dumps(facts if source.related else facts[0], ensure_ascii=False)
 
 

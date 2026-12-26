@@ -1,6 +1,7 @@
 """Synthetic signed briefs through Coach ASGI, PostgreSQL and a split model stream."""
 
 import json
+import time
 from dataclasses import replace
 from uuid import UUID, uuid4
 
@@ -240,3 +241,57 @@ async def test_two_linked_documents_only_for_this_run_even_when_the_model_echoes
         )
         assert len(model.requests) == 3
         await _check_storage(db_factory, thread, expected, _PRIVATE)
+
+
+async def test_expired_pair_is_not_replayed_or_restored_after_the_focus_is_removed(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    surviving = "【S2】本人：负责消息重投的去重回归测试。"
+    full = "【S1】团队：ProjectCanary 实现消息重投与消费去重。" + surviving
+    _script(monkeypatch, model, ("A",), ("【S1】", "ProjectCanary", "你主导了重投吗？"))
+    async with client:
+        path, thread = await _open(client, owner)
+        body = _body(owner, path, full)
+        token = body["client_token"]
+        run, turn, pair = await _post(client, path, owner, body)
+        prior = pair[-1]["payload"]["output"]
+        assert prior.startswith("【S1】【S2】")
+        now = int(time.time())
+        expired = _signed(
+            owner,
+            path,
+            token,
+            facts=body["learning_context"]["facts"],
+            issued_at=now - 61,
+            expires_at=now - 1,
+        )
+        for payload, status in (
+            (body | {"learning_context": expired}, 403),
+            (_body(owner, path, surviving, token), 409),
+        ):
+            response = await client.post(path + "/turns/stream", headers=owner, json=payload)
+            assert response.status_code == status
+            _absent((*_PRIVATE, prior), response.text)
+        assert len(model.requests) == 1
+        # A fresh grant retains the site's original sparse label, even if a
+        # provider tries to smuggle the previous, now absent source back in.
+        new, new_turn, live = await _post(client, path, owner, _body(owner, path, surviving))
+        answer = live[-1]["payload"]["output"]
+        assert answer.startswith("【S2】") and answer.count("【") == 1
+        assert _check_text(live, answer, live=True) == [answer]
+        result = await _status(client, owner, path, thread, new, answer)
+        _absent((*_PRIVATE, "【S1】", prior), (live, result))
+        current = model.requests[-1].messages
+        _absent(("ProjectCanary", "【S1】", prior), current)
+        assert "负责消息重投的去重回归测试" in current[-1].content
+        assert len(model.requests) == 2
+        await _check_storage(
+            db_factory,
+            thread,
+            {
+                run: (turn, PROJECT_REQUEST),
+                new: (new_turn, PROJECT_REQUEST),
+            },
+            _PRIVATE,
+        )

@@ -85,7 +85,11 @@ def test_no_link_from_generic_overlap_duplicate_or_separate_scope(focus, other):
     evidence = select_evidence(sources)
     assert evidence.related is None
     assert cited_probe(evidence, "A") == "【S11】" + probe(sources[0])
-    assert json.loads(selection_data(evidence)) == {"ownership": "团队", "fact": focus}
+    # The signed selection is unchanged. Do not pass an explicitly replaced
+    # subject to the model as a second possible focus.
+    assert evidence.primary.fact == focus
+    expected = "线程池扩容。" if focus == "缓存回填，更正为线程池扩容。" else focus
+    assert json.loads(selection_data(evidence)) == {"ownership": "团队", "fact": expected}
 
 
 def test_unresolved_authority_outranks_regression_and_order_breaks_ties():

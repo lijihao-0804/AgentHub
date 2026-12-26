@@ -106,10 +106,19 @@ exactly. Send a corrected selection with fresh consent and a new token.
 IF filters each selection by current owner, authorization, project and version.
 AH receives no document coordinates and cannot verify these filters. Keep a
 common technical subject in the confirmed wording when asking about two records.
+After removing stale or inaccessible records, sign only the remaining facts
+with a new token. A single surviving label retains its original number. With
+no remaining facts, omit project practice. An expired grant cannot replay a
+POST. Expiry alone does not revoke the conversation or erase a past question.
+Revoke the binding to block access to an existing receipt.
+
 AH keeps the first fact as the focus and may select one [related fact](../../packages/core/project_evidence.py)
 to check responsibility, a denial, measurement conditions or a verification method.
-When the link is unclear it uses the first fact alone. Only the selected facts
-and their attribution enter the budgeted model request. The model selects a
+An explicit project mismatch can veto an otherwise plausible match. When the
+link is unclear AH uses the first fact alone. An explicit correction may narrow
+the model input to the replacement task. The request digest still binds the
+entire signed selection. Only the selected facts and their attribution enter
+the budgeted model request. The model selects a
 question from a [bounded set](../../packages/core/project_material.py).
 An unrecognized nonempty selection on a normal completion uses the first
 candidate. AH buffers the draft and emits only the local question and its

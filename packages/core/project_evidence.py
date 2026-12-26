@@ -53,25 +53,82 @@ _METRICS = (
     ("队列容量", r"队列容量|队列长度"),
 )
 _UNCERTAIN = re.compile(r"待确认|尚未确认|不确定|无法确认|未核实|可能由|分工不明|归属不明")
-_DENY_ROLE = re.compile(r"未参与|不负责|未负责|没有(?:负责|参与)|并非本人|不是我|不是本人|仅协助")
+DISOWNED = re.compile(r"(?:跟|与|和)(?:我本人|我|本人)(?:无关|没(?:有)?关系)")
+_DENY_ROLE = re.compile(
+    r"未参与|不负责|未负责|没(?:有)?(?:负责|参与)|并非本人|不是我|不是本人|仅协助"
+    r"|(?:我|本人)(?:并|从)?(?:没(?:有)?|未)(?:做|实现|设计|开发|主导)"
+)
 _NEGATION = re.compile(
     r"(?:并未|没有|不再|尚未|未|没|不)(?:使用|采用|启用|上线|部署|实现|开启|支持|通过|验证|生效|做|接入|引入|执行|发生|出现|进行)"
 )
 _CHECK = re.compile(r"压测|验证|验收|核对|复核|测试|回归|回放|对照|对账|复测|核验|抽检|排查|监测")
 _IMPLEMENT = re.compile(r"实现|负责|设计|开发|采用|使用|启用|接入|上线|部署|改造|引入|方案|优化")
 _DISTINCT = (
-    re.compile(r"(?:项目|系统|仓库|版本)(?:名为|为|[:：])?([甲乙丙丁]|[a-z0-9._-]+)"),
-    re.compile(r"([甲乙丙丁]|[a-z0-9_-]+)(?:项目|系统|仓库)"),
+    re.compile(r"(?:系统|仓库|版本)(?:名为|为|[:：])?([甲乙丙丁]|[a-z0-9._-]+)"),
+    re.compile(r"([甲乙丙丁]|[a-z0-9_-]+)(?:系统|仓库)"),
     re.compile(r"(订单|库存|支付|退款|搜索|登录|结算|商品|物流|用户)(?:服务|系统|接口|模块)"),
     re.compile(r"(?<![a-z0-9])v(\d+(?:\.\d+)*)"),
     re.compile(r"缓存(预热|回填|更新|淘汰|穿透|击穿)"),
     re.compile(r"(p9[59]|qps|tps|核心线程数|最大线程数|平均耗时|失败率|成功率|命中率|召回率)"),
 )
+OTHER_PROJECT = re.compile(r"(?:另(?:外)?(?:一[个项]?)?|别的|其他|其它|不同的?)项目")
+_CORRECTION = re.compile(
+    r"(?:^|[，,。;；!\n])\s*(?:更正为|准确地说|纠正一下|口误|说错了|更正(?=[\s，,。:：]))"
+)
+_PROJECT_NAMES = (
+    re.compile(r"项目(?:名为|为|:)?([甲乙丙丁]|[a-z0-9._-]+)"),
+    re.compile(r"项目(?:名为|为|:)?[「『“《\x22]([^」』”》\x22]{1,32})[」』”》\x22]"),
+    re.compile(r"([甲乙丙丁]|[a-z0-9_-]+)项目"),
+    re.compile(r"(?:^|[,。;:])(?:本人|我|团队)?(?:在|为|参与|负责)?([一-鿿]{2,12})项目"),
+)
+
+
+def _projects(text: str) -> set[str]:
+    # Compare explicit scope locally. Do not treat a project name as a
+    # technical subject, echo it or forward it as a separate identifier.
+    return {name for pattern in _PROJECT_NAMES for name in pattern.findall(text)} - {
+        "这个",
+        "当前",
+        "同一",
+        "本次",
+        "该项",
+        "同一个",
+    }
+
+
+def effective_fact(fact: str) -> str:
+    """A replacement task with its own subject supersedes the disclaimed one."""
+    latest = _CORRECTION.split(fact)[-1].lstrip(" ，,。:：\n")
+    if not latest:
+        return fact
+    if denies_role(latest) or (
+        re.search(r"我(?:只|仅)", latest) and re.search(r"团队|同事|他人|别人", latest)
+    ):
+        clauses = re.split(r"[,，。;；!\n]|而是", latest)
+        excluded = set().union(*(_objects(part) for part in clauses if denies_role(part)))
+        for part in reversed(clauses):
+            topics = _objects(part)
+            if (
+                not denies_role(part)
+                and not re.search(r"团队|同事|他人|别人", part)
+                and re.search(r"我(?:做的是|只|仅)|(?:只|仅)(?:负责|核对|复核|做|验证|参与)", part)
+                and topics
+                and topics.isdisjoint(excluded)
+            ):
+                return part.strip()
+    return latest
+
+
+def denies_role(text: str) -> bool:
+    return bool(_DENY_ROLE.search(text) or DISOWNED.search(text))
+
+
+def _normalized(text: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text).casefold())
 
 
 def _claim(fact: str) -> str:
-    latest = re.split(r"更正为?|准确地说|纠正一下", fact)[-1]
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", latest).casefold())
+    return _normalized(effective_fact(fact))
 
 
 def _common(left: str, right: str, vocabulary: tuple[tuple[str, str], ...]) -> str:
@@ -82,6 +139,11 @@ def _common(left: str, right: str, vocabulary: tuple[tuple[str, str], ...]) -> s
 
 
 def _separate(left: str, right: str) -> bool:
+    if OTHER_PROJECT.search(left) or OTHER_PROJECT.search(right):
+        return True
+    projects, other_projects = _projects(left), _projects(right)
+    if projects and other_projects and projects.isdisjoint(other_projects):
+        return True
     for pattern in _DISTINCT:
         a, b = set(pattern.findall(left)), set(pattern.findall(right))
         if a and b and a.isdisjoint(b):
@@ -89,38 +151,39 @@ def _separate(left: str, right: str) -> bool:
     return False
 
 
+def _objects(text: str) -> set[str]:
+    claim = _normalized(text)
+    return {name for name, pattern in _OBJECTS if re.search(pattern, claim)}
+
+
 def subjects(text: str) -> set[str]:
     """Use public technical objects to anchor a spoken follow-up to its reply."""
-    claim = _claim(text)
-    return {name for name, pattern in _OBJECTS if re.search(pattern, claim)}
+    return _objects(effective_fact(text))
 
 
 def separate_scopes(left: str, right: str) -> bool:
     """Explicit scope differences veto a link even when both mention the same object."""
-    return _separate(_claim(left), _claim(right))
+    return _separate(_normalized(left), _normalized(right))
 
 
 def comparison(primary: "Source", other: "Source") -> Comparison | None:
     """Prefer unresolved responsibility, polarity and measurement over generic overlap."""
     a, b = _claim(primary.fact), _claim(other.fact)
     owners = {primary.ownership, other.ownership}
-    if not a or not b or primary.label == other.label or _separate(a, b):
+    if not a or not b or primary.label == other.label or separate_scopes(primary.fact, other.fact):
         return None
     if len(owners) == 1 and a.rstrip("。.!") == b.rstrip("。.!"):
         return None
     subject = _common(a, b, _OBJECTS)
     metric = _common(a, b, _METRICS)
-    if not subject and (
-        not metric
-        or all(any(re.search(pattern, text) for _, pattern in _OBJECTS) for text in (a, b))
-    ):
+    if not subject and (not metric or (_objects(a) and _objects(b))):
         return None
     topic = subject or metric
-    if "待确认" in owners or any(_UNCERTAIN.search(s) or _DENY_ROLE.search(s) for s in (a, b)):
+    if "待确认" in owners or any(_UNCERTAIN.search(s) or denies_role(s) for s in (a, b)):
         return Comparison(
             5,
             (
-                f"关于{topic}的分工，哪条记录能核实本人是否参与了实施？",
+                f"关于{topic}的分工，哪条交付记录能区分实施和核验的范围？",
                 f"核对{topic}的职责时，什么证据能区分方案实施和结果验证？",
             ),
         )
@@ -157,6 +220,22 @@ def comparison(primary: "Source", other: "Source") -> Comparison | None:
             (
                 "怎样用同一业务请求的重投测试，验证业务写入只生效一次？",
                 "模拟提交成功后确认丢失，哪条业务记录能验证重投没有造成重复写入？",
+            ),
+        )
+    if topic == "缓存回填":
+        return Comparison(
+            1,
+            (
+                "怎样安排两个请求的返回顺序，验证缓存回填不会覆盖更新后的值？",
+                "如果数据库已经更新，哪条时间线能核实缓存回填用的是哪一版数据？",
+            ),
+        )
+    if topic == "线程池":
+        return Comparison(
+            1,
+            (
+                "怎样构造线程池刚好满载的场景，验证下一个任务的实际去向？",
+                "压测时哪组记录能区分线程池排队耗时和任务执行耗时？",
             ),
         )
     return Comparison(
