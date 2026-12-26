@@ -16,6 +16,12 @@ _PROBES = (
         "如果失效前已经有请求在途，怎样核实哪些结果仍可能送达",
     ),
     (
+        r"先后|逆序|倒序|先于|晚于|早于|更早|更晚|顺序相反|先.{1,16}(?:再|后).{1,16}",
+        "事件顺序",
+        "怎样对齐同一事件在两个阶段的记录，区分发生顺序与观察顺序",
+        "若把两个事件的到达顺序交换，哪条记录能验证最终判断仍符合业务顺序",
+    ),
+    (
         r"计时|时间窗|时钟|延迟|超时|时间戳|有效期|到期|时区",
         "时间边界",
         "固定同一输入，在临界时刻前后分别操作，怎样判断边界是否算在有效范围内",
@@ -127,6 +133,19 @@ def choices(records) -> ProbeChoices:
             if re.search(pat, frame) and topic not in [v[0] for v in candidates]:
                 candidates.append((topic, first, second))
     topic, one, two = candidates[0] if candidates else ("这个环节", *_PUBLIC_FALLBACK)
+    # The latest operation may repeat a prior topic. Offer a different test
+    # when the new statement introduces a distinct condition or outcome.
+    if len(frames) > 1 and not role and not rewrite:
+        earlier = [name for pat, name, *_ in _PROBES if re.search(pat, frames[1])]
+        current = [name for pat, name, *_ in _PROBES if re.search(pat, final)]
+        introduced = [v for v in candidates if v[0] in current and v[0] not in earlier]
+        if introduced and topic in earlier:
+            topic, one, two = introduced[0]
+        elif current and earlier and topic == earlier[0]:
+            one, two = (
+                "怎样把新增条件单独去掉，核对哪一步的观察结果应该随之改变",
+                "用什么反例可以推翻前一次判断，又能排除测试环境变化的影响",
+            )
     if role:
         if re.search(r"验收|复核|核对|核验|测试|验证|评审|回归", final):
             return ProbeChoices(
@@ -154,4 +173,4 @@ def choices(records) -> ProbeChoices:
             f"按补充条件核查{topic}，{two}？",
             f"要检验补充材料是否改变了对{topic}的判断，{one}？",
         )
-    return ProbeChoices(f"结合补充条件，{one}？", f"从{topic}的实际行为看，{two}？")
+    return ProbeChoices(f"结合补充条件复核{topic}，{one}？", f"从{topic}的实际行为看，{two}？")

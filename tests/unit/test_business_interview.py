@@ -65,6 +65,23 @@ def test_fail_closed(strategy):
         interview_evidence(parse_material("【S1】本人：我做过验收。"), strategy=strategy)
 
 
+@pytest.mark.parametrize("channel", ["库存消息", "配送回执", "报名通知"])
+def test_relationship_takes_priority_over_a_repeated_channel(channel):
+    brief = f"【S1】本人：我核对过{channel}。"
+    initial = project_turn("C", brief, run_id=uuid4())
+    changed = project_turn(
+        "C", brief + f"【S2】本人：第二条{channel}比第一条的发生时间更早。", run_id=uuid4()
+    )
+    for draft in ("A", "B"):
+        assert "顺序" in changed.finish(draft)
+        assert "顺序" not in initial.finish(draft)
+    same = project_turn(
+        "C", brief + f"【S2】本人：{channel}发完以后核对了所有记录。", run_id=uuid4()
+    )
+    for draft in ("A", "B"):
+        assert initial.finish(draft).split("】")[-1].split("，", 1)[-1] not in same.finish(draft)
+
+
 def test_historical_arm_cannot_silently_use_current_code():
     with pytest.raises(ValueError):
         project_turn("A", "【S1】本人：在项目里做过验收。", run_id=uuid4())
