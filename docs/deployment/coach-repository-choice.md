@@ -36,6 +36,13 @@ Unix time in seconds plus 90.
   statistics. Do not read more files to fill gaps. Include no names, stable
   IDs, paths, source, descriptions, account data, credentials or other text.
   Duplicate keys, nulls, extra fields and out-of-range codes are rejected.
+* When the learner asks IF to choose automatically, IF may set
+  `"tie_break":"latest_push"` and include `push_rank` on each candidate.
+  Use only the latest push time already visible to IF. Rank descending by
+  whole seconds, with rank 1 for the newest. Equal seconds share a rank,
+  for example 1, 1, 3. Use strict integers from 1 to 20. Keep timestamps on
+  IF. Omit both fields for one candidate or any missing push time. Array
+  order and candidate codes must remain independent of push order.
 
 | Optional integer bin | 0 | 1 | 2 | 3 |
 | --- | --- | --- | --- | --- |
@@ -68,6 +75,17 @@ identity and list order confer no ranking advantage. Missing signals add no
 positive evidence. A lead below two-to-one model odds calls for clarification.
 These preferences have no calibration against user outcomes. They cannot
 establish authorship, quality or ability.
+
+The optional tie-break runs only after evidence scoring. A single eligible
+candidate or a clear winner still receives `reason="evidence"`. When the
+lead is below two-to-one, restrict the choice to candidates within that
+margin of the best score. If all eligible candidates have ranks and exactly
+one leader has the smallest rank among those leaders, the response is
+`{"decision":"recommend","candidate":"R02","reason":"latest_push"}`
+for a winning R02. Missing ranks or a tie for that minimum leave the
+decision ambiguous. Rank alone cannot qualify a candidate, and without
+the explicit option the previous decision applies. No ordinal is passed
+to the evidence model.
 
 AH makes no provider or GitHub request, stores no mapping and creates no
 turn, Run or request reservation. An unexpired snapshot can be evaluated

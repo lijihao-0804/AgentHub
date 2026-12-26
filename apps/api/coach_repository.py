@@ -48,6 +48,7 @@ class Candidate(_Closed):
     commits: Bin | None = None
     prs: Bin | None = None
     tests: Bin | None = None
+    push_rank: Annotated[int, Field(strict=True, ge=1, le=20)] | None = None
 
     def evidence(self) -> Evidence | None:
         # Size can establish non-emptiness but is not a measure of quality.
@@ -63,6 +64,7 @@ class Snapshot(_Closed):
     expires_at: int
     candidates: list[Candidate] = Field(min_length=1, max_length=20)
     target_language: Language | None = None
+    tie_break: Literal["latest_push"] | None = None
 
     def check_current(self) -> None:
         if not 0 < self.expires_at - int(time.time()) <= 120:
@@ -72,7 +74,7 @@ class Snapshot(_Closed):
 class Recommendation(_Closed):
     decision: Literal["recommend"] = "recommend"
     candidate: Code
-    reason: Literal["evidence"] = "evidence"
+    reason: Literal["evidence", "latest_push"] = "evidence"
 
 
 class Clarification(_Closed):
@@ -127,7 +129,7 @@ def recommend(snapshot: Snapshot, budget: ContextBudgetPolicy) -> Recommendation
     ]
     if not matching:
         return Clarification(reason="no_match")
-    rows = [(row.code, stats) for row in matching if (stats := row.evidence()) is not None]
+    rows = [(row, stats) for row in matching if (stats := row.evidence()) is not None]
     if not rows:
         return Clarification(reason="insufficient")
     # Admit all rows together. Dropping a competitor could change the decision.
@@ -136,7 +138,14 @@ def recommend(snapshot: Snapshot, budget: ContextBudgetPolicy) -> Recommendation
     admitted = budget.admit([item], categories=[ContextCategory.CURRENT_USER_TASK])
     if admitted.messages != (item,):
         raise AgentHubError("COACH_UNAVAILABLE", "Coach is unavailable.", 503)
-    result = select_repository(vectors)
-    if result.index is None:
+    # Never impute missing push times or let an ordinal add model evidence.
+    ranks = (
+        tuple(row.push_rank for row, _ in rows if row.push_rank is not None)
+        if snapshot.tie_break == "latest_push"
+        else ()
+    )
+    result = select_repository(vectors, push_ranks=ranks)
+    if result.reason in ("ambiguous", "insufficient"):
         return Clarification(reason=result.reason)
-    return Recommendation(candidate=rows[result.index][0])
+    assert result.index is not None
+    return Recommendation(candidate=rows[result.index][0].code, reason=result.reason)

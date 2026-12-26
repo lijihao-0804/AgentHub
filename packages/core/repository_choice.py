@@ -14,7 +14,7 @@ class Evidence(NamedTuple):
 
 class Selection(NamedTuple):
     index: int | None
-    reason: Literal["evidence", "ambiguous", "insufficient"]
+    reason: Literal["evidence", "latest_push", "ambiguous", "insufficient"]
 
 
 # Synthetic preferences, with the preferred profile on the left. The objective
@@ -51,14 +51,23 @@ def _fit() -> tuple[float, ...]:
     return weights
 
 
-def select_repository(profiles: tuple[Evidence, ...]) -> Selection:
-    """Return a position only. An ordering or a candidate code is never a feature."""
+def select_repository(
+    profiles: tuple[Evidence, ...], *, push_ranks: tuple[int, ...] = ()
+) -> Selection:
+    """Keep the optional tie-break separate from scoring and candidate order."""
     if not profiles:
         return Selection(None, "insufficient")
     scores = [sumprod(_fit(), row) for row in profiles]
     best = max(scores)
     # Require at least 2:1 model odds over the runner-up. This is an abstention
     # policy, not a calibrated probability of a good interview.
-    if sum(best - score < log(2) for score in scores) != 1:
+    leaders = [i for i, score in enumerate(scores) if best - score < log(2)]
+    if len(leaders) == 1:
+        return Selection(leaders[0], "evidence")
+    if len(push_ranks) != len(scores):
         return Selection(None, "ambiguous")
-    return Selection(scores.index(best), "evidence")
+    newest = min(push_ranks[i] for i in leaders)
+    winners = [i for i in leaders if push_ranks[i] == newest]
+    if len(winners) == 1:
+        return Selection(winners[0], "latest_push")
+    return Selection(None, "ambiguous")

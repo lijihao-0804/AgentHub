@@ -105,6 +105,36 @@ async def test_repository_choice_uses_only_current_evidence_and_clarifies_ties(
         await _check_no_history(db_factory, model, thread)
 
 
+async def test_opt_in_latest_push_is_anonymous_ephemeral_and_revocable(db_factory, monkeypatch):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    async with client:
+        path, thread = await _open(client, owner)
+        url = path + "/repository-choice"
+        first = {"code": "R01", "size": 3, "language": "python", "recent": 3, "push_rank": 20}
+        second = first | {"code": "R02", "size": 1, "push_rank": 1}
+        body = _snapshot(first=first, second=second)
+        legacy = await client.post(url, headers=owner, json=body)
+        assert legacy.json()["reason"] == "ambiguous"
+        body["tie_break"] = "latest_push"
+        other = owner | {"X-Coach-Subject": str(uuid4())}
+        assert (await client.post(url, headers=other, json=body)).status_code == 404
+        result = await client.post(url, headers=owner, json=body)
+        assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+        assert result.json() == {
+            "decision": "recommend",
+            "candidate": "R02",
+            "reason": "latest_push",
+        }
+        first["push_rank"] = 1
+        tied = await client.post(url, headers=owner, json=body)
+        assert tied.json() == {"decision": "clarify", "candidate": None, "reason": "ambiguous"}
+        first.pop("push_rank")
+        assert (await client.post(url, headers=owner, json=body)).json() == tied.json()
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        assert (await client.post(url, headers=owner, json=body)).status_code == 404
+        await _check_no_history(db_factory, model, thread)
+
+
 async def test_repository_choice_rejects_private_fields_without_echo(db_factory, monkeypatch):
     client, owner, model = await classroom(db_factory, monkeypatch)
     marker = "PrivateRepositoryCanary"

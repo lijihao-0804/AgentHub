@@ -73,9 +73,38 @@ def test_one_candidate_still_needs_evidence_and_a_matching_language():
         assert choose(candidate | stats) == Clarification(reason="insufficient")
 
 
+def test_push_rank_only_resolves_a_unique_minimum_within_the_leading_group():
+    older = STRONG | {"push_rank": 20}
+    newest = RECENT | {"push_rank": 1}
+    near = STRONG | {"code": "R07", "push_rank": 3, "recent": 2}
+    options = {"tie_break": "latest_push"}
+    assert choose(older, newest, **options) == Recommendation(candidate="R20")
+    assert choose(older, near) == Clarification(reason="ambiguous")
+    for order in permutations((older, newest, near)):
+        assert choose(*order, **options) == Recommendation(candidate="R07", reason="latest_push")
+    tied = [STRONG | {"code": f"R{i:02}", "push_rank": r} for i, r in enumerate((1, 1, 3), 1)]
+    for order in permutations(tied):
+        assert choose(*order, **options) == Clarification(reason="ambiguous")
+    assert choose(older, near | {"push_rank": 20}, **options) == Clarification(reason="ambiguous")
+    assert choose(STRONG, near, **options) == Clarification(reason="ambiguous")
+    assert choose(near, STRONG, **options) == Clarification(reason="ambiguous")
+    assert choose(older, near, RECENT, **options) == Clarification(reason="ambiguous")
+    assert choose(older, near, RECENT, target_language="go", **options) == Recommendation(
+        candidate="R07", reason="latest_push"
+    )
+    assert choose(EMPTY | {"push_rank": 1}, **options) == Clarification(reason="insufficient")
+    assert choose({"language": "java", "code": "R01", "push_rank": 1}, **options) == Clarification(
+        reason="insufficient"
+    )
+    assert choose(near, target_language="java", **options) == Clarification(reason="no_match")
+    assert choose(STRONG, **options) == Recommendation(candidate="R20")
+
+
 def test_only_numeric_evidence_enters_the_budget_and_a_partial_set_is_never_ranked():
     guard = Mock(wraps=budget())
-    value = Snapshot.model_validate(snapshot(RECENT, STRONG))
+    value = Snapshot.model_validate(
+        snapshot(RECENT | {"push_rank": 1}, STRONG | {"push_rank": 2}, tie_break="latest_push")
+    )
     assert recommend(value, guard) == Recommendation(candidate="R20")
     guard.admit.assert_called_once()
     args, kwargs = guard.admit.call_args
@@ -107,6 +136,11 @@ def request(*chunks, extra=()):
         snapshot(STRONG, STRONG),
         snapshot(STRONG, target_language="unknown"),
         snapshot(STRONG, target_language=None),
+        snapshot(STRONG, tie_break=None),
+        snapshot(STRONG, tie_break=True),
+        snapshot(STRONG, tie_break="latest_update"),
+        *(snapshot(STRONG | {"push_rank": v}) for v in (0, 21, -1, True, 1.0, "1", None)),
+        snapshot(STRONG | {"pushed_at": 123}),
         snapshot(STRONG, expires_at=True),
         snapshot(STRONG, expires_at=str(int(time.time()) + 90)),
         snapshot(STRONG | {"language": "owner/name"}),
