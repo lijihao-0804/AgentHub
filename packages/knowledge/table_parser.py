@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -28,6 +29,7 @@ class _Cell:
     rowspan: int = 1
     colspan: int = 1
     is_header: bool = False
+    in_thead: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,9 +47,34 @@ class _PositionedCell:
         return self.row + self.cell.rowspan - 1
 
 
+@dataclass(frozen=True)
+class _Heading:
+    label: str
+    path: tuple[dict[str, int], ...]
+    unit: str | None
+
+
+@dataclass(frozen=True)
+class _HeaderRow(ParsedBlock):
+    """Transient state for the next MinerU block, never stored in the index."""
+
+    headers: dict[int, _Heading]
+
+
+_UNIT = re.compile(
+    r"(?:[（(]\s*(?:单位\s*[:：]\s*)?(万元|亿元|元|人|吨|千克|件|kg|g|km|m|cm|mm|%|USD|CNY|kWh|℃)\s*[）)]"
+    r"|单位\s*[:：]\s*([^\s()（）,，;；]{1,16}))\s*$"
+)
+
+
+def _unit(text: str) -> str | None:
+    match = _UNIT.search(text)
+    return (match[1] or match[2]) if match else None
+
+
 def _row_block(
     cells: list[_PositionedCell],
-    headers: dict[int, str],
+    headers: dict[int, _Heading],
     *,
     is_header: bool,
     locator: dict[str, Any],
@@ -59,11 +86,16 @@ def _row_block(
     for cell in cells:
         value = cell.cell.text
         # A value spanning different column headers has no unambiguous single label.
-        label = "" if is_header else headers.get(cell.column, "")
-        if label and any(
-            headers.get(col) != label for col in range(cell.column, cell.column_end + 1)
-        ):
-            label = ""
+        heading = None if is_header else headers.get(cell.column)
+        label = heading.label if heading else ""
+        if label:
+            for col in range(cell.column + 1, cell.column_end + 1):
+                other = headers.get(col)
+                if not other or other.label != label:
+                    label = ""
+                    break
+                if other is not heading:
+                    heading = None  # repeated text, no single source cell
         start = end + (len(_SEPARATOR) if fields else 0)
         value_start = start + (len(label) + 2 if label else 0)
         end = value_start + len(value)
@@ -79,6 +111,8 @@ def _row_block(
                 "char_start": start,
                 "value_start": value_start,
                 "char_end": end,
+                **({"header_path": list(heading.path)} if label and heading else {}),
+                **({"unit": heading.unit} if label and heading and heading.unit else {}),
             }
         )
     return ParsedBlock(
@@ -99,10 +133,11 @@ def _table_blocks(
     locator: dict[str, Any],
     max_chars: int,
 ) -> Iterator[ParsedBlock]:
-    headers: dict[int, str] = {}
+    headers: dict[int, _Heading] = {}
     previous_header: dict[int, _PositionedCell] = {}
     carried: list[_PositionedCell] = []
     cell_count = 0
+    derived_chars = 0
     for row_number, (source_cells, row_locator) in enumerate(rows, start=1):
         if row_number > MAX_STRUCTURED_BLOCKS or len(source_cells) > _MAX_COLUMNS:
             raise structure_limit()
@@ -131,7 +166,7 @@ def _table_blocks(
             cell.cell.is_header or (cell.column == 1 and not cell.cell.text.strip())
             for cell in positioned
         )
-        yield _row_block(
+        block = _row_block(
             positioned,
             headers,
             is_header=is_header,
@@ -141,29 +176,112 @@ def _table_blocks(
         if is_header:
             next_headers = {}
             next_positions = {}
-            derived_chars = 0
             for cell in positioned:
                 parent = previous_header.get(cell.column)
                 label = cell.cell.text
+                source = {
+                    **{k: locator[k] for k in ("page", "block_index") if k in locator},
+                    "row": cell.row,
+                    "row_end": cell.row_end,
+                    "column": cell.column,
+                    "column_end": cell.column_end,
+                }
+                unit = _unit(label)
+                heading = _Heading(label, (source,), unit)
                 if parent and parent.column <= cell.column and cell.column_end <= parent.column_end:
                     inherited = headers[cell.column]
                     if parent == cell:
-                        label = inherited  # a rowspan carried from the preceding tier
-                    elif parent.cell.colspan > cell.cell.colspan and inherited and label:
+                        heading = inherited  # a rowspan carried from the preceding tier
+                    elif (
+                        (
+                            parent.cell.colspan > cell.cell.colspan
+                            or cell.cell.in_thead
+                            or unit
+                            or inherited.unit
+                        )
+                        and inherited.label
+                        and label
+                    ):
                         # One wide heading may fan out into many large synthesized labels.
-                        derived_chars += len(inherited) + 3 + len(label)
+                        derived_chars += len(inherited.label) + 3 + len(label)
                         if derived_chars > max_chars:
                             raise text_limit()
-                        label = f"{inherited} / {label}"
+                        heading = _Heading(
+                            f"{inherited.label} / {label}",
+                            (*inherited.path, source),
+                            unit or inherited.unit,
+                        )
                 for col in range(cell.column, cell.column_end + 1):
-                    next_headers[col] = label
+                    next_headers[col] = heading
                     next_positions[col] = cell
             headers = next_headers
             previous_header = next_positions
+            if locator.get("block_kind") == "table":
+                block = _HeaderRow(block.text, block.locator, headers)
         else:
             previous_header.clear()
+            derived_chars = 0
+        yield block
     if carried:
         raise DocumentParseError("PARSE_FAILED", "A merged cell extends past the table.")
+
+
+_CONTINUED = re.compile(r"(?:（续(?:表)?）|\((?:续(?:表)?|continued)\))$", re.I)
+
+
+def table_continuations(blocks: Iterable[ParsedBlock], max_chars: int) -> Iterator[ParsedBlock]:
+    """Carry headings only for explicitly named, consecutive MinerU table fragments."""
+    current = None
+    saw_table = False
+    title = ""
+    local: dict[int, _Heading] = {}
+    inherited: dict[int, _Heading] = {}
+    for block in blocks:
+        loc = block.locator
+        key = loc["page"], loc["block_index"]
+        if key != current:
+            caption = block.text.strip() if loc["block_kind"] == "caption" else ""
+            name = _CONTINUED.sub("", caption).strip()
+            continued = (
+                current is not None
+                and saw_table
+                and key[0] == current[0] + 1
+                and name
+                and name == title
+                and name != caption
+            )
+            inherited = (local or inherited) if continued else {}
+            local = {}
+            title, current = name, key
+            saw_table = False
+        if loc["type"] == "table_row":
+            saw_table = True
+        if isinstance(block, _HeaderRow):
+            local = block.headers
+            inherited = {}
+            yield ParsedBlock(block.text, loc)
+            continue
+        if loc["type"] == "table_row":
+            # A ragged row or a changed grid invalidates the continuation.
+            if loc["column_end"] != len(local or inherited):
+                local = inherited = {}
+            if inherited:
+                cells = [
+                    _PositionedCell(
+                        _Cell(
+                            block.text[c["value_start"] : c["char_end"]],
+                            c["row_end"] - c["row"] + 1,
+                            c["column_end"] - c["column"] + 1,
+                        ),
+                        c["row"],
+                        c["column"],
+                    )
+                    for c in loc["cells"]
+                ]
+                block = _row_block(
+                    cells, inherited, is_header=False, locator=loc, max_chars=max_chars
+                )
+        yield block
 
 
 def _delimited_rows(
@@ -291,7 +409,9 @@ class _HTMLTable(HTMLParser):
     def _end_cell(self) -> None:
         if self.fragments is not None and self.row is not None:
             value = " ".join("".join(self.fragments).split())
-            self.row.append(_Cell(value, self.rowspan, self.colspan, self.is_header))
+            self.row.append(
+                _Cell(value, self.rowspan, self.colspan, self.is_header, self.in_header)
+            )
             self.fragments = None
 
     def _end_row(self) -> None:

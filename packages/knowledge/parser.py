@@ -26,7 +26,7 @@ from packages.knowledge.parser_types import (
     structure_limit,
     text_limit,
 )
-from packages.knowledge.table_parser import delimited_blocks
+from packages.knowledge.table_parser import delimited_blocks, table_continuations
 
 _PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
 
@@ -102,7 +102,10 @@ def _parse_content(
             raise DocumentParseError("PARSE_FAILED", "The text file contains invalid characters.")
         if media_type == "application/json":
             return _structured_document(
-                mineru_blocks(text, max_pages=max_pdf_pages, max_chars=max_parsed_chars),
+                table_continuations(
+                    mineru_blocks(text, max_pages=max_pdf_pages, max_chars=max_parsed_chars),
+                    max_parsed_chars,
+                ),
                 max_parsed_chars,
             )
         if media_type in {"text/csv", "text/tab-separated-values"}:
@@ -116,6 +119,8 @@ def _parse_content(
             )
         if len(text) > max_parsed_chars:
             raise text_limit()
+        if not text.strip():
+            raise DocumentParseError("PARSE_FAILED", "The document contains no usable text.")
         return ParsedDocument(
             blocks=(
                 ParsedBlock(
@@ -146,7 +151,7 @@ def _parse_content(
                     "RESOURCE_LIMIT_EXCEEDED",
                     "The parsed document exceeds the configured limit.",
                 )
-            if page_text:
+            if page_text.strip():
                 blocks.append(
                     ParsedBlock(
                         text=page_text,

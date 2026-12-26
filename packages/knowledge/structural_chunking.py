@@ -80,6 +80,25 @@ def _append_block_candidates(
     block: ParsedBlock,
     chunk_size_chars: int,
 ) -> None:
+    # Split oversized rows at cell boundaries before falling back to text
+    # splitting. A fitting label, unit and value must stay in one citation.
+    if (
+        block.locator.get("type") == "table_row"
+        and block.locator.get("cells")
+        and len(normalize_chunk_text(block.text)) > chunk_size_chars
+    ):
+        for cell in block.locator["cells"]:
+            value_start = cell.get("value_start", cell["char_start"])
+            if not block.text[value_start : cell["char_end"]].strip():
+                continue
+            _append_paragraph_pieces(
+                candidates,
+                document_revision_id=document_revision_id,
+                block=block,
+                span=_Span(cell["char_start"], cell["char_end"]),
+                chunk_size_chars=chunk_size_chars,
+            )
+        return
     paragraphs = _paragraph_spans(block.text)
     index = 0
     while index < len(paragraphs):

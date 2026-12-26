@@ -1,9 +1,9 @@
 """Local layout and OCR. All native code runs inside the killable parser child."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing
 from io import BytesIO
-from math import ceil
+from math import ceil, floor
 from typing import Any
 
 from packages.knowledge.parser_types import DocumentParseError, ParsedBlock, structure_limit
@@ -27,7 +27,7 @@ def _recognize(image: Any, engine: Any) -> str:
         engine.SetPageSegMode(mode)
 
 
-def _ocr_page(page: Any, engine: Any, region: Any = None) -> str:
+def _ocr_page(page: Any, read: Callable[[Any], str], region: Any = None) -> str:
     # Measure with the same renderer used for allocation, including page rotation.
     scale = 200 / 72
     width, height = (ceil(v * scale) for v in page.get_size())
@@ -35,12 +35,38 @@ def _ocr_page(page: Any, engine: Any, region: Any = None) -> str:
         raise structure_limit()
     with closing(page.render(scale=scale, grayscale=True)) as bitmap, bitmap.to_pil() as image:
         if region is None:
-            return _recognize(image, engine)
+            return read(image)
         left, bottom, right, top = region
         with image.crop(
             (left * scale, height - top * scale, right * scale, height - bottom * scale)
         ) as crop:
-            return _recognize(crop, engine)
+            return read(crop)
+
+
+def _page_box(page: Any, bounds: tuple) -> list[int]:
+    """Original page region in the same top-left 0..1000 space as MinerU."""
+    left, bottom, right, top = bounds
+    values = (
+        floor(1000 * left / page.width),
+        floor(1000 * (page.height - top) / page.height),
+        ceil(1000 * right / page.width),
+        ceil(1000 * (page.height - bottom) / page.height),
+    )
+    return [min(1000, max(0, value)) for value in values]
+
+
+def _load_ocr(stack: ExitStack, language: str) -> Any:
+    try:
+        from tesserocr import PyTessBaseAPI
+
+        engine = stack.enter_context(PyTessBaseAPI(lang=language))
+        loaded = engine.GetLoadedLanguages()
+    except (ImportError, OSError, RuntimeError):
+        raise DocumentParseError("PARSE_FAILED", "The local OCR engine is unavailable.") from None
+    # Tesseract can initialize with only a subset of the requested models.
+    if not set(language.split("+")).issubset(loaded):
+        raise DocumentParseError("PARSE_FAILED", "A configured OCR language is unavailable.")
+    return engine
 
 
 def _boxes(container: Any, images: list) -> Iterator[tuple[str, tuple]]:
@@ -79,6 +105,19 @@ def layout_blocks(content: bytes, max_pages: int, language: str | None) -> Itera
         raise ValueError("Invalid PDF")
     with ExitStack() as stack:
         renderer = engine = None
+
+        def read_scan(image: Any) -> str:
+            nonlocal engine
+            # Exclude uniform embedded scans and blank separator pages before
+            # opening Tesseract. Retain the existing standalone vector PDF probe.
+            low, high = image.getextrema()
+            if low == high and (images or len(renderer) > 1):
+                return ""
+            if engine is None:
+                assert language
+                engine = _load_ocr(stack, language)
+            return _recognize(image, engine)
+
         pages = extract_pages(
             BytesIO(content),
             maxpages=max_pages + 1,
@@ -97,24 +136,22 @@ def layout_blocks(content: bytes, max_pages: int, language: str | None) -> Itera
                         "page": number,
                         "block_index": index,
                         "block_kind": "text",
+                        "bbox": _page_box(page, bounds),
                     },
                 )
             region = _scan_region(page, images, native) if native and language else None
             if language and (not native or region is not None):
                 if renderer is None:
-                    import pypdfium2
-                    from tesserocr import PyTessBaseAPI
+                    try:
+                        import pypdfium2
+                    except (ImportError, OSError):
+                        raise DocumentParseError(
+                            "PARSE_FAILED", "The local OCR renderer is unavailable."
+                        ) from None
 
                     renderer = stack.enter_context(closing(pypdfium2.PdfDocument(content)))
                     if len(renderer) > max_pages:
                         raise structure_limit()
-                    engine = stack.enter_context(PyTessBaseAPI(lang=language))
-                    # Tesseract can initialize successfully with only a subset
-                    # of the requested models. Do not silently lose a language.
-                    if not set(language.split("+")).issubset(engine.GetLoadedLanguages()):
-                        raise DocumentParseError(
-                            "PARSE_FAILED", "A configured OCR language is unavailable."
-                        )
                 with closing(renderer[number - 1]) as raster_page:
                     if region is not None and any(
                         abs(a - b) > 0.01
@@ -123,7 +160,7 @@ def layout_blocks(content: bytes, max_pages: int, language: str | None) -> Itera
                         )
                     ):
                         continue
-                    text = _ocr_page(raster_page, engine, region)
+                    text = _ocr_page(raster_page, read_scan, region)
                 if text:
                     yield ParsedBlock(
                         text,
@@ -132,5 +169,8 @@ def layout_blocks(content: bytes, max_pages: int, language: str | None) -> Itera
                             "page": number,
                             "block_index": len(native),
                             "block_kind": "ocr",
+                            # The engine returns one text block per render, not
+                            # word boxes. Never attribute a crop to the whole page.
+                            "bbox": _page_box(page, region) if region else [0, 0, 1000, 1000],
                         },
                     )
