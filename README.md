@@ -48,6 +48,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[评测 V4.2 · 一笔退款为什么连续五轮失败？](docs/reviews/evaluation-v42-decisions.md) 在同一批新题上，收窄模型负责的字段后，五轮任务通过从 16/63 提到 44/63。科研和教育仍有分项退步，默认方案保持不变。[RAG 实验](docs/reviews/evaluation-v42-retrieval.md)把找回材料、模型实际看见和引用正确分开计量。[48 条 AI 评审金标](docs/reviews/evaluation-v42-gold.md)可在本机检查裁判误放与误拒。
+
 [评测 V4 使用指南](docs/deployment/evaluation-v4.md)介绍如何核对业务事实与完整证据、比较跨领域稳定性，并接入编码回归和多轮面试的签名回执。[首轮验收](docs/reviews/evaluation-v4-first-run.md)记录了三领域 72 题、432 次真实模型调用的配对结果与未通过项。
 
 [从一张调课单到八域评测](docs/reviews/evaluation-v4-stability.md)展示如何找出工具漏掉的授权对象、构造相邻案例，并用独立试验判断提速是否值得。[专家校准](docs/reviews/evaluation-v4-experts.md)和[盲评操作卡](docs/reviews/evaluation-v4-panel-guide.md)说明如何采集独立业务判断。
