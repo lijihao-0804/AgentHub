@@ -69,6 +69,7 @@ from packages.agent_runtime.turn_material import (
 from packages.agent_runtime.working_state import build_handoff, note_message, transcript_assistant
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.practice_probe import guard_practice_output
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
     ModelGateway,
@@ -603,6 +604,10 @@ class _RuntimeGraphInferenceMixin:
         self.model_round_count = next_round
         await self._emit(AgentEventType.MESSAGE_STARTED, {"model_round": next_round})
         use_stream = self.mode == "stream"
+        material = current_turn_material()
+        practice_step = (
+            material.practice_step if material and material.run_id == self.run.id else None
+        )
         self._model_visible_text_emitted = False
         emergency_compaction_retry = False
         gateway_stage: dict[str, float | str] = {}
@@ -748,7 +753,7 @@ class _RuntimeGraphInferenceMixin:
                                 prepared_gateway,
                                 state,
                                 model_request,
-                                buffer_text=bool(quotes or target),
+                                buffer_text=bool(quotes or target or practice_step),
                             )
                         return await prepared_gateway.generate_resolved(
                             self.context, state["spec"].model_plan, model_request
@@ -1111,6 +1116,17 @@ class _RuntimeGraphInferenceMixin:
                         "usage_records": list(self.usage_records),
                     }
                 response = replace(response, content=answer)
+        if practice_step:
+            # The model can reveal the answer in its first token. Publish and
+            # persist only the same checked question, including on SSE replay.
+            body = ""
+            if (
+                not response.tool_calls
+                and response.finish_reason not in {"refusal", "content_filter"}
+                and has_visible_content(response.content)
+            ):
+                body = guard_practice_output(practice_step, self.run.input_text, response.content)
+            response = replace(response, content=body)
         assistant = ModelMessage(
             role="assistant", content=response.content, tool_calls=normalized_tool_calls
         )
@@ -1175,7 +1191,7 @@ class _RuntimeGraphInferenceMixin:
                 **evidence_update,
             }
         if (
-            (not use_stream or table_only or quotes or sentence_selection)
+            (not use_stream or table_only or quotes or sentence_selection or practice_step)
             and self.mode == "stream"
             and not response.tool_calls
         ):

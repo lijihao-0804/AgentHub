@@ -11,6 +11,7 @@ from packages.agent_runtime.interactive import decode_envelope
 from packages.agent_runtime.presentation import is_interactive_choices
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.interactive import normalize_view
+from packages.core.practice_probe import PRACTICE_STEPS
 from packages.core.presentation import (
     MAX_CODE_CHOICES,
     PROBLEM_BY_KIND,
@@ -44,6 +45,7 @@ class TurnMaterial:
     requested_view: str | None = field(default=None, repr=False)
     prefer_immediate_text: bool = field(default=False, repr=False)
     prefer_balanced_text: bool = field(default=False, repr=False)
+    practice_step: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, UUID) or not self.run_id.int:
@@ -58,6 +60,15 @@ class TurnMaterial:
         if type(self.redact_interactive) is not bool or (self.redact_interactive and choices):
             raise _invalid()
         if type(choices) is not tuple:
+            raise _invalid()
+        if self.practice_step is not None and (
+            not isinstance(self.practice_step, str)
+            or self.practice_step not in PRACTICE_STEPS
+            or self.text
+            or choices
+            or self.prefer_immediate_text
+            or self.prefer_balanced_text
+        ):
             raise _invalid()
         # A text-only veto can still require stripping a stray control header.
         if (
