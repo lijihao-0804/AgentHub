@@ -48,6 +48,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[怎样评测不同智能体](docs/reviews/convergence-20261226/platform-evaluation.md)　从研究问答、故障调查、数据分析和客服出发，按任务选择评分档案。15 种模板可直接建档，5 个外部渠道按冻结计划分别报告漏收、未判完和结果波动。用同为 50% 通过率的两个版本，说明如何看出哪一类任务不稳定。
+
 [真实项目材料与三臂业务验证](docs/reviews/convergence-20261226/business-validation.md) · [分领域指标与发布门槛](docs/reviews/convergence-20261226/business-metrics.json)
 
 [六阶段验收与保留项](docs/reviews/convergence-20261226/acceptance.md) · [工程收敛与业务接入审计](docs/reviews/convergence-20261226/README.md) · [生产接入矩阵与 RAG 缺口](docs/reviews/convergence-20261226/production.md) · [整改清单](docs/reviews/convergence-20261226/todo.md)
