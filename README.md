@@ -48,6 +48,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[评测 V5.0 · 工具已经写对，为什么用户还是拿到错答？](docs/reviews/context-evaluation-v50.md) 状态约束下，八轮工具卷前两遍整段通过从 229 增至 252/256，第三遍超时停发。跨记录卷中，16 次引用完整却答错值，全部来自同一记录内多个候选值的映射。未切换默认策略。[聚合指标与中断上下界](docs/reviews/context-evaluation-v50-results.json)
+
 [评测 V4.9 · 工具写入全对，为什么仍未发布？](docs/reviews/context-evaluation-v49.md) 在 30 个合成领域检验检索、语义核对和八轮执行。候选写入 96/96，整段成功从 189 降至 170/192。冻结后的发布检查保留默认策略。[分域指标和风险上界](docs/reviews/context-evaluation-v49-results.json)
 
 [评测 V4.8 · 引用正确，为什么还是没办成？](docs/reviews/context-evaluation-v48.md) 从证据送达追踪到工具落库。主卷 960 次派发全部对账，发现 54 次本应写入却违反字段约束。独立补卷只明确字段规则，写入通过从 2/24 恢复到 24/24。仍有无据作答和自然语言误拒，保留默认。
