@@ -261,6 +261,9 @@ SUITES = {
         "ctx44_split",
         "ctx44_sufficiency",
         "ctx44_witness",
+        "ctx45_shape",
+        "ctx45_format",
+        "ctx45_format_controls",
     ),
     "evaluation": EVALUATION,
     "transactions": (

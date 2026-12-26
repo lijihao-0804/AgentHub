@@ -349,6 +349,9 @@ async def trial(
 
         result_audit["proposal_audit"] = audit_response(reply, gold=gold, visible=actual)
         result_audit["proposal_shape"] = proposal_shape(reply)
+        from scripts.ctx45_shape import explain
+
+        result_audit["invalid_reason"] = explain(reply)
     return dict(
         **result_audit,
         strategy=strategy,

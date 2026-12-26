@@ -47,7 +47,7 @@ _blocked_ledgers = WeakValueDictionary()
 class ContextTransport(EvaluationGateway):
     """No hidden retries. A partial/invalid stream keeps the whole reservation."""
 
-    async def request(self, request_id, messages, *, window, reserve):
+    async def request(self, request_id, messages, *, window, reserve, strict_decision=False):
         if getattr(self, "_blocked", False) or id(self._ledger) in _blocked_ledgers:
             raise MeteringFailure("context ledger blocked")
         if window > 8192:
@@ -57,6 +57,16 @@ class ContextTransport(EvaluationGateway):
         except ValueError as exc:
             raise SummaryAdmissionError("context admission failed") from exc
         size = len(json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode())
+        if type(strict_decision) is not bool:
+            raise ValueError("Invalid output contract")
+        schema = None
+        if strict_decision:
+            from scripts.ctx45_format import decision_schema, schema_bytes
+
+            schema = decision_schema()
+            overhead = schema_bytes(schema)
+            size += overhead
+            admit(messages, window=window, reserve=reserve + overhead)
         ctx = WorkspaceExecutionContext(
             workspace_id=self._workspace,
             organization=OrganizationContext(
@@ -83,7 +93,7 @@ class ContextTransport(EvaluationGateway):
                 max_context_tokens=window,
                 max_output_tokens=reserve,
                 tool_calling=False,
-                structured_output=False,
+                structured_output=strict_decision,
                 streaming=True,
                 vision=False,
             ),
@@ -93,6 +103,7 @@ class ContextTransport(EvaluationGateway):
         )
         request = ModelRequest(
             messages=tuple(ModelMessage(**msg) for msg in messages),
+            response_schema=schema,
             retry_policy=RetryPolicy(max_attempts=1),
         )
         try:
@@ -103,6 +114,8 @@ class ContextTransport(EvaluationGateway):
             # Keep the original reservation. A later call must not spend the
             # balance, even if an outer evaluation loop catches the exception.
             self._blocked = True
+            if getattr(self, "_short_context", False):
+                self._ledger.stop_short()
             try:
                 _blocked_ledgers[id(self._ledger)] = self._ledger
             except TypeError:
