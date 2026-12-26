@@ -311,8 +311,10 @@ def source_follow_up(
     terms = _anchors(claim)
     subjects = project_evidence.subjects(claim)
     boundary = _boundary_check(claim) if not sources else ""
-    if boundary and _key(boundary) not in prior and not re.search(
-        r"回拨|到期|过期|淘汰|缓存|写入|读取|时钟|临界|边界", draft
+    if (
+        boundary
+        and _key(boundary) not in prior
+        and not re.search(r"回拨|到期|过期|淘汰|缓存|写入|读取|时钟|临界|边界", draft)
     ):
         return boundary
     if (
