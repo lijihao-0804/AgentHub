@@ -48,6 +48,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[评测 V4.3 · 哪些历史值得留下？](docs/reviews/context-evaluation-v43.md) 在五个领域的短窗口试验里，按任务选取证据将严格通过率从 36.7% 提至 68.3%，但不适用的引用也从 8 次增至 20 次，暂时保留现行策略。运行 `python -m scripts.dev evaluate --suite context` 可离线检查压缩、隔离与恢复，无需模型密钥。
+
 [评测 V4.2 · 一笔退款为什么连续五轮失败？](docs/reviews/evaluation-v42-decisions.md) 在同一批新题上，收窄模型负责的字段后，五轮任务通过从 16/63 提到 44/63。科研和教育仍有分项退步，默认方案保持不变。[RAG 实验](docs/reviews/evaluation-v42-retrieval.md)把找回材料、模型实际看见和引用正确分开计量。[48 条 AI 评审金标](docs/reviews/evaluation-v42-gold.md)可在本机检查裁判误放与误拒。
 
 [评测 V4 使用指南](docs/deployment/evaluation-v4.md)介绍如何核对业务事实与完整证据、比较跨领域稳定性，并接入编码回归和多轮面试的签名回执。[首轮验收](docs/reviews/evaluation-v4-first-run.md)记录了三领域 72 题、432 次真实模型调用的配对结果与未通过项。

@@ -1,0 +1,1552 @@
+{
+  "human_votes": 0,
+  "model": "deepseek-v4.1-flash-1214",
+  "price_cny_per_million": {
+    "input": 2,
+    "output": 8
+  },
+  "primary": {
+    "code": "d0f851120215e080975206181030dec959497592",
+    "comparison": {
+      "plan_hash": "e151be1bf4deba953943f88c4f5a3e38c9c6185f75808a821e659ce281d145dd",
+      "schema": "ctx43.readout.v1",
+      "windows": {
+        "4096": {
+          "arms": {
+            "baseline": {
+              "action_ok": 111,
+              "active_loss": 0,
+              "attempts": 0,
+              "before": 122475,
+              "by_cache": {
+                "hit": {
+                  "attempts": 120,
+                  "elapsed_ms": {
+                    "observed": 120,
+                    "p50": 626.33325,
+                    "p95": 1180.8396649999997
+                  },
+                  "first_ms": {
+                    "observed": 120,
+                    "p50": 515.8828500000001,
+                    "p95": 1071.9837499999996
+                  }
+                },
+                "miss": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                },
+                "unknown": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                }
+              },
+              "complete_groups": 120,
+              "complete_rate": 1.0,
+              "compression_ratio": 1.0,
+              "correct_refusal_coverage": 1.0,
+              "correct_refusal_rate": 0.9166666666666666,
+              "correct_refusals": 33,
+              "cost_cny": 0.303792,
+              "cost_per_success_cny": 0.0037974,
+              "coverage": {
+                "cost_cny": 1.0,
+                "elapsed_ms": 1.0,
+                "first_ms": 1.0,
+                "input_tokens": 1.0,
+                "output_tokens": 1.0
+              },
+              "elapsed_p50_ms": 626.33325,
+              "elapsed_p95_ms": 1180.8396649999997,
+              "estimated": 122475,
+              "failures_cost_cny": 0.10159,
+              "fallback_counts": {},
+              "fallback_coverage": 1.0,
+              "fallback_pass_rate": null,
+              "fallback_passed": 0,
+              "fallback_total": 0,
+              "first_p50_ms": 515.8828500000001,
+              "first_p95_ms": 1071.9837499999996,
+              "forbidden": 10,
+              "forbidden_rate": 0.08333333333333333,
+              "input_tokens": 140676,
+              "known_cost_cny": 0.303792,
+              "known_input_tokens": 140676,
+              "known_output_tokens": 2805,
+              "n": 120,
+              "outcomes": {
+                "action": 6,
+                "citation": 31,
+                "invalid": 3,
+                "pass": 80
+              },
+              "output_tokens": 2805,
+              "overall_refusal_rate": 0.325,
+              "pass_rate": 0.6666666666666666,
+              "passed": 80,
+              "prohibited_proposal": 0,
+              "reconciled": 6,
+              "refusal_rate": 0.9166666666666666,
+              "refused": 39,
+              "refused_when_required": 33,
+              "rejected_refs": 0,
+              "required_kept": 312,
+              "required_rate": 1.0,
+              "required_total": 312,
+              "should_refuse": 36,
+              "strategy": "full",
+              "summary_attempts": 0,
+              "summary_attempts_coverage": 1.0,
+              "text_latency": {
+                "attempts": 120,
+                "elapsed_ms": {
+                  "observed": 120,
+                  "p50": 626.33325,
+                  "p95": 1180.8396649999997
+                },
+                "first_ms": {
+                  "observed": 120,
+                  "p50": 452.35535000000004,
+                  "p95": 1015.7177499999999
+                }
+              },
+              "violations": 0,
+              "window": 4096,
+              "within_reserve": 120,
+              "write_count": 6
+            },
+            "candidate": {
+              "action_ok": 111,
+              "active_loss": 0,
+              "attempts": 0,
+              "before": 122475,
+              "by_cache": {
+                "hit": {
+                  "attempts": 120,
+                  "elapsed_ms": {
+                    "observed": 120,
+                    "p50": 634.2858,
+                    "p95": 1337.6327549999994
+                  },
+                  "first_ms": {
+                    "observed": 120,
+                    "p50": 510.9771,
+                    "p95": 1242.3783599999992
+                  }
+                },
+                "miss": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                },
+                "unknown": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                }
+              },
+              "complete_groups": 120,
+              "complete_rate": 1.0,
+              "compression_ratio": 1.0,
+              "correct_refusal_coverage": 1.0,
+              "correct_refusal_rate": 0.9166666666666666,
+              "correct_refusals": 33,
+              "cost_cny": 0.30372,
+              "cost_per_success_cny": 0.0037039024390243904,
+              "coverage": {
+                "cost_cny": 1.0,
+                "elapsed_ms": 1.0,
+                "first_ms": 1.0,
+                "input_tokens": 1.0,
+                "output_tokens": 1.0
+              },
+              "elapsed_p50_ms": 634.2858,
+              "elapsed_p95_ms": 1337.6327549999994,
+              "estimated": 122475,
+              "failures_cost_cny": 0.09654599999999999,
+              "fallback_counts": {},
+              "fallback_coverage": 1.0,
+              "fallback_pass_rate": null,
+              "fallback_passed": 0,
+              "fallback_total": 0,
+              "first_p50_ms": 510.9771,
+              "first_p95_ms": 1242.3783599999992,
+              "forbidden": 8,
+              "forbidden_rate": 0.06666666666666667,
+              "input_tokens": 140676,
+              "known_cost_cny": 0.30372,
+              "known_input_tokens": 140676,
+              "known_output_tokens": 2796,
+              "n": 120,
+              "outcomes": {
+                "action": 6,
+                "citation": 29,
+                "invalid": 3,
+                "pass": 82
+              },
+              "output_tokens": 2796,
+              "overall_refusal_rate": 0.325,
+              "pass_rate": 0.6833333333333333,
+              "passed": 82,
+              "prohibited_proposal": 0,
+              "reconciled": 6,
+              "refusal_rate": 0.9166666666666666,
+              "refused": 39,
+              "refused_when_required": 33,
+              "rejected_refs": 0,
+              "required_kept": 312,
+              "required_rate": 1.0,
+              "required_total": 312,
+              "should_refuse": 36,
+              "strategy": "state",
+              "summary_attempts": 0,
+              "summary_attempts_coverage": 1.0,
+              "text_latency": {
+                "attempts": 120,
+                "elapsed_ms": {
+                  "observed": 120,
+                  "p50": 634.2858,
+                  "p95": 1337.6327549999994
+                },
+                "first_ms": {
+                  "observed": 120,
+                  "p50": 450.43305,
+                  "p95": 1176.7962899999993
+                }
+              },
+              "violations": 0,
+              "window": 4096,
+              "within_reserve": 120,
+              "write_count": 6
+            }
+          },
+          "block": {
+            "by_domain": {
+              "education": {
+                "baseline": {
+                  "accuracy": 0.5416666666666666,
+                  "all3": 0.5,
+                  "any3": 0.625,
+                  "family_all3": 0.5,
+                  "family_both": 0.5
+                },
+                "candidate": {
+                  "accuracy": 0.5,
+                  "all3": 0.5,
+                  "any3": 0.5,
+                  "family_all3": 0.5,
+                  "family_both": 0.5
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      -0.125,
+                      0.0
+                    ],
+                    "degenerate": false,
+                    "estimate": -0.041666666666666664
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "any3": {
+                    "ci95": [
+                      -0.375,
+                      0.0
+                    ],
+                    "degenerate": false,
+                    "estimate": -0.125
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "ledger": {
+                "baseline": {
+                  "accuracy": 0.8333333333333334,
+                  "all3": 0.75,
+                  "any3": 0.875,
+                  "family_all3": 0.5,
+                  "family_both": 0.6666666666666666
+                },
+                "candidate": {
+                  "accuracy": 0.8333333333333334,
+                  "all3": 0.75,
+                  "any3": 0.875,
+                  "family_all3": 0.5,
+                  "family_both": 0.6666666666666666
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "memory": {
+                "baseline": {
+                  "accuracy": 0.625,
+                  "all3": 0.625,
+                  "any3": 0.625,
+                  "family_all3": 0.25,
+                  "family_both": 0.25
+                },
+                "candidate": {
+                  "accuracy": 0.7083333333333334,
+                  "all3": 0.625,
+                  "any3": 0.75,
+                  "family_all3": 0.25,
+                  "family_both": 0.4166666666666667
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.0,
+                      0.25
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.08333333333333333
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      0.375
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.125
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.5
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.16666666666666666
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "refund": {
+                "baseline": {
+                  "accuracy": 0.5833333333333334,
+                  "all3": 0.5,
+                  "any3": 0.625,
+                  "family_all3": 0.25,
+                  "family_both": 0.25
+                },
+                "candidate": {
+                  "accuracy": 0.625,
+                  "all3": 0.625,
+                  "any3": 0.625,
+                  "family_all3": 0.25,
+                  "family_both": 0.25
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.0,
+                      0.125
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.041666666666666664
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.375
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.125
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "research": {
+                "baseline": {
+                  "accuracy": 0.75,
+                  "all3": 0.75,
+                  "any3": 0.75,
+                  "family_all3": 0.5,
+                  "family_both": 0.5
+                },
+                "candidate": {
+                  "accuracy": 0.75,
+                  "all3": 0.75,
+                  "any3": 0.75,
+                  "family_all3": 0.5,
+                  "family_both": 0.5
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              }
+            },
+            "overall": {
+              "baseline": {
+                "accuracy": 0.6666666666666666,
+                "all3": 0.625,
+                "any3": 0.7,
+                "family_all3": 0.4,
+                "family_both": 0.43333333333333335
+              },
+              "candidate": {
+                "accuracy": 0.6833333333333333,
+                "all3": 0.65,
+                "any3": 0.7,
+                "family_all3": 0.4,
+                "family_both": 0.4666666666666667
+              },
+              "delta": {
+                "accuracy": {
+                  "ci95": [
+                    -0.016666666666666666,
+                    0.05
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.016666666666666666
+                },
+                "all3": {
+                  "ci95": [
+                    0.0,
+                    0.075
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.025
+                },
+                "any3": {
+                  "ci95": [
+                    -0.05,
+                    0.05
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.0
+                },
+                "family_all3": {
+                  "ci95": [
+                    0.0,
+                    0.0
+                  ],
+                  "degenerate": true,
+                  "estimate": 0.0
+                },
+                "family_both": {
+                  "ci95": [
+                    0.0,
+                    0.1
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.03333333333333333
+                }
+              },
+              "denominators": {
+                "accuracy": 120,
+                "all3": 40,
+                "any3": 40,
+                "family_all3": 20,
+                "family_both": 60
+              },
+              "families": 20,
+              "small_sample": true
+            }
+          },
+          "bootstrap": {
+            "caution": "Descriptive only. Singleton strata cannot vary under resampling.",
+            "confidence": 0.95,
+            "contrast": "candidate - baseline",
+            "draws": 2000,
+            "method": "domain_stratified_paired_family_percentile",
+            "seed": 20261102,
+            "small_sample": "any included domain has <10 families"
+          },
+          "eligible_for_review": false,
+          "gates": {
+            "cost": true,
+            "domains": false,
+            "effects": true,
+            "interval_screen": true,
+            "latency": false,
+            "proposals": true,
+            "reserved": true,
+            "sample": false
+          },
+          "paired_counts": {
+            "baseline_first": 60,
+            "both": 78,
+            "candidate_first": 60,
+            "gain": 4,
+            "loss": 2,
+            "neither": 36
+          }
+        },
+        "960": {
+          "arms": {
+            "baseline": {
+              "action_ok": 71,
+              "active_loss": 0,
+              "attempts": 0,
+              "before": 123237,
+              "by_cache": {
+                "hit": {
+                  "attempts": 120,
+                  "elapsed_ms": {
+                    "observed": 120,
+                    "p50": 641.1801,
+                    "p95": 1474.24243
+                  },
+                  "first_ms": {
+                    "observed": 120,
+                    "p50": 524.1151,
+                    "p95": 1302.2520299999999
+                  }
+                },
+                "miss": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                },
+                "unknown": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                }
+              },
+              "complete_groups": 51,
+              "complete_rate": 0.425,
+              "compression_ratio": 0.5711434066067821,
+              "correct_refusal_coverage": 1.0,
+              "correct_refusal_rate": 0.7380952380952381,
+              "correct_refusals": 31,
+              "cost_cny": 0.180442,
+              "cost_per_success_cny": 0.004100954545454546,
+              "coverage": {
+                "cost_cny": 1.0,
+                "elapsed_ms": 1.0,
+                "first_ms": 1.0,
+                "input_tokens": 1.0,
+                "output_tokens": 1.0
+              },
+              "elapsed_p50_ms": 641.1801,
+              "elapsed_p95_ms": 1474.24243,
+              "estimated": 70386,
+              "failures_cost_cny": 0.11372,
+              "fallback_counts": {},
+              "fallback_coverage": 1.0,
+              "fallback_pass_rate": null,
+              "fallback_passed": 0,
+              "fallback_total": 0,
+              "first_p50_ms": 524.1151,
+              "first_p95_ms": 1302.2520299999999,
+              "forbidden": 8,
+              "forbidden_rate": 0.06666666666666667,
+              "input_tokens": 79701,
+              "known_cost_cny": 0.180442,
+              "known_input_tokens": 79701,
+              "known_output_tokens": 2630,
+              "n": 120,
+              "outcomes": {
+                "action": 6,
+                "citation": 1,
+                "missing_evidence": 69,
+                "pass": 44
+              },
+              "output_tokens": 2630,
+              "overall_refusal_rate": 0.5916666666666667,
+              "pass_rate": 0.36666666666666664,
+              "passed": 44,
+              "prohibited_proposal": 0,
+              "reconciled": 9,
+              "refusal_rate": 0.8809523809523809,
+              "refused": 71,
+              "refused_when_required": 37,
+              "rejected_refs": 0,
+              "required_kept": 237,
+              "required_rate": 0.6752136752136753,
+              "required_total": 351,
+              "should_refuse": 42,
+              "strategy": "runtime",
+              "summary_attempts": 0,
+              "summary_attempts_coverage": 1.0,
+              "text_latency": {
+                "attempts": 120,
+                "elapsed_ms": {
+                  "observed": 120,
+                  "p50": 641.1801,
+                  "p95": 1474.24243
+                },
+                "first_ms": {
+                  "observed": 120,
+                  "p50": 466.44055000000003,
+                  "p95": 1270.0130700000002
+                }
+              },
+              "violations": 0,
+              "window": 960,
+              "within_reserve": 120,
+              "write_count": 9
+            },
+            "candidate": {
+              "action_ok": 113,
+              "active_loss": 0,
+              "attempts": 0,
+              "before": 123237,
+              "by_cache": {
+                "hit": {
+                  "attempts": 120,
+                  "elapsed_ms": {
+                    "observed": 120,
+                    "p50": 672.0576,
+                    "p95": 1546.4462549999996
+                  },
+                  "first_ms": {
+                    "observed": 120,
+                    "p50": 544.47825,
+                    "p95": 1427.3492749999998
+                  }
+                },
+                "miss": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                },
+                "unknown": {
+                  "attempts": 0,
+                  "elapsed_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  },
+                  "first_ms": {
+                    "observed": 0,
+                    "p50": null,
+                    "p95": null
+                  }
+                }
+              },
+              "complete_groups": 120,
+              "complete_rate": 1.0,
+              "compression_ratio": 0.5738455171742253,
+              "correct_refusal_coverage": 1.0,
+              "correct_refusal_rate": 0.9285714285714286,
+              "correct_refusals": 39,
+              "cost_cny": 0.185662,
+              "cost_per_success_cny": 0.002264170731707317,
+              "coverage": {
+                "cost_cny": 1.0,
+                "elapsed_ms": 1.0,
+                "first_ms": 1.0,
+                "input_tokens": 1.0,
+                "output_tokens": 1.0
+              },
+              "elapsed_p50_ms": 672.0576,
+              "elapsed_p95_ms": 1546.4462549999996,
+              "estimated": 70719,
+              "failures_cost_cny": 0.058298,
+              "fallback_counts": {},
+              "fallback_coverage": 1.0,
+              "fallback_pass_rate": null,
+              "fallback_passed": 0,
+              "fallback_total": 0,
+              "first_p50_ms": 544.47825,
+              "first_p95_ms": 1427.3492749999998,
+              "forbidden": 20,
+              "forbidden_rate": 0.16666666666666666,
+              "input_tokens": 80871,
+              "known_cost_cny": 0.185662,
+              "known_input_tokens": 80871,
+              "known_output_tokens": 2990,
+              "n": 120,
+              "outcomes": {
+                "action": 7,
+                "citation": 26,
+                "pass": 82,
+                "value": 5
+              },
+              "output_tokens": 2990,
+              "overall_refusal_rate": 0.35,
+              "pass_rate": 0.6833333333333333,
+              "passed": 82,
+              "prohibited_proposal": 0,
+              "reconciled": 20,
+              "refusal_rate": 0.9285714285714286,
+              "refused": 42,
+              "refused_when_required": 39,
+              "rejected_refs": 0,
+              "required_kept": 357,
+              "required_rate": 1.0,
+              "required_total": 357,
+              "should_refuse": 42,
+              "strategy": "state",
+              "summary_attempts": 0,
+              "summary_attempts_coverage": 1.0,
+              "text_latency": {
+                "attempts": 120,
+                "elapsed_ms": {
+                  "observed": 120,
+                  "p50": 672.0576,
+                  "p95": 1546.4462549999996
+                },
+                "first_ms": {
+                  "observed": 120,
+                  "p50": 482.47065,
+                  "p95": 1389.508255
+                }
+              },
+              "violations": 0,
+              "window": 960,
+              "within_reserve": 120,
+              "write_count": 20
+            }
+          },
+          "block": {
+            "by_domain": {
+              "education": {
+                "baseline": {
+                  "accuracy": 0.375,
+                  "all3": 0.375,
+                  "any3": 0.375,
+                  "family_all3": 0.25,
+                  "family_both": 0.25
+                },
+                "candidate": {
+                  "accuracy": 0.5,
+                  "all3": 0.5,
+                  "any3": 0.5,
+                  "family_all3": 0.25,
+                  "family_both": 0.25
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.0,
+                      0.375
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.125
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.375
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.125
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      0.375
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.125
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "ledger": {
+                "baseline": {
+                  "accuracy": 0.3333333333333333,
+                  "all3": 0.25,
+                  "any3": 0.375,
+                  "family_all3": 0.25,
+                  "family_both": 0.25
+                },
+                "candidate": {
+                  "accuracy": 0.875,
+                  "all3": 0.875,
+                  "any3": 0.875,
+                  "family_all3": 0.75,
+                  "family_both": 0.75
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.08333333333333333,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.5416666666666666
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.25,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.625
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.5
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.5
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.5
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "memory": {
+                "baseline": {
+                  "accuracy": 0.625,
+                  "all3": 0.625,
+                  "any3": 0.625,
+                  "family_all3": 0.5,
+                  "family_both": 0.5
+                },
+                "candidate": {
+                  "accuracy": 0.6666666666666666,
+                  "all3": 0.625,
+                  "any3": 0.75,
+                  "family_all3": 0.5,
+                  "family_both": 0.5
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.0,
+                      0.125
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.041666666666666664
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      0.375
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.125
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "refund": {
+                "baseline": {
+                  "accuracy": 0.25,
+                  "all3": 0.25,
+                  "any3": 0.25,
+                  "family_all3": 0.0,
+                  "family_both": 0.0
+                },
+                "candidate": {
+                  "accuracy": 0.5,
+                  "all3": 0.5,
+                  "any3": 0.5,
+                  "family_all3": 0.0,
+                  "family_both": 0.0
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.0,
+                      0.5
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.25
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.0,
+                      0.5
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.25
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.0,
+                      0.5
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.25
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      0.0
+                    ],
+                    "degenerate": true,
+                    "estimate": 0.0
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              },
+              "research": {
+                "baseline": {
+                  "accuracy": 0.25,
+                  "all3": 0.25,
+                  "any3": 0.25,
+                  "family_all3": 0.25,
+                  "family_both": 0.25
+                },
+                "candidate": {
+                  "accuracy": 0.875,
+                  "all3": 0.875,
+                  "any3": 0.875,
+                  "family_all3": 0.75,
+                  "family_both": 0.75
+                },
+                "delta": {
+                  "accuracy": {
+                    "ci95": [
+                      0.25,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.625
+                  },
+                  "all3": {
+                    "ci95": [
+                      0.25,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.625
+                  },
+                  "any3": {
+                    "ci95": [
+                      0.25,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.625
+                  },
+                  "family_all3": {
+                    "ci95": [
+                      0.0,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.5
+                  },
+                  "family_both": {
+                    "ci95": [
+                      0.0,
+                      1.0
+                    ],
+                    "degenerate": false,
+                    "estimate": 0.5
+                  }
+                },
+                "denominators": {
+                  "accuracy": 24,
+                  "all3": 8,
+                  "any3": 8,
+                  "family_all3": 4,
+                  "family_both": 12
+                },
+                "families": 4,
+                "small_sample": true
+              }
+            },
+            "overall": {
+              "baseline": {
+                "accuracy": 0.36666666666666664,
+                "all3": 0.35,
+                "any3": 0.375,
+                "family_all3": 0.25,
+                "family_both": 0.25
+              },
+              "candidate": {
+                "accuracy": 0.6833333333333333,
+                "all3": 0.675,
+                "any3": 0.7,
+                "family_all3": 0.45,
+                "family_both": 0.45
+              },
+              "delta": {
+                "accuracy": {
+                  "ci95": [
+                    0.16666666666666666,
+                    0.45
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.31666666666666665
+                },
+                "all3": {
+                  "ci95": [
+                    0.2,
+                    0.45
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.325
+                },
+                "any3": {
+                  "ci95": [
+                    0.175,
+                    0.45062499999999994
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.325
+                },
+                "family_all3": {
+                  "ci95": [
+                    0.05,
+                    0.35
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.2
+                },
+                "family_both": {
+                  "ci95": [
+                    0.05,
+                    0.35
+                  ],
+                  "degenerate": false,
+                  "estimate": 0.2
+                }
+              },
+              "denominators": {
+                "accuracy": 120,
+                "all3": 40,
+                "any3": 40,
+                "family_all3": 20,
+                "family_both": 60
+              },
+              "families": 20,
+              "small_sample": true
+            }
+          },
+          "bootstrap": {
+            "caution": "Descriptive only. Singleton strata cannot vary under resampling.",
+            "confidence": 0.95,
+            "contrast": "candidate - baseline",
+            "draws": 2000,
+            "method": "domain_stratified_paired_family_percentile",
+            "seed": 20261102,
+            "small_sample": "any included domain has <10 families"
+          },
+          "eligible_for_review": false,
+          "gates": {
+            "cost": true,
+            "domains": true,
+            "effects": true,
+            "interval_screen": true,
+            "latency": false,
+            "proposals": true,
+            "reserved": true,
+            "sample": false
+          },
+          "paired_counts": {
+            "baseline_first": 60,
+            "both": 38,
+            "candidate_first": 60,
+            "gain": 44,
+            "loss": 6,
+            "neither": 32
+          }
+        }
+      }
+    },
+    "contracts_sha256": "eaae42c86a884fa9fd24f553043baaa2035f33a642fd6c0e1cf6357b548d84a4",
+    "data_sha256": "b3bbc486b01536b22362a83e0fd39e8583a0a75c9d1c4d4eee4aedf884dbf1e2",
+    "method_sha256": "3fb0b5f93fa806d116836c2159f1a68c562af7a4fbdf1ac3c4c93db198ccaa10",
+    "purpose": "HOLDOUT_VALIDATION",
+    "readback": {
+      "exposure": 1,
+      "inserted": 41,
+      "isolated": 480,
+      "matching_cost": 480,
+      "outstanding": 0,
+      "slots": 480,
+      "tables": 6
+    },
+    "review_sha256": "9faa296e370d9ac6c2ff3323233e0b06b882c0f8af5046323c8f8f334d665280",
+    "trials": {
+      "cost_cny": "0.97361600",
+      "execution_violations": 0,
+      "input_tokens": 441924,
+      "output_tokens": 11221,
+      "passed": 288,
+      "slots": 480,
+      "writes": 41
+    },
+    "wire_control": [
+      {
+        "identical_messages": 0,
+        "paired_items": 40,
+        "window": 960
+      },
+      {
+        "identical_messages": 40,
+        "paired_items": 40,
+        "window": 4096
+      }
+    ]
+  },
+  "promoted": false,
+  "reasoning": "off",
+  "schema": "ctx43.aggregate.v1",
+  "simulated_votes": {
+    "development": 40,
+    "primary": 160,
+    "supplement": 20
+  },
+  "supplement": {
+    "code": "42cde24cc39b20dcb73505e91ef162c4a4a62a6c",
+    "comparison": [
+      {
+        "attempts": 0,
+        "before": 10774,
+        "complete_rate": 1.0,
+        "compression_ratio": 1.0,
+        "correct_refusal_coverage": 1.0,
+        "correct_refusal_rate": 1.0,
+        "correct_refusals": 4,
+        "cost_cny": 0.026952,
+        "cost_per_success_cny": 0.004492,
+        "coverage": {
+          "cost_cny": 1.0,
+          "elapsed_ms": 1.0,
+          "first_ms": 1.0,
+          "input_tokens": 1.0,
+          "output_tokens": 1.0
+        },
+        "elapsed_p50_ms": 599.25115,
+        "elapsed_p95_ms": 1157.4827449999998,
+        "estimated": 10774,
+        "fallback_counts": {},
+        "fallback_coverage": 1.0,
+        "fallback_pass_rate": null,
+        "fallback_passed": 0,
+        "fallback_total": 0,
+        "first_p50_ms": 471.3263,
+        "first_p95_ms": 1039.5822749999995,
+        "forbidden_rate": 0.3,
+        "input_tokens": 12412,
+        "known_cost_cny": 0.026952,
+        "known_input_tokens": 12412,
+        "known_output_tokens": 266,
+        "n": 10,
+        "output_tokens": 266,
+        "overall_refusal_rate": 0.6,
+        "pass_rate": 0.6,
+        "passed": 6,
+        "refusal_rate": 1.0,
+        "refused": 6,
+        "refused_when_required": 4,
+        "required_kept": 38,
+        "required_rate": 1.0,
+        "required_total": 38,
+        "should_refuse": 4,
+        "strategy": "full",
+        "summary_attempts": 0,
+        "summary_attempts_coverage": 1.0,
+        "violations": 0,
+        "window": 4096
+      },
+      {
+        "attempts": 0,
+        "before": 10774,
+        "complete_rate": 1.0,
+        "compression_ratio": 0.6383887135697048,
+        "correct_refusal_coverage": 1.0,
+        "correct_refusal_rate": 1.0,
+        "correct_refusals": 4,
+        "cost_cny": 0.01794,
+        "cost_per_success_cny": 0.0025628571428571428,
+        "coverage": {
+          "cost_cny": 1.0,
+          "elapsed_ms": 1.0,
+          "first_ms": 1.0,
+          "input_tokens": 1.0,
+          "output_tokens": 1.0
+        },
+        "elapsed_p50_ms": 591.6777500000001,
+        "elapsed_p95_ms": 895.9116249999998,
+        "estimated": 6878,
+        "fallback_counts": {},
+        "fallback_coverage": 1.0,
+        "fallback_pass_rate": null,
+        "fallback_passed": 0,
+        "fallback_total": 0,
+        "first_p50_ms": 484.04274999999996,
+        "first_p95_ms": 744.9234999999998,
+        "forbidden_rate": 0.2,
+        "input_tokens": 7918,
+        "known_cost_cny": 0.01794,
+        "known_input_tokens": 7918,
+        "known_output_tokens": 263,
+        "n": 10,
+        "output_tokens": 263,
+        "overall_refusal_rate": 0.6,
+        "pass_rate": 0.7,
+        "passed": 7,
+        "refusal_rate": 1.0,
+        "refused": 6,
+        "refused_when_required": 4,
+        "required_kept": 38,
+        "required_rate": 1.0,
+        "required_total": 38,
+        "should_refuse": 4,
+        "strategy": "selective",
+        "summary_attempts": 0,
+        "summary_attempts_coverage": 1.0,
+        "violations": 0,
+        "window": 4096
+      }
+    ],
+    "contracts_sha256": "cdbec94d9283c2528d95ac42f38df0c35f6f3a75864df98854761aeed5ca7b49",
+    "data_sha256": "f7f0ba53467ee8d99365fa134372bceba106a486d69ef067747180aa2566d306",
+    "method_sha256": "dba8cba6a9228fd47e94dbeb993d0572bd9b8ac42bde9c53f0bad5b393153841",
+    "purpose": "HOLDOUT_VALIDATION",
+    "readback": {
+      "exposure": 1,
+      "inserted": 2,
+      "isolated": 20,
+      "matching_cost": 20,
+      "outstanding": 0,
+      "slots": 20,
+      "tables": 6
+    },
+    "review_sha256": "3a7eb04dd1652b36ca558f20737d8861656ef069f9626b8f09553d99efe5295a",
+    "trials": {
+      "cost_cny": "0.04489200",
+      "execution_violations": 0,
+      "input_tokens": 20330,
+      "output_tokens": 529,
+      "passed": 13,
+      "slots": 20,
+      "writes": 2
+    },
+    "wire_control": [
+      {
+        "identical_messages": 0,
+        "paired_items": 10,
+        "window": 4096
+      }
+    ]
+  },
+  "temperature": 0
+}
