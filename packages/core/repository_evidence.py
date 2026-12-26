@@ -296,6 +296,61 @@ class RepositoryProbe(Verification):
         return f"{self.premise}怎样用{self.observation}区分两种行为？"
 
 
+_BOUND = re.compile(
+    r"(?<![不未非没])(?:超过|不足|大于等于|小于等于|至少|至多|最多|大于|小于|低于|高于|达到)"
+    r"(?:阈值|[0-9]{1,5}(?:\.[0-9]{1,5})?)"
+    r"(?![0-9./])(?:毫秒|秒|分钟|小时|天|%)?"
+)
+
+
+def boundary_question(focus: "Source", check: RepositoryProbe) -> str:
+    """Recover only comparison operators and bounded quantities, never raw clauses."""
+    if (
+        type(check) is not RepositoryProbe
+        or check.basis != "代码"
+        or check.change != "分工还不明确"
+        or focus.ownership != "待确认"
+        or source_kind(focus) != "代码"
+    ):
+        return ""
+    fact = unicodedata.normalize("NFKC", focus.fact)
+    if (
+        _WITHDRAWN.search(fact)
+        or denies_role(fact)
+        or re.search(
+            r"撤回|作废|取消|更正|不再|不超过|不低于|不高于|不大于|不小于|"
+            r"不确定|未确认|并非|不是|计划|建议|改为|变更|指令|改成|改用|调整为|替换为|->|→",
+            fact,
+        )
+    ):
+        return ""
+    # Revalidate complete comparison sentences before extracting any values.
+    # Never admit a number just because a surrounding clause was rejected.
+    sentences = []
+    for sentence in re.split(r"[。;\n]", fact.partition(":")[2]):
+        normalized = re.sub(r"(?<![0-9./])[0-9]{1,5}/[1-9][0-9]{0,4}(?![0-9./])", "阈值", sentence)
+        # Let the existing projection translate symbolic comparisons first.
+        if _BOUND.search(normalized) or re.search(r"[<>≤≥]", normalized):
+            rule = project_assertions.rule_projection(normalized, {})
+            if not rule:
+                return ""
+            if not _BOUND.search(rule):
+                return ""
+            sentences.append(rule)
+    bounds = _BOUND.findall("，".join(sentences))
+    if not 1 <= len(bounds) <= 2:
+        return ""
+    terms = []
+    for projected in bounds:
+        if projected.endswith(("秒", "分钟", "小时", "天")):
+            projected = "时间间隔" + projected
+        elif not projected.endswith("%"):
+            # Do not display an untyped number or silently strip an unknown unit.
+            projected = re.sub(r"[0-9]+(?:\.[0-9]+)?$", "阈值", projected)
+        terms.append(projected)
+    return f"针对{'、'.join(terms)}的条件，怎样用恰好等于阈值的输入验证边界判断？"
+
+
 _OBSERVE = (
     (r"恰好到期|刚好到期|到期边界|正好过期|刚好过期|临界时刻", "到期瞬间的读取结果"),
     (r"达到上限|刚好满|容量边界|临界值|临界点", "临界值两侧的测试结果"),

@@ -14,6 +14,7 @@ from packages.core.repository_evidence import (
     RuleProbe,
     TestQuestion,
     approved_context,
+    boundary_question,
     repository_probe,
     select_records,
     source_kind,
@@ -393,6 +394,23 @@ def _delivery(
     return (role, code), _DeliveryProbe(topic, key, "", "代码")
 
 
+@dataclass(frozen=True, slots=True)
+class _TextBoundary(RepositoryProbe):
+    # Only the local renderer sees the bounded prompt. Never serialize this field.
+    prompt: str
+
+    def task(self) -> str:
+        return "只选核验方式。A 表示等值输入，B 表示阈值两侧对照。只返回 A 或 B。"
+
+    def fallback(self, variant: int = 0) -> str:
+        if variant:
+            return self.prompt.partition("，")[0] + "，怎样用阈值两侧的输入对照验证边界判断？"
+        return self.prompt
+
+    def question(self, draft: str) -> str:
+        return self.fallback(int(draft.strip() == "B"))
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class ProjectEvidence:
     primary: Source
@@ -435,13 +453,21 @@ class ProjectEvidence:
             return check
         raise ValueError("Unrelated project check.")
 
+    def text_check(self) -> Verification | None:
+        """Specialize only the selected, single-code ownership fallback."""
+        check = self.check
+        if len(self.sources) == 1 and type(check) is RepositoryProbe:
+            if prompt := boundary_question(self.primary, check):
+                return _TextBoundary("判断边界", "输入位于阈值附近", "边界结果", "代码", prompt)
+        return check
+
     def question(self, *, variant: int = 0) -> str:
         if self.progressive:
             from packages.core.interview_probes import choices
 
             options = choices(self.sources)
             return (options.left, options.right)[variant]
-        if check := self.check:
+        if check := self.text_check():
             return check.fallback(variant)
         if self.related is None:
             return probe(self.primary, variant=variant)
@@ -522,7 +548,7 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
 
 
 def selection_task(source: ProjectEvidence) -> str:
-    if check := source.check:
+    if check := source.text_check():
         return f"{PROJECT_REQUEST}\n{check.task()}"
     if source.progressive:
         return (
@@ -546,7 +572,7 @@ def selection_task(source: ProjectEvidence) -> str:
 
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
-    if isinstance(check := source.check, RepositoryProbe):
+    if isinstance(check := source.text_check(), RepositoryProbe):
         if isinstance(check, RuleProbe):
             return json.dumps(
                 {
@@ -602,7 +628,7 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     """Rebuild a question from public words before any event or history write."""
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
-    if check := evidence.check:
+    if check := evidence.text_check():
         if _review_link(check) and _review_only(_brief(evidence.primary)):
             return labels + check.fallback()
         return labels + check.question(selection)
