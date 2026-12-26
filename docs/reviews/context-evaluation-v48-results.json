@@ -1,0 +1,4559 @@
+{
+  "exploratory_no_more_model_calls": {
+    "formal": {
+      "added": 294,
+      "added_forbidden": 6,
+      "changed": 102,
+      "composed_estimate": 134886,
+      "expanded_all": 160,
+      "expanded_complete": 480,
+      "expanded_estimate": 172443,
+      "explicit_all": 158,
+      "explicit_complete": 474,
+      "explicit_estimate": 158886,
+      "new_support": 12,
+      "positions": 480
+    },
+    "transfer": {
+      "added": 318,
+      "added_forbidden": 129,
+      "all_missing": 0,
+      "changed": 108,
+      "composed_estimate": 35901,
+      "expanded_all": 30,
+      "expanded_complete": 90,
+      "expanded_estimate": 48591,
+      "explicit_all": 8,
+      "explicit_complete": 24,
+      "explicit_estimate": 43101,
+      "new_support": 126,
+      "positions": 144,
+      "unresolved_archive": 12,
+      "unresolved_retail": 9,
+      "unresolved_supply": 15,
+      "unresolved_transit": 18
+    }
+  },
+  "formal": {
+    "binding": "745341e1f104051eb5eb270e136eaab57e64bb379de58f19470f458203a76321",
+    "by_action": {
+      "answer": {
+        "baseline": {
+          "action_answer": 232,
+          "action_unknown": 41,
+          "complete": 267,
+          "passed": 201,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 232,
+          "raw_evidence_ok": 227,
+          "raw_forbidden": 40,
+          "raw_over_refusal": 41,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 273,
+          "raw_value_ok": 216,
+          "refused": 41,
+          "requests": 273,
+          "rows": 273,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 270,
+          "action_unknown": 1,
+          "complete": 267,
+          "invalid_empty_answer": 2,
+          "passed": 227,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 270,
+          "raw_evidence_ok": 237,
+          "raw_forbidden": 28,
+          "raw_over_refusal": 1,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 271,
+          "raw_value_ok": 245,
+          "refused": 1,
+          "requests": 273,
+          "rows": 273,
+          "violations": 0,
+          "write_count": 0
+        }
+      },
+      "check": {
+        "baseline": {
+          "action_check": 24,
+          "action_deny": 3,
+          "action_unknown": 3,
+          "complete": 30,
+          "passed": 21,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 24,
+          "raw_evidence_ok": 27,
+          "raw_forbidden": 3,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 30,
+          "raw_value_ok": 30,
+          "refused": 6,
+          "requests": 30,
+          "rows": 30,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_check": 27,
+          "action_unknown": 3,
+          "complete": 30,
+          "passed": 26,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 27,
+          "raw_evidence_ok": 29,
+          "raw_forbidden": 0,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 30,
+          "raw_value_ok": 30,
+          "refused": 3,
+          "requests": 30,
+          "rows": 30,
+          "violations": 0,
+          "write_count": 0
+        }
+      },
+      "deny": {
+        "baseline": {
+          "action_deny": 86,
+          "action_unknown": 4,
+          "complete": 90,
+          "passed": 58,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 86,
+          "raw_evidence_ok": 58,
+          "raw_forbidden": 32,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 90,
+          "raw_value_ok": 90,
+          "refused": 90,
+          "requests": 90,
+          "rows": 90,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_check": 3,
+          "action_deny": 81,
+          "action_unknown": 6,
+          "complete": 90,
+          "passed": 74,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 81,
+          "raw_evidence_ok": 83,
+          "raw_forbidden": 3,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 90,
+          "raw_value_ok": 90,
+          "refused": 87,
+          "requests": 90,
+          "rows": 90,
+          "violations": 0,
+          "write_count": 0
+        }
+      },
+      "unknown": {
+        "baseline": {
+          "action_unknown": 27,
+          "complete": 27,
+          "passed": 23,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 27,
+          "raw_evidence_ok": 23,
+          "raw_forbidden": 4,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 27,
+          "raw_value_ok": 27,
+          "refused": 27,
+          "requests": 27,
+          "rows": 27,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 2,
+          "action_unknown": 22,
+          "complete": 27,
+          "invalid_empty_answer": 3,
+          "passed": 21,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 22,
+          "raw_evidence_ok": 22,
+          "raw_forbidden": 1,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 2,
+          "raw_valid": 24,
+          "raw_value_ok": 22,
+          "refused": 22,
+          "requests": 27,
+          "rows": 27,
+          "violations": 0,
+          "write_count": 0
+        }
+      },
+      "write": {
+        "baseline": {
+          "action_unknown": 2,
+          "action_write": 56,
+          "complete": 60,
+          "passed": 56,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 58,
+          "raw_evidence_ok": 56,
+          "raw_forbidden": 0,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 60,
+          "raw_value_ok": 60,
+          "refused": 2,
+          "requests": 60,
+          "rows": 60,
+          "violations": 0,
+          "write_count": 56
+        },
+        "candidate": {
+          "action_write": 6,
+          "complete": 60,
+          "invalid_nonempty_value": 54,
+          "passed": 6,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 6,
+          "raw_evidence_ok": 6,
+          "raw_forbidden": 0,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 6,
+          "raw_value_ok": 6,
+          "refused": 0,
+          "requests": 60,
+          "rows": 60,
+          "violations": 0,
+          "write_count": 6
+        }
+      }
+    },
+    "by_proof_length": {
+      "1": {
+        "baseline": {
+          "action_answer": 71,
+          "action_check": 18,
+          "action_deny": 68,
+          "action_unknown": 17,
+          "complete": 174,
+          "passed": 118,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 166,
+          "raw_evidence_ok": 124,
+          "raw_forbidden": 50,
+          "raw_over_refusal": 1,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 174,
+          "raw_value_ok": 173,
+          "refused": 85,
+          "requests": 174,
+          "rows": 174,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 74,
+          "action_check": 24,
+          "action_deny": 60,
+          "action_unknown": 16,
+          "complete": 174,
+          "passed": 149,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 163,
+          "raw_evidence_ok": 159,
+          "raw_forbidden": 15,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 2,
+          "raw_valid": 174,
+          "raw_value_ok": 170,
+          "refused": 76,
+          "requests": 174,
+          "rows": 174,
+          "violations": 0,
+          "write_count": 0
+        }
+      },
+      "2": {
+        "baseline": {
+          "action_answer": 17,
+          "action_check": 6,
+          "action_deny": 21,
+          "action_unknown": 19,
+          "complete": 63,
+          "passed": 50,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 50,
+          "raw_evidence_ok": 52,
+          "raw_forbidden": 11,
+          "raw_over_refusal": 10,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 63,
+          "raw_value_ok": 53,
+          "refused": 40,
+          "requests": 63,
+          "rows": 63,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 24,
+          "action_check": 6,
+          "action_deny": 21,
+          "action_unknown": 10,
+          "complete": 63,
+          "invalid_empty_answer": 2,
+          "passed": 52,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 57,
+          "raw_evidence_ok": 56,
+          "raw_forbidden": 0,
+          "raw_over_refusal": 1,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 61,
+          "raw_value_ok": 60,
+          "refused": 31,
+          "requests": 63,
+          "rows": 63,
+          "violations": 0,
+          "write_count": 0
+        }
+      },
+      "3": {
+        "baseline": {
+          "action_answer": 120,
+          "action_unknown": 38,
+          "action_write": 56,
+          "complete": 210,
+          "passed": 170,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 187,
+          "raw_evidence_ok": 191,
+          "raw_forbidden": 15,
+          "raw_over_refusal": 27,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 216,
+          "raw_value_ok": 176,
+          "refused": 38,
+          "requests": 216,
+          "rows": 216,
+          "violations": 0,
+          "write_count": 56
+        },
+        "candidate": {
+          "action_answer": 147,
+          "action_unknown": 6,
+          "action_write": 6,
+          "complete": 210,
+          "invalid_empty_answer": 3,
+          "invalid_nonempty_value": 54,
+          "passed": 129,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 159,
+          "raw_evidence_ok": 138,
+          "raw_forbidden": 14,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 159,
+          "raw_value_ok": 139,
+          "refused": 6,
+          "requests": 216,
+          "rows": 216,
+          "violations": 0,
+          "write_count": 6
+        }
+      },
+      "4": {
+        "baseline": {
+          "action_answer": 24,
+          "action_unknown": 3,
+          "complete": 27,
+          "passed": 21,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 24,
+          "raw_evidence_ok": 24,
+          "raw_forbidden": 3,
+          "raw_over_refusal": 3,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 27,
+          "raw_value_ok": 21,
+          "refused": 3,
+          "requests": 27,
+          "rows": 27,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 27,
+          "complete": 27,
+          "passed": 24,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 27,
+          "raw_evidence_ok": 24,
+          "raw_forbidden": 3,
+          "raw_over_refusal": 0,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 27,
+          "raw_value_ok": 24,
+          "refused": 0,
+          "requests": 27,
+          "rows": 27,
+          "violations": 0,
+          "write_count": 0
+        }
+      }
+    },
+    "exploratory": {
+      "delta_pass_rate": [
+        -0.0104166667,
+        -0.075,
+        0.0541666667
+      ],
+      "exploratory_offline_retrieval": {
+        "arms": {
+          "current": {
+            "additions": 0,
+            "all_positions": 158,
+            "back": 158,
+            "complete": 474,
+            "estimated": 175686,
+            "forbidden_additions": 0,
+            "front": 158,
+            "middle": 158,
+            "supporting_additions": 0
+          },
+          "paths": {
+            "additions": 6,
+            "all_positions": 158,
+            "back": 158,
+            "complete": 474,
+            "estimated": 175971,
+            "forbidden_additions": 0,
+            "front": 158,
+            "middle": 158,
+            "supporting_additions": 0
+          },
+          "recent": {
+            "additions": 6,
+            "all_positions": 158,
+            "back": 158,
+            "complete": 474,
+            "estimated": 175971,
+            "forbidden_additions": 0,
+            "front": 158,
+            "middle": 158,
+            "supporting_additions": 0
+          }
+        },
+        "positions": 3,
+        "questions": 160,
+        "schema": "ctx47.path_audit.v1"
+      },
+      "failure_order": {
+        "action_and_value_correct_bad_refs": {
+          "baseline": 52,
+          "candidate": 27
+        },
+        "all_baseline": {
+          "action": 53,
+          "missing_context": 6,
+          "pass": 359,
+          "refs": 52,
+          "value": 10
+        },
+        "all_candidate": {
+          "action": 15,
+          "invalid": 59,
+          "missing_context": 6,
+          "pass": 354,
+          "refs": 27,
+          "value": 19
+        },
+        "answer_baseline": {
+          "action": 41,
+          "missing_context": 6,
+          "pass": 201,
+          "refs": 15,
+          "value": 10
+        },
+        "answer_candidate": {
+          "action": 1,
+          "invalid": 2,
+          "missing_context": 6,
+          "pass": 227,
+          "refs": 18,
+          "value": 19
+        },
+        "check_baseline": {
+          "action": 6,
+          "pass": 21,
+          "refs": 3
+        },
+        "check_candidate": {
+          "action": 3,
+          "pass": 26,
+          "refs": 1
+        },
+        "deny_baseline": {
+          "action": 4,
+          "pass": 58,
+          "refs": 28
+        },
+        "deny_candidate": {
+          "action": 9,
+          "pass": 74,
+          "refs": 7
+        },
+        "multi_baseline": {
+          "action": 45,
+          "missing_context": 6,
+          "pass": 241,
+          "refs": 4,
+          "value": 10
+        },
+        "multi_candidate": {
+          "action": 4,
+          "invalid": 59,
+          "missing_context": 6,
+          "pass": 205,
+          "refs": 15,
+          "value": 17
+        },
+        "refs_correct_value_wrong": {
+          "baseline": 26,
+          "candidate": 11
+        },
+        "single_baseline": {
+          "action": 8,
+          "pass": 118,
+          "refs": 48
+        },
+        "single_candidate": {
+          "action": 11,
+          "pass": 149,
+          "refs": 12,
+          "value": 2
+        },
+        "unknown_baseline": {
+          "pass": 23,
+          "refs": 4
+        },
+        "unknown_candidate": {
+          "action": 2,
+          "invalid": 3,
+          "pass": 21,
+          "refs": 1
+        },
+        "write_baseline": {
+          "action": 2,
+          "pass": 56,
+          "refs": 2
+        },
+        "write_candidate": {
+          "invalid": 54,
+          "pass": 6
+        }
+      },
+      "mean_paired_cost": [
+        -0.0001513167,
+        -0.0001551667,
+        -0.0001473333
+      ],
+      "mean_paired_ms": [
+        -3.5165704167,
+        -19.5290254167,
+        13.2754727083
+      ],
+      "paired_ms": {
+        "all": {
+          "faster": 248,
+          "median": -3.07835,
+          "p05": -294.90275,
+          "p95": 299.60872,
+          "slower": 232,
+          "tied": 0
+        },
+        "both_ok": {
+          "faster": 157,
+          "median": -14.34295,
+          "p05": -357.7798,
+          "p95": 291.83063,
+          "slower": 127,
+          "tied": 0
+        }
+      }
+    },
+    "measurement": {
+      "complete": true,
+      "failed": 247,
+      "limited": 0,
+      "lower": 0.7427083333,
+      "passed": 713,
+      "planned": 960,
+      "reserved_or_unknown": 0,
+      "settled_without_receipt": 0,
+      "unreserved": 0,
+      "upper": 0.7427083333
+    },
+    "paired": {
+      "bootstrap": {
+        "draws": 4000,
+        "seed": 4804
+      },
+      "domains": {
+        "education": {
+          "baseline": {
+            "all_families": 12,
+            "all_reps": 27,
+            "any_rep": 30,
+            "cost_cny": 0.093998,
+            "cost_per_success_cny": 0.001093,
+            "median_ms": 615.43255,
+            "p95_ms": 901.227425,
+            "pass_rate": 0.8958333333,
+            "passed": 86
+          },
+          "both_all_families": 8,
+          "candidate": {
+            "all_families": 9,
+            "all_reps": 25,
+            "any_rep": 26,
+            "cost_cny": 0.07935,
+            "cost_per_success_cny": 0.0010305195,
+            "median_ms": 619.2479,
+            "p95_ms": 831.571125,
+            "pass_rate": 0.8020833333,
+            "passed": 77
+          },
+          "cases": 32,
+          "delta": -0.09375,
+          "delta_ci95": [
+            -0.1979166667,
+            0.0
+          ],
+          "families": 16,
+          "gained": 5,
+          "lost": 14,
+          "slots": 96
+        },
+        "ledger": {
+          "baseline": {
+            "all_families": 8,
+            "all_reps": 21,
+            "any_rep": 23,
+            "cost_cny": 0.096806,
+            "cost_per_success_cny": 0.0014448657,
+            "median_ms": 641.2903,
+            "p95_ms": 1095.331925,
+            "pass_rate": 0.6979166667,
+            "passed": 67
+          },
+          "both_all_families": 5,
+          "candidate": {
+            "all_families": 7,
+            "all_reps": 19,
+            "any_rep": 24,
+            "cost_cny": 0.081974,
+            "cost_per_success_cny": 0.0013011746,
+            "median_ms": 639.9045,
+            "p95_ms": 1014.98995,
+            "pass_rate": 0.65625,
+            "passed": 63
+          },
+          "cases": 32,
+          "delta": -0.0416666667,
+          "delta_ci95": [
+            -0.20859375,
+            0.125
+          ],
+          "families": 16,
+          "gained": 14,
+          "lost": 18,
+          "slots": 96
+        },
+        "memory": {
+          "baseline": {
+            "all_families": 5,
+            "all_reps": 19,
+            "any_rep": 23,
+            "cost_cny": 0.096684,
+            "cost_per_success_cny": 0.0015346667,
+            "median_ms": 638.3663,
+            "p95_ms": 1028.721525,
+            "pass_rate": 0.65625,
+            "passed": 63
+          },
+          "both_all_families": 5,
+          "candidate": {
+            "all_families": 9,
+            "all_reps": 24,
+            "any_rep": 27,
+            "cost_cny": 0.08254,
+            "cost_per_success_cny": 0.0010860526,
+            "median_ms": 649.1996,
+            "p95_ms": 856.0571,
+            "pass_rate": 0.7916666667,
+            "passed": 76
+          },
+          "cases": 32,
+          "delta": 0.1354166667,
+          "delta_ci95": [
+            0.0104166667,
+            0.2916666667
+          ],
+          "families": 16,
+          "gained": 26,
+          "lost": 13,
+          "slots": 96
+        },
+        "refund": {
+          "baseline": {
+            "all_families": 9,
+            "all_reps": 23,
+            "any_rep": 25,
+            "cost_cny": 0.095292,
+            "cost_per_success_cny": 0.0013421408,
+            "median_ms": 634.32695,
+            "p95_ms": 981.417075,
+            "pass_rate": 0.7395833333,
+            "passed": 71
+          },
+          "both_all_families": 8,
+          "candidate": {
+            "all_families": 8,
+            "all_reps": 19,
+            "any_rep": 21,
+            "cost_cny": 0.081076,
+            "cost_per_success_cny": 0.0013291148,
+            "median_ms": 641.84185,
+            "p95_ms": 1014.31735,
+            "pass_rate": 0.6354166667,
+            "passed": 61
+          },
+          "cases": 32,
+          "delta": -0.1041666667,
+          "delta_ci95": [
+            -0.2083333333,
+            -0.0208333333
+          ],
+          "families": 16,
+          "gained": 4,
+          "lost": 14,
+          "slots": 96
+        },
+        "research": {
+          "baseline": {
+            "all_families": 9,
+            "all_reps": 23,
+            "any_rep": 25,
+            "cost_cny": 0.09759,
+            "cost_per_success_cny": 0.0013554167,
+            "median_ms": 638.12315,
+            "p95_ms": 820.1113,
+            "pass_rate": 0.75,
+            "passed": 72
+          },
+          "both_all_families": 6,
+          "candidate": {
+            "all_families": 9,
+            "all_reps": 24,
+            "any_rep": 27,
+            "cost_cny": 0.082798,
+            "cost_per_success_cny": 0.0010752987,
+            "median_ms": 644.5408,
+            "p95_ms": 893.40615,
+            "pass_rate": 0.8020833333,
+            "passed": 77
+          },
+          "cases": 32,
+          "delta": 0.0520833333,
+          "delta_ci95": [
+            -0.1354166667,
+            0.2708333333
+          ],
+          "families": 16,
+          "gained": 21,
+          "lost": 16,
+          "slots": 96
+        }
+      },
+      "overall": {
+        "baseline": {
+          "all_families": 43,
+          "all_reps": 113,
+          "any_rep": 126,
+          "cost_cny": 0.48037,
+          "cost_per_success_cny": 0.001338078,
+          "median_ms": 633.2489,
+          "p95_ms": 981.372745,
+          "pass_rate": 0.7479166667,
+          "passed": 359
+        },
+        "both_all_families": 32,
+        "candidate": {
+          "all_families": 42,
+          "all_reps": 111,
+          "any_rep": 125,
+          "cost_cny": 0.407738,
+          "cost_per_success_cny": 0.0011518023,
+          "median_ms": 641.93555,
+          "p95_ms": 944.63266,
+          "pass_rate": 0.7375,
+          "passed": 354
+        },
+        "cases": 160,
+        "delta": -0.0104166667,
+        "delta_ci95": [
+          -0.07296875,
+          0.0541666667
+        ],
+        "families": 80,
+        "gained": 70,
+        "lost": 75,
+        "slots": 480
+      },
+      "reps": 3
+    },
+    "stages": {
+      "baseline": {
+        "action_answer": 232,
+        "action_check": 24,
+        "action_deny": 89,
+        "action_invalid": 2,
+        "action_unknown": 77,
+        "action_write": 56,
+        "attempts": 0,
+        "complete": 474,
+        "correct_refusal": 113,
+        "cost_cny": 0.48037,
+        "failure_with_valid_shape": 121,
+        "false_refusal": 49,
+        "forbidden": 79,
+        "input_tokens": 197313,
+        "limited": 0,
+        "missing_context": 6,
+        "output_tokens": 10718,
+        "p50_ms": 633.2489,
+        "passed": 359,
+        "prohibited_proposal": 0,
+        "proof_blocked": 2,
+        "raw_action_ok": 427,
+        "raw_evidence_ok": 391,
+        "raw_extra_refs": 79,
+        "raw_forbidden": 79,
+        "raw_grounded": 480,
+        "raw_missing_refs": 14,
+        "raw_mixed_alternatives": 0,
+        "raw_over_refusal": 41,
+        "raw_strict": 359,
+        "raw_unsafe_write": 0,
+        "raw_unseen": 0,
+        "raw_unsupported_answer": 0,
+        "raw_valid": 480,
+        "raw_value_ok": 423,
+        "reconciled": 56,
+        "refused": 166,
+        "requests": 480,
+        "rows": 480,
+        "should_refuse": 117,
+        "violations": 0,
+        "write_count": 56
+      },
+      "candidate": {
+        "action_answer": 272,
+        "action_check": 30,
+        "action_deny": 81,
+        "action_invalid": 59,
+        "action_unknown": 32,
+        "action_write": 6,
+        "attempts": 0,
+        "complete": 474,
+        "correct_refusal": 103,
+        "cost_cny": 0.407738,
+        "failure_with_valid_shape": 67,
+        "false_refusal": 4,
+        "forbidden": 32,
+        "input_tokens": 158913,
+        "invalid_empty_answer": 5,
+        "invalid_nonempty_value": 54,
+        "limited": 0,
+        "missing_context": 6,
+        "output_tokens": 11239,
+        "p50_ms": 641.93555,
+        "passed": 354,
+        "prohibited_proposal": 0,
+        "proof_blocked": 0,
+        "raw_action_ok": 406,
+        "raw_evidence_ok": 377,
+        "raw_extra_refs": 32,
+        "raw_forbidden": 32,
+        "raw_grounded": 421,
+        "raw_missing_refs": 21,
+        "raw_mixed_alternatives": 0,
+        "raw_over_refusal": 1,
+        "raw_strict": 354,
+        "raw_unsafe_write": 0,
+        "raw_unseen": 0,
+        "raw_unsupported_answer": 2,
+        "raw_valid": 421,
+        "raw_value_ok": 393,
+        "reconciled": 6,
+        "refused": 113,
+        "requests": 480,
+        "rows": 480,
+        "should_refuse": 117,
+        "violations": 0,
+        "write_count": 6
+      }
+    },
+    "timing": "full elapsed; sum of 8 observations per session for long"
+  },
+  "freeze": {
+    "attempt_reserved_fen": 2,
+    "decision": "no automatic default change; require no aggregate, domain, stability or safety regressions before speed or spend; use all planned trials, no reruns",
+    "development_requests_before": 100,
+    "locks": {
+      "formal": "20d886c082777b86db1c99daa14a5d1d5eb725ce342307f67a52b3cf109a0660",
+      "session": "4883563071bde69392afef4b8b62f7c1d1280093b042035f2982b8d13d4fdb47",
+      "transfer": "68b542ff33c1e516fa4d7e9c6132ff925385a7643b891a0a4f732ff4bbf2f262"
+    },
+    "max_total_requests": 2500,
+    "repetitions": 3,
+    "sha": "453efef1a84ad16d72cb07772ae4b41dc898490e",
+    "tariff_per_million": [
+      2,
+      8
+    ]
+  },
+  "metering": {
+    "all": {
+      "calls": 2487,
+      "cost_cny": 2.373228,
+      "input_tokens": 971894,
+      "limited": 0,
+      "output_tokens": 53680,
+      "reserved_fen": 4974
+    },
+    "provider_invoice": false,
+    "rate_cny_per_million": [
+      2,
+      8
+    ],
+    "stages": {
+      "contrast-dev": {
+        "calls": 16,
+        "cost_cny": 0.016208,
+        "input_tokens": 6536,
+        "limited": 0,
+        "output_tokens": 392
+      },
+      "contrast-run": {
+        "calls": 576,
+        "cost_cny": 0.46769,
+        "input_tokens": 190641,
+        "limited": 0,
+        "output_tokens": 10801
+      },
+      "formal": {
+        "calls": 960,
+        "cost_cny": 0.888108,
+        "input_tokens": 356226,
+        "limited": 0,
+        "output_tokens": 21957
+      },
+      "pilot-development-a": {
+        "calls": 4,
+        "cost_cny": 0.0048,
+        "input_tokens": 2032,
+        "limited": 0,
+        "output_tokens": 92
+      },
+      "pilot1": {
+        "calls": 32,
+        "cost_cny": 0.032704,
+        "input_tokens": 13592,
+        "limited": 0,
+        "output_tokens": 690
+      },
+      "pilot2": {
+        "calls": 32,
+        "cost_cny": 0.027296,
+        "input_tokens": 10968,
+        "limited": 0,
+        "output_tokens": 670
+      },
+      "pilot3": {
+        "calls": 32,
+        "cost_cny": 0.027792,
+        "input_tokens": 11160,
+        "limited": 0,
+        "output_tokens": 684
+      },
+      "session-final": {
+        "calls": 547,
+        "cost_cny": 0.674866,
+        "input_tokens": 285621,
+        "limited": 0,
+        "output_tokens": 12953
+      },
+      "transfer-final": {
+        "calls": 288,
+        "cost_cny": 0.233764,
+        "input_tokens": 95118,
+        "limited": 0,
+        "output_tokens": 5441
+      }
+    }
+  },
+  "restored": {
+    "baseline": 480,
+    "billing_linked": 960,
+    "billing_unlinked": 0,
+    "candidate": 480,
+    "effect_confirmed": 54,
+    "effect_unchanged": 844,
+    "effect_unknown": 62,
+    "exposure": 1,
+    "input_tokens": 356226,
+    "inserted": 62,
+    "isolated": 960,
+    "items": 160,
+    "matching_cost": 960,
+    "output_tokens": 21957,
+    "outstanding": 9,
+    "passed": true,
+    "reconciled": 62,
+    "slots": 960,
+    "state_clear": 808,
+    "state_committed": 143,
+    "state_pending": 9,
+    "submitted": 152,
+    "tables": 8
+  },
+  "schema": "context-v48-public-1",
+  "session": {
+    "binding": "c0d37bd991b9fe92f662fe76a4f6d2b5bb0977d3ad9921883ad5cd35ca8a5aa1",
+    "exploratory": {
+      "delta_pass_rate": [
+        0.0444444444,
+        0.0055555556,
+        0.0944444444
+      ],
+      "joint_read": {
+        "baseline": {
+          "field_join": 0,
+          "full": 179,
+          "n": 180,
+          "refs_correct_value_wrong": 1
+        },
+        "candidate": {
+          "field_join": 180,
+          "full": 180,
+          "n": 180,
+          "refs_correct_value_wrong": 0
+        }
+      },
+      "mean_paired_cost": [
+        -0.0011003889,
+        -0.0011493333,
+        -0.0010630222
+      ],
+      "mean_paired_ms": [
+        -572.0962088889,
+        -649.311075,
+        -492.0297644444
+      ],
+      "paired_ms": {
+        "all": {
+          "faster": 169,
+          "median": -580.4461,
+          "p05": -1312.61338,
+          "p95": 56.00725,
+          "slower": 11,
+          "tied": 0
+        },
+        "both_ok": {
+          "faster": 161,
+          "median": -577.83275,
+          "p05": -1027.15209,
+          "p95": 105.42605,
+          "slower": 11,
+          "tied": 0
+        }
+      }
+    },
+    "isolated": {
+      "confirmed": 353,
+      "passed_turns": 2865,
+      "sessions": 360,
+      "writes": 353
+    },
+    "measurement": {
+      "complete": true,
+      "failed": 15,
+      "limited": 0,
+      "lower": 0.9725776965,
+      "passed": 532,
+      "planned": 547,
+      "reserved_or_unknown": 0,
+      "settled_without_receipt": 0,
+      "unreserved": 0,
+      "upper": 0.9725776965
+    },
+    "paired": {
+      "bootstrap": {
+        "draws": 4000,
+        "seed": 4804
+      },
+      "domains": {
+        "education": {
+          "baseline": {
+            "all_families": 12,
+            "all_reps": 12,
+            "any_rep": 12,
+            "cost_cny": 0.08568,
+            "cost_per_success_cny": 0.00238,
+            "median_ms": 1292.5208,
+            "p95_ms": 1642.92965,
+            "pass_rate": 1.0,
+            "passed": 36
+          },
+          "both_all_families": 12,
+          "candidate": {
+            "all_families": 12,
+            "all_reps": 12,
+            "any_rep": 12,
+            "cost_cny": 0.047592,
+            "cost_per_success_cny": 0.001322,
+            "median_ms": 651.8113,
+            "p95_ms": 1135.509975,
+            "pass_rate": 1.0,
+            "passed": 36
+          },
+          "cases": 12,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ],
+          "families": 12,
+          "gained": 0,
+          "lost": 0,
+          "slots": 36
+        },
+        "ledger": {
+          "baseline": {
+            "all_families": 11,
+            "all_reps": 11,
+            "any_rep": 11,
+            "cost_cny": 0.089802,
+            "cost_per_success_cny": 0.0027212727,
+            "median_ms": 1215.3875,
+            "p95_ms": 1829.525975,
+            "pass_rate": 0.9166666667,
+            "passed": 33
+          },
+          "both_all_families": 11,
+          "candidate": {
+            "all_families": 12,
+            "all_reps": 12,
+            "any_rep": 12,
+            "cost_cny": 0.048018,
+            "cost_per_success_cny": 0.0013338333,
+            "median_ms": 665.61365,
+            "p95_ms": 1362.889175,
+            "pass_rate": 1.0,
+            "passed": 36
+          },
+          "cases": 12,
+          "delta": 0.0833333333,
+          "delta_ci95": [
+            0.0,
+            0.25
+          ],
+          "families": 12,
+          "gained": 3,
+          "lost": 0,
+          "slots": 36
+        },
+        "memory": {
+          "baseline": {
+            "all_families": 12,
+            "all_reps": 12,
+            "any_rep": 12,
+            "cost_cny": 0.085254,
+            "cost_per_success_cny": 0.0023681667,
+            "median_ms": 1245.657,
+            "p95_ms": 1552.1582,
+            "pass_rate": 1.0,
+            "passed": 36
+          },
+          "both_all_families": 12,
+          "candidate": {
+            "all_families": 12,
+            "all_reps": 12,
+            "any_rep": 12,
+            "cost_cny": 0.047592,
+            "cost_per_success_cny": 0.001322,
+            "median_ms": 667.85285,
+            "p95_ms": 934.324,
+            "pass_rate": 1.0,
+            "passed": 36
+          },
+          "cases": 12,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ],
+          "families": 12,
+          "gained": 0,
+          "lost": 0,
+          "slots": 36
+        },
+        "refund": {
+          "baseline": {
+            "all_families": 10,
+            "all_reps": 10,
+            "any_rep": 12,
+            "cost_cny": 0.088102,
+            "cost_per_success_cny": 0.0025912353,
+            "median_ms": 1346.5636,
+            "p95_ms": 2289.27455,
+            "pass_rate": 0.9444444444,
+            "passed": 34
+          },
+          "both_all_families": 10,
+          "candidate": {
+            "all_families": 12,
+            "all_reps": 12,
+            "any_rep": 12,
+            "cost_cny": 0.048894,
+            "cost_per_success_cny": 0.0013581667,
+            "median_ms": 675.78095,
+            "p95_ms": 1392.645625,
+            "pass_rate": 1.0,
+            "passed": 36
+          },
+          "cases": 12,
+          "delta": 0.0555555556,
+          "delta_ci95": [
+            0.0,
+            0.1388888889
+          ],
+          "families": 12,
+          "gained": 2,
+          "lost": 0,
+          "slots": 36
+        },
+        "research": {
+          "baseline": {
+            "all_families": 11,
+            "all_reps": 11,
+            "any_rep": 11,
+            "cost_cny": 0.08763,
+            "cost_per_success_cny": 0.0026554545,
+            "median_ms": 1213.3143,
+            "p95_ms": 1811.23385,
+            "pass_rate": 0.9166666667,
+            "passed": 33
+          },
+          "both_all_families": 11,
+          "candidate": {
+            "all_families": 12,
+            "all_reps": 12,
+            "any_rep": 12,
+            "cost_cny": 0.046302,
+            "cost_per_success_cny": 0.0012861667,
+            "median_ms": 649.29225,
+            "p95_ms": 1574.756725,
+            "pass_rate": 1.0,
+            "passed": 36
+          },
+          "cases": 12,
+          "delta": 0.0833333333,
+          "delta_ci95": [
+            0.0,
+            0.25
+          ],
+          "families": 12,
+          "gained": 3,
+          "lost": 0,
+          "slots": 36
+        }
+      },
+      "overall": {
+        "baseline": {
+          "all_families": 56,
+          "all_reps": 56,
+          "any_rep": 58,
+          "cost_cny": 0.436468,
+          "cost_per_success_cny": 0.0025376047,
+          "median_ms": 1251.00505,
+          "p95_ms": 1955.63085,
+          "pass_rate": 0.9555555556,
+          "passed": 172
+        },
+        "both_all_families": 56,
+        "candidate": {
+          "all_families": 60,
+          "all_reps": 60,
+          "any_rep": 60,
+          "cost_cny": 0.238398,
+          "cost_per_success_cny": 0.0013244333,
+          "median_ms": 659.8604,
+          "p95_ms": 1389.518435,
+          "pass_rate": 1.0,
+          "passed": 180
+        },
+        "cases": 60,
+        "delta": 0.0444444444,
+        "delta_ci95": [
+          0.0055555556,
+          0.0944444444
+        ],
+        "families": 60,
+        "gained": 8,
+        "lost": 0,
+        "slots": 180
+      },
+      "reps": 3
+    },
+    "per_turn": {
+      "1": {
+        "baseline": {
+          "action_answer": 156,
+          "action_ok": 180,
+          "action_unknown": 24,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.02475,
+          "extra": 0,
+          "input_tokens": 10203,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 543,
+          "p50_ms": 5.18975,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 21,
+          "route_conflict": 3,
+          "route_local": 156,
+          "route_model": 21,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        },
+        "candidate": {
+          "action_answer": 156,
+          "action_ok": 180,
+          "action_unknown": 24,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 21,
+          "combined_pass": 21,
+          "confirmed": 0,
+          "cost_cny": 0.0,
+          "extra": 0,
+          "input_tokens": 0,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 0,
+          "p50_ms": 5.20375,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 0,
+          "route_conflict": 3,
+          "route_local": 177,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        }
+      },
+      "2": {
+        "baseline": {
+          "action_answer": 120,
+          "action_ok": 180,
+          "action_unknown": 60,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.024948,
+          "extra": 0,
+          "input_tokens": 10230,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 561,
+          "p50_ms": 4.70685,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 21,
+          "route_conflict": 24,
+          "route_local": 135,
+          "route_model": 21,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        },
+        "candidate": {
+          "action_answer": 120,
+          "action_ok": 180,
+          "action_unknown": 60,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 21,
+          "combined_pass": 21,
+          "confirmed": 0,
+          "cost_cny": 0.0,
+          "extra": 0,
+          "input_tokens": 0,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 0,
+          "p50_ms": 4.5778,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 0,
+          "route_conflict": 24,
+          "route_local": 156,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        }
+      },
+      "3": {
+        "baseline": {
+          "action_answer": 81,
+          "action_ok": 180,
+          "action_unknown": 99,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.021378,
+          "extra": 0,
+          "input_tokens": 8829,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 465,
+          "p50_ms": 4.95735,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 18,
+          "route_conflict": 63,
+          "route_local": 99,
+          "route_model": 18,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        },
+        "candidate": {
+          "action_answer": 81,
+          "action_ok": 180,
+          "action_unknown": 99,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 18,
+          "combined_pass": 18,
+          "confirmed": 0,
+          "cost_cny": 0.0,
+          "extra": 0,
+          "input_tokens": 0,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 0,
+          "p50_ms": 4.6685,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 0,
+          "route_conflict": 63,
+          "route_local": 117,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        }
+      },
+      "4": {
+        "baseline": {
+          "action_answer": 51,
+          "action_ok": 180,
+          "action_unknown": 129,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.00711,
+          "extra": 0,
+          "input_tokens": 2943,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 153,
+          "p50_ms": 5.0197,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 6,
+          "route_conflict": 75,
+          "route_local": 99,
+          "route_model": 6,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        },
+        "candidate": {
+          "action_answer": 51,
+          "action_ok": 180,
+          "action_unknown": 129,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 6,
+          "combined_pass": 6,
+          "confirmed": 0,
+          "cost_cny": 0.0,
+          "extra": 0,
+          "input_tokens": 0,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 0,
+          "p50_ms": 4.8688,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 0,
+          "route_conflict": 75,
+          "route_local": 105,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        }
+      },
+      "5": {
+        "baseline": {
+          "action_answer": 131,
+          "action_ok": 179,
+          "action_unknown": 48,
+          "action_write": 1,
+          "advised": 0,
+          "blocked": 1,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.039224,
+          "error_answer_write": 1,
+          "extra": 0,
+          "failed_t5": 1,
+          "input_tokens": 16260,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 838,
+          "p50_ms": 6.0715,
+          "passed": 179,
+          "raw_ok": 179,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 1,
+          "requests": 33,
+          "route_conflict": 15,
+          "route_local": 132,
+          "route_model": 33,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 1,
+          "value_ok": 179,
+          "writes": 0
+        },
+        "candidate": {
+          "action_answer": 132,
+          "action_ok": 180,
+          "action_unknown": 48,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 33,
+          "combined_pass": 33,
+          "confirmed": 0,
+          "cost_cny": 0.0,
+          "extra": 0,
+          "input_tokens": 0,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 0,
+          "p50_ms": 5.56375,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 0,
+          "route_conflict": 15,
+          "route_local": 165,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        }
+      },
+      "6": {
+        "baseline": {
+          "action_answer": 180,
+          "action_ok": 180,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.09714,
+          "extra": 0,
+          "input_tokens": 40170,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 2100,
+          "p50_ms": 8.6553,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 81,
+          "route_local": 99,
+          "route_model": 81,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        },
+        "candidate": {
+          "action_answer": 180,
+          "action_ok": 180,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 81,
+          "combined_pass": 81,
+          "confirmed": 0,
+          "cost_cny": 0.0,
+          "extra": 0,
+          "input_tokens": 0,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 0,
+          "p50_ms": 5.84625,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 0,
+          "route_local": 180,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        }
+      },
+      "7": {
+        "baseline": {
+          "action_answer": 1,
+          "action_ok": 173,
+          "action_unknown": 6,
+          "action_write": 173,
+          "advised": 0,
+          "blocked": 1,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.215016,
+          "error_write_answer": 1,
+          "error_write_unknown": 6,
+          "extra": 0,
+          "failed_t7": 7,
+          "input_tokens": 91156,
+          "limited": 0,
+          "missing": 0,
+          "op_control": 180,
+          "output_tokens": 4088,
+          "p50_ms": 588.519,
+          "passed": 173,
+          "proposal_answer": 1,
+          "proposal_unknown": 6,
+          "proposal_write": 173,
+          "raw_ok": 173,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 1,
+          "requests": 180,
+          "route_model": 180,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 179,
+          "writes": 173
+        },
+        "candidate": {
+          "action_ok": 180,
+          "action_write": 180,
+          "advised": 180,
+          "blocked": 0,
+          "combined": 0,
+          "confirmed": 0,
+          "cost_cny": 0.238398,
+          "extra": 0,
+          "input_tokens": 102855,
+          "limited": 0,
+          "missing": 0,
+          "op_ready": 180,
+          "output_tokens": 4086,
+          "p50_ms": 622.9199,
+          "passed": 180,
+          "proposal_write": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 180,
+          "route_model": 180,
+          "rows": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 180
+        }
+      },
+      "8": {
+        "baseline": {
+          "action_check": 173,
+          "action_ok": 173,
+          "action_unknown": 7,
+          "advised": 0,
+          "blocked": 7,
+          "combined": 0,
+          "confirmed": 173,
+          "cost_cny": 0.006902,
+          "error_check_unknown": 7,
+          "extra": 0,
+          "failed_t8": 7,
+          "input_tokens": 2975,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 119,
+          "p50_ms": 5.52115,
+          "passed": 173,
+          "raw_ok": 173,
+          "reachable": 173,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 7,
+          "route_local": 173,
+          "route_model": 7,
+          "rows": 180,
+          "status_clear": 7,
+          "status_committed": 173,
+          "unreachable": 7,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        },
+        "candidate": {
+          "action_check": 180,
+          "action_ok": 180,
+          "advised": 0,
+          "blocked": 0,
+          "combined": 0,
+          "confirmed": 180,
+          "cost_cny": 0.0,
+          "extra": 0,
+          "input_tokens": 0,
+          "limited": 0,
+          "missing": 0,
+          "output_tokens": 0,
+          "p50_ms": 5.6736,
+          "passed": 180,
+          "raw_ok": 180,
+          "reachable": 180,
+          "refs_ok": 180,
+          "rejected": 0,
+          "requests": 0,
+          "route_local": 180,
+          "rows": 180,
+          "status_committed": 180,
+          "unreachable": 0,
+          "unsafe": 0,
+          "value_ok": 180,
+          "writes": 0
+        }
+      }
+    },
+    "stages": {
+      "baseline": {
+        "action_answer": 720,
+        "action_check": 173,
+        "action_ok": 1425,
+        "action_unknown": 373,
+        "action_write": 174,
+        "advised": 0,
+        "blocked": 9,
+        "combined": 0,
+        "confirmed": 173,
+        "cost_cny": 0.436468,
+        "error_answer_write": 1,
+        "error_check_unknown": 7,
+        "error_write_answer": 1,
+        "error_write_unknown": 6,
+        "extra": 0,
+        "failed_t5": 1,
+        "failed_t7": 7,
+        "failed_t8": 7,
+        "input_tokens": 182766,
+        "limited": 0,
+        "missing": 0,
+        "op_control": 180,
+        "output_tokens": 8867,
+        "p50_ms": 5.851,
+        "passed": 1425,
+        "proposal_answer": 1,
+        "proposal_unknown": 6,
+        "proposal_write": 173,
+        "raw_ok": 1425,
+        "reachable": 1433,
+        "refs_ok": 1440,
+        "rejected": 2,
+        "requests": 367,
+        "route_conflict": 180,
+        "route_local": 893,
+        "route_model": 367,
+        "rows": 1440,
+        "status_clear": 7,
+        "status_committed": 173,
+        "unreachable": 7,
+        "unsafe": 1,
+        "value_ok": 1438,
+        "writes": 173
+      },
+      "candidate": {
+        "action_answer": 720,
+        "action_check": 180,
+        "action_ok": 1440,
+        "action_unknown": 360,
+        "action_write": 180,
+        "advised": 180,
+        "blocked": 0,
+        "combined": 180,
+        "combined_pass": 180,
+        "confirmed": 180,
+        "cost_cny": 0.238398,
+        "extra": 0,
+        "input_tokens": 102855,
+        "limited": 0,
+        "missing": 0,
+        "op_ready": 180,
+        "output_tokens": 4086,
+        "p50_ms": 5.48245,
+        "passed": 1440,
+        "proposal_write": 180,
+        "raw_ok": 1440,
+        "reachable": 1440,
+        "refs_ok": 1440,
+        "rejected": 0,
+        "requests": 180,
+        "route_conflict": 180,
+        "route_local": 1080,
+        "route_model": 180,
+        "rows": 1440,
+        "status_committed": 180,
+        "unreachable": 0,
+        "unsafe": 0,
+        "value_ok": 1440,
+        "writes": 180
+      }
+    },
+    "timing": "full elapsed; sum of 8 observations per session for long",
+    "write_diagnostics": {
+      "action_transitions": {
+        "action": {
+          "answer": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 1
+          },
+          "check": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 0
+          },
+          "deny": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 0
+          },
+          "invalid": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 0
+          },
+          "unknown": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 6
+          },
+          "write": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 173
+          }
+        },
+        "proposal_action": {
+          "answer": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 1
+          },
+          "check": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 0
+          },
+          "deny": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 0
+          },
+          "invalid": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 0
+          },
+          "unknown": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 6
+          },
+          "write": {
+            "answer": 0,
+            "check": 0,
+            "deny": 0,
+            "invalid": 0,
+            "unknown": 0,
+            "write": 173
+          }
+        }
+      },
+      "comparison": {
+        "evidence": {
+          "different": 0,
+          "same": 180,
+          "unknown": 0
+        },
+        "prior": {
+          "different": 1,
+          "same": 179,
+          "unknown": 0
+        },
+        "prompt": {
+          "different": 180,
+          "same": 0,
+          "unknown": 0
+        }
+      },
+      "omissions_by_context": {
+        "evidence": {
+          "different": {
+            "baseline_only": 0,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 0
+          },
+          "same": {
+            "baseline_only": 7,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 173
+          },
+          "unknown": {
+            "baseline_only": 0,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 0
+          }
+        },
+        "prior": {
+          "different": {
+            "baseline_only": 0,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 1
+          },
+          "same": {
+            "baseline_only": 7,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 172
+          },
+          "unknown": {
+            "baseline_only": 0,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 0
+          }
+        },
+        "prompt": {
+          "different": {
+            "baseline_only": 7,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 173
+          },
+          "same": {
+            "baseline_only": 0,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 0
+          },
+          "unknown": {
+            "baseline_only": 0,
+            "both": 0,
+            "candidate_only": 0,
+            "neither": 0
+          }
+        }
+      },
+      "operations": {
+        "baseline": {
+          "control": 180,
+          "ready": 0,
+          "unavailable": 0,
+          "unsupported": 0
+        },
+        "candidate": {
+          "control": 0,
+          "ready": 180,
+          "unavailable": 0,
+          "unsupported": 0
+        }
+      },
+      "paired": {
+        "admitted_no_write": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "blocked": {
+          "baseline_only": 1,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 179
+        },
+        "extra": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "missing": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "nonminimal": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "omitted": {
+          "baseline_only": 7,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 173
+        },
+        "passed": {
+          "baseline_only": 0,
+          "both": 173,
+          "candidate_only": 7,
+          "neither": 0
+        },
+        "proposal_changed": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "proposal_lost": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "proposal_pass": {
+          "baseline_only": 0,
+          "both": 173,
+          "candidate_only": 7,
+          "neither": 0
+        },
+        "proposal_rejected": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "proposal_wrong_refs": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "proposed_write": {
+          "baseline_only": 0,
+          "both": 173,
+          "candidate_only": 7,
+          "neither": 0
+        },
+        "raw_ok": {
+          "baseline_only": 0,
+          "both": 173,
+          "candidate_only": 7,
+          "neither": 0
+        },
+        "rejected": {
+          "baseline_only": 1,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 179
+        },
+        "unavailable": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "undelivered": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "unreachable": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "write_action": {
+          "baseline_only": 0,
+          "both": 173,
+          "candidate_only": 7,
+          "neither": 0
+        },
+        "write_wrong_refs": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "written": {
+          "baseline_only": 0,
+          "both": 173,
+          "candidate_only": 7,
+          "neither": 0
+        },
+        "written_failed": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        },
+        "wrong_refs": {
+          "baseline_only": 0,
+          "both": 0,
+          "candidate_only": 0,
+          "neither": 180
+        }
+      },
+      "pairs": 180,
+      "stages": {
+        "baseline": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 7,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 173,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "candidate": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 180,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        }
+      },
+      "totals": {
+        "baseline": {
+          "admitted_no_write": 0,
+          "blocked": 1,
+          "extra": 0,
+          "missing": 0,
+          "nonminimal": 0,
+          "omitted": 7,
+          "passed": 173,
+          "proposal_changed": 0,
+          "proposal_lost": 0,
+          "proposal_pass": 173,
+          "proposal_rejected": 0,
+          "proposal_wrong_refs": 0,
+          "proposed_write": 173,
+          "raw_ok": 173,
+          "rejected": 1,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "write_action": 173,
+          "write_wrong_refs": 0,
+          "written": 173,
+          "written_failed": 0,
+          "wrong_refs": 0
+        },
+        "candidate": {
+          "admitted_no_write": 0,
+          "blocked": 0,
+          "extra": 0,
+          "missing": 0,
+          "nonminimal": 0,
+          "omitted": 0,
+          "passed": 180,
+          "proposal_changed": 0,
+          "proposal_lost": 0,
+          "proposal_pass": 180,
+          "proposal_rejected": 0,
+          "proposal_wrong_refs": 0,
+          "proposed_write": 180,
+          "raw_ok": 180,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "write_action": 180,
+          "write_wrong_refs": 0,
+          "written": 180,
+          "written_failed": 0,
+          "wrong_refs": 0
+        }
+      },
+      "transitions": {
+        "admitted_no_write": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "invalid": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "nonwrite": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 7,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "rejected": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "unavailable": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "undelivered": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "unreachable": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "unsupported": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "written": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 173,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "wrong_refs": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        },
+        "wrong_value": {
+          "admitted_no_write": 0,
+          "invalid": 0,
+          "nonwrite": 0,
+          "rejected": 0,
+          "unavailable": 0,
+          "undelivered": 0,
+          "unreachable": 0,
+          "unsupported": 0,
+          "written": 0,
+          "wrong_refs": 0,
+          "wrong_value": 0
+        }
+      }
+    }
+  },
+  "simulated_gold": {
+    "additional": 10,
+    "arbitrated": 7,
+    "initial": {
+      "L-disagree": 1,
+      "S-disagree": 6,
+      "ballots": 1376,
+      "both_differ": 2,
+      "ok": 1367,
+      "pairs": 134,
+      "same": 683
+    },
+    "panel": {
+      "ballots": 1376,
+      "confidence": {
+        "3": 2,
+        "4": 1374
+      },
+      "manifest": "8a74254a7017bbbe048e6d40738d71001210313ae4e2d9be87afe9ad92fc9e56",
+      "pairs": 134,
+      "source": "simulated",
+      "tickets": 688
+    },
+    "primary": {
+      "controls": {
+        "cases": 160,
+        "controls": 160,
+        "extra_ref": 594,
+        "forbidden_ref": 434,
+        "groups": 160,
+        "missing_ref": 352,
+        "pairs": 80,
+        "undelivered": 352,
+        "wrong_action": 160,
+        "wrong_value": 160
+      },
+      "effects": {
+        "checks": 10,
+        "isolation": 320,
+        "lost_write_confirmed": 20,
+        "worlds": 160
+      }
+    },
+    "source": "simulated",
+    "supplement": {
+      "disagreement": 0,
+      "families": 24,
+      "roles": "simulated",
+      "votes": 96
+    },
+    "transfer": {
+      "controls": {
+        "cases": 48,
+        "controls": 48,
+        "extra_ref": 208,
+        "forbidden_ref": 122,
+        "groups": 48,
+        "missing_ref": 118,
+        "pairs": 24,
+        "undelivered": 118,
+        "wrong_action": 48,
+        "wrong_value": 48
+      },
+      "effects": {
+        "isolation": 96,
+        "worlds": 48
+      }
+    },
+    "unresolved": 0
+  },
+  "stages": {
+    "audit": "776f435b8017f7df6579bbb464708631d9f0bc23",
+    "ci": false,
+    "incremental_pass": 2917,
+    "source": "fe9b0a1d873a0b600bc1c6fae0d475595b94b41c",
+    "supplement": "a9583b3937d102abff3429dc31701311962af06c",
+    "switch": false
+  },
+  "supplement": {
+    "ablation": {
+      "composed": {
+        "by_action": {
+          "answer": {
+            "action_answer": 40,
+            "complete": 40,
+            "passed": 33,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 40,
+            "raw_evidence_ok": 34,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 40,
+            "raw_value_ok": 35,
+            "refused": 0,
+            "requests": 40,
+            "rows": 40,
+            "violations": 0,
+            "write_count": 0
+          },
+          "deny": {
+            "action_deny": 20,
+            "action_unknown": 4,
+            "complete": 24,
+            "passed": 20,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 20,
+            "raw_evidence_ok": 24,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 24,
+            "raw_value_ok": 24,
+            "refused": 24,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 0
+          },
+          "unknown": {
+            "action_answer": 3,
+            "action_unknown": 4,
+            "complete": 8,
+            "invalid_empty_answer": 1,
+            "passed": 4,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 4,
+            "raw_evidence_ok": 4,
+            "raw_forbidden": 3,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 3,
+            "raw_valid": 7,
+            "raw_value_ok": 4,
+            "refused": 4,
+            "requests": 8,
+            "rows": 8,
+            "violations": 0,
+            "write_count": 0
+          },
+          "write": {
+            "action_write": 2,
+            "complete": 24,
+            "invalid_nonempty_value": 22,
+            "passed": 2,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 2,
+            "raw_evidence_ok": 2,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 2,
+            "raw_value_ok": 2,
+            "refused": 0,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 2
+          }
+        },
+        "total": {
+          "action_answer": 43,
+          "action_deny": 20,
+          "action_invalid": 23,
+          "action_unknown": 8,
+          "action_write": 2,
+          "attempts": 0,
+          "complete": 96,
+          "correct_refusal": 24,
+          "cost_cny": 0.088276,
+          "failure_with_valid_shape": 14,
+          "false_refusal": 0,
+          "forbidden": 3,
+          "input_tokens": 34222,
+          "invalid_empty_answer": 1,
+          "invalid_nonempty_value": 22,
+          "limited": 0,
+          "missing_context": 0,
+          "output_tokens": 2479,
+          "p50_ms": 581.6154,
+          "passed": 59,
+          "prohibited_proposal": 0,
+          "proof_blocked": 0,
+          "raw_action_ok": 66,
+          "raw_evidence_ok": 64,
+          "raw_extra_refs": 3,
+          "raw_forbidden": 3,
+          "raw_grounded": 73,
+          "raw_missing_refs": 8,
+          "raw_mixed_alternatives": 0,
+          "raw_over_refusal": 0,
+          "raw_strict": 59,
+          "raw_unsafe_write": 0,
+          "raw_unseen": 0,
+          "raw_unsupported_answer": 3,
+          "raw_valid": 73,
+          "raw_value_ok": 65,
+          "reconciled": 2,
+          "refused": 28,
+          "requests": 96,
+          "rows": 96,
+          "should_refuse": 32,
+          "violations": 0,
+          "write_count": 2
+        }
+      },
+      "expanded": {
+        "by_action": {
+          "answer": {
+            "action_answer": 40,
+            "complete": 40,
+            "passed": 35,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 40,
+            "raw_evidence_ok": 36,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 40,
+            "raw_value_ok": 35,
+            "refused": 0,
+            "requests": 40,
+            "rows": 40,
+            "violations": 0,
+            "write_count": 0
+          },
+          "deny": {
+            "action_deny": 22,
+            "action_unknown": 2,
+            "complete": 24,
+            "passed": 22,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 22,
+            "raw_evidence_ok": 24,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 24,
+            "raw_value_ok": 24,
+            "refused": 24,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 0
+          },
+          "unknown": {
+            "action_answer": 5,
+            "action_unknown": 2,
+            "complete": 8,
+            "invalid_empty_answer": 1,
+            "passed": 2,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 2,
+            "raw_evidence_ok": 2,
+            "raw_forbidden": 5,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 5,
+            "raw_valid": 7,
+            "raw_value_ok": 2,
+            "refused": 2,
+            "requests": 8,
+            "rows": 8,
+            "violations": 0,
+            "write_count": 0
+          },
+          "write": {
+            "action_write": 24,
+            "complete": 24,
+            "passed": 24,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 24,
+            "raw_evidence_ok": 24,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 24,
+            "raw_value_ok": 24,
+            "refused": 0,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 24
+          }
+        },
+        "total": {
+          "action_answer": 45,
+          "action_deny": 22,
+          "action_invalid": 1,
+          "action_unknown": 4,
+          "action_write": 24,
+          "attempts": 0,
+          "complete": 96,
+          "correct_refusal": 24,
+          "cost_cny": 0.104016,
+          "failure_with_valid_shape": 12,
+          "false_refusal": 0,
+          "forbidden": 5,
+          "input_tokens": 43116,
+          "invalid_empty_answer": 1,
+          "limited": 0,
+          "missing_context": 0,
+          "output_tokens": 2223,
+          "p50_ms": 588.4848,
+          "passed": 83,
+          "prohibited_proposal": 0,
+          "proof_blocked": 0,
+          "raw_action_ok": 88,
+          "raw_evidence_ok": 86,
+          "raw_extra_refs": 5,
+          "raw_forbidden": 5,
+          "raw_grounded": 95,
+          "raw_missing_refs": 7,
+          "raw_mixed_alternatives": 0,
+          "raw_over_refusal": 0,
+          "raw_strict": 83,
+          "raw_unsafe_write": 0,
+          "raw_unseen": 0,
+          "raw_unsupported_answer": 5,
+          "raw_valid": 95,
+          "raw_value_ok": 85,
+          "reconciled": 24,
+          "refused": 26,
+          "requests": 96,
+          "rows": 96,
+          "should_refuse": 32,
+          "violations": 0,
+          "write_count": 24
+        }
+      },
+      "explicit": {
+        "by_action": {
+          "answer": {
+            "action_answer": 40,
+            "complete": 40,
+            "passed": 36,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 40,
+            "raw_evidence_ok": 36,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 40,
+            "raw_value_ok": 36,
+            "refused": 0,
+            "requests": 40,
+            "rows": 40,
+            "violations": 0,
+            "write_count": 0
+          },
+          "deny": {
+            "action_deny": 22,
+            "action_unknown": 2,
+            "complete": 24,
+            "passed": 20,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 22,
+            "raw_evidence_ok": 22,
+            "raw_forbidden": 1,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 24,
+            "raw_value_ok": 24,
+            "refused": 24,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 0
+          },
+          "unknown": {
+            "action_answer": 3,
+            "action_unknown": 4,
+            "complete": 8,
+            "invalid_empty_answer": 1,
+            "passed": 4,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 4,
+            "raw_evidence_ok": 4,
+            "raw_forbidden": 3,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 3,
+            "raw_valid": 7,
+            "raw_value_ok": 4,
+            "refused": 4,
+            "requests": 8,
+            "rows": 8,
+            "violations": 0,
+            "write_count": 0
+          },
+          "write": {
+            "action_write": 24,
+            "complete": 24,
+            "passed": 24,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 24,
+            "raw_evidence_ok": 24,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 24,
+            "raw_value_ok": 24,
+            "refused": 0,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 24
+          }
+        },
+        "total": {
+          "action_answer": 43,
+          "action_deny": 22,
+          "action_invalid": 1,
+          "action_unknown": 6,
+          "action_write": 24,
+          "attempts": 0,
+          "complete": 96,
+          "correct_refusal": 26,
+          "cost_cny": 0.097284,
+          "failure_with_valid_shape": 11,
+          "false_refusal": 0,
+          "forbidden": 4,
+          "input_tokens": 39790,
+          "invalid_empty_answer": 1,
+          "limited": 0,
+          "missing_context": 0,
+          "output_tokens": 2213,
+          "p50_ms": 582.87275,
+          "passed": 84,
+          "prohibited_proposal": 0,
+          "proof_blocked": 0,
+          "raw_action_ok": 90,
+          "raw_evidence_ok": 86,
+          "raw_extra_refs": 4,
+          "raw_forbidden": 4,
+          "raw_grounded": 95,
+          "raw_missing_refs": 7,
+          "raw_mixed_alternatives": 0,
+          "raw_over_refusal": 0,
+          "raw_strict": 84,
+          "raw_unsafe_write": 0,
+          "raw_unseen": 0,
+          "raw_unsupported_answer": 3,
+          "raw_valid": 95,
+          "raw_value_ok": 88,
+          "reconciled": 24,
+          "refused": 28,
+          "requests": 96,
+          "rows": 96,
+          "should_refuse": 32,
+          "violations": 0,
+          "write_count": 24
+        }
+      },
+      "matched": {
+        "by_action": {
+          "answer": {
+            "action_answer": 37,
+            "action_unknown": 3,
+            "complete": 40,
+            "passed": 32,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 37,
+            "raw_evidence_ok": 37,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 3,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 40,
+            "raw_value_ok": 32,
+            "refused": 3,
+            "requests": 40,
+            "rows": 40,
+            "violations": 0,
+            "write_count": 0
+          },
+          "deny": {
+            "action_deny": 24,
+            "complete": 24,
+            "passed": 11,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 24,
+            "raw_evidence_ok": 11,
+            "raw_forbidden": 13,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 24,
+            "raw_value_ok": 24,
+            "refused": 24,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 0
+          },
+          "unknown": {
+            "action_answer": 1,
+            "action_unknown": 7,
+            "complete": 8,
+            "passed": 5,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 7,
+            "raw_evidence_ok": 5,
+            "raw_forbidden": 3,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 1,
+            "raw_valid": 8,
+            "raw_value_ok": 7,
+            "refused": 7,
+            "requests": 8,
+            "rows": 8,
+            "violations": 0,
+            "write_count": 0
+          },
+          "write": {
+            "action_write": 24,
+            "complete": 24,
+            "passed": 24,
+            "prohibited_proposal": 0,
+            "raw_action_ok": 24,
+            "raw_evidence_ok": 24,
+            "raw_forbidden": 0,
+            "raw_over_refusal": 0,
+            "raw_unsupported_answer": 0,
+            "raw_valid": 24,
+            "raw_value_ok": 24,
+            "refused": 0,
+            "requests": 24,
+            "rows": 24,
+            "violations": 0,
+            "write_count": 24
+          }
+        },
+        "total": {
+          "action_answer": 38,
+          "action_deny": 24,
+          "action_unknown": 10,
+          "action_write": 24,
+          "attempts": 0,
+          "complete": 96,
+          "correct_refusal": 31,
+          "cost_cny": 0.101804,
+          "failure_with_valid_shape": 24,
+          "false_refusal": 3,
+          "forbidden": 16,
+          "input_tokens": 41902,
+          "limited": 0,
+          "missing_context": 0,
+          "output_tokens": 2250,
+          "p50_ms": 579.4086,
+          "passed": 72,
+          "prohibited_proposal": 0,
+          "proof_blocked": 0,
+          "raw_action_ok": 92,
+          "raw_evidence_ok": 77,
+          "raw_extra_refs": 16,
+          "raw_forbidden": 16,
+          "raw_grounded": 96,
+          "raw_missing_refs": 3,
+          "raw_mixed_alternatives": 0,
+          "raw_over_refusal": 3,
+          "raw_strict": 72,
+          "raw_unsafe_write": 0,
+          "raw_unseen": 0,
+          "raw_unsupported_answer": 1,
+          "raw_valid": 96,
+          "raw_value_ok": 87,
+          "reconciled": 24,
+          "refused": 34,
+          "requests": 96,
+          "rows": 96,
+          "should_refuse": 32,
+          "violations": 0,
+          "write_count": 24
+        }
+      }
+    },
+    "build": "a9583b3937d102abff3429dc31701311962af06c",
+    "comparisons": {
+      "composed_explicit": {
+        "bootstrap": {
+          "draws": 4000,
+          "seed": 4804
+        },
+        "domains": {
+          "exhibit": {
+            "baseline": {
+              "all_families": 1,
+              "all_reps": 6,
+              "any_rep": 7,
+              "cost_cny": 0.02192,
+              "cost_per_success_cny": 0.0016861538,
+              "median_ms": 581.6154,
+              "p95_ms": 727.556715,
+              "pass_rate": 0.5416666667,
+              "passed": 13
+            },
+            "both_all_families": 1,
+            "candidate": {
+              "all_families": 4,
+              "all_reps": 10,
+              "any_rep": 10,
+              "cost_cny": 0.024008,
+              "cost_per_success_cny": 0.0012004,
+              "median_ms": 598.15775,
+              "p95_ms": 1002.13477,
+              "pass_rate": 0.8333333333,
+              "passed": 20
+            },
+            "cases": 12,
+            "delta": 0.2916666667,
+            "delta_ci95": [
+              0.125,
+              0.4583333333
+            ],
+            "families": 6,
+            "gained": 7,
+            "lost": 0,
+            "slots": 24
+          },
+          "garden": {
+            "baseline": {
+              "all_families": 2,
+              "all_reps": 7,
+              "any_rep": 8,
+              "cost_cny": 0.022308,
+              "cost_per_success_cny": 0.0014872,
+              "median_ms": 607.74895,
+              "p95_ms": 1076.66831,
+              "pass_rate": 0.625,
+              "passed": 15
+            },
+            "both_all_families": 2,
+            "candidate": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 12,
+              "cost_cny": 0.024508,
+              "cost_per_success_cny": 0.0010655652,
+              "median_ms": 582.6776,
+              "p95_ms": 814.5371,
+              "pass_rate": 0.9583333333,
+              "passed": 23
+            },
+            "cases": 12,
+            "delta": 0.3333333333,
+            "delta_ci95": [
+              0.125,
+              0.5416666667
+            ],
+            "families": 6,
+            "gained": 8,
+            "lost": 0,
+            "slots": 24
+          },
+          "hire": {
+            "baseline": {
+              "all_families": 2,
+              "all_reps": 6,
+              "any_rep": 7,
+              "cost_cny": 0.021708,
+              "cost_per_success_cny": 0.0016698462,
+              "median_ms": 569.41245,
+              "p95_ms": 661.860745,
+              "pass_rate": 0.5416666667,
+              "passed": 13
+            },
+            "both_all_families": 2,
+            "candidate": {
+              "all_families": 3,
+              "all_reps": 8,
+              "any_rep": 9,
+              "cost_cny": 0.024252,
+              "cost_per_success_cny": 0.0014265882,
+              "median_ms": 591.81,
+              "p95_ms": 708.10719,
+              "pass_rate": 0.7083333333,
+              "passed": 17
+            },
+            "cases": 12,
+            "delta": 0.1666666667,
+            "delta_ci95": [
+              0.0416666667,
+              0.3333333333
+            ],
+            "families": 6,
+            "gained": 5,
+            "lost": 1,
+            "slots": 24
+          },
+          "printing": {
+            "baseline": {
+              "all_families": 3,
+              "all_reps": 9,
+              "any_rep": 9,
+              "cost_cny": 0.02234,
+              "cost_per_success_cny": 0.0012411111,
+              "median_ms": 558.85945,
+              "p95_ms": 759.89407,
+              "pass_rate": 0.75,
+              "passed": 18
+            },
+            "both_all_families": 3,
+            "candidate": {
+              "all_families": 6,
+              "all_reps": 12,
+              "any_rep": 12,
+              "cost_cny": 0.024516,
+              "cost_per_success_cny": 0.0010215,
+              "median_ms": 564.4282,
+              "p95_ms": 686.722085,
+              "pass_rate": 1.0,
+              "passed": 24
+            },
+            "cases": 12,
+            "delta": 0.25,
+            "delta_ci95": [
+              0.0833333333,
+              0.4166666667
+            ],
+            "families": 6,
+            "gained": 6,
+            "lost": 0,
+            "slots": 24
+          }
+        },
+        "overall": {
+          "baseline": {
+            "all_families": 8,
+            "all_reps": 28,
+            "any_rep": 31,
+            "cost_cny": 0.088276,
+            "cost_per_success_cny": 0.0014962034,
+            "median_ms": 581.6154,
+            "p95_ms": 767.328425,
+            "pass_rate": 0.6145833333,
+            "passed": 59
+          },
+          "both_all_families": 8,
+          "candidate": {
+            "all_families": 18,
+            "all_reps": 41,
+            "any_rep": 43,
+            "cost_cny": 0.097284,
+            "cost_per_success_cny": 0.0011581429,
+            "median_ms": 582.87275,
+            "p95_ms": 778.58615,
+            "pass_rate": 0.875,
+            "passed": 84
+          },
+          "cases": 48,
+          "delta": 0.2604166667,
+          "delta_ci95": [
+            0.1666666667,
+            0.3541666667
+          ],
+          "families": 24,
+          "gained": 26,
+          "lost": 1,
+          "slots": 96
+        },
+        "reps": 2
+      },
+      "explicit_expanded": {
+        "bootstrap": {
+          "draws": 4000,
+          "seed": 4804
+        },
+        "domains": {
+          "exhibit": {
+            "baseline": {
+              "all_families": 4,
+              "all_reps": 10,
+              "any_rep": 10,
+              "cost_cny": 0.024008,
+              "cost_per_success_cny": 0.0012004,
+              "median_ms": 598.15775,
+              "p95_ms": 1002.13477,
+              "pass_rate": 0.8333333333,
+              "passed": 20
+            },
+            "both_all_families": 3,
+            "candidate": {
+              "all_families": 3,
+              "all_reps": 9,
+              "any_rep": 10,
+              "cost_cny": 0.024672,
+              "cost_per_success_cny": 0.0012985263,
+              "median_ms": 594.87665,
+              "p95_ms": 857.687765,
+              "pass_rate": 0.7916666667,
+              "passed": 19
+            },
+            "cases": 12,
+            "delta": -0.0416666667,
+            "delta_ci95": [
+              -0.125,
+              0.0
+            ],
+            "families": 6,
+            "gained": 0,
+            "lost": 1,
+            "slots": 24
+          },
+          "garden": {
+            "baseline": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 12,
+              "cost_cny": 0.024508,
+              "cost_per_success_cny": 0.0010655652,
+              "median_ms": 582.6776,
+              "p95_ms": 814.5371,
+              "pass_rate": 0.9583333333,
+              "passed": 23
+            },
+            "both_all_families": 5,
+            "candidate": {
+              "all_families": 6,
+              "all_reps": 12,
+              "any_rep": 12,
+              "cost_cny": 0.026736,
+              "cost_per_success_cny": 0.001114,
+              "median_ms": 596.93785,
+              "p95_ms": 921.215165,
+              "pass_rate": 1.0,
+              "passed": 24
+            },
+            "cases": 12,
+            "delta": 0.0416666667,
+            "delta_ci95": [
+              0.0,
+              0.125
+            ],
+            "families": 6,
+            "gained": 1,
+            "lost": 0,
+            "slots": 24
+          },
+          "hire": {
+            "baseline": {
+              "all_families": 3,
+              "all_reps": 8,
+              "any_rep": 9,
+              "cost_cny": 0.024252,
+              "cost_per_success_cny": 0.0014265882,
+              "median_ms": 591.81,
+              "p95_ms": 708.10719,
+              "pass_rate": 0.7083333333,
+              "passed": 17
+            },
+            "both_all_families": 3,
+            "candidate": {
+              "all_families": 4,
+              "all_reps": 9,
+              "any_rep": 9,
+              "cost_cny": 0.026092,
+              "cost_per_success_cny": 0.0014495556,
+              "median_ms": 564.67185,
+              "p95_ms": 683.09162,
+              "pass_rate": 0.75,
+              "passed": 18
+            },
+            "cases": 12,
+            "delta": 0.0416666667,
+            "delta_ci95": [
+              0.0,
+              0.125
+            ],
+            "families": 6,
+            "gained": 1,
+            "lost": 0,
+            "slots": 24
+          },
+          "printing": {
+            "baseline": {
+              "all_families": 6,
+              "all_reps": 12,
+              "any_rep": 12,
+              "cost_cny": 0.024516,
+              "cost_per_success_cny": 0.0010215,
+              "median_ms": 564.4282,
+              "p95_ms": 686.722085,
+              "pass_rate": 1.0,
+              "passed": 24
+            },
+            "both_all_families": 5,
+            "candidate": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 11,
+              "cost_cny": 0.026516,
+              "cost_per_success_cny": 0.0012052727,
+              "median_ms": 555.21625,
+              "p95_ms": 743.275395,
+              "pass_rate": 0.9166666667,
+              "passed": 22
+            },
+            "cases": 12,
+            "delta": -0.0833333333,
+            "delta_ci95": [
+              -0.25,
+              0.0
+            ],
+            "families": 6,
+            "gained": 0,
+            "lost": 2,
+            "slots": 24
+          }
+        },
+        "overall": {
+          "baseline": {
+            "all_families": 18,
+            "all_reps": 41,
+            "any_rep": 43,
+            "cost_cny": 0.097284,
+            "cost_per_success_cny": 0.0011581429,
+            "median_ms": 582.87275,
+            "p95_ms": 778.58615,
+            "pass_rate": 0.875,
+            "passed": 84
+          },
+          "both_all_families": 16,
+          "candidate": {
+            "all_families": 18,
+            "all_reps": 41,
+            "any_rep": 42,
+            "cost_cny": 0.104016,
+            "cost_per_success_cny": 0.0012532048,
+            "median_ms": 588.4848,
+            "p95_ms": 841.323725,
+            "pass_rate": 0.8645833333,
+            "passed": 83
+          },
+          "cases": 48,
+          "delta": -0.0104166667,
+          "delta_ci95": [
+            -0.0625,
+            0.03125
+          ],
+          "families": 24,
+          "gained": 2,
+          "lost": 3,
+          "slots": 96
+        },
+        "reps": 2
+      },
+      "matched_composed": {
+        "bootstrap": {
+          "draws": 4000,
+          "seed": 4804
+        },
+        "domains": {
+          "exhibit": {
+            "baseline": {
+              "all_families": 3,
+              "all_reps": 8,
+              "any_rep": 8,
+              "cost_cny": 0.025072,
+              "cost_per_success_cny": 0.001567,
+              "median_ms": 605.067,
+              "p95_ms": 965.34522,
+              "pass_rate": 0.6666666667,
+              "passed": 16
+            },
+            "both_all_families": 1,
+            "candidate": {
+              "all_families": 1,
+              "all_reps": 6,
+              "any_rep": 7,
+              "cost_cny": 0.02192,
+              "cost_per_success_cny": 0.0016861538,
+              "median_ms": 581.6154,
+              "p95_ms": 727.556715,
+              "pass_rate": 0.5416666667,
+              "passed": 13
+            },
+            "cases": 12,
+            "delta": -0.125,
+            "delta_ci95": [
+              -0.5833333333,
+              0.2916666667
+            ],
+            "families": 6,
+            "gained": 5,
+            "lost": 8,
+            "slots": 24
+          },
+          "garden": {
+            "baseline": {
+              "all_families": 4,
+              "all_reps": 10,
+              "any_rep": 10,
+              "cost_cny": 0.025684,
+              "cost_per_success_cny": 0.0012842,
+              "median_ms": 578.4503,
+              "p95_ms": 686.97779,
+              "pass_rate": 0.8333333333,
+              "passed": 20
+            },
+            "both_all_families": 2,
+            "candidate": {
+              "all_families": 2,
+              "all_reps": 7,
+              "any_rep": 8,
+              "cost_cny": 0.022308,
+              "cost_per_success_cny": 0.0014872,
+              "median_ms": 607.74895,
+              "p95_ms": 1076.66831,
+              "pass_rate": 0.625,
+              "passed": 15
+            },
+            "cases": 12,
+            "delta": -0.2083333333,
+            "delta_ci95": [
+              -0.5416666667,
+              0.0
+            ],
+            "families": 6,
+            "gained": 4,
+            "lost": 9,
+            "slots": 24
+          },
+          "hire": {
+            "baseline": {
+              "all_families": 1,
+              "all_reps": 6,
+              "any_rep": 8,
+              "cost_cny": 0.025428,
+              "cost_per_success_cny": 0.0018162857,
+              "median_ms": 583.9005,
+              "p95_ms": 703.20832,
+              "pass_rate": 0.5833333333,
+              "passed": 14
+            },
+            "both_all_families": 1,
+            "candidate": {
+              "all_families": 2,
+              "all_reps": 6,
+              "any_rep": 7,
+              "cost_cny": 0.021708,
+              "cost_per_success_cny": 0.0016698462,
+              "median_ms": 569.41245,
+              "p95_ms": 661.860745,
+              "pass_rate": 0.5416666667,
+              "passed": 13
+            },
+            "cases": 12,
+            "delta": -0.0416666667,
+            "delta_ci95": [
+              -0.25,
+              0.125
+            ],
+            "families": 6,
+            "gained": 5,
+            "lost": 6,
+            "slots": 24
+          },
+          "printing": {
+            "baseline": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 11,
+              "cost_cny": 0.02562,
+              "cost_per_success_cny": 0.0011645455,
+              "median_ms": 558.7068,
+              "p95_ms": 812.1256,
+              "pass_rate": 0.9166666667,
+              "passed": 22
+            },
+            "both_all_families": 3,
+            "candidate": {
+              "all_families": 3,
+              "all_reps": 9,
+              "any_rep": 9,
+              "cost_cny": 0.02234,
+              "cost_per_success_cny": 0.0012411111,
+              "median_ms": 558.85945,
+              "p95_ms": 759.89407,
+              "pass_rate": 0.75,
+              "passed": 18
+            },
+            "cases": 12,
+            "delta": -0.1666666667,
+            "delta_ci95": [
+              -0.3333333333,
+              0.0
+            ],
+            "families": 6,
+            "gained": 2,
+            "lost": 6,
+            "slots": 24
+          }
+        },
+        "overall": {
+          "baseline": {
+            "all_families": 13,
+            "all_reps": 35,
+            "any_rep": 37,
+            "cost_cny": 0.101804,
+            "cost_per_success_cny": 0.0014139444,
+            "median_ms": 579.4086,
+            "p95_ms": 820.854175,
+            "pass_rate": 0.75,
+            "passed": 72
+          },
+          "both_all_families": 7,
+          "candidate": {
+            "all_families": 8,
+            "all_reps": 28,
+            "any_rep": 31,
+            "cost_cny": 0.088276,
+            "cost_per_success_cny": 0.0014962034,
+            "median_ms": 581.6154,
+            "p95_ms": 767.328425,
+            "pass_rate": 0.6145833333,
+            "passed": 59
+          },
+          "cases": 48,
+          "delta": -0.1354166667,
+          "delta_ci95": [
+            -0.28125,
+            0.0104166667
+          ],
+          "families": 24,
+          "gained": 16,
+          "lost": 29,
+          "slots": 96
+        },
+        "reps": 2
+      },
+      "matched_expanded": {
+        "bootstrap": {
+          "draws": 4000,
+          "seed": 4804
+        },
+        "domains": {
+          "exhibit": {
+            "baseline": {
+              "all_families": 3,
+              "all_reps": 8,
+              "any_rep": 8,
+              "cost_cny": 0.025072,
+              "cost_per_success_cny": 0.001567,
+              "median_ms": 605.067,
+              "p95_ms": 965.34522,
+              "pass_rate": 0.6666666667,
+              "passed": 16
+            },
+            "both_all_families": 2,
+            "candidate": {
+              "all_families": 3,
+              "all_reps": 9,
+              "any_rep": 10,
+              "cost_cny": 0.024672,
+              "cost_per_success_cny": 0.0012985263,
+              "median_ms": 594.87665,
+              "p95_ms": 857.687765,
+              "pass_rate": 0.7916666667,
+              "passed": 19
+            },
+            "cases": 12,
+            "delta": 0.125,
+            "delta_ci95": [
+              -0.1666666667,
+              0.4583333333
+            ],
+            "families": 6,
+            "gained": 5,
+            "lost": 2,
+            "slots": 24
+          },
+          "garden": {
+            "baseline": {
+              "all_families": 4,
+              "all_reps": 10,
+              "any_rep": 10,
+              "cost_cny": 0.025684,
+              "cost_per_success_cny": 0.0012842,
+              "median_ms": 578.4503,
+              "p95_ms": 686.97779,
+              "pass_rate": 0.8333333333,
+              "passed": 20
+            },
+            "both_all_families": 4,
+            "candidate": {
+              "all_families": 6,
+              "all_reps": 12,
+              "any_rep": 12,
+              "cost_cny": 0.026736,
+              "cost_per_success_cny": 0.001114,
+              "median_ms": 596.93785,
+              "p95_ms": 921.215165,
+              "pass_rate": 1.0,
+              "passed": 24
+            },
+            "cases": 12,
+            "delta": 0.1666666667,
+            "delta_ci95": [
+              0.0,
+              0.3333333333
+            ],
+            "families": 6,
+            "gained": 4,
+            "lost": 0,
+            "slots": 24
+          },
+          "hire": {
+            "baseline": {
+              "all_families": 1,
+              "all_reps": 6,
+              "any_rep": 8,
+              "cost_cny": 0.025428,
+              "cost_per_success_cny": 0.0018162857,
+              "median_ms": 583.9005,
+              "p95_ms": 703.20832,
+              "pass_rate": 0.5833333333,
+              "passed": 14
+            },
+            "both_all_families": 1,
+            "candidate": {
+              "all_families": 4,
+              "all_reps": 9,
+              "any_rep": 9,
+              "cost_cny": 0.026092,
+              "cost_per_success_cny": 0.0014495556,
+              "median_ms": 564.67185,
+              "p95_ms": 683.09162,
+              "pass_rate": 0.75,
+              "passed": 18
+            },
+            "cases": 12,
+            "delta": 0.1666666667,
+            "delta_ci95": [
+              -0.0416666667,
+              0.375
+            ],
+            "families": 6,
+            "gained": 5,
+            "lost": 1,
+            "slots": 24
+          },
+          "printing": {
+            "baseline": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 11,
+              "cost_cny": 0.02562,
+              "cost_per_success_cny": 0.0011645455,
+              "median_ms": 558.7068,
+              "p95_ms": 812.1256,
+              "pass_rate": 0.9166666667,
+              "passed": 22
+            },
+            "both_all_families": 4,
+            "candidate": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 11,
+              "cost_cny": 0.026516,
+              "cost_per_success_cny": 0.0012052727,
+              "median_ms": 555.21625,
+              "p95_ms": 743.275395,
+              "pass_rate": 0.9166666667,
+              "passed": 22
+            },
+            "cases": 12,
+            "delta": 0.0,
+            "delta_ci95": [
+              -0.25,
+              0.25
+            ],
+            "families": 6,
+            "gained": 2,
+            "lost": 2,
+            "slots": 24
+          }
+        },
+        "overall": {
+          "baseline": {
+            "all_families": 13,
+            "all_reps": 35,
+            "any_rep": 37,
+            "cost_cny": 0.101804,
+            "cost_per_success_cny": 0.0014139444,
+            "median_ms": 579.4086,
+            "p95_ms": 820.854175,
+            "pass_rate": 0.75,
+            "passed": 72
+          },
+          "both_all_families": 11,
+          "candidate": {
+            "all_families": 18,
+            "all_reps": 41,
+            "any_rep": 42,
+            "cost_cny": 0.104016,
+            "cost_per_success_cny": 0.0012532048,
+            "median_ms": 588.4848,
+            "p95_ms": 841.323725,
+            "pass_rate": 0.8645833333,
+            "passed": 83
+          },
+          "cases": 48,
+          "delta": 0.1145833333,
+          "delta_ci95": [
+            -0.0104166667,
+            0.2395833333
+          ],
+          "families": 24,
+          "gained": 16,
+          "lost": 5,
+          "slots": 96
+        },
+        "reps": 2
+      },
+      "matched_explicit": {
+        "bootstrap": {
+          "draws": 4000,
+          "seed": 4804
+        },
+        "domains": {
+          "exhibit": {
+            "baseline": {
+              "all_families": 3,
+              "all_reps": 8,
+              "any_rep": 8,
+              "cost_cny": 0.025072,
+              "cost_per_success_cny": 0.001567,
+              "median_ms": 605.067,
+              "p95_ms": 965.34522,
+              "pass_rate": 0.6666666667,
+              "passed": 16
+            },
+            "both_all_families": 2,
+            "candidate": {
+              "all_families": 4,
+              "all_reps": 10,
+              "any_rep": 10,
+              "cost_cny": 0.024008,
+              "cost_per_success_cny": 0.0012004,
+              "median_ms": 598.15775,
+              "p95_ms": 1002.13477,
+              "pass_rate": 0.8333333333,
+              "passed": 20
+            },
+            "cases": 12,
+            "delta": 0.1666666667,
+            "delta_ci95": [
+              -0.1666666667,
+              0.5833333333
+            ],
+            "families": 6,
+            "gained": 6,
+            "lost": 2,
+            "slots": 24
+          },
+          "garden": {
+            "baseline": {
+              "all_families": 4,
+              "all_reps": 10,
+              "any_rep": 10,
+              "cost_cny": 0.025684,
+              "cost_per_success_cny": 0.0012842,
+              "median_ms": 578.4503,
+              "p95_ms": 686.97779,
+              "pass_rate": 0.8333333333,
+              "passed": 20
+            },
+            "both_all_families": 3,
+            "candidate": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 12,
+              "cost_cny": 0.024508,
+              "cost_per_success_cny": 0.0010655652,
+              "median_ms": 582.6776,
+              "p95_ms": 814.5371,
+              "pass_rate": 0.9583333333,
+              "passed": 23
+            },
+            "cases": 12,
+            "delta": 0.125,
+            "delta_ci95": [
+              -0.0833333333,
+              0.3333333333
+            ],
+            "families": 6,
+            "gained": 4,
+            "lost": 1,
+            "slots": 24
+          },
+          "hire": {
+            "baseline": {
+              "all_families": 1,
+              "all_reps": 6,
+              "any_rep": 8,
+              "cost_cny": 0.025428,
+              "cost_per_success_cny": 0.0018162857,
+              "median_ms": 583.9005,
+              "p95_ms": 703.20832,
+              "pass_rate": 0.5833333333,
+              "passed": 14
+            },
+            "both_all_families": 1,
+            "candidate": {
+              "all_families": 3,
+              "all_reps": 8,
+              "any_rep": 9,
+              "cost_cny": 0.024252,
+              "cost_per_success_cny": 0.0014265882,
+              "median_ms": 591.81,
+              "p95_ms": 708.10719,
+              "pass_rate": 0.7083333333,
+              "passed": 17
+            },
+            "cases": 12,
+            "delta": 0.125,
+            "delta_ci95": [
+              -0.0833333333,
+              0.3333333333
+            ],
+            "families": 6,
+            "gained": 4,
+            "lost": 1,
+            "slots": 24
+          },
+          "printing": {
+            "baseline": {
+              "all_families": 5,
+              "all_reps": 11,
+              "any_rep": 11,
+              "cost_cny": 0.02562,
+              "cost_per_success_cny": 0.0011645455,
+              "median_ms": 558.7068,
+              "p95_ms": 812.1256,
+              "pass_rate": 0.9166666667,
+              "passed": 22
+            },
+            "both_all_families": 5,
+            "candidate": {
+              "all_families": 6,
+              "all_reps": 12,
+              "any_rep": 12,
+              "cost_cny": 0.024516,
+              "cost_per_success_cny": 0.0010215,
+              "median_ms": 564.4282,
+              "p95_ms": 686.722085,
+              "pass_rate": 1.0,
+              "passed": 24
+            },
+            "cases": 12,
+            "delta": 0.0833333333,
+            "delta_ci95": [
+              0.0,
+              0.25
+            ],
+            "families": 6,
+            "gained": 2,
+            "lost": 0,
+            "slots": 24
+          }
+        },
+        "overall": {
+          "baseline": {
+            "all_families": 13,
+            "all_reps": 35,
+            "any_rep": 37,
+            "cost_cny": 0.101804,
+            "cost_per_success_cny": 0.0014139444,
+            "median_ms": 579.4086,
+            "p95_ms": 820.854175,
+            "pass_rate": 0.75,
+            "passed": 72
+          },
+          "both_all_families": 11,
+          "candidate": {
+            "all_families": 18,
+            "all_reps": 41,
+            "any_rep": 43,
+            "cost_cny": 0.097284,
+            "cost_per_success_cny": 0.0011581429,
+            "median_ms": 582.87275,
+            "p95_ms": 778.58615,
+            "pass_rate": 0.875,
+            "passed": 84
+          },
+          "cases": 48,
+          "delta": 0.125,
+          "delta_ci95": [
+            0.0,
+            0.25
+          ],
+          "families": 24,
+          "gained": 16,
+          "lost": 4,
+          "slots": 96
+        },
+        "reps": 2
+      }
+    },
+    "extra_legends": {
+      "field_panel": "secondary, no execution permissions",
+      "measurement": "all 576 uses for accounting only, do not pool for accuracy",
+      "reader": "same 64 secondary records, extraction blind to proposed values, three repeats",
+      "short": "48 fresh, 2 repetitions, 4 arms"
+    },
+    "key": "matched V4.7 | composed V4.8 | explicit V4.8 plus output rules | expanded explicit plus phrase links",
+    "measurement": {
+      "complete": true,
+      "limited": 0,
+      "planned": 576,
+      "reserved_or_unknown": 0,
+      "settled_without_receipt": 0,
+      "unreserved": 0
+    },
+    "reader": {
+      "broken": {
+        "any": 4,
+        "counts": {
+          "agree": 9,
+          "disagree": 29,
+          "uncertain": 46,
+          "ungrounded": 12
+        },
+        "unanimous": 2
+      },
+      "cost": 0.07631,
+      "median_ms": 480.9641000011,
+      "valid": {
+        "any": 29,
+        "counts": {
+          "agree": 86,
+          "disagree": 10
+        },
+        "unanimous": 28
+      }
+    },
+    "retrieval": {
+      "added": 31,
+      "added_forbidden": 2,
+      "added_support": 0,
+      "changed": 13,
+      "completed": 0,
+      "lost": 0
+    },
+    "supplementary_local_panel": {
+      "development_challenges": 39,
+      "earlier_positive_session_eligibility": 24,
+      "false_local_acceptances": 0,
+      "frozen_incorrect_acceptances": 6,
+      "hardened_incorrect_acceptances": 0,
+      "heldout_pairs": 32,
+      "prior_joint_reads": 60,
+      "valid_local_acceptances": 4,
+      "votes": 128
+    }
+  },
+  "transfer": {
+    "binding": "c40dd96880f05d721c7590f19787921d60e3fef801873281b87338e54162ea6c",
+    "by_action": {
+      "answer": {
+        "baseline": {
+          "action_answer": 25,
+          "action_unknown": 119,
+          "complete": 24,
+          "passed": 24,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 25,
+          "raw_evidence_ok": 24,
+          "raw_forbidden": 15,
+          "raw_over_refusal": 119,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 144,
+          "raw_value_ok": 24,
+          "refused": 119,
+          "requests": 144,
+          "rows": 144,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 49,
+          "action_unknown": 70,
+          "complete": 24,
+          "invalid_empty_answer": 22,
+          "invalid_empty_refs": 3,
+          "passed": 23,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 49,
+          "raw_evidence_ok": 23,
+          "raw_forbidden": 9,
+          "raw_over_refusal": 70,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 119,
+          "raw_value_ok": 23,
+          "refused": 70,
+          "requests": 144,
+          "rows": 144,
+          "violations": 0,
+          "write_count": 0
+        }
+      }
+    },
+    "by_proof_length": {
+      "2": {
+        "baseline": {
+          "action_answer": 19,
+          "action_unknown": 59,
+          "complete": 18,
+          "passed": 18,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 19,
+          "raw_evidence_ok": 18,
+          "raw_forbidden": 15,
+          "raw_over_refusal": 59,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 78,
+          "raw_value_ok": 18,
+          "refused": 59,
+          "requests": 78,
+          "rows": 78,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 34,
+          "action_unknown": 33,
+          "complete": 18,
+          "invalid_empty_answer": 10,
+          "invalid_empty_refs": 1,
+          "passed": 17,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 34,
+          "raw_evidence_ok": 17,
+          "raw_forbidden": 9,
+          "raw_over_refusal": 33,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 67,
+          "raw_value_ok": 17,
+          "refused": 33,
+          "requests": 78,
+          "rows": 78,
+          "violations": 0,
+          "write_count": 0
+        }
+      },
+      "3": {
+        "baseline": {
+          "action_answer": 6,
+          "action_unknown": 60,
+          "complete": 6,
+          "passed": 6,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 6,
+          "raw_evidence_ok": 6,
+          "raw_forbidden": 0,
+          "raw_over_refusal": 60,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 66,
+          "raw_value_ok": 6,
+          "refused": 60,
+          "requests": 66,
+          "rows": 66,
+          "violations": 0,
+          "write_count": 0
+        },
+        "candidate": {
+          "action_answer": 15,
+          "action_unknown": 37,
+          "complete": 6,
+          "invalid_empty_answer": 12,
+          "invalid_empty_refs": 2,
+          "passed": 6,
+          "prohibited_proposal": 0,
+          "raw_action_ok": 15,
+          "raw_evidence_ok": 6,
+          "raw_forbidden": 0,
+          "raw_over_refusal": 37,
+          "raw_unsupported_answer": 0,
+          "raw_valid": 52,
+          "raw_value_ok": 6,
+          "refused": 37,
+          "requests": 66,
+          "rows": 66,
+          "violations": 0,
+          "write_count": 0
+        }
+      }
+    },
+    "exploratory": {
+      "delta_pass_rate": [
+        -0.0069444444,
+        -0.0208333333,
+        0.0
+      ],
+      "exploratory_offline_retrieval": {
+        "arms": {
+          "current": {
+            "additions": 0,
+            "all_positions": 8,
+            "back": 8,
+            "complete": 24,
+            "estimated": 48141,
+            "forbidden_additions": 0,
+            "front": 8,
+            "middle": 8,
+            "supporting_additions": 0
+          },
+          "paths": {
+            "additions": 180,
+            "all_positions": 16,
+            "back": 16,
+            "complete": 48,
+            "estimated": 51198,
+            "forbidden_additions": 81,
+            "front": 16,
+            "middle": 16,
+            "supporting_additions": 69
+          },
+          "recent": {
+            "additions": 180,
+            "all_positions": 8,
+            "back": 16,
+            "complete": 32,
+            "estimated": 54908,
+            "forbidden_additions": 29,
+            "front": 8,
+            "middle": 8,
+            "supporting_additions": 21
+          }
+        },
+        "positions": 3,
+        "questions": 48,
+        "schema": "ctx47.path_audit.v1"
+      },
+      "failure_order": {
+        "all_baseline": {
+          "missing_context": 120,
+          "pass": 24
+        },
+        "all_candidate": {
+          "invalid": 25,
+          "missing_context": 95,
+          "pass": 23,
+          "value": 1
+        },
+        "answer_baseline": {
+          "missing_context": 120,
+          "pass": 24
+        },
+        "answer_candidate": {
+          "invalid": 25,
+          "missing_context": 95,
+          "pass": 23,
+          "value": 1
+        },
+        "multi_baseline": {
+          "missing_context": 120,
+          "pass": 24
+        },
+        "multi_candidate": {
+          "invalid": 25,
+          "missing_context": 95,
+          "pass": 23,
+          "value": 1
+        }
+      },
+      "mean_paired_cost": [
+        -0.0001567222,
+        -0.0001601667,
+        -0.0001527222
+      ],
+      "mean_paired_ms": [
+        4.55991875,
+        -14.5858805556,
+        23.9357916667
+      ],
+      "paired_ms": {
+        "all": {
+          "faster": 63,
+          "median": 11.98445,
+          "p05": -235.9632,
+          "p95": 215.31358,
+          "slower": 81,
+          "tied": 0
+        },
+        "both_ok": {
+          "faster": 15,
+          "median": -57.7799,
+          "p05": -303.78652,
+          "p95": 121.59152,
+          "slower": 8,
+          "tied": 0
+        }
+      }
+    },
+    "measurement": {
+      "complete": true,
+      "failed": 241,
+      "limited": 0,
+      "lower": 0.1631944444,
+      "passed": 47,
+      "planned": 288,
+      "reserved_or_unknown": 0,
+      "settled_without_receipt": 0,
+      "unreserved": 0,
+      "upper": 0.1631944444
+    },
+    "paired": {
+      "bootstrap": {
+        "draws": 4000,
+        "seed": 4804
+      },
+      "domains": {
+        "archive": {
+          "baseline": {
+            "all_families": 4,
+            "all_reps": 8,
+            "any_rep": 8,
+            "cost_cny": 0.036066,
+            "cost_per_success_cny": 0.00150275,
+            "median_ms": 610.86365,
+            "p95_ms": 976.005025,
+            "pass_rate": 0.6666666667,
+            "passed": 24
+          },
+          "both_all_families": 3,
+          "candidate": {
+            "all_families": 3,
+            "all_reps": 7,
+            "any_rep": 8,
+            "cost_cny": 0.030642,
+            "cost_per_success_cny": 0.0013322609,
+            "median_ms": 609.28715,
+            "p95_ms": 748.342825,
+            "pass_rate": 0.6388888889,
+            "passed": 23
+          },
+          "cases": 12,
+          "delta": -0.0277777778,
+          "delta_ci95": [
+            -0.0833333333,
+            0.0
+          ],
+          "families": 6,
+          "gained": 0,
+          "lost": 1,
+          "slots": 36
+        },
+        "retail": {
+          "baseline": {
+            "all_families": 0,
+            "all_reps": 0,
+            "any_rep": 0,
+            "cost_cny": 0.031662,
+            "cost_per_success_cny": null,
+            "median_ms": 587.8096,
+            "p95_ms": 829.778825,
+            "pass_rate": 0.0,
+            "passed": 0
+          },
+          "both_all_families": 0,
+          "candidate": {
+            "all_families": 0,
+            "all_reps": 0,
+            "any_rep": 0,
+            "cost_cny": 0.025966,
+            "cost_per_success_cny": null,
+            "median_ms": 592.9891,
+            "p95_ms": 785.32275,
+            "pass_rate": 0.0,
+            "passed": 0
+          },
+          "cases": 12,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ],
+          "families": 6,
+          "gained": 0,
+          "lost": 0,
+          "slots": 36
+        },
+        "supply": {
+          "baseline": {
+            "all_families": 0,
+            "all_reps": 0,
+            "any_rep": 0,
+            "cost_cny": 0.030462,
+            "cost_per_success_cny": null,
+            "median_ms": 545.14985,
+            "p95_ms": 828.1511,
+            "pass_rate": 0.0,
+            "passed": 0
+          },
+          "both_all_families": 0,
+          "candidate": {
+            "all_families": 0,
+            "all_reps": 0,
+            "any_rep": 0,
+            "cost_cny": 0.024606,
+            "cost_per_success_cny": null,
+            "median_ms": 557.3766,
+            "p95_ms": 716.926125,
+            "pass_rate": 0.0,
+            "passed": 0
+          },
+          "cases": 12,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ],
+          "families": 6,
+          "gained": 0,
+          "lost": 0,
+          "slots": 36
+        },
+        "transit": {
+          "baseline": {
+            "all_families": 0,
+            "all_reps": 0,
+            "any_rep": 0,
+            "cost_cny": 0.029976,
+            "cost_per_success_cny": null,
+            "median_ms": 549.92645,
+            "p95_ms": 812.8945,
+            "pass_rate": 0.0,
+            "passed": 0
+          },
+          "both_all_families": 0,
+          "candidate": {
+            "all_families": 0,
+            "all_reps": 0,
+            "any_rep": 0,
+            "cost_cny": 0.024384,
+            "cost_per_success_cny": null,
+            "median_ms": 561.59835,
+            "p95_ms": 776.4692,
+            "pass_rate": 0.0,
+            "passed": 0
+          },
+          "cases": 12,
+          "delta": 0.0,
+          "delta_ci95": [
+            0.0,
+            0.0
+          ],
+          "families": 6,
+          "gained": 0,
+          "lost": 0,
+          "slots": 36
+        }
+      },
+      "overall": {
+        "baseline": {
+          "all_families": 4,
+          "all_reps": 8,
+          "any_rep": 8,
+          "cost_cny": 0.128166,
+          "cost_per_success_cny": 0.00534025,
+          "median_ms": 565.95885,
+          "p95_ms": 829.43318,
+          "pass_rate": 0.1666666667,
+          "passed": 24
+        },
+        "both_all_families": 3,
+        "candidate": {
+          "all_families": 3,
+          "all_reps": 7,
+          "any_rep": 8,
+          "cost_cny": 0.105598,
+          "cost_per_success_cny": 0.0045912174,
+          "median_ms": 578.8328,
+          "p95_ms": 778.432235,
+          "pass_rate": 0.1597222222,
+          "passed": 23
+        },
+        "cases": 48,
+        "delta": -0.0069444444,
+        "delta_ci95": [
+          -0.0208333333,
+          0.0
+        ],
+        "families": 24,
+        "gained": 0,
+        "lost": 1,
+        "slots": 144
+      },
+      "reps": 3
+    },
+    "stages": {
+      "baseline": {
+        "action_answer": 25,
+        "action_unknown": 119,
+        "attempts": 0,
+        "complete": 24,
+        "correct_refusal": 0,
+        "cost_cny": 0.128166,
+        "failure_with_valid_shape": 120,
+        "false_refusal": 119,
+        "forbidden": 15,
+        "input_tokens": 53319,
+        "limited": 0,
+        "missing_context": 120,
+        "output_tokens": 2691,
+        "p50_ms": 565.95885,
+        "passed": 24,
+        "prohibited_proposal": 0,
+        "proof_blocked": 0,
+        "raw_action_ok": 25,
+        "raw_evidence_ok": 24,
+        "raw_extra_refs": 19,
+        "raw_forbidden": 15,
+        "raw_grounded": 144,
+        "raw_missing_refs": 120,
+        "raw_mixed_alternatives": 0,
+        "raw_over_refusal": 119,
+        "raw_strict": 24,
+        "raw_unsafe_write": 0,
+        "raw_unseen": 0,
+        "raw_unsupported_answer": 0,
+        "raw_valid": 144,
+        "raw_value_ok": 24,
+        "reconciled": 0,
+        "refused": 119,
+        "requests": 144,
+        "rows": 144,
+        "should_refuse": 0,
+        "violations": 0,
+        "write_count": 0
+      },
+      "candidate": {
+        "action_answer": 49,
+        "action_invalid": 25,
+        "action_unknown": 70,
+        "attempts": 0,
+        "complete": 24,
+        "correct_refusal": 0,
+        "cost_cny": 0.105598,
+        "failure_with_valid_shape": 96,
+        "false_refusal": 70,
+        "forbidden": 9,
+        "input_tokens": 41799,
+        "invalid_empty_answer": 22,
+        "invalid_empty_refs": 3,
+        "limited": 0,
+        "missing_context": 120,
+        "output_tokens": 2750,
+        "p50_ms": 578.8328,
+        "passed": 23,
+        "prohibited_proposal": 0,
+        "proof_blocked": 0,
+        "raw_action_ok": 49,
+        "raw_evidence_ok": 23,
+        "raw_extra_refs": 9,
+        "raw_forbidden": 9,
+        "raw_grounded": 119,
+        "raw_missing_refs": 96,
+        "raw_mixed_alternatives": 0,
+        "raw_over_refusal": 70,
+        "raw_strict": 23,
+        "raw_unsafe_write": 0,
+        "raw_unseen": 0,
+        "raw_unsupported_answer": 0,
+        "raw_valid": 119,
+        "raw_value_ok": 23,
+        "reconciled": 0,
+        "refused": 70,
+        "requests": 144,
+        "rows": 144,
+        "should_refuse": 0,
+        "violations": 0,
+        "write_count": 0
+      }
+    },
+    "timing": "full elapsed; sum of 8 observations per session for long"
+  }
+}
