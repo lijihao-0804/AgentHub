@@ -280,6 +280,7 @@ SUITES = {
         "ctx45_driver",
         "ctx45_pairing",
         "ctx46_binding",
+        "ctx46_bridge",
         "ctx46_calibration",
         "ctx46_chain_audit",
         "ctx46_conflict_control",

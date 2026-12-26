@@ -96,6 +96,10 @@ async def project(public, *, strategy, window, generate):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)
+    elif strategy == "bridged":
+        from scripts.ctx46_bridge import supplement
+
+        kept = supplement(events, target=public["object"], question=public["question"], fits=fits)
     elif strategy == "runtime":
         kept = runtime_events(events, system=PROMPT, question=q, window=window, reserve=RESERVE)
     elif strategy == "selective":
