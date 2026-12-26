@@ -31,6 +31,63 @@ def _select(brief):
     return select_evidence(parse_material(brief))
 
 
+def test_unknown_test_domain_keeps_the_check_and_never_guesses_queue_capacity():
+    text = (
+        "【S1】待确认：测试：缩略图生成任务一次接收两张图片，其中一张已损坏。提交时显示受理成功。"
+        "等工作队列处理结束后，读取相册中实际生成的缩略图，断言只有那张有效图片对应的缩略图。"
+    )
+    scope = _select(text)
+    question = (
+        "分工尚未核实。按测试预期，缩略图生成任务一次接收两张图片，其中一张已损坏，"
+        "工作队列处理结束后，如何独立核验相册中实际生成的缩略图是否只有那张有效图片对应的缩略图？"
+    )
+    assert scope.check.accepted_tail(question)
+    assert cited_probe(scope, question) == "【S1】" + question
+    for draft in ("满载时如何验证任务去向？", question.replace("有效图片", "损坏图片")):
+        assert scope.check.accepted_tail(draft) is None
+        result = cited_probe(scope, draft)
+        assert result.count("？") == 1 and "满载" not in result
+        for part in ("已损坏", "工作队列处理结束", "相册", "有效图片对应的缩略图"):
+            assert part in result and part in selection_task(scope)
+
+
+@pytest.mark.parametrize(
+    ("subject", "guard", "lower", "upper"),
+    [
+        (
+            "包裹称重复核",
+            "包裹重量大于等于二千五百克",
+            "二千四百九十九克自动通过",
+            "二千五百克转人工复核",
+        ),
+        ("窑炉热度", "窑炉读数超过七十度", "七十度正常保温", "七十一度暂停加热"),
+    ],
+)
+def test_implementation_can_bridge_the_remit_and_assertions_without_a_shared_domain_word(
+    subject, guard, lower, upper
+):
+    code = f"【S2】团队：代码：{guard}时{upper[-4:]}，否则{lower[-4:]}。"
+    test = f"【S3】团队：测试：断言{lower}，{upper}。"
+    role = f"【S1】本人：{subject}项目，我只负责边界用例设计和验证，未编写分流逻辑。"
+    scope = _select(role + code + test)
+    assert [s.label for s in scope.sources] == ["S1", "S2", "S3"]
+    question = scope.check.premise + f"在{guard}时，怎样设计对照验证{lower}且{upper}？"
+    assert scope.check.accepted_tail(question)
+    assert cited_probe(scope, question) == "【S1】【S2】【S3】" + question
+    for draft in (
+        "如何核对返回结果？",
+        question.replace(guard, "队列满载"),
+        question.replace(lower, "错误"),
+        question.replace(upper, "未通过"),
+        question.replace("怎样", "你主导时怎样"),
+    ):
+        assert scope.check.accepted_tail(draft) is None
+        output = cited_probe(scope, draft)
+        assert all(term in output for term in (guard, lower, upper, "验证范围", "实现归属"))
+        assert output.count("？") == 1 and "你主导" not in output
+    assert len(_select(role + code + test.replace("断言", "另一个项目断言")).sources) < 3
+
+
 @pytest.mark.parametrize(
     ("case", "expected"),
     [

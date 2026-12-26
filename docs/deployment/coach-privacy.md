@@ -188,8 +188,8 @@ If only a subset is available, sign it again with its original sparse labels.
 Only the selected labels appear in the textual question. For this typed
 repository path, the model receives a proposed check and selected concepts.
 For explicitly approved tests and single untyped summaries, the check may
-include short measurement names, an action with a repetition count, expected
-values and units, and a qualifying implementation condition. These fragments
+include short action and check descriptions, expected assertions, measurement
+names, counts, units and a qualifying implementation condition. These fragments
 can also appear in the final question. Check that they are safe to share before
 authorizing the selection. Do not include private names, identifiers or paths.
 The full code, commit and PR summaries are excluded from the model task.
@@ -217,6 +217,14 @@ required premise or just its verification question. A draft that drops the
 condition, reverses the change, or invents a new premise cannot replace the
 approved check. This is structural validation of explicit anchors and a
 limited question vocabulary. It cannot establish arbitrary semantic entailment.
+For explicit assertions outside the recognized measurements, the model can
+write the entire question around the selected, ordered phrases. A missed
+input, comparator, unit or assertion causes a local question to use those
+phrases instead. This path checks for unsupported roles and measurements.
+It cannot detect every unsupported explanation. The selector may link a
+verification role to an implementation and its expected outcomes even if the
+test omits the object name. Explicit project and version conflicts still veto
+the link.
 The projection excludes the literal status and leaves authorship open.
 The recognizer uses a fixed vocabulary and may miss unfamiliar phrasing.
 Other unmarked briefs retain the existing project policy.
