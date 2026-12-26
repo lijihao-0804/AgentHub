@@ -313,6 +313,8 @@ SUITES = {
         "ctx47_metrics",
         "ctx47_route_checks",
         "ctx47_closure",
+        "ctx47_paths",
+        "ctx47_stop",
     ),
     "evaluation": EVALUATION,
     "transactions": (

@@ -21,7 +21,9 @@ def world(monkeypatch):
         def settle(self, key, **kwargs):
             events.append("settle")
 
-        def stop_short(self):
+        def stop_short(self, reason, gateway_code):
+            assert reason is gateway.ShortStop.RESERVATION
+            assert gateway_code is None
             events.append("stop")
 
         async def stream(self, *args):
