@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, ConfigDict, StrictInt
 from pydantic import Field as _Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies import get_db_session
@@ -39,8 +40,10 @@ from packages.evaluation.release_gate import (
     EvaluationReleaseGateService,
 )
 from packages.evaluation.scoring import PROFILE_TEMPLATES, EvaluationProfileService
+from packages.evaluation.scoring.catalog import RECIPES, resolve_recipe
 from packages.evaluation.scoring.dispatch import dispatch, get_run, progress
-from packages.evaluation.scoring.models import EvaluationProfileVersion
+from packages.evaluation.scoring.models import EvaluationProfile, EvaluationProfileVersion
+from packages.evaluation.scoring.preflight import preview_profile
 from packages.feedback.online_inbox import list_inbox
 from packages.feedback.service import FeedbackService
 
@@ -400,12 +403,83 @@ class EvaluationProfileVersionCreateRequest(BaseModel):
 
 
 class EvaluationProfileVersionResponse(BaseModel):
+    name: str | None = None
+    task_kind: str | None = None
     id: UUID
     profile_id: UUID
     revision: int
     status: str
     profile_hash: str
     published_at: _datetime | None = None
+
+
+class RecipeDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = _Field(min_length=1, max_length=200)
+    key: str = _Field(min_length=1, max_length=64)
+    revision: str = _Field(pattern="^[0-9a-f]{64}$")
+
+
+class PreflightRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_version_id: UUID
+    split: Literal["DEV", "HOLDOUT"]
+    profile_version_id: UUID | None = None
+    interactive_version: (
+        Literal[
+            "v1", "v2", "interactive-v2", "interactive-v2.1", "interactive-v2.2", "interactive-v3"
+        ]
+        | None
+    ) = None
+
+
+@v2_router.get("/profile-catalog")
+async def list_recipes(
+    workspace_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> list[dict[str, Any]]:
+    _require_evidence_read(context)
+    return [recipe.describe() for recipe in RECIPES]
+
+
+@v2_router.post("/profile-preflight")
+async def profile_preflight(
+    workspace_id: UUID,
+    payload: PreflightRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    return await preview_profile(session, workspace_id, **payload.model_dump())
+
+
+@v2_router.post("/profiles/from-template", status_code=status.HTTP_201_CREATED)
+async def create_from_template(
+    workspace_id: UUID,
+    payload: RecipeDraft,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationProfileVersionResponse:
+    _require_policy_manage(context)
+    recipe = resolve_recipe(payload.key, payload.revision)
+    try:
+        version = await EvaluationProfileService(session).create_draft(
+            workspace_id=workspace_id,
+            created_by=UUID(str(context.user_id)),
+            name=payload.name,
+            task_kind=recipe.category,
+            config=recipe.config(),
+        )
+        response = EvaluationProfileVersionResponse.model_validate(version, from_attributes=True)
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise AgentHubError(
+            "EVALUATION_PROFILE_CREATE_CONFLICT", "Check the profile name and retry.", 409
+        ) from exc
+    return response.model_copy(update={"name": payload.name, "task_kind": recipe.category})
 
 
 @v2_router.get("/profile-templates")
@@ -492,15 +566,21 @@ async def list_profiles(
     session: AsyncSession = db_session_dependency,
 ) -> list[EvaluationProfileVersionResponse]:
     _require_evidence_read(context)
-    rows = list(
-        await session.scalars(
-            select(EvaluationProfileVersion)
-            .where(EvaluationProfileVersion.workspace_id == workspace_id)
-            .order_by(EvaluationProfileVersion.profile_id, EvaluationProfileVersion.revision)
+    rows = await session.execute(
+        select(EvaluationProfileVersion, EvaluationProfile.name, EvaluationProfile.task_kind)
+        .join(
+            EvaluationProfile,
+            (EvaluationProfile.workspace_id == EvaluationProfileVersion.workspace_id)
+            & (EvaluationProfile.id == EvaluationProfileVersion.profile_id),
         )
+        .where(EvaluationProfileVersion.workspace_id == workspace_id)
+        .order_by(EvaluationProfile.name, EvaluationProfileVersion.revision.desc())
     )
     return [
-        EvaluationProfileVersionResponse.model_validate(row, from_attributes=True) for row in rows
+        EvaluationProfileVersionResponse.model_validate(row, from_attributes=True).model_copy(
+            update={"name": name, "task_kind": kind}
+        )
+        for row, name, kind in rows
     ]
 
 

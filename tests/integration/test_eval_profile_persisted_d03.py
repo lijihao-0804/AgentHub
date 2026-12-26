@@ -48,7 +48,7 @@ async def test_profile_scoring_persisted_to_metric_snapshot(db_factory) -> None:
         )
         await profile_service.publish(workspace_id=ws, version_id=version.id)
         run, _baseline, _candidate, context = await _release_run(
-            session, base, profile_version_id=version.id
+            session, base, profile_version_id=version.id, category="KNOWLEDGE_QA"
         )
         await session.commit()
     await ExperimentRunner(

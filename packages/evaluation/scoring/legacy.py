@@ -30,6 +30,7 @@ _CATEGORY_EVALUATORS = {
     "FAILURE": m.evaluate_failure,
     "INTERACTIVE": m.evaluate_interactive,
     "PREFIX": m.evaluate_prefix_regression,
+    "PREFIX_REGRESSION": m.evaluate_prefix_regression,
     "CASE": m.evaluate_case,
     "FAITHFULNESS": m.evaluate_faithfulness,
     "ANSWER_QUALITY": m.evaluate_answer_quality,

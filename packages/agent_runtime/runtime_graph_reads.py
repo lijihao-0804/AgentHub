@@ -432,10 +432,20 @@ class _RuntimeGraphReadsMixin:
                     )
         await self._record_auxiliary_attempts(auxiliary.records, model_step)
         domain_policies(self.service).support.observe_reads(self, calls, pairs)
+        delegated = {}
+        if trusted_delegate and len(delegations) == 1:
+            from packages.agent_runtime.research_receipts import coordinator_receipt
+
+            for call, (_, result) in zip(calls, pairs, strict=True):
+                if call["name"] == DELEGATE_RESEARCH_SUBTASKS:
+                    delegated = coordinator_receipt(
+                        result.data, result.status is ToolResultStatus.SUCCESS
+                    )
         await self.step(
             "TOOL_EXECUTE",
             "SUCCEEDED",
             {
+                **delegated,
                 "tool_count": len(calls),
                 "tool_identities": [call["name"] for call in calls],
                 "tool_call_ids": [call["tool_call_id"] for call in calls],

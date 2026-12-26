@@ -366,6 +366,7 @@ async def test_required_calibration_cannot_transfer_across_judge_or_threshold(se
 async def test_create_experiment_binds_single_judge_then_rejects_substitution():
     _, judge, config = setup()
     config["scorers"][0]["role"] = "DIAGNOSTIC"
+    config["scorers"].append({"id": "task", "type": "EXACT_MATCH", "role": "REQUIRED"})
     ws = uuid4()
     version = NS(
         id=uuid4(),
@@ -381,6 +382,7 @@ async def test_create_experiment_binds_single_judge_then_rejects_substitution():
     db = MagicMock(spec=AsyncSession)
     # Dataset, split size, closed evidence, execution contract, scenario ID, profile.
     db.scalar.side_effect = [dataset, 1, False, False, None, version]
+    db.execute.side_effect = [[], [("KNOWLEDGE_QA", False, False)]]
     db.scalars.return_value = []
     service = ExperimentService(NS(get_build_sha=lambda: "a" * 40))
     experiment = await service.create_experiment(

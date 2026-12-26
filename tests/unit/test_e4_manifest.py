@@ -32,7 +32,8 @@ def plan(monkeypatch):
     db = sqlite3.connect(":memory:")
     db.execute(
         "CREATE TABLE evaluation_dataset_items "
-        "(id INTEGER PRIMARY KEY, workspace_id, dataset_version_id, split, category, expected)"
+        "(id INTEGER PRIMARY KEY, workspace_id, dataset_version_id,"
+        " split, category, expected, input)"
     )
     workspace = uuid4()
     dataset = SimpleNamespace(
@@ -70,7 +71,7 @@ def plan(monkeypatch):
         expected=None,
     ):
         db.execute(
-            "INSERT INTO evaluation_dataset_items VALUES (NULL, ?, ?, ?, ?, ?)",
+            "INSERT INTO evaluation_dataset_items VALUES (NULL, ?, ?, ?, ?, ?, '{}')",
             (
                 str(workspace_id),
                 str(version),

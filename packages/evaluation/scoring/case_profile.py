@@ -265,6 +265,13 @@ def _scorer_result(
         ):
             return _o(None, role, NOT_AVAILABLE, weight, min_score)
         return _o(1.0, role, PASS, weight, min_score)
+    if kind in {"CITED_ANSWER", "CITATION_SET"}:
+        from packages.evaluation.scoring.cited_answer import matches
+
+        ok = matches(kind, expected, observation)
+        if ok is None:
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
+        return _o(float(ok), role, PASS if ok else FAIL, weight, min_score)
     if kind == "RETRIEVAL_RANKING":
         gold = set(expected.get("relevant_chunk_ids") or [])
         final = list(observation.get("final_chunk_ids") or [])
@@ -275,6 +282,30 @@ def _scorer_result(
             recall, role, PASS if recall >= float(min_score or 0.0) else FAIL, weight, min_score
         )
     if kind == "MULTI_AGENT_ORCHESTRATION":
+        if scorer.get("version") == "v2":
+            from packages.core.research_batch import safe_batch
+
+            batches = observation.get("research_batches_v1")
+            if (
+                not isinstance(batches, list)
+                or not batches
+                or observation.get("driver_kind") != "runtime"
+                or observation.get("observed_agent_status") != "SUCCEEDED"
+                or not isinstance(observation.get("field_sources"), Mapping)
+                or observation["field_sources"].get("research_batches_v1")
+                != "run_step.tool_execute"
+                or any(safe_batch(b) is None for b in batches)
+            ):
+                return _o(None, role, NOT_AVAILABLE, weight, min_score)
+            ok = any(b["workers"] >= 2 for b in batches) and all(
+                b["completed"] == b["workers"]
+                and b["isolated"]
+                and b["depth_bounded"]
+                and b["writes_blocked"]
+                and b["coordinator_ok"]
+                for b in batches
+            )
+            return _o(float(ok), role, PASS if ok else FAIL, weight, min_score)
         if (
             "orchestration_metrics" not in observation
             and "subagent_results" not in observation

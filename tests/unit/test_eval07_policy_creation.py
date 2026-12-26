@@ -94,7 +94,7 @@ async def test_creation_preserves_valid_policy_without_materializing_runner_defa
         content_hash="b" * 64,
         schema_version=1,
     )
-    session.scalar.side_effect = [dataset, 1, False, False, None, None]
+    session.scalar.side_effect = [dataset, 1, False, False, None, False]
     experiment = await _create(session, policy, holdout=bool(policy), legacy=True)
     assert experiment.budget_policy == (policy or {})
     session.add.assert_called_once_with(experiment)

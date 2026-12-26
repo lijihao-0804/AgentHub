@@ -771,6 +771,12 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
             ):
                 result[key] = value
             continue
+        if key == "research_batch_v1":
+            from packages.core.research_batch import safe_batch
+
+            if batch := safe_batch(value):
+                result[key] = batch
+            continue
         if key == "empty_reason":
             if type(value) is str and value in {
                 "GATEWAY_EMPTY",

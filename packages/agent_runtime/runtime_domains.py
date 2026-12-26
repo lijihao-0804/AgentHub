@@ -52,7 +52,9 @@ def _searched_knowledge_this_turn(state: AgentRunState) -> bool:
 class ResearchPolicy:
     @staticmethod
     def register(spec, tool_definitions):
-        if spec.runtime.get("support_answer_policy"):
+        from packages.core.research_batch import delegation_configured
+
+        if not delegation_configured(spec.runtime):
             return
         existing = tool_definitions.get(DELEGATE_RESEARCH_SUBTASKS)
         if existing is not None and not is_research_delegate(existing):
@@ -67,11 +69,6 @@ class ResearchPolicy:
         subagent_explicit = (
             subagent_cfg.get("enabled") if isinstance(subagent_cfg, Mapping) else None
         )
-        if subagent_explicit is False or (
-            subagent_explicit is not True
-            and spec.runtime.get("query_rewrite") != "paper_comparison_v2"
-        ):
-            return
         # Refresh after each catalog rotation, including when the last
         # eligible read disappeared. Use the worker's exact permission filter.
         roles = [t.template_id for t in build_research_subagent_templates(tool_definitions)]

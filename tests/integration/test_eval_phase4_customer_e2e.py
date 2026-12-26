@@ -83,7 +83,13 @@ _ITEM = {
 }
 
 
-async def test_customer_service_formal_e2e(db_factory) -> None:
+@pytest.mark.parametrize("ticket_profile", [False, True])
+async def test_customer_service_formal_e2e(db_factory, ticket_profile) -> None:
+    from packages.evaluation.scoring.catalog import RECIPES
+
+    config = get_template("CUSTOMER_SERVICE")
+    if ticket_profile:
+        config = next(r.config() for r in RECIPES if r.key == "SUPPORT_TICKETS")
     async with db_factory() as session:
         base = await _seed(session, label=f"p4c-{uuid4().hex}")
         context = _manager_context(base).model_copy(
@@ -105,7 +111,7 @@ async def test_customer_service_formal_e2e(db_factory) -> None:
         profile_service = EvaluationProfileService(session)
         profile = await profile_service.create_draft(
             workspace_id=ws, created_by=user, name=f"p4c-prof-{uuid4().hex}",
-            config=get_template("CUSTOMER_SERVICE"),
+            config=config,
         )
         await profile_service.publish(workspace_id=ws, version_id=profile.id)
         service = ExperimentService(StaticBuildIdentityProvider("e" * 40))
@@ -174,6 +180,24 @@ async def test_customer_service_formal_e2e(db_factory) -> None:
             )
         )
         assert business and business[0].payload_safe_json["success"] is True
+        if ticket_profile:
+            from types import SimpleNamespace
+
+            from packages.evaluation.models import EvaluationExperimentCaseResult
+            from packages.evaluation.scoring.case_profile import evaluate_profile_case
+
+            rows = list(await session.scalars(
+                select(EvaluationExperimentCaseResult).where(
+                    EvaluationExperimentCaseResult.workspace_id == ws,
+                    EvaluationExperimentCaseResult.experiment_run_id == run.id,
+                )
+            ))
+            assert len(rows) == 2
+            for row in rows:
+                verdict = evaluate_profile_case(
+                    SimpleNamespace(**_ITEM), row.observation, config
+                )
+                assert verdict.task_success == "PASS", verdict
         assessment = (
             await session.scalars(
                 select(EvaluationEvidenceAssessment)

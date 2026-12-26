@@ -46,7 +46,7 @@ async def test_experiment_runtime_binding_frozen_and_copied(db_factory) -> None:
         )
         version = await EvaluationDatasetService().create_version(
             session, context=context, dataset_id=dataset.id,
-            items=[_item("a", split="DEV", ordinal=0)],
+            items=[_item("a", split="DEV", ordinal=0, category="TOOL")],
         )
         await EvaluationDatasetService().publish_version(
             session, context=context, dataset_id=dataset.id, version_id=version.id

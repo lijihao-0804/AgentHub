@@ -30,8 +30,8 @@ PROFILE_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "RESEARCH_QA": {
         "scorers": [
-            _scorer("answer_correct", "EXACT_MATCH", "REQUIRED"),
-            _scorer("evidence_coverage", "RETRIEVAL_RANKING", "REQUIRED", min_score=0.8),
+            _scorer("answer_correct", "CITED_ANSWER", "REQUIRED"),
+            _scorer("citations", "CITATION_SET", "REQUIRED"),
         ],
         "quality_weights": {},
     },
@@ -43,11 +43,9 @@ PROFILE_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "TOOL_CALL": {
         "scorers": [
-            _scorer("tool_selection", "TOOL_CONTRACT", "REQUIRED"),
-            _scorer("tool_arguments", "TOOL_CONTRACT", "REQUIRED"),
-            _scorer("trajectory", "TRAJECTORY_CONSTRAINT", "QUALITY"),
+            _scorer("call", "TOOL_CONTRACT", "REQUIRED"),
         ],
-        "quality_weights": {"trajectory": 1.0},
+        "quality_weights": {},
     },
     "CUSTOMER_SERVICE": {
         "scorers": [

@@ -819,6 +819,13 @@ async def project_runtime_case(
     observation["failure_taxonomy"] = classify_failure(item.expected, observation)
     if evidence := _expected_tool_evidence(run, item):
         observation["scoring"] = {**observation.get("scoring", {}), **evidence}
+    if item.category == "KNOWLEDGE_QA" and agent_run.status == "SUCCEEDED":
+        from packages.agent_runtime.research_receipts import observed_batches
+
+        batches = observed_batches(trajectory_rows)
+        if batches is not None:
+            observation["research_batches_v1"] = batches
+            observation["field_sources"]["research_batches_v1"] = "run_step.tool_execute"
     if item.category == "KNOWLEDGE_QA" and agent_run.status == "SUCCEEDED" and step_rows:
         try:
             input_text = _case_input_text(item)
@@ -848,6 +855,11 @@ async def project_runtime_case(
             observation["field_sources"]["closed_evidence"] = "agent_run.final_output"
             observation["closed_evidence_hash"] = closed_receipt_hash(item.expected, observation)
     elif item.category == "KNOWLEDGE_QA" and isinstance(agent_run.final_output, str):
+        if agent_run.status == "SUCCEEDED" and item.expected.get("citations"):
+            from packages.evaluation.scoring.cited_answer import project_cited_answer
+
+            observation["cited_answer_v1"] = project_cited_answer(agent_run.final_output)
+            observation["field_sources"]["cited_answer_v1"] = "agent_run.final_output"
         # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
         # the real runtime path while keeping answers out of the observation.
         observation["normalized_answer_hash"] = normalized_answer_hash(

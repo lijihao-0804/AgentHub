@@ -537,6 +537,9 @@ class ExperimentService:
             budget_policy=budget_policy or {},
             created_by=self._user_id(context),
         )
+        from packages.evaluation.scoring.preflight import require_compatible
+
+        config = None
         if experiment.profile_version_id is not None:
             from packages.evaluation.scoring.judge_v2 import bind_profile_judge
 
@@ -548,6 +551,8 @@ class ExperimentService:
             experiment.evaluator_manifest = bind_profile_judge(
                 experiment.evaluator_manifest, identity.config
             )
+            config = identity.config
+        await require_compatible(session, experiment, config)
         session.add(experiment)
         try:
             await session.commit()
@@ -774,6 +779,11 @@ class ExperimentService:
             )
         except (AgentHubError, PricingChainError) as error:
             raise self._pricing_chain_error(error) from None
+        if experiment.profile_version_id is not None:
+            from packages.evaluation.scoring.preflight import require_agent_capabilities
+
+            _, identity = await self._admit_profile(session, experiment)
+            require_agent_capabilities(identity.config, parsed.runtime)
         snapshots = await self._freeze_knowledge(
             session, context, experiment.workspace_id, agent_version.resolved_spec
         )
@@ -839,7 +849,7 @@ class ExperimentService:
         )
 
     async def _runtime_binding_spec(
-        self, session: AsyncSession, experiment: EvaluationExperiment
+        self, session: AsyncSession, experiment: EvaluationExperiment, *, finalizing: bool = False
     ) -> dict[str, Any]:
         """Freeze execution policy / profile / environment / budget into the manifest spec."""
         runtime: dict[str, Any] = {}
@@ -891,6 +901,14 @@ class ExperimentService:
                 "profile_hash": profile.profile_hash,
                 "revision": profile.revision,
             }
+        if finalizing:
+            from packages.evaluation.scoring.preflight import require_compatible
+
+            await require_compatible(
+                session,
+                experiment,
+                profile_identity.config if experiment.profile_version_id is not None else None,
+            )
         if experiment.environment_profile_version_id is not None:
             from packages.evaluation.env_registry import EvaluationEnvironmentProfile
 
@@ -980,7 +998,9 @@ class ExperimentService:
             )
         screen_hash = await self._check_knowledge_exclusions(session, experiment, variants)
         spec = self._project_definition(
-            experiment, variants, await self._runtime_binding_spec(session, experiment)
+            experiment,
+            variants,
+            await self._runtime_binding_spec(session, experiment, finalizing=True),
         )
         if screen_hash is not None:
             spec["semantic_screen_hash"] = screen_hash
