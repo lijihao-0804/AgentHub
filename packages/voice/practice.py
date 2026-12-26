@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from packages.core.definition_intent import definition_term
-from packages.core.project_material import Source, parse_material, probe
+from packages.core.project_material import Source, parse_material, select_evidence
 from packages.core.redaction import redact_value
 from packages.voice import (
     clarification,
@@ -211,6 +211,7 @@ _CHANGE = re.compile(
     r"^(?:请|现在|接下来|那)*(?:换到|切换?到)|"
     r"改成考|别再问|不要再问|别问项目|不聊项目|不谈项目|换一[道个].{1,24}题"
 )
+_OTHER_PROJECT = re.compile(r"(?:另(?:外)?(?:一[个项]?)?|别的|其他|不同的?)项目")
 _REPAIR = re.compile(
     r"更正|口误|说错了|说反了|纠正一下|准确地说|我的意思是|不是我|并非我|"
     r"我(?:只|并没|没用过|没做过|没有参与|不负责)|不是.{1,35}(?:而是|是我)"
@@ -371,7 +372,7 @@ def plan(state: PracticeState, text: str) -> Step:
         ):
             step = replace(step, use_material=False)
         elif step.action == "open":
-            step = replace(step, local_question=probe(active.brief.sources[0]))
+            step = replace(step, local_question=select_evidence(active.brief.sources).question())
     if (
         active.history
         and step.action in {"probe", "repair", "redirect", "summary"}
@@ -473,6 +474,11 @@ def _plan(state: PracticeState, text: str) -> Step:
     # A quoted or negated finish command is ordinary candidate speech.
     switch = bool(
         _CHANGE.search(s)
+        or (
+            state.brief.sources
+            and _OTHER_PROJECT.search(s)
+            and not project_probes.supersedes_material(s)
+        )
         or ("结束面试" not in s and policy.resets_topic(s))
         or (
             state.round
@@ -574,6 +580,7 @@ def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, .
         return state.answers
     if (
         policy.resets_topic(s)
+        or (step.action == "switch" and state.brief.sources and _OTHER_PROJECT.search(s))
         or step.track != state.track
         or (_CHANGE.search(s) and not _SKIP.fullmatch(s))
     ):

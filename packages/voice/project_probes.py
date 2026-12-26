@@ -4,7 +4,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from packages.core.project_material import Source, probe
+from packages.core import project_evidence
+from packages.core.project_material import Source, select_evidence
 
 # Match the request for a role, not a question about how a task was done.
 _SCOPE = re.compile(
@@ -244,7 +245,8 @@ def _reply_task(candidate: str) -> str:
     clauses = [
         part
         for part in re.split(r"[,，。；;]", claim)
-        if part.strip() and not re.search(r"不是|并非|没有|没做|不负责|未参与|未负责", part)
+        if part.strip()
+        and not re.search(r"不是|并非|没有|没做|不负责|未(?:参与|负责|做|实现)", part)
     ]
     personal = [part for part in clauses if not re.search("团队|同事|主管|别人|他人", part)]
     return " ".join(personal or clauses)
@@ -289,6 +291,7 @@ def source_follow_up(
     prior = {_key(q) for q in asked}
     claim = _reply_task(candidate)
     terms = _anchors(claim)
+    subjects = project_evidence.subjects(claim)
     if (
         draft.endswith(("?", "？"))
         and not re.search(r"[!！。;；?？\n]", draft[:-1])
@@ -297,10 +300,19 @@ def source_follow_up(
         and not (_STACKED.search(draft) or _scope(draft) or broad_question(draft))
         and not _contradicts_correction(draft, candidate)
         and any(t in draft.casefold() for t in terms)
+        and project_evidence.subjects(draft) <= subjects
+        and not project_evidence.separate_scopes(claim, draft)
     ):
         return draft
 
-    relevant = [s for s in sources if terms & _anchors(s.fact)]
+    # A shared verb, measurement or arbitrary three-character fragment cannot
+    # select a fact. Keep signed order only among subjects raised in this reply.
+    relevant = tuple(
+        s
+        for s in sources
+        if subjects & project_evidence.subjects(s.fact)
+        and not project_evidence.separate_scopes(claim, s.fact)
+    )
     if not relevant:
         for topic, check in _REPLY_CHECKS:
             if topic in terms and _key(check) not in prior:
@@ -308,20 +320,20 @@ def source_follow_up(
 
     recent = {_key(q) for q in asked[-3:]}
     target = _target("", claim)
-    if target.operation or target.gap in {"contrast", "coverage", "boundary"}:
+    evidence = select_evidence(relevant) if relevant else None
+    if (not evidence or not evidence.related) and (
+        target.operation or target.gap in {"contrast", "coverage", "boundary"}
+    ):
         # Never interpolate _topic's free-text excerpt in a sourced interview.
         return _next_question(_Target(target.gap or "handoff", False, target.operation, ""), recent)
 
-    if sources:
-        # Prefer a different source only when the speaker actually raised it.
-        # Matching is local. Neither the matching fragment nor a label is spoken.
-        for source in relevant or sources[:1]:
-            for variant in (0, 1):
-                question = probe(source, variant=variant)
-                if "你负责" in question and re.search("团队|同事|我们|别人|没有|未参与", candidate):
-                    continue
-                if _key(question) not in prior:
-                    return question
+    if evidence:
+        for variant in (0, 1):
+            question = evidence.question(variant=variant)
+            if "你负责" in question and re.search("团队|同事|我们|别人|没有|未参与", candidate):
+                continue
+            if _key(question) not in prior:
+                return question
 
     return _next_question(_Target(target.gap, False, "", ""), recent)
 
