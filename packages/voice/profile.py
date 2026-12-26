@@ -48,6 +48,7 @@ def voice_profile_hash() -> str:
                     "../core/project_checks.py",
                     "../core/project_evidence.py",
                     "../core/project_material.py",
+                    "../core/repository_evidence.py",
                     "public_cards.py",
                     "interview_cards.py",
                     "policy.py",

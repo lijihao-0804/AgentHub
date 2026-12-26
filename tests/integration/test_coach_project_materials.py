@@ -40,6 +40,68 @@ def _body(headers, path, material, token=None):
     return dict(input_text=PROJECT_REQUEST, client_token=token, learning_context=grant)
 
 
+async def test_confirmed_repository_summaries_are_scoped_to_one_grant_and_binding(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    code = "【S4】团队：代码：缓存过期检查 now >= deadline 时移除条目。CodeCanary"
+    commit = "【S8】团队：提交：缓存过期从大于改为大于等于。CommitCanary"
+    review = "【S2】团队：PR：缓存过期评审建议补测恰好到期时的读取。ReviewCanary"
+    brief = "【S1】本人：只验证缓存过期，未参与底层实现。" + code + commit + review
+    private = (*_PRIVATE, "CodeCanary", "CommitCanary", "ReviewCanary", "deadline", "未参与底层")
+    _script(
+        monkeypatch,
+        model,
+        ("如何通过到期瞬间的读取结果", "区分两种行为？"),
+        ("【S99】你主导", "ReviewCanary"),
+        ("普通回答",),
+    )
+    async with client:
+        path, thread = await _open(client, owner)
+        body = _body(owner, path, brief)
+        run, turn, live = await _post(client, path, owner, body)
+        answer = live[-1]["payload"]["output"]
+        assert answer.startswith("【S1】【S4】【S8】【S2】") and "到期瞬间" in answer
+        assert _check_text(live, answer, live=True) == [answer]
+        status = await _status(client, owner, path, thread, run, answer)
+        _absent(private, (live, status, model.requests[-1].messages))
+        again, _, _ = await _post(client, path, owner, body)
+        assert again == run and len(model.requests) == 1
+        changed = _body(owner, path, code, body["client_token"])
+        assert (
+            await client.post(path + "/turns/stream", headers=owner, json=changed)
+        ).status_code == 409
+        new, fresh, stream = await _post(client, path, owner, _body(owner, path, code))
+        narrowed = stream[-1]["payload"]["output"]
+        assert narrowed.startswith("【S4】") and narrowed.count("【") == 1
+        _absent(
+            (*private, "【S2】", "【S8】", "到期瞬间", answer),
+            (stream, model.requests[-1].messages),
+        )
+        ordinary = dict(input_text="普通问题", client_token=uuid4().hex)
+        last, last_turn, _ = await _post(client, path, owner, ordinary)
+        _absent((*private, PROJECT_REQUEST, answer, narrowed), model.requests[-1].messages)
+        await _check_storage(
+            db_factory,
+            thread,
+            {
+                run: (turn, PROJECT_REQUEST),
+                new: (fresh, PROJECT_REQUEST),
+                last: (last_turn, ordinary["input_text"]),
+            },
+            private,
+        )
+        target = f"{path}/runs/{run}"
+        other = owner | {"X-Coach-Subject": str(uuid4())}
+        assert (await client.get(target, headers=other)).status_code == 404
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        assert (await client.get(target, headers=owner)).status_code == 404
+        assert (
+            await client.post(path + "/turns/stream", headers=owner, json=body)
+        ).status_code == 404
+        assert len(model.requests) == 3
+
+
 async def test_three_source_check_buffers_draft_and_keeps_technical_details_out_of_replay_context(
     db_factory, monkeypatch
 ):

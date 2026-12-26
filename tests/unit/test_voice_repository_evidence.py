@@ -1,0 +1,47 @@
+"""One real in-process panel, local speech doubles, synthetic materials."""
+
+import pytest
+
+from packages.core.project_material import parse_material, select_evidence
+from packages.voice import practice
+from packages.voice.brief import validate_brief
+from packages.voice.contracts import VoiceError
+from packages.voice.practice_turn import PracticeTurn
+from tests.unit.test_coach_repository_evidence import ALL, CODE, REVIEW, TAIL, TRIO
+from tests.unit.test_voice_interview_transport import END, EVENT, _done, _practice
+from tests.unit.test_voice_interview_transport import lab as lab
+from tests.unit.test_voice_interview_transport import panel as panel
+
+
+@pytest.mark.parametrize("material", [ALL, TRIO, REVIEW])
+def test_voice_uses_abstract_conditions_then_drops_rejected_work(panel, material):
+    frame = dict(EVENT, style="project", material=material)
+    expected = select_evidence(parse_material(material))
+    first = _done(panel, frame, answer=TAIL)
+    assert first["text"] == expected.check.premise + TAIL
+    assert _practice(first, 1)["evidence"] == 0
+    assert panel.ledger.finish.await_args.kwargs["metrics"]["expert_called"]
+    second = _done(
+        panel,
+        frame,
+        text="更正，我没参与缓存实现，我只负责复核监控告警。",
+        answer="你主导的缓存过期代码如何检查告警？",
+    )
+    assert "告警" in second["text"] and "缓存" not in second["text"]
+    final = _done(panel, frame, text=END, answer="你编写了缓存过期代码。")
+    assert "缓存" not in final["text"]
+    assert _practice(final, 2, finished=True)["review"] == {
+        "scope": "latest",
+        "answered": 1,
+        "rounds": [1],
+    }
+    exposed = str(panel.spoken) + str(panel.prompts) + str(panel.ledger.finish.await_args_list)
+    assert all(term not in exposed for term in ("Canary", "【", "S8", "S7", "S4", "你主导"))
+
+
+def test_changing_the_review_requires_new_consent_before_any_generation():
+    state = practice.PracticeState(validate_brief(dict(EVENT, style="project", material=ALL)))
+    with pytest.raises(VoiceError, match="protocol"):
+        PracticeTurn(prior=state).consent(
+            validate_brief(dict(EVENT, style="project", material=CODE))
+        )

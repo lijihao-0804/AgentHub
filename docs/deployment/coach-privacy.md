@@ -146,6 +146,43 @@ reveal the topic. They are excluded from later Coach model history. A project
 request omits previous conversation history. The provider can still see the
 selected facts, so IF must minimize and redact them before signing.
 
+### Selected GitHub evidence
+
+InterviewForge (IF) owns GitHub App consent, the user's repository selection
+and the read-only MCP client. It resolves a version, checks the repository
+and PR relationship and rechecks permissions before each new selection. It
+keeps credentials, repository locators, filenames, source links, commit IDs,
+PR numbers and author identities on the site. The user must verify and
+authorize each summary. AgentHub has no GitHub credential or tool invocation
+in this flow. It cannot attest to the origin, authorship or freshness of a
+summary, or learn of a revocation until IF withdraws the binding.
+
+Use the same single-turn project grant or the approved voice brief. Start
+each repository fact with `代码：`, `提交：` or `PR：` after the ownership marker.
+For example, this synthetic brief links a testing remit to three sources.
+
+```text
+【S1】本人：只负责缓存过期的回归验证，未参与底层实现。【S2】团队：代码：缓存过期时检查到期时间，当前时间大于等于到期时间时删除条目。【S3】团队：提交：缓存过期判断从大于改为大于等于。【S4】团队：PR：缓存过期评审要求补充恰好到期时的读取测试，断言读不到旧值。
+```
+
+The first record sets the focus. At most one code, commit and PR record
+may accompany a matching personal role. The [selector](../../packages/core/repository_evidence.py)
+keeps signed order and requires a shared technical subject or distinctive
+identifier. Explicitly different projects and versions veto a link. The
+matching is heuristic. A PR suggestion does not establish implementation,
+test results, merging or release. A code change does not identify its author.
+If only a subset is available, sign it again with its original sparse labels.
+Only the selected labels appear in the textual question. For this typed
+repository path, the model receives public concepts and a proposed check.
+The original code, commit and PR summaries are excluded from the model task.
+Unmarked briefs retain the existing project policy. The output still reveals
+the general topic and is available through the bound conversation.
+
+The local `scripts/voice_local.py --collab-github` lab uses synthetic
+providers, one loopback Coach listener, a disposable database and synthetic
+speech. Its HTTP and WS checks exercise the AH contract only. They do not
+verify GitHub App installations, live MCP traffic or model quality.
+
 ## Visibility and retention
 
 | Layer | What remains visible or recoverable |

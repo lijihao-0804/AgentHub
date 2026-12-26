@@ -8,6 +8,12 @@ from dataclasses import dataclass
 from packages.core.project_checks import Verification, find_verification, verification
 from packages.core.project_evidence import comparison, denies_role, effective_fact
 from packages.core.redaction import redact_value
+from packages.core.repository_evidence import (
+    RepositoryProbe,
+    repository_probe,
+    select_records,
+    source_kind,
+)
 
 PROJECT_REQUEST = "请根据本次确认的项目材料追问我一个问题。"
 _SOURCE = re.compile(r"【(S[1-9][0-9]?)】(本人|团队|非本人|待确认)：([^【】]+)")
@@ -192,9 +198,16 @@ class ProjectEvidence:
     primary: Source
     related: Source | None = None
     test: Source | None = None
+    fourth: Source | None = None
 
     @property
     def check(self) -> Verification | None:
+        if any(source_kind(s) for s in self.sources):
+            if select_records(self.sources) != self.sources:
+                raise ValueError("Unrelated repository records.")
+            return repository_probe(self.sources)
+        if self.fourth is not None:
+            raise ValueError("Unexpected project source.")
         if self.test is None:
             return None
         if self.related and (check := verification(self.primary, self.related, self.test)):
@@ -202,8 +215,8 @@ class ProjectEvidence:
         raise ValueError("Unrelated project check.")
 
     def question(self, *, variant: int = 0) -> str:
-        if self.check:
-            return self.check.fallback(variant)
+        if check := self.check:
+            return check.fallback(variant)
         if self.related is None:
             return probe(self.primary, variant=variant)
         pair = comparison(self.primary, self.related)
@@ -213,12 +226,19 @@ class ProjectEvidence:
 
     @property
     def sources(self) -> tuple[Source, ...]:
-        return tuple(s for s in (self.primary, self.related, self.test) if s is not None)
+        return tuple(
+            s for s in (self.primary, self.related, self.test, self.fourth) if s is not None
+        )
 
 
 def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
     """Keep the site's focus. Signed order breaks ties between equally useful checks."""
     primary, *others = sources
+    if records := select_records(sources):
+        return ProjectEvidence(*records)
+    # A rejected repository match must not be reintroduced by a looser
+    # two-fact match or the original code/test selector.
+    others = [s for s in others if not source_kind(s)]
     if triple := find_verification(primary, others):
         return ProjectEvidence(primary, *triple)
     related = None
@@ -246,6 +266,18 @@ def selection_task(source: ProjectEvidence) -> str:
 
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
+    if isinstance(check := source.check, RepositoryProbe):
+        # Neither commit/PR prose nor arbitrary user identifiers need to
+        # enter a provider request. Only closed, public concepts cross it.
+        return json.dumps(
+            {
+                "kinds": [source_kind(s) or "职责" for s in source.sources],
+                "topic": check.topic,
+                "hypothesis": check.change,
+                "observation": check.observation,
+            },
+            ensure_ascii=False,
+        )
     facts = [{"ownership": s.ownership, "fact": effective_fact(s.fact)} for s in source.sources]
     return json.dumps(facts if source.related else facts[0], ensure_ascii=False)
 
