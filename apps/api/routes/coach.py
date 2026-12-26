@@ -16,6 +16,7 @@ from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
 from apps.api.coach_lesson import lesson_task, profile_task
 from apps.api.coach_material import contains_full_source, project_hidden_name, render_material
+from apps.api.coach_practice import plan_practice
 from apps.api.coach_presentation import (
     concise_reply,
     plan_presentation,
@@ -214,7 +215,14 @@ async def stream_turn(
         if payload.study_mode == "auto" and payload.learning_context is None
         else None
     )
+    practice = plan_practice(payload) if hidden is None else None
+    practice_step = practice.step if practice and not practice.needs_history else None
     lesson = lesson_task(payload)
+    if practice_step is not None:
+        # Keep attachments in the retry identity, never in an engineering
+        # exercise. The confirmed text supplies the visible experiment state.
+        material = ""
+        lesson = practice.task(payload.input_text)
     exact = (
         exact_answer_task(payload)
         if not material and hidden is None and lesson is None and personal is None
@@ -225,6 +233,7 @@ async def stream_turn(
         exact is None
         and payload.presentation
         and hidden is None
+        and practice_step is None
         and (
             payload.presentation != "code-v1"
             or contains_full_source(material, payload.practice_snapshot)
@@ -278,6 +287,8 @@ async def stream_turn(
         client_token=payload.client_token,
         material_text=material,
         model_task=task,
+        practice_step=practice_step,
+        practice_followup=practice if practice_step is None else None,
         presentation_choices=plan.choices if plan else (),
         view_problem_id=plan.view_problem_id if plan else None,
         requested_view=plan.requested_view if plan else None,

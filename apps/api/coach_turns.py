@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import Request
 
 from apps.api.coach_auth import CoachAccess
+from apps.api.coach_practice import Practice, continues_practice
 from apps.api.coach_revocation import CoachStreamResponse
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_version import require_coach_version
@@ -131,6 +132,8 @@ async def submit_coach_turn(
     suggest_topic: bool = False,
     prefer_immediate_text: bool = False,
     prefer_balanced_text: bool = False,
+    practice_step: str | None = None,
+    practice_followup: Practice | None = None,
 ) -> RunStreamResponse:
     context = access.context
     if context.execution_origin != "API":
@@ -232,6 +235,22 @@ async def submit_coach_turn(
             await require_coach_version(factory, access, run.agent_version_id, attached_replay=True)
         else:
             await require_coach_version(factory, access, run.agent_version_id)
+        if (
+            prepared.run is not None
+            and practice_followup
+            and await continues_practice(
+                factory, access, thread_id, turn.sequence, practice_followup
+            )
+        ):
+            # Only the new producer may switch a contextual answer to text.
+            # Do not inherit a widget, reference notes or effort from the fallback.
+            practice_step = practice_followup.step
+            model_task = practice_followup.task(input_text)
+            material_text = ""
+            redact_interactive = redact_interactive or presentation_choices == ("interactive_v1",)
+            presentation_choices = ()
+            view_problem_id = requested_view = None
+            suggest_topic = prefer_immediate_text = prefer_balanced_text = False
         await check_binding()
     except AgentHubError:
         if prepared.run is not None:
@@ -257,6 +276,7 @@ async def submit_coach_turn(
                 requested_view=requested_view,
                 prefer_immediate_text=prefer_immediate_text,
                 prefer_balanced_text=prefer_balanced_text,
+                practice_step=practice_step,
             )
             with bind_turn_material(material):
                 hub = await runtime.open_stream(
