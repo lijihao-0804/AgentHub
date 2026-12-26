@@ -3,8 +3,9 @@
 Use .venv/Scripts/python.exe -IB scripts/voice_local.py --port 18184.
 --check runs the real socket smoke test then exits. --check-http needs no
 voice implementation and leaves voice disabled. For local synthetic Coach QA,
---collab rehearses a five-turn retry and --collab-continuation a four-turn
-split answer. PostgreSQL 16 binaries:
+--collab rehearses a five-turn retry, --collab-continuation a four-turn
+split answer and --collab-materials a signed brief and spoken correction.
+PostgreSQL 16 binaries:
 @embedded-postgres/windows-x64 16.16.0-beta.19 unpacked below LIVE/pg.
 Session lifecycle inspired by https://github.com/dbfixtures/pytest-postgresql
 and event assertions by https://docs.livekit.io/testing/unit-tests/.
@@ -222,7 +223,7 @@ def serve(port, pg_port, coach, voice, ready, done, collab=None):
         if collab:
             from tests.voice_collab_fake import install
 
-            install(app, continuation=collab == "continuation")
+            install(app, scenario=collab)
 
     async def start():
         only_db(pg_port)
@@ -460,10 +461,8 @@ def launch(args, pg_port):
         if args.collab:
             from tests.voice_collab_fake import check_collaboration
 
-            continuation = args.collab == "continuation"
-            check_collaboration(info, continuation=continuation)
-            scenario = "four-turn continuation" if continuation else "five-turn rehearsal"
-            print(f"Synthetic Coach GET and {scenario} passed", flush=True)
+            check_collaboration(info, scenario=args.collab)
+            print(f"Synthetic Coach GET and {args.collab} passed", flush=True)
         print(
             "HTTP, control and WS passed" if args.check else "HTTP and control passed",
             flush=True,
@@ -501,6 +500,7 @@ def main():
     group.add_argument(
         "--collab-continuation", dest="collab", action="store_const", const="continuation"
     )
+    group.add_argument("--collab-materials", dest="collab", action="store_const", const="materials")
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535 or args.port == 18185:
         parser.error("Invalid Coach port")

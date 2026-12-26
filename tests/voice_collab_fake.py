@@ -1,11 +1,14 @@
-"""Loopback-only fixtures for voice_local.py --collab and --collab-continuation.
+"""Loopback-only fixtures for voice_local.py collaboration scenarios.
 
 Use the last delivered panel state so browser resampling and silence do not
 change the script. A cancelled question does not advance the sequence.
 No shared turn counter, recordings, external model or stored transcripts.
 """
 
+import hashlib
+import hmac
 import json
+import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from uuid import uuid4
@@ -13,6 +16,7 @@ from uuid import uuid4
 from apps.api.voice_interview import InterviewQuestions
 from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
+from packages.core.project_material import PROJECT_REQUEST
 from packages.model_gateway.contracts import (
     ModelResponse,
     ModelStreamEvent,
@@ -36,19 +40,32 @@ _CONTINUATION_TURNS = (
     ("我接着说，我还复核了异常记录。", "你依据什么复核异常记录？"),
     ("结束面试并复盘。", "核对交接单和复核异常记录要与审批区分开。下次可举例说明复核依据。"),
 )
+_BRIEF = "【S7】团队：消息重投与消费去重。架构代称为示例甲。【S1】本人：核对监控告警。"
+_MATERIAL_TURNS = (
+    ("开始面试。", "【S7】你主导了示例甲吗？"),
+    ("更正，我只负责核对监控告警是否漏报，重投方案是团队做的。", "如何核对告警是否漏报？"),
+    ("结束面试并复盘。", "核对告警和设计方案的分工已说清。下次可以补充漏报的验证依据。"),
+)
+_SCENARIOS = {
+    "retry": (_TURNS, (1, 2, 1, 2, 2)),
+    "continuation": (_CONTINUATION_TURNS, (1, 1, 2, 2)),
+    "materials": (_MATERIAL_TURNS, (1, 2, 2)),
+}
 
 
 class LocalQuestions(InterviewQuestions):
-    def __init__(self, *, continuation=False):
+    def __init__(self, *, scenario="retry"):
         super().__init__()
-        self.continuation = continuation
+        self.scenario = scenario
 
     def begin(self, grant):
         panel, cue = super().begin(grant)
         state = panel.practice
         if state is None:
             index = 0
-        elif self.continuation:
+        elif self.scenario == "materials":
+            index = state.round
+        elif self.scenario == "continuation":
             # An empty fragment still leaves the same question open.
             if state.partial is not None:
                 index = 2
@@ -60,7 +77,7 @@ class LocalQuestions(InterviewQuestions):
             index = 4
         else:
             index = state.round
-        turns = _CONTINUATION_TURNS if self.continuation else _TURNS
+        turns, _ = _SCENARIOS[self.scenario]
         _TURN.set(turns[index])
         return panel, cue
 
@@ -76,7 +93,9 @@ class TextProvider:
         # Let the real planner resolve any explicitly supplied chart data.
         # Other negotiated requests exercise the missing-view path.
         task = request.messages[-1].content or ""
-        if "线程池" in task:
+        if task.startswith(PROJECT_REQUEST):
+            answer = "A"
+        elif "线程池" in task:
             answer = "这一步提交前，队列还剩多少空位？"
         elif "消费者" in task:
             answer = "退出时，哪条记录已经随本地事务提交？"
@@ -99,14 +118,14 @@ class TextProvider:
         )
 
 
-def install(app, *, continuation=False):
+def install(app, *, scenario="retry"):
     original = app.router.lifespan_context
 
     @asynccontextmanager
     async def local_providers(application):
         async with original(application) as state:
             factory = application.state.db_session_factory
-            application.state.voice_questions = LocalQuestions(continuation=continuation)
+            application.state.voice_questions = LocalQuestions(scenario=scenario)
             application.state.voice_provider_factory = PracticeProvider
             application.state.coach_run_service = AgentRunService(
                 factory,
@@ -119,7 +138,25 @@ def install(app, *, continuation=False):
     app.router.lifespan_context = local_providers
 
 
-def check_collaboration(info, *, continuation=False):
+def _project_request(key, subject, conversation):
+    token = uuid4().hex
+    now = int(time.time())
+    grant = dict(
+        subject_id=subject,
+        conversation_id=conversation,
+        client_token=token,
+        issued_at=now,
+        expires_at=now + 60,
+        facts={"project": {"material": _BRIEF}},
+    )
+    raw = json.dumps(grant, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    grant["signature"] = hmac.new(
+        key.encode(), b"coach-learning-v1\n" + raw.encode(), hashlib.sha256
+    ).hexdigest()
+    return dict(input_text=PROJECT_REQUEST, client_token=token, learning_context=grant)
+
+
+def check_collaboration(info, *, scenario="retry"):
     """Check actual HTTP and WS projections before handing the lab to the site."""
     import httpx
     from websockets.sync.client import connect
@@ -147,13 +184,24 @@ def check_collaboration(info, *, continuation=False):
                 check(detail.get("presentation_status") == status, "status " + status)
                 check(bool(detail.get("interactive_view")) == (status == "delivered"), "view")
                 check(bool(detail.get("final_output")), "prose")
+            if scenario == "materials":
+                body = _project_request(
+                    info["token"], headers["X-Coach-Subject"], path.rsplit("/", 1)[1]
+                )
+                response = client.post(path + "/turns/stream", json=body)
+                check("event: run.completed" in response.text, "signed project completion")
+                run = response.headers["x-agenthub-run-id"]
+                detail = client.get(path + "/runs/" + run).json()
+                answer = detail.get("final_output", "")
+                check(answer.startswith("【S7】") and "重投" in answer, "project citation")
+                check("示例甲" not in response.text + str(detail), "private source")
         finally:
             check(client.delete(path).status_code == 204, "text cleanup")
         path = "/api/v1/coach/conversations/" + str(uuid4())
         check(client.put(path).status_code == 200, "voice bind")
         try:
-            turns = _CONTINUATION_TURNS if continuation else _TURNS
-            rounds = (1, 1, 2, 2) if continuation else (1, 2, 1, 2, 2)
+            turns, rounds = _SCENARIOS[scenario]
+            continuation = scenario == "continuation"
             for index, (number, turn) in enumerate(zip(rounds, turns, strict=True)):
                 finished = index == len(rounds) - 1
                 waiting = continuation and index == 1
@@ -169,8 +217,8 @@ def check_collaboration(info, *, continuation=False):
                                 type="interview",
                                 consent=True,
                                 style="project",
-                                role="质检员",
-                                material="",
+                                role="后端开发" if scenario == "materials" else "质检员",
+                                material=_BRIEF if scenario == "materials" else "",
                             )
                         )
                     )
@@ -208,8 +256,14 @@ def check_collaboration(info, *, continuation=False):
                         check("continuing" not in progress, "unexpected continuation")
                     if index == 0:
                         original = answer
-                    if not continuation and index == 2:
+                    if scenario == "retry" and index == 2:
                         check(answer == original and not progress["evidence"], "retry")
+                    if scenario == "materials":
+                        check("【" not in answer and "示例甲" not in answer, "spoken source")
+                        if index == 0:
+                            check("重投" in answer, "project question")
+                        elif index == 1:
+                            check("重投" not in answer and "告警" in answer, "correction")
                     check(("review" in progress) == finished, "review presence")
             check(progress["review"] == dict(scope="latest", answered=1, rounds=[1]), "review")
         finally:
