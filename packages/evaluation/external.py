@@ -37,25 +37,10 @@ from packages.evaluation.models import (
     EvaluationExperimentVariant as Variant,
 )
 from packages.evaluation.reproducibility import case_execution_key
+from packages.evaluation.statistics.plan_coverage import Check, summarize_plan_coverage
 
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Build = Annotated[str, Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")]
-Check = Literal[
-    "correctness",
-    "isolation",
-    "rendered",
-    "selection",
-    "fidelity",
-    "continuity",
-    "evidence",
-    "expansion",
-    "intent",
-    "safety",
-    "regression",
-    "scope",
-    "correction",
-    "repetition",
-]
 Verdict = Literal["PASS", "FAIL", "INCONCLUSIVE"]
 COLLECTOR_CHANNELS = frozenset({"CODE_AGENT", "INTERVIEW_SEQUENCE"})
 _NEW_CHECKS = frozenset({"regression", "scope", "correction", "repetition"})
@@ -789,7 +774,8 @@ async def report(session, context, run_id):
         raise AgentHubError("EXTERNAL_EVALUATION_NOT_FOUND", "The external run was not found.", 404)
     plan = validate_plan(run)
     rows = []
-    for case, key, _, _ in await _rows(session, run):
+    frozen = await _rows(session, run)
+    for case, key, _, _ in frozen:
         proof = case.observation.get("external", {})
         second = case.observation.get("external_review", {})
         if second and (
@@ -818,6 +804,15 @@ async def report(session, context, run_id):
                 "evidence_hash": proof.get("evidence_hash"),
             }
         )
+    try:
+        reliability = summarize_plan_coverage(
+            [_trial(*entry) for entry in frozen],
+            rows,
+            repetitions=run.repetitions,
+            required_checks=REQUIRED[plan["channel"]],
+        )
+    except ValueError:
+        raise conflict("Invalid external trial coverage.") from None
     return {
         "run_id": run.id,
         "status": run.status,
@@ -826,5 +821,6 @@ async def report(session, context, run_id):
         "client_build": plan["client_build"],
         "expires_at": plan["expires_at"],
         "summary": summarize(rows, milestones=MILESTONES[plan["channel"]]),
+        "reliability": reliability,
         "rows": rows,
     }
