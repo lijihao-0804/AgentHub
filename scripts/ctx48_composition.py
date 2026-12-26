@@ -58,7 +58,7 @@ def supports_record(row):
     return re.fullmatch(lead + field + copula + re.escape(value) + "。?", text) is not None
 
 
-def _compose(*, scope, target, turn, records, visible, revoked, routes):
+def _compose(*, scope, target, turn, records, visible, revoked, routes, supports=supports_record):
     path = routes[0]
     if not all(_field(slot) and slot not in _CONTROL for slot in path):
         return None
@@ -89,7 +89,7 @@ def _compose(*, scope, target, turn, records, visible, revoked, routes):
     for slot in path:
         row = fields[slot]
         value, text = row["value"], row["text"]
-        if not _literal(value, text) or not supports_record(row):
+        if not _literal(value, text) or not supports(row):
             return None
         if not _EVENT.fullmatch(row["id"]):
             return None
@@ -112,6 +112,23 @@ def _compose(*, scope, target, turn, records, visible, revoked, routes):
 
 def compose(*, scope, target, turn, records, visible, revoked, routes, contract, check_access):
     """Return a read proposal or defer. No write, inference or alternate route."""
+    return _attempt(
+        scope=scope,
+        target=target,
+        turn=turn,
+        records=records,
+        visible=visible,
+        revoked=revoked,
+        routes=routes,
+        contract=contract,
+        check_access=check_access,
+        supports=supports_record,
+    )
+
+
+def _attempt(
+    *, scope, target, turn, records, visible, revoked, routes, contract, check_access, supports
+):
     if (
         type(contract) is not str
         or contract != "ordered-literals-v1"
@@ -135,6 +152,7 @@ def compose(*, scope, target, turn, records, visible, revoked, routes, contract,
             visible=visible,
             revoked=revoked,
             routes=routes,
+            supports=supports,
         )
         return proposal if check_access() is True else None
     except (PermissionError, ValueError, TypeError, KeyError, AttributeError):

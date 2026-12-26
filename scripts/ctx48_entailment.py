@@ -17,8 +17,23 @@ def _array(value):
         return False
 
 
-def verify(
-    parsed, *, scope, target, turn, routes, records, visible, revoked, check_access, contract
+def verify(parsed, **context):
+    return _verify(parsed, supports=supports_record, **context)
+
+
+def _verify(
+    parsed,
+    *,
+    scope,
+    target,
+    turn,
+    routes,
+    records,
+    visible,
+    revoked,
+    check_access,
+    contract,
+    supports,
 ):
     """Use a temporary JSON tuple only for authenticated multi-field reads.
 
@@ -76,7 +91,7 @@ def verify(
             revoked=revoked,
         )
         check_access()
-        if not all(key in shown and supports_record(shown[key]) for key in checked["refs"]):
+        if not all(key in shown and supports(shown[key]) for key in checked["refs"]):
             return parsed, "contradiction"
     if verdict == "pruned":
         return dict(parsed, refs=checked["refs"]), verdict

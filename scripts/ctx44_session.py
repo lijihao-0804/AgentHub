@@ -243,15 +243,22 @@ async def session(
     frozen = deepcopy(episode)
     validate(frozen)
     total = len(frozen["steps"])
-    controlled = study in ("ctx47", "ctx48")
-    previous_control = controlled and (study == "ctx48" or arm == "candidate")
-    assisted = study == "ctx48" and arm == "candidate"
+    from scripts.ctx49_semantics import CONTRACT
+
+    extended = study == "ctx49"
+    controlled = study in ("ctx47", "ctx48", "ctx49")
+    previous_control = controlled and (study in ("ctx48", "ctx49") or arm == "candidate")
+    assisted = extended or (study == "ctx48" and arm == "candidate")
+    scoped_read = extended and arm == "candidate"
     if composition_contract is not None and (
-        study != "ctx48"
+        study not in ("ctx48", "ctx49")
         or type(composition_contract) is not str
         or composition_contract != "ordered-literals-v1"
     ):
         raise ValueError("Unsupported composition contract")
+    if extended and composition_contract is None:
+        raise ValueError("Paired semantic evaluation requires a bound contract")
+    proof = CONTRACT if scoped_read else composition_contract
     if read_contract is not None and (
         not controlled or type(read_contract) is not str or read_contract != "scalar-and-receipt-v1"
     ):
@@ -374,7 +381,10 @@ async def session(
                 route = "local"
         combined = False
         if assisted and composition_contract is not None and proposal is None and turn <= 6:
-            from scripts.ctx48_composition import compose
+            if scoped_read:
+                from scripts.ctx49_semantics import compose
+            else:
+                from scripts.ctx48_composition import compose
 
             proposal = compose(
                 scope=scope,
@@ -384,7 +394,7 @@ async def session(
                 visible=visible,
                 revoked=revoked_ids,
                 routes=step["routes"],
-                contract=composition_contract,
+                contract=proof,
                 check_access=check_access,
             )
             check_access()
@@ -407,7 +417,7 @@ async def session(
         check_access()
         measured = measured_receipt(receipt)
         limited = receipt.get("limited") is True
-        if limited and (study != "ctx48" or reply or route != "model"):
+        if limited and (study not in ("ctx48", "ctx49") or reply or route != "model"):
             raise ValueError("Unexpected truncated answer")
         if controlled and (
             wire != scope.ref("request:" + digest(messages))
@@ -422,7 +432,11 @@ async def session(
         semantic = "bypass"
         if previous_control:
             extra = {}
-            if assisted:
+            if scoped_read:
+                from scripts.ctx49_semantics import verify
+
+                extra["contract"] = proof
+            elif assisted:
                 from scripts.ctx48_entailment import verify
 
                 extra["contract"] = composition_contract
@@ -578,7 +592,7 @@ async def session(
                 proposal_pass=reachable and _judge(original, step["gold"], visible),
                 proposal_refs=bool(original and set(original["refs"]) == set(step["gold"]["refs"])),
             )
-        if study == "ctx48":
+        if study in ("ctx48", "ctx49"):
             row.update(operation=readiness, advised=advised, combined=combined, limited=limited)
             if turn == total - 1:
                 from scripts.ctx48_proposal import paired_fingerprints

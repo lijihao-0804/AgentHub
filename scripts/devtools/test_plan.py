@@ -341,6 +341,7 @@ SUITES = {
         "ctx49_protocol",
         "ctx49_retrieval",
         "ctx49_scope",
+        "ctx49_semantics",
     ),
     "evaluation": EVALUATION,
     "transactions": (
