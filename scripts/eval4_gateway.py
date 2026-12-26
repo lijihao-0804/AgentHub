@@ -43,6 +43,20 @@ def _request_hash(request_id: str) -> str:
     return hashlib.sha256(request_id.encode()).hexdigest()
 
 
+def _consistent_usage(usage) -> bool:
+    """Check redundant provider evidence before committing a cost estimate."""
+    inputs, outputs = usage.input_tokens, usage.output_tokens
+    if type(inputs) is not int or type(outputs) is not int:
+        return False
+    total = getattr(usage, "total_tokens", inputs + outputs)
+    cached = getattr(usage, "cached_tokens", None)
+    return (
+        type(total) is int
+        and total == inputs + outputs
+        and (cached is None or (type(cached) is int and 0 <= cached <= inputs))
+    )
+
+
 def _validate_limits(input_bytes: int, max_tokens: int, *, extended: bool = False) -> None:
     if type(input_bytes) is not int or not 1 <= input_bytes <= 6000:
         raise ValueError("Evaluation input must be 1..6000 UTF-8 bytes")
@@ -207,6 +221,14 @@ class EvaluationLedger:
                 # Do not mask the original failure or a caller's cancellation.
                 return
 
+    def _check_reservation(self, db: sqlite3.Connection, digest: str) -> None:
+        """Only a block-aware subclass can authorize a manifested ledger."""
+        if db.execute(
+            "SELECT 1 FROM main.sqlite_master "
+            "WHERE type='table' AND name='ctx_manifest' COLLATE NOCASE"
+        ).fetchone():
+            raise ValueError("Block ledger requires a verified reservation")
+
     def reserve(self, request_id: str, *, input_bytes: int, max_tokens: int) -> None:
         """Commit before one physical call. Count all admitted input including system."""
         db = self._connection()
@@ -219,6 +241,7 @@ class EvaluationLedger:
             db.execute("BEGIN IMMEDIATE")
             if self._unit == _SHORT_FEN:
                 self._check_policy(db)
+            self._check_reservation(db, digest)
             count, fen = db.execute(
                 "SELECT count(*), coalesce(sum(reserved_fen), 0) FROM attempts"
             ).fetchone()
@@ -385,6 +408,7 @@ class EvaluationGateway:
         usage = response.usage
         if (
             usage is None
+            or not _consistent_usage(usage)
             or usage.output_tokens > max_tokens
             or not response.content.strip()
             or response.tool_calls

@@ -28,7 +28,7 @@ from scripts.ctx43_summary import (
     SummaryHardFailure,
     summary_deadline_expired,
 )
-from scripts.eval4_gateway import EvaluationGateway, IncompleteAttempt, ShortStop
+from scripts.eval4_gateway import EvaluationGateway, IncompleteAttempt, ShortStop, _consistent_usage
 
 MODEL = "deepseek-v4.1-flash-1214"
 _ACTION = re.compile(r'"action"\s*:\s*"(?:answer|unknown|write|check|deny)"')
@@ -74,6 +74,35 @@ def _incomplete(response, text):
 
 
 _blocked_ledgers = WeakValueDictionary()
+
+
+def _authorize(check):
+    try:
+        decision = check()
+        if inspect.iscoroutine(decision):
+            decision.close()
+    except Exception:
+        raise PermissionError("context authorization denied") from None
+    if decision is not True:
+        raise PermissionError("context authorization denied")
+    return True
+
+
+def _dispatch(dispatch, request_id, authorize):
+    """The ledger must recheck the live grant inside its dispatch transaction."""
+    verified = False
+
+    def recheck():
+        nonlocal verified
+        verified = False
+        verified = _authorize(authorize)
+        return True
+
+    result = dispatch(request_id, authorize=recheck)
+    if inspect.iscoroutine(result):
+        result.close()
+    if not verified or (result is not None and result is not True):
+        raise PermissionError("context dispatch denied")
 
 
 class ContextTransport(EvaluationGateway):
@@ -183,19 +212,24 @@ class ContextTransport(EvaluationGateway):
             self.verify_trial(self._workspace)
             if strict_decision or window != 1536 or reserve != 160:
                 raise PermissionError("Trial configuration changed")
+        block = hasattr(self._ledger, "dispatch")
         if authorize is not None:
-            try:
-                decision = authorize()
-                if inspect.iscoroutine(decision):
-                    decision.close()
-            except Exception:
-                raise PermissionError("context authorization denied") from None
-            if decision is not True:
-                raise PermissionError("context authorization denied")
+            _authorize(authorize)
+        elif block:
+            raise PermissionError("context authorization denied")
         self._started = True
         try:
             return await self._metered(
-                request_id, size, reserve, window, gateway, ctx, profile, request, report
+                request_id,
+                size,
+                reserve,
+                window,
+                gateway,
+                ctx,
+                profile,
+                request,
+                report,
+                **({"authorize": authorize} if block else {}),
             )
         except (Exception, asyncio.CancelledError) as error:
             # Keep the original reservation. A later call must not spend the
@@ -216,14 +250,31 @@ class ContextTransport(EvaluationGateway):
             raise MeteringFailure("context metering incomplete") from None
 
     async def _metered(
-        self, request_id, size, reserve, window, gateway, ctx, profile, request, report
+        self,
+        request_id,
+        size,
+        reserve,
+        window,
+        gateway,
+        ctx,
+        profile,
+        request,
+        report,
+        *,
+        authorize=None,
     ):
         try:
             reserved = self._ledger.reserve(request_id, input_bytes=size, max_tokens=reserve)
+            if inspect.iscoroutine(reserved):
+                reserved.close()
+            if reserved is False or inspect.isawaitable(reserved):
+                raise ValueError("reservation denied")
+            if authorize is not None or hasattr(self._ledger, "dispatch"):
+                if authorize is None:
+                    raise PermissionError("context authorization denied")
+                _dispatch(self._ledger.dispatch, request_id, authorize)
         except Exception:
             raise MeteringFailure("context reservation denied", ShortStop.RESERVATION) from None
-        if reserved is False:
-            raise MeteringFailure("context reservation denied", ShortStop.RESERVATION)
         start = perf_counter_ns()
         text = ""
         first = token = None
@@ -250,6 +301,8 @@ class ContextTransport(EvaluationGateway):
             ) from None
         except TimeoutError:
             raise MeteringFailure("context stream interrupted", ShortStop.TIMEOUT) from None
+        except MeteringFailure:
+            raise
         except Exception:
             raise MeteringFailure("context stream interrupted", ShortStop.STREAM) from None
         duration = elapsed(start)
@@ -267,17 +320,10 @@ class ContextTransport(EvaluationGateway):
         if reason is not None and not limited:
             raise MeteringFailure("no complete metered response", reason)
         usage = response.usage
-        if getattr(self, "_zero_limits", False) and (
-            type(usage.input_tokens) is not int
-            or not 0 < usage.input_tokens <= window - reserve
-            or type(usage.output_tokens) is not int
-            or not 0 < usage.output_tokens <= reserve
-            or (
-                usage.cached_tokens is not None
-                and (
-                    type(usage.cached_tokens) is not int
-                    or not 0 <= usage.cached_tokens <= usage.input_tokens
-                )
+        if not _consistent_usage(usage) or (
+            getattr(self, "_zero_limits", False)
+            and not (
+                0 < usage.input_tokens <= window - reserve and 0 < usage.output_tokens <= reserve
             )
         ):
             raise MeteringFailure("invalid bounded model usage", ShortStop.USAGE_LIMIT)
@@ -289,14 +335,16 @@ class ContextTransport(EvaluationGateway):
             )
         except Exception:
             raise MeteringFailure("context settlement denied", ShortStop.SETTLEMENT) from None
-        if settled is False:
+        if inspect.iscoroutine(settled):
+            settled.close()
+        if settled is False or inspect.isawaitable(settled):
             raise MeteringFailure("context settlement denied", ShortStop.SETTLEMENT)
         return ("" if limited else text), dict(
             **usage_row(
                 estimated=report["estimated"],
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
-                cached_tokens=usage.cached_tokens,
+                cached_tokens=getattr(usage, "cached_tokens", None),
                 first_ms=first,
                 elapsed_ms=duration,
             ),
