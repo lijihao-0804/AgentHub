@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from contextlib import aclosing, suppress
 from dataclasses import asdict, replace
 from time import perf_counter
@@ -18,12 +19,12 @@ from apps.api.voice_access import (
     recheck_voice,
     watch_voice,
 )
+from apps.api.voice_grant import accepted_brief
 from apps.api.voice_interview import questions
 from apps.api.voice_service import AuthorizedProvider, caps, get_provider, lifetime_cap
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.workspace_rls import workspace_scope
 from packages.evaluation.online.voice import project_check, reference_check
-from packages.voice.brief import validate_brief
 from packages.voice.coaching_signals import signals
 from packages.voice.contracts import MAX_INPUT_BYTES, TurnStats, VoiceError
 from packages.voice.grounding import lookup_verified
@@ -128,9 +129,21 @@ class Media:
             if obj.get("type") == "interview":
                 if self.input_size or self.committed:
                     raise VoiceError("protocol")
-                brief = validate_brief(obj)
-                check_private_input(brief.role, {"material": brief.material})
+                # Site-only deployment switch. A supplied proof is always checked,
+                # including while a previous relay version is still permitted.
+                brief = accepted_brief(
+                    obj,
+                    self.grant,
+                    required=os.getenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF", "0") != "0",
+                )
+                # Compare only verified scope, never the expiring signature. A new
+                # repository, revision or signature downgrade requires a fresh panel.
+                scope = obj["proof"].get("scope_digest", "") if "proof" in obj else None
+                if self.exercise.prior is not None and self.panel.site_scope != scope:
+                    raise VoiceError("protocol")
                 self.exercise.consent(brief)
+                if self.panel is not None:
+                    self.panel.site_scope = scope
                 continue
             if obj == {"type": "cancel"}:
                 return "cancelled"

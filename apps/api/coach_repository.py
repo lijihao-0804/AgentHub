@@ -69,6 +69,10 @@ class Snapshot(_Closed):
     def check_current(self) -> None:
         if not 0 < self.expires_at - int(time.time()) <= 120:
             raise _invalid()
+        # A code must resolve to exactly one candidate in the whole snapshot,
+        # even if a language filter would hide the other occurrence.
+        if len({row.code for row in self.candidates}) != len(self.candidates):
+            raise _invalid()
 
 
 class Recommendation(_Closed):
@@ -114,13 +118,12 @@ async def read_snapshot(request: Request) -> Snapshot:
         snapshot = Snapshot.model_validate(data)
     except (ValueError, RecursionError):
         raise _invalid() from None
-    if len({row.code for row in snapshot.candidates}) != len(snapshot.candidates):
-        raise _invalid()
     snapshot.check_current()
     return snapshot
 
 
 def recommend(snapshot: Snapshot, budget: ContextBudgetPolicy) -> Recommendation | Clarification:
+    """Return advice for this snapshot only. The site owns mapping and read authorization."""
     snapshot.check_current()
     matching = [
         row
@@ -145,6 +148,7 @@ def recommend(snapshot: Snapshot, budget: ContextBudgetPolicy) -> Recommendation
         else ()
     )
     result = select_repository(vectors, push_ranks=ranks)
+    snapshot.check_current()
     if result.reason in ("ambiguous", "insufficient"):
         return Clarification(reason=result.reason)
     assert result.index is not None

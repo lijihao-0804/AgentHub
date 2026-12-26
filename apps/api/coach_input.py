@@ -36,6 +36,15 @@ class _CoachInput(BaseModel):
             )
         ):
             raise ValueError("Expected a non-empty value.")
+        # The signed LearningGrant is a separate model. Check all unsigned
+        # strings here, including page excerpts, editor attachments and cues.
+        # NFKC folds the source delimiter to ASCII. Never rewrite the payload.
+        if (
+            isinstance(value, str)
+            and "【" in value
+            and any(contains_source(variant.replace(":", "：")) for variant in scan_variants(value))
+        ):
+            raise ValueError("Project practice requires a current site grant.")
         return value
 
 
@@ -142,7 +151,7 @@ class CoachTurn(_CoachInput):
                 - {"input_text", "client_token", "study_mode", "learning_context"}
             ):
                 raise ValueError("Project practice requires a standalone public request.")
-        elif self.input_text.strip() == PROJECT_REQUEST or contains_source(self.input_text):
+        elif self.input_text.strip() == PROJECT_REQUEST:
             raise ValueError("Project practice requires a current site grant.")
         if self.view_event is not None and (
             self.presentation != "interactive-v1"

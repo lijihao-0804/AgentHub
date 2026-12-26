@@ -23,6 +23,8 @@ class _Panel:
     timer: asyncio.TimerHandle = field(repr=False)
     cue: InterviewCue | None = field(default=None, repr=False)
     practice: PracticeState | None = field(default=None, repr=False)
+    # None is unsigned. A signed brief without repository binding has an empty scope.
+    site_scope: str | None = field(default=None, repr=False)
 
 
 class InterviewQuestions:
@@ -41,6 +43,7 @@ class InterviewQuestions:
             panel.timer.cancel()
             panel.cue = None
             panel.practice = None
+            panel.site_scope = None
 
     def discard_if_current(self, thread: UUID, panel: _Panel) -> None:
         if self._slots.get(thread) is panel:
@@ -86,10 +89,16 @@ class InterviewQuestions:
                 # Admission precedes brief validation. A rejected or interrupted
                 # attempt must not extend the last delivered practice state.
                 deadline = prior.timer.when()
+        site_scope = prior.site_scope if practice is not None else None
         self.discard(thread)
         if len(self._slots) >= _MAX_PANELS:
             self.discard(next(iter(self._slots)))
-        panel = _Panel(owner, loop.call_at(deadline, self.discard, thread), practice=practice)
+        panel = _Panel(
+            owner,
+            loop.call_at(deadline, self.discard, thread),
+            practice=practice,
+            site_scope=site_scope,
+        )
         self._slots[thread] = panel
         return panel, cue
 
@@ -109,6 +118,7 @@ class InterviewQuestions:
             return
         panel.cue = InterviewCue(mode, answer)
         panel.practice = None
+        panel.site_scope = None
         self._refresh(thread, panel)
 
     def finish_practice(self, thread_id: UUID, panel: _Panel, state: PracticeState) -> None:

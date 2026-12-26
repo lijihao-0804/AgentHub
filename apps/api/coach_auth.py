@@ -47,7 +47,10 @@ async def coach_access(request: Request) -> CoachAccess:
 
     scheme, _, credential = _single_header(request, b"authorization").partition(" ")
     if (
-        scheme.lower() != "bearer"
+        # A browser session belongs to the site. Never mix it with service identity,
+        # even if a relay has also supplied valid Coach headers.
+        any(key.lower() in (b"cookie", b"origin") for key, _ in request.headers.raw)
+        or scheme.lower() != "bearer"
         or not credential.isascii()
         or not compare_digest(credential, token)
     ):

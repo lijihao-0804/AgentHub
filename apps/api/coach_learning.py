@@ -128,6 +128,16 @@ class LearningProfile(_DatedSnapshot):
 
 class ProjectMaterial(_LearningModel):
     material: str = Field(min_length=1, max_length=MAX_PROJECT_CHARS, repr=False)
+    # Opaque, signed by the site. Used for retry identity only. A renewed
+    # grant for the same scope must not depend on a rotating site locator.
+    scope_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$", repr=False)
+
+    @field_validator("scope_digest", mode="before")
+    @classmethod
+    def _provided_scope(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Omit the scope for a non-repository brief.")
+        return value
 
     @field_validator("material")
     @classmethod
