@@ -3,6 +3,7 @@
 import re
 import unicodedata
 
+from packages.core.project_material import MAX_PROJECT_CHARS
 from packages.core.redaction import redact_value
 from packages.voice.contracts import MAX_SPEECH_CHARS, VoiceError
 from packages.voice.practice import Brief
@@ -150,7 +151,7 @@ def validate_brief(obj: dict) -> Brief:
         or obj["type"] != "interview"
         or obj["consent"] is not True
         or obj["style"] not in _STYLES
-        or len(obj["material"]) > 800
+        or len(obj["material"]) > MAX_PROJECT_CHARS
         or not 1 <= len(obj["role"].strip()) <= 60
     ):
         raise VoiceError("protocol")

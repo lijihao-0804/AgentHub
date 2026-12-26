@@ -782,12 +782,16 @@ def simple_answer(text: str, kind: str) -> str:
     }.get(command, "请再说一下你希望怎样继续面试。")
 
 
-def _admit(messages: list[ModelMessage], categories: list[ContextCategory]) -> None:
+def _admit(
+    messages: list[ModelMessage], categories: list[ContextCategory], *, review: bool = False
+) -> None:
     # Conservative local envelope from the C lab, with separate RAG accounting.
     profile = SimpleNamespace(max_tokens=512, capabilities=SimpleNamespace(max_context_tokens=8192))
     try:
+        # A final review can use the remaining input after the policy's output
+        # reservation. Retain the smaller latency cap for interactive turns.
         result = ContextBudgetPolicy(profiles=[profile]).admit(
-            messages, categories, input_cap_tokens=4600
+            messages, categories, input_cap_tokens=None if review else 4600
         )
     except (AgentHubError, TypeError, ValueError):
         raise VoiceError("context_budget") from None
@@ -796,7 +800,12 @@ def _admit(messages: list[ModelMessage], categories: list[ContextCategory]) -> N
 
 
 def _messages(
-    system: str, question: str, facts: list[str], previous_question: str = ""
+    system: str,
+    question: str,
+    facts: list[str],
+    previous_question: str = "",
+    *,
+    review: bool = False,
 ) -> list[dict[str, str]]:
     messages = [ModelMessage(role="system", content=system)]
     categories = [ContextCategory.SYSTEM_PROMPT]
@@ -815,7 +824,7 @@ def _messages(
         categories.append(ContextCategory.RAG_EVIDENCE)
     messages.append(ModelMessage(role="user", content=question))
     categories.append(ContextCategory.CURRENT_USER_TASK)
-    _admit(messages, categories)
+    _admit(messages, categories, review=review)
     return [{"role": m.role, "content": m.content or ""} for m in messages]
 
 

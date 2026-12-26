@@ -180,6 +180,7 @@ class PracticeTurn:
     prior: practice.PracticeState | None = None
     state: practice.PracticeState | None = None
     result: practice.PracticeState | None = None
+    _latest_only: bool = False
 
     def consent(self, brief: practice.Brief) -> None:
         if self.state is not None or (self.prior is not None and self.prior.brief != brief):
@@ -229,6 +230,27 @@ class PracticeTurn:
             if normalized(q) not in asked
         )
 
+    def messages(
+        self, text: str, step: practice.Step, cards: list[dict[str, str]]
+    ) -> list[dict[str, str]]:
+        """Choose the review scope before dispatch, on the final serialized packet."""
+        if self.state is None or self.result is not None:
+            raise VoiceError("protocol")
+        try:
+            return practice.messages(self.state, text, step, cards)
+        except VoiceError as exc:
+            if (
+                exc.code != "context_budget"
+                or not step.finished
+                or len(practice.review_pairs(self.state, text)) < 2
+            ):
+                raise
+        # Only the whole session and the last intact answer have wire scopes.
+        # Keep the vetted facts for that same last answer. No provider retry.
+        packet = practice.messages(self.state, text, step, cards, latest_only=True)
+        self._latest_only = True
+        return packet
+
     def complete(self, text: str, answer: str, step: practice.Step) -> str:
         if self.state is None or self.result is not None:
             raise VoiceError("protocol")
@@ -277,7 +299,7 @@ class PracticeTurn:
             guard_reply(self.state.brief, answer)
         policy.admit_speech(answer)
         self.result = practice.advance(self.state, text, answer, step)
-        if step.finished and answer != draft:
-            # Local repair can rely only on the last eligible pair.
+        if step.finished and (self._latest_only or answer != draft):
+            # A small packet or local repair can rely only on the last eligible pair.
             self.result = replace(self.result, latest_only=True)
         return answer

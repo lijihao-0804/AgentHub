@@ -63,7 +63,11 @@ def _unique(pairs):
 
 
 def _command(text):
-    if not isinstance(text, str) or len(text) > 12000:
+    if (
+        not isinstance(text, str)
+        or len(text) > 12_000
+        or len(text.encode("utf-8", errors="surrogatepass")) > 16_384
+    ):
         raise VoiceError("protocol")
     try:
         obj = json.loads(text, object_pairs_hook=_unique)

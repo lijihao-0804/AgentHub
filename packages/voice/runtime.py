@@ -383,7 +383,7 @@ async def run_turn(
             cards = []
         else:
             cards = lookup(step.candidate(text))[:2]
-        messages = practice.messages(state, text, step, cards)
+        messages = turn.messages(text, step, cards)
         stats.evidence_count = len(cards)
         stats.expert_called = True
         content = answer = ""

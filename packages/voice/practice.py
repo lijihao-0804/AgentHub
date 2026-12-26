@@ -14,7 +14,12 @@ from typing import Literal
 from packages.core.definition_intent import definition_term
 from packages.core.project_checks import Verification
 from packages.core.project_evidence import DISOWNED, OTHER_PROJECT
-from packages.core.project_material import Source, parse_material, select_evidence
+from packages.core.project_material import (
+    MAX_PROJECT_CHARS,
+    Source,
+    parse_material,
+    select_evidence,
+)
 from packages.core.redaction import redact_value
 from packages.voice import (
     clarification,
@@ -68,7 +73,7 @@ class Brief:
         if self.style not in ("mixed", "project", "fundamentals"):
             raise VoiceError("invalid_interview")
         object.__setattr__(self, "role", _plain(self.role, 60, trim=True))
-        plain = _plain(self.material, 800, optional=True)
+        plain = _plain(self.material, MAX_PROJECT_CHARS, optional=True)
         # A malformed labelled brief must not fall through to the free-text prompt.
         if _SOURCE_MARK.search(unicodedata.normalize("NFKC", self.material)):
             if self.style != "project":
@@ -79,6 +84,8 @@ class Brief:
                 raise VoiceError("invalid_interview") from None
             object.__setattr__(self, "sources", sources)
         else:
+            if len(plain) > 800:
+                raise VoiceError("invalid_interview")
             object.__setattr__(self, "material", plain)
 
 
@@ -622,18 +629,9 @@ def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, .
     )
 
 
-def _review_window(pairs: tuple[_Exchange, ...]) -> tuple[_Exchange, ...]:
-    # Leave room for instructions, framing and the two vetted public facts.
-    # Select whole pairs before ContextBudgetPolicy checks the actual packet.
-    # Never turn the middle of a denial or correction into an ellipsis.
-    if sum(len(p.question) + len(p.response) for p in pairs) > 4800:
-        return pairs[-1:]
-    return pairs
-
-
 def review_pairs(state: PracticeState, text: str) -> tuple[_Exchange, ...]:
     step = plan(state, text)
-    return _review_window(_answered(step.reopened or state, step.candidate(text), step))
+    return _answered(step.reopened or state, step.candidate(text), step)
 
 
 def advance(state: PracticeState, text: str, answer: str, step: Step) -> PracticeState:
@@ -706,7 +704,7 @@ def report(state: PracticeState) -> dict[str, object]:
     if state.partial is not None:
         result["continuing"] = True
     if state.finished:
-        pairs = state.answers[-1:] if state.latest_only else _review_window(state.answers)
+        pairs = state.answers[-1:] if state.latest_only else state.answers
         result["review"] = {
             "scope": "session" if len(pairs) > 1 else "latest" if pairs else "none",
             "answered": len(state.answers),
@@ -777,7 +775,12 @@ def project_sources(state: PracticeState, text: str, step: Step) -> tuple[str, s
 
 
 def messages(
-    state: PracticeState, text: str, step: Step, cards: list[dict[str, str]]
+    state: PracticeState,
+    text: str,
+    step: Step,
+    cards: list[dict[str, str]],
+    *,
+    latest_only: bool = False,
 ) -> list[dict[str, str]]:
     if step.action in {"replay", "pause", "verify"} or step != plan(state, text):
         raise VoiceError("invalid_interview_step")
@@ -827,7 +830,9 @@ def messages(
         if last.number == state.round - 1:
             packet["history"] = [{"asked": last.question, "reply": last.response}]
     if step.finished:
-        pairs = _review_window(_answered(state, text, step))
+        pairs = _answered(state, text, step)
+        if latest_only:
+            pairs = pairs[-1:]
         facts = _review_facts(pairs, cards)
         final = bool(pairs and pairs[-1].number == state.round)
         previous = pairs[-1].question if final else ""
@@ -896,4 +901,5 @@ def messages(
         json.dumps(packet, ensure_ascii=False, separators=(",", ":")),
         facts,
         previous_question=previous,
+        review=step.finished,
     )

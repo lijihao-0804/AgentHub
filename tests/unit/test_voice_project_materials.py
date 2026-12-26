@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from apps.api.routes.voice import _command
 from apps.api.voice_interview import InterviewQuestions
 from packages.core.project_material import parse_material, probe
 from packages.voice import continuation, practice
@@ -43,6 +44,40 @@ def start():
 def test_invalid_sources_cannot_fall_back_to_ordinary_material(bad):
     with pytest.raises(VoiceError, match="protocol"):
         validate_brief(FRAME | bad)
+
+
+def test_long_numbered_consent_is_exact_and_matches_the_next_turn():
+    value = MATERIAL.ljust(3200, "𠮷")
+    wire = json.dumps(FRAME | {"material": value, "role": "工" * 60}, ensure_ascii=False)
+    assert 12_000 < len(wire.encode()) < 16_384
+    brief = validate_brief(_command(wire))
+    assert brief.material == value and len(brief.sources) == 2
+    state = practice.PracticeState(brief)
+    assert "𠮷" not in str(prompt(state, OPEN))
+    turn = PracticeTurn(prior=state)
+    with pytest.raises(VoiceError, match="protocol"):
+        turn.consent(validate_brief(_command(wire.replace("𠮷", "甲", 1))))
+    turn.consent(brief)
+    padding = " " * (16_384 - len(wire.encode()))
+    assert validate_brief(_command(wire + padding)) == brief
+    with pytest.raises(VoiceError, match="protocol"):
+        _command(wire + padding + " ")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        MATERIAL.ljust(3201, "𠮷"),
+        MATERIAL.ljust(3000, "字") + "，邮箱：虚构",
+        MATERIAL.ljust(3000, "字") + "【S37】本人：重复。",
+        "材料".ljust(801, "字"),
+    ],
+)
+def test_long_material_still_requires_fully_valid_numbered_sources(value):
+    with pytest.raises(VoiceError, match="protocol"):
+        validate_brief(FRAME | {"material": value})
+    with pytest.raises(VoiceError, match="invalid_interview"):
+        practice.Brief("岗位", value, "project")
 
 
 @pytest.mark.parametrize("owner", ["本人", "团队", "非本人", "待确认"])

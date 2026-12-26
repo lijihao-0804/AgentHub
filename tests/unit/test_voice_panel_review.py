@@ -6,7 +6,9 @@ from dataclasses import replace
 import pytest
 
 from apps.api.voice_interview import InterviewQuestions
-from packages.voice import practice
+from packages.voice import continuation, practice
+from packages.voice.contracts import VoiceError
+from packages.voice.practice_turn import PracticeTurn
 from tests.unit.test_voice_interview import grant
 from tests.unit.test_voice_review_v3 import END, deliver, prompt, start
 
@@ -14,10 +16,13 @@ GUIDANCE = "可以把交接记录和复核记录逐项比对。下次替换一�
 
 
 def review(state, text=END, draft=GUIDANCE):
-    messages = prompt(state, text)
+    turn = PracticeTurn(prior=state)
+    turn.consent(state.brief)
+    step = practice.plan(state, text)
+    messages = turn.messages(text, step, [])
     packet = json.loads(messages[-1]["content"])
-    final, spoken = deliver(state, text, draft)
-    return packet, practice.report(final)["review"], spoken
+    spoken = turn.complete(text, draft, step)
+    return packet, practice.report(turn.result)["review"], spoken
 
 
 def test_review_retains_full_middle_and_pairs_by_original_question_number(caplog):
@@ -94,17 +99,52 @@ def test_no_answer_or_withdrawn_topic_means_no_evidence():
     assert "还没有可复盘" in spoken
 
 
-def test_long_panel_falls_back_to_an_intact_final_pair_inside_context_budget():
+@pytest.mark.parametrize("fill", ["问", "x", '"'])
+def test_review_admits_the_full_serialized_packet_above_the_old_character_cutoff(fill):
     state = practice.PracticeState(practice.Brief("质检员", "", "project"))
     for i in range(12):
         text = "开始面试" if not i else f"答复{i}" + "答" * 295
         state = practice.advance(
-            state, text, f"问题{i + 1}" + "问" * 315 + "？", practice.plan(state, text)
+            state, text, f"问题{i + 1}" + fill * 315 + "？", practice.plan(state, text)
         )
     reply = "答" * 125 + "我未批准这批，主管核实了18件。" + "尾" * 125
     packet, receipt, _ = review(state, reply)
-    assert packet["question"] == reply and packet["history"] == []
+    assert packet["question"] == reply and len(packet["history"]) == 11
+    assert packet["history"][0] == {
+        "asked": "问题1" + fill * 315 + "？",
+        "reply": "答复1" + "答" * 295,
+    }
+    assert receipt == {"scope": "session", "answered": 12, "rounds": list(range(1, 13))}
+
+
+def test_twelve_extended_replies_over_budget_keep_only_the_intact_last_pair():
+    state = practice.PracticeState(practice.Brief("质检员", "", "project"))
+    for i in range(12):
+        text = "开始面试" if not i else "我继续说，" + "乙" * 292
+        question = f"问题{i + 1}" + "问" * 315 + "？"
+        state = practice.advance(state, text, question, practice.plan(state, text))
+        part = f"第{i + 1}批" + "甲" * 284 + "，我还没说完。"
+        state = practice.advance(state, part, continuation.WAIT, practice.plan(state, part))
+    reply = "我继续说，我未批准这批，主管核实了18件。" + "尾" * 270
+    packet, receipt, _ = review(state, reply)
+    assert packet["history"] == [] and "第12批" in packet["question"]
+    assert "我未批准这批，主管核实了18件。" in packet["question"]
     assert receipt == {"scope": "latest", "answered": 12, "rounds": [12]}
+
+
+def test_no_partial_review_when_even_the_last_pair_is_rejected(monkeypatch):
+    state, _ = deliver(start(), "我核对过数量。", "如何核对？")
+    state, _ = deliver(state, "我盘点了库存。", "如何复查？")
+    attempts = []
+
+    def reject(*args, **kwargs):
+        attempts.append(kwargs.get("review"))
+        raise VoiceError("context_budget")
+
+    monkeypatch.setattr(practice.policy, "_admit", reject)
+    with pytest.raises(VoiceError, match="context_budget"):
+        review(state)
+    assert attempts == [True, True] and not state.finished
 
 
 @pytest.mark.asyncio
