@@ -301,6 +301,10 @@ SUITES = {
         "ctx47_time_panel",
         "ctx47_session_audit",
         "ctx47_comparison",
+        "ctx47_pre_dispatch",
+        "ctx47_fidelity",
+        "ctx47_semantics",
+        "ctx47_semantic_audit",
     ),
     "evaluation": EVALUATION,
     "transactions": (

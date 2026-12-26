@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import re
 from contextlib import aclosing
@@ -47,7 +48,10 @@ _blocked_ledgers = WeakValueDictionary()
 class ContextTransport(EvaluationGateway):
     """No hidden retries. A partial/invalid stream keeps the whole reservation."""
 
-    async def request(self, request_id, messages, *, window, reserve, strict_decision=False):
+    async def request(
+        self, request_id, messages, *, window, reserve, strict_decision=False, authorize=None
+    ):
+        """An optional synchronous final gate must return exactly True."""
         if getattr(self, "_blocked", False) or id(self._ledger) in _blocked_ledgers:
             raise MeteringFailure("context ledger blocked")
         if window > 8192:
@@ -106,6 +110,18 @@ class ContextTransport(EvaluationGateway):
             response_schema=schema,
             retry_policy=RetryPolicy(max_attempts=1),
         )
+        # No suspension before _metered's first operation (irreversible reserve).
+        # A denial here has no accounting effect. Errors inside reserve still
+        # block the ledger, including PermissionError raised by the ledger.
+        if authorize is not None:
+            try:
+                decision = authorize()
+                if inspect.iscoroutine(decision):
+                    decision.close()
+            except Exception:
+                raise PermissionError("context authorization denied") from None
+            if decision is not True:
+                raise PermissionError("context authorization denied")
         try:
             return await self._metered(
                 request_id, size, reserve, window, gateway, ctx, profile, request, report

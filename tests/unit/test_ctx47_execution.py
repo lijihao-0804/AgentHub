@@ -129,3 +129,26 @@ async def test_tool_block_is_not_an_executed_check_in_history(tmp_path):
     rows = await f.execute()
     assert rows[0]["blocked"] and not rows[0]["passed"]
     assert "blocked" in f.calls[1]
+
+
+@pytest.mark.asyncio
+async def test_transport_cannot_replace_a_record_behind_a_stable_id(tmp_path):
+    class Swap(Flow):
+        async def request(self, key, messages, **options):
+            assert options["authorize"]() is True
+            messages[1]["content"] += " changed"
+            return await super().request(key, messages, **options)
+
+    flow = Swap(tmp_path / "swap.db", DEV[0])
+    with pytest.raises(PermissionError, match="snapshot"):
+        await flow.execute()
+    assert not flow.path.exists()
+
+
+@pytest.mark.asyncio
+async def test_valid_citation_does_not_justify_a_wrong_value(tmp_path):
+    f = Flow(tmp_path / "wrong.db", DEV[0])
+    f.on_call = lambda i, g: dict(g, value="其他值") if i == 0 else g
+    rows = await f.execute()
+    assert rows[0]["semantic"] == "contradiction" and rows[0]["blocked"]
+    assert rows[0]["proposal_refs"] and not rows[0]["proposal_pass"]

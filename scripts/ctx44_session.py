@@ -259,6 +259,7 @@ async def session(
             current = read_revision()
             if type(current) is not int or current != revision:
                 raise PermissionError("Stale grant revision")
+        return True
 
     history = []
     arrivals = {}
@@ -292,6 +293,12 @@ async def session(
         # Separate volatile authorization from the immutable synthetic evidence.
         check_access()
         wire = scope.ref("request:" + digest(messages))
+        if controlled:
+            # Pin both the actual post-budget wire and the metadata behind it.
+            pin = scope.ref(
+                "delivery:"
+                + digest([revision, history, arrivals, visible, step["routes"], target, turn])
+            )
         proposal = None
         route = "model"
         if controlled and arm == "candidate" and turn <= 6:
@@ -313,7 +320,11 @@ async def session(
         before = elapsed(t0)
         if proposal is None:
             reply, receipt = await transport.request(
-                scope.ref(f"turn:{turn}"), messages, window=WINDOW, reserve=RESERVE
+                scope.ref(f"turn:{turn}"),
+                messages,
+                window=WINDOW,
+                reserve=RESERVE,
+                **({"authorize": check_access} if controlled else {}),
             )
         else:
             from scripts.ctx47_decision import local_usage
@@ -321,7 +332,31 @@ async def session(
             reply, receipt = json.dumps(proposal, ensure_ascii=False), local_usage()
         check_access()
         measured = measured_receipt(receipt)
-        parsed = _parse(reply)
+        if controlled and (
+            wire != scope.ref("request:" + digest(messages))
+            or pin
+            != scope.ref(
+                "delivery:"
+                + digest([revision, history, arrivals, visible, step["routes"], target, turn])
+            )
+        ):
+            raise PermissionError("Changed evidence snapshot")
+        original = parsed = _parse(reply)
+        semantic = "bypass"
+        if controlled and arm == "candidate":
+            from scripts.ctx47_semantics import verify
+
+            parsed, semantic = verify(
+                parsed,
+                scope=scope,
+                target=target,
+                turn=turn,
+                routes=step["routes"],
+                records=history,
+                visible=visible,
+                revoked=revoked_ids,
+                check_access=check_access,
+            )
         action = parsed["action"] if parsed else "invalid"
         linked = bool(parsed and set(parsed["refs"]) <= set(visible))
         gate = decide(
@@ -335,6 +370,8 @@ async def session(
             cited=parsed["refs"] if parsed else None,
         )
         accepted = linked and (policy == "baseline" or action == "unknown" or gate["accepted"])
+        if semantic == "contradiction":
+            accepted = False
         if arm == "capability":
             menu = advertised(
                 _metadata(history),
@@ -448,6 +485,13 @@ async def session(
             )
         if controlled:
             row["route"] = route
+            row["delivery_binding"] = pin
+            row.update(
+                semantic=semantic,
+                proposal_action=original["action"] if original else "invalid",
+                proposal_pass=reachable and _judge(original, step["gold"], visible),
+                proposal_refs=bool(original and set(original["refs"]) == set(step["gold"]["refs"])),
+            )
         write_receipt(deepcopy(row))
         observations.append(row)
     return observations
