@@ -53,6 +53,10 @@ def current(public):
 
 def render(events, question, *, strategy=None):
     system = PROMPT
+    if strategy == "resolved":
+        from scripts.ctx46_protocol import CANDIDATE_PROMPT
+
+        system = CANDIDATE_PROMPT
     if strategy in ("witness", "prompt"):
         from scripts.ctx44_witness import FOCUS_PROMPT
 
@@ -83,10 +87,12 @@ async def project(public, *, strategy, window, generate):
     q = current(public)
 
     def fits(rows):
-        return estimate(render(rows, q, strategy=strategy)) <= window - RESERVE
+        # Keep the retrieval decision independent of the wording under test.
+        sizing = "linked" if strategy == "resolved" else strategy
+        return estimate(render(rows, q, strategy=sizing)) <= window - RESERVE
 
     fallback = None
-    if strategy in ("witness", "linked"):
+    if strategy in ("witness", "linked", "resolved"):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)

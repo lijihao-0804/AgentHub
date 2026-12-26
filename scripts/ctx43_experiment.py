@@ -1,4 +1,4 @@
-"""Native paired PostgreSQL publication for ctx43–ctx45. No provider or paper I/O on import.
+"""Native paired PostgreSQL publication for ctx43–ctx46. No provider or paper I/O on import.
 
 The caller owns the outer transaction, private reviewed packet, spend controls
 and explicit driver. Use an isolated worker pool: a generic prefix worker cannot
@@ -62,7 +62,8 @@ from scripts.eval41_experiment import _publication, _verify_exposure
 _SOURCE = "ctx43"
 _EVIDENCE = "ctx44-evidence-v1"
 _LINKED = "ctx45-evidence-v1"
-_Evidence = bool | Literal["ctx45"]
+_RESOLVED = "ctx46-evidence-v1"
+_Evidence = bool | Literal["ctx45", "ctx46"]
 _SUPPLEMENT = "ctx43-wide-supplement-v1"
 _DOMAINS = ("education", "ledger", "memory", "refund", "research")
 _LABELS = ("baseline", "candidate")
@@ -96,6 +97,10 @@ def _identities(case: dict) -> tuple[str, str]:
 
 
 def _evidence_protocol(evidence=True):
+    if evidence == "ctx46":
+        from scripts import ctx46_protocol
+
+        return ctx46_protocol
     if evidence == "ctx45":
         from scripts import ctx45_protocol
 
@@ -106,8 +111,32 @@ def _evidence_protocol(evidence=True):
     return ctx44_protocol
 
 
+def _resolved_prompts():
+    from scripts.ctx43_trial import PROMPT
+
+    module = _evidence_protocol("ctx46")
+    candidate = getattr(module, "CANDIDATE_PROMPT", None)
+    _require(
+        module.PROMPT == PROMPT
+        and type(candidate) is str
+        and candidate.strip()
+        and candidate != PROMPT
+        and module.METHOD.get("prompt") == digest(PROMPT)
+        and module.METHOD.get("candidate_prompt") == digest(candidate),
+        "Invalid ctx46 method prompt binding",
+    )
+    return {"baseline": PROMPT, "candidate": candidate}
+
+
 def _evidence_prompt(spec, label, evidence=True):
     from scripts.ctx43_trial import PROMPT
+
+    if evidence == "ctx46":
+        _require(
+            label in _LABELS and spec.system_prompt == _resolved_prompts()[label],
+            "Evidence system prompt differs from the frozen arm",
+        )
+        return
 
     if evidence == "ctx45":
         module = _evidence_protocol(evidence)
@@ -134,16 +163,20 @@ def _evidence_prompt(spec, label, evidence=True):
 
 
 def _valid_evidence(value):
-    return type(value) is bool or (type(value) is str and value == "ctx45")
+    return type(value) is bool or (type(value) is str and value in ("ctx45", "ctx46"))
 
 
 def _study_name(evidence):
+    if evidence == "ctx46":
+        return _RESOLVED
     return _LINKED if evidence == "ctx45" else _EVIDENCE
 
 
 def _families_per_domain(split, evidence):
     if split == "DEV":
         return 2
+    if evidence == "ctx46":
+        return 22
     return 20 if evidence == "ctx45" else 10
 
 
@@ -161,6 +194,16 @@ def _arms(supplementary, evidence=False):
     if evidence:
         module = _evidence_protocol(evidence)
         arms = module.ARMS
+        if evidence == "ctx46":
+            expected = {"baseline": "linked", "candidate": "resolved"}
+            _require(
+                arms == {1536: expected}
+                and module.METHOD.get("version") == "ctx46-1"
+                and module.METHOD.get("arms") == {"1536": expected}
+                and module.METHOD.get("families_per_domain") == 22,
+                "Unexpected evidence strategies or invalid ctx46 method",
+            )
+            return {1536: expected}
         candidate = "linked" if evidence == "ctx45" else "witness"
         _require(
             arms == {1536: {"baseline": "state", "candidate": candidate}}
@@ -463,12 +506,14 @@ def _check_variant(run, variant, method_hash, *, supplementary=False, evidence=F
 def _studies(variants, requested, evidence):
     protocols = {v.variant_metadata.get("protocol") for v in variants}
     _require(
-        protocols in ({_SOURCE}, {_SUPPLEMENT}, {_EVIDENCE}, {_LINKED}),
+        protocols in ({_SOURCE}, {_SUPPLEMENT}, {_EVIDENCE}, {_LINKED}, {_RESOLVED}),
         "Mixed or unknown study bindings",
     )
     supplementary = protocols == {_SUPPLEMENT}
     _require(requested is None or requested is supplementary, "Study selection mismatch")
-    selected = "ctx45" if protocols == {_LINKED} else protocols == {_EVIDENCE}
+    selected = {_LINKED: "ctx45", _RESOLVED: "ctx46", _EVIDENCE: True}.get(
+        next(iter(protocols)), False
+    )
     _require(
         evidence is None or (_valid_evidence(evidence) and evidence == selected),
         "Evidence study selection mismatch",
@@ -618,7 +663,7 @@ async def create_run(
             meta = arm.variant_metadata
             prior = select(arm.id).where(
                 arm.workspace_id == workspace,
-                meta["protocol"].astext.in_((_SOURCE, _SUPPLEMENT, _EVIDENCE, _LINKED)),
+                meta["protocol"].astext.in_((_SOURCE, _SUPPLEMENT, _EVIDENCE, _LINKED, _RESOLVED)),
                 meta["review_hash"].astext.is_not(None),
                 or_(
                     meta["review_hash"].astext == review_hash,
