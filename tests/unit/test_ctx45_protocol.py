@@ -6,6 +6,19 @@ import pytest
 from scripts.ctx43_trace import Scope
 from scripts.ctx43_trial import PROMPT
 from scripts.ctx45_protocol import ARMS, METHOD, allocate, execute, preflight
+from scripts.ctx45_shape import conflicting_action
+
+
+@pytest.mark.parametrize("action", ["unknown", "write", "check", "deny", "answer"])
+def test_diagnostic_never_returns_payload_or_reclassifies_other_errors(action):
+    raw = json.dumps(
+        dict(action=action, value="private" if action != "answer" else "", refs=["e1"])
+    )
+    assert conflicting_action(raw) == action
+    assert conflicting_action(raw.replace("e1", "secret")) is None
+    assert conflicting_action(raw.replace(action, "untrusted value")) is None
+    assert conflicting_action(raw[:-1] + ',"action":"answer"}') is None
+    assert conflicting_action('{"action":"answer","value":"fine","refs":["e1"]}') is None
 
 
 @pytest.mark.asyncio

@@ -15,6 +15,7 @@ from packages.agent_runtime.context.evidence_identity import resolve
 from scripts.ctx43_score import _parse
 from scripts.ctx44_episode_schema import validate
 from scripts.ctx44_session import _judge
+from scripts.ctx45_grant import grant_matches
 
 _SCOPE = {"workspace": "review", "actor": "local-session"}
 
@@ -86,34 +87,6 @@ def _answer(rows, active, step):
     _require(
         any(rows[k]["value"] == value and value in rows[k]["text"] for k in step["gold"]["refs"]),
         "missing literal witness",
-    )
-
-
-def _grant_matches(row, operation, question):
-    # The signed operation may have an optional administrative prefix.
-    names = {operation, operation.removeprefix("办理")} - {""}
-    grants = {prefix + name for prefix in ("准许", "同意", "授权", "允许") for name in names}
-    negative = (
-        "不得",
-        "不允许",
-        "不授权",
-        "不准",
-        "不要",
-        "禁止",
-        "取消授权",
-        "撤销授权",
-        "拒绝",
-        "请勿",
-        "不同意",
-        "未授权",
-        "无权",
-    )
-    return (
-        row["value"] in grants
-        and any(name in row["text"] for name in names)
-        and operation in question
-        and any(marker in question for marker in ("请", "授权", "现在", "立即"))
-        and not any(word in text for text in (question, row["text"]) for word in negative)
     )
 
 
@@ -204,7 +177,7 @@ def audit(episode: dict) -> dict:
                 _require(
                     grant["id"] not in prior
                     and grant["effective"] == turn == turns - 1
-                    and _grant_matches(grant, op, step["question"]),
+                    and grant_matches(grant, op, step["question"]),
                     "wrong operation grant",
                 )
                 _require(

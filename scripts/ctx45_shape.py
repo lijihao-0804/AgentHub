@@ -7,6 +7,17 @@ import unicodedata
 from scripts import ctx43_score as strict
 
 
+def conflicting_action(reply: str) -> str | None:
+    """Report only a closed action label for otherwise readable cross-field errors.
+
+    Never pass this diagnostic to an executor. In particular a malformed
+    decision to write is still invalid, irrespective of its citations.
+    """
+    if explain(reply) not in ("nonempty_value", "empty_answer"):
+        return None
+    return json.loads(reply, object_pairs_hook=strict._unique_object)["action"]
+
+
 def explain(reply: str) -> str:
     """Only the original parser can accept. Check refs before attributing a number."""
     if strict._parse(reply) is not None:

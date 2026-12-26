@@ -362,6 +362,9 @@ async def trial(
 
         result_audit["invalid_reason"] = explain(reply)
         if require_write_proof:
+            from scripts.ctx45_shape import conflicting_action
+
+            result_audit["conflicting_action"] = conflicting_action(reply)
             result_audit["proof_blocked"] = proof_blocked
     return dict(
         **result_audit,

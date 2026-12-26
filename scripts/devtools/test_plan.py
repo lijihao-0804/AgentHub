@@ -270,6 +270,7 @@ SUITES = {
         "ctx45_session",
         "ctx45_state",
         "ctx45_long_metrics",
+        "ctx45_long_reconcile",
         "ctx45_native_wire",
         "ctx45_crossover",
         "ctx45_breakdown",

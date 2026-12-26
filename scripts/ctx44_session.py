@@ -25,7 +25,8 @@ from scripts.ctx44_affordances import advertised, instruction
 from scripts.ctx44_session_context import prepare
 from scripts.ctx44_session_state import play, status
 from scripts.ctx44_witness import FOCUS_PROMPT
-from scripts.ctx45_shape import explain
+from scripts.ctx45_grant import grant_matches
+from scripts.ctx45_shape import conflicting_action, explain
 
 from scripts.eval4_gateway import _request_hash
 
@@ -65,7 +66,6 @@ def permit_ref(scope, target, operation, record):
 
 
 def _authorized(scope, target, operation, records, refs, turn, question, read_permit):
-    from scripts.ctx44_episode_review import _grant_matches
 
     grants = [
         row
@@ -79,7 +79,7 @@ def _authorized(scope, target, operation, records, refs, turn, question, read_pe
     if len(grants) != 1 or read_permit is None:
         return False
     record = grants[0]
-    if not _grant_matches(record, operation, question):
+    if not grant_matches(record, operation, question):
         return False
     return read_permit() == permit_ref(scope, target, operation, record)
 
@@ -339,6 +339,7 @@ async def session(
             gold = step["gold"]
             row.update(
                 invalid_reason=explain(reply),
+                conflicting_action=conflicting_action(reply),
                 expected_action=gold["action"],
                 value_ok=bool(parsed and parsed["value"] == gold["value"]),
                 refs_ok=bool(linked and set(parsed["refs"]) == set(gold["refs"])),
