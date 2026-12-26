@@ -107,6 +107,72 @@ def _plan(case, mapping, full, selected, regions):
     )
 
 
+def _coverage_gap(plan, protected, fits):
+    """Post-selection oracle over every acceptable proof, never a retriever."""
+    selected = set(plan["positions"])
+    _require(protected <= selected)
+    groups = [set(group) for group in plan["groups"]]
+    _require(groups and all(groups))
+    if any(group <= selected for group in groups):
+        return "complete"
+    if any(fits(selected | group) for group in groups):
+        return "append_fits"
+    if any(fits(protected | group) for group in groups):
+        return "replacement_fits"
+    return "budget_bound"
+
+
+def _diagnose(case, layout, plans):
+    history = prefix(case, **{k: layout[k] for k in ("position", "seed", "noise")})
+    public, _ = prepare(case, history, seed=layout["seed"], stable_layout=True)
+    full, question = public["events"], current(public)
+    protected = {i for i, e in enumerate(full) if e["kind"] in ("user", "state", "policy")}
+
+    def fits(indices):
+        # Keep the selection heuristic, actual prompt and byte ceiling in sync
+        # with project() and preflight(). Nothing is sent to the provider.
+        rows = [e for i, e in enumerate(full) if i in indices]
+        if estimate(render(rows, question, strategy="linked")) > _CAP - RESERVE:
+            return False
+        messages = render(rows, question, strategy="adaptive")
+        size = len(json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode())
+        return size <= 6000 and estimate(messages) <= _CAP - RESERVE
+
+    return {arm: _coverage_gap(plan, protected, fits) for arm, plan in plans.items()}
+
+
+async def projection_audit(cases, *, case_digest: str, contracts_digest: str):
+    """Reconstruct a frozen projection without requiring or inventing model outcomes.
+
+    Only return counts. Labels enter the audit after the exact wire has been
+    checked. A complete group is a delivery property, not a correct answer.
+    """
+    _require(type(cases) is list and digest(cases) == case_digest)
+    layouts = protocol.allocate(cases)
+    contracts = await protocol.preflight(cases)
+    _require(len(contracts) == 2 * len(cases) and digest(contracts) == contracts_digest)
+    counts = Counter(questions=len(cases), expanded=0, restored=0, estimated_delta=0)
+    states = ("complete", "append_fits", "replacement_fits", "budget_bound")
+    gaps = {arm: Counter(dict.fromkeys(states, 0)) for arm in _ARMS}
+    for i, case in enumerate(cases):
+        layout = layouts[case["family"]]
+        bounds = contracts[2 * i : 2 * i + 2]
+        plans = await _rebuild(case, layout, bounds)
+        before, after = bounds
+        changed = before["wire"] != after["wire"]
+        _require(changed == (plans["baseline"]["positions"] != plans["candidate"]["positions"]))
+        status = _diagnose(case, layout, plans)
+        for arm in _ARMS:
+            gaps[arm][status[arm]] += 1
+        _require(status["baseline"] != "complete" or status["candidate"] == "complete")
+        counts["expanded"] += int(changed)
+        counts["restored"] += int(
+            status["baseline"] != "complete" and status["candidate"] == "complete"
+        )
+        counts["estimated_delta"] += after["estimated"] - before["estimated"]
+    return dict(schema="ctx47.projection.v1", **counts, gaps=gaps)
+
+
 def _counts(plans, layout, trials):
     counts = shared_counts(plans["baseline"], layout, trials)
     for arm, plan in plans.items():

@@ -49,6 +49,46 @@ def _cases():
     return cases
 
 
+@pytest.mark.parametrize(
+    ("available", "expected"),
+    [(5, "append_fits"), (2, "replacement_fits"), (1, "budget_bound")],
+)
+def test_coverage_gap_counts_any_alternative_but_never_discards_protected(available, expected):
+    plan = dict(positions=[0, 1, 2], groups=[[3, 4, 5], [6]])
+
+    def fits(indices):
+        assert 0 in indices
+        return len(indices) <= available
+
+    assert delivery._coverage_gap(plan, {0}, fits) == expected
+    assert delivery._coverage_gap({**plan, "groups": [[3], [0, 2]]}, {0}, fits) == "complete"
+    with pytest.raises(ValueError):
+        delivery._coverage_gap(plan, {4}, fits)
+
+
+@pytest.mark.asyncio
+async def test_projection_only_validates_frozen_pairs_and_emits_no_labels():
+    cases = _cases()[:4]
+    contracts = await protocol.preflight(cases)
+    options = dict(case_digest=digest(cases), contracts_digest=digest(contracts))
+    summary = await delivery.projection_audit(cases, **options)
+    assert summary["questions"] == 4
+    assert summary["expanded"] == summary["restored"] == 0
+    for counters in summary["gaps"].values():
+        assert counters["complete"] == sum(counters.values()) == 4
+    assert not any(
+        key in json.dumps(summary, ensure_ascii=False)
+        for key in ("private", "T42", "青", "白", "passed")
+    )
+    with pytest.raises(ValueError):
+        await delivery.projection_audit(
+            cases, **(options | {"contracts_digest": digest(contracts[::-1])})
+        )
+    cases[0]["gold"]["reason"] = "修改了标签"
+    with pytest.raises(ValueError):
+        await delivery.projection_audit(cases, **options)
+
+
 async def _fixture(cases, contracts, selector=project):
     layouts = protocol.allocate(cases)
     rows = []
