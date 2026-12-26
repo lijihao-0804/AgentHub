@@ -61,7 +61,15 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
         frozenset({"question"}),
         frozenset({"answer", "citations"}),
         _OPEN_ENDED
-        | frozenset({"success_conditions", "normalized_match", "scoring_strategy", "evidence"}),
+        | frozenset(
+            {
+                "success_conditions",
+                "normalized_match",
+                "scoring_strategy",
+                "evidence",
+                "evidence_sets",
+            }
+        ),
     ),
     "TOOL": (
         frozenset({"request"}),
@@ -718,6 +726,22 @@ def _validate_claim_evidence(expected: Mapping[str, Any], source: Mapping[str, A
 
 
 def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:
+    # These are source chunk labels, not the citation handles expected in an answer.
+    if "evidence_sets" in expected_value:
+        groups = expected_value["evidence_sets"]
+        if not (
+            isinstance(groups, list)
+            and 1 <= len(groups) <= 64
+            and all(
+                _string_list(g)
+                and 1 <= len(g) <= 64
+                and all(x.strip() == x and len(x) <= 256 for x in g)
+                and len(set(g)) == len(g)
+                for g in groups
+            )
+            and len({frozenset(g) for g in groups}) == len(groups)
+        ):
+            raise AgentHubError("EVALUATION_DATASET_INVALID", "Invalid evidence alternatives.", 422)
     if "normalized_match" in expected_value and not isinstance(
         expected_value["normalized_match"], bool
     ):

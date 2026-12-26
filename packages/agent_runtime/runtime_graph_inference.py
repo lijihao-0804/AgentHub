@@ -26,6 +26,7 @@ from packages.agent_runtime.context_calibration import (
     is_context_overflow_error,
     update_calibration_scale,
 )
+from packages.agent_runtime.evaluation_evidence import binding_key, visible_receipt
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
 from packages.agent_runtime.interactive import resolve_delivery
@@ -106,6 +107,30 @@ _NEEDS_ATTENTION_CONTEXT_FAILURES = frozenset(
         "ACTION_RECONCILIATION_REQUIRED",
     }
 )
+
+
+def _evaluation_evidence(context, run, request, registry) -> dict:
+    """Observe only the successful request, without altering admission or accounting."""
+    if getattr(context, "execution_origin", None) != "EVALUATION":
+        return {}
+    try:
+        if run.is_evaluation is not True or str(run.workspace_id) != str(context.workspace_id):
+            return {}
+        receipt = visible_receipt(
+            request.messages, registry, workspace_id=run.workspace_id, run_id=run.id
+        )
+        if receipt is None:
+            return {}
+        allowed = {
+            binding_key(run.workspace_id, run.id, ref["knowledge_base_id"], ref["snapshot_id"])
+            for ref in run.effective_knowledge_snapshots
+        }
+        if any(item["binding"] not in allowed for item in receipt["items"]):
+            return {}
+        return {"evaluation_visible_evidence": receipt}
+    except Exception:
+        # Never fail a completed model call or log private evidence on a projection error.
+        return {}
 
 
 def _user_task_span(run, messages) -> tuple[int, int] | None:
@@ -732,6 +757,7 @@ class _RuntimeGraphInferenceMixin:
                     try:
                         with capture_model_stage_timing() as gateway_stage:
                             response = await invoke_model(request, context_build_ms)
+                        completed_request = request
                     except Exception as error:
                         # Only replay inference. Selectors and frozen quote contracts
                         # require exactly the original set of passages. A pilot
@@ -812,6 +838,7 @@ class _RuntimeGraphInferenceMixin:
                         # its timings with the rejected attempt's observations.
                         with capture_model_stage_timing() as gateway_stage:
                             response = await invoke_model(retry_request, retry_build_ms)
+                        completed_request = retry_request
                 except EmptyModelResponseError as error:
                     if error.response is not None and all(
                         receipt is not error.response for receipt in rejected_responses
@@ -1154,12 +1181,25 @@ class _RuntimeGraphInferenceMixin:
             AgentEventType.MESSAGE_COMPLETED,
             {"model_round": next_round, "status": "SUCCEEDED"},
         )
+        visibility = {}
+        if (
+            not response.tool_calls
+            and response.finish_reason in (None, "stop")
+            and not schedule_selector
+            and selector_admission is None
+            and not quotes
+            and not table_only
+        ):
+            visibility = _evaluation_evidence(
+                self.context, self.run, completed_request, state.get("rag_evidence_registry")
+            )
         await model_step(
             "MODEL",
             "SUCCEEDED",
             {
                 "model_round": next_round,
                 "tool_count": len(response.tool_calls),
+                **visibility,
                 **presentation,
                 **delivery_timing,
                 **({"model_purpose": "paper_sentence_selection"} if sentence_selection else {}),

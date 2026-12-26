@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import undefer, with_expression
 
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
@@ -1974,6 +1974,14 @@ class AgentRunService:
         async with self.session_factory() as session:
             result = await session.scalars(
                 select(RunStep)
+                # The agent_run API projection otherwise returns all step metadata.
+                # Keep the evaluation-only digests private even for full run readers.
+                .options(
+                    with_expression(
+                        RunStep.safe_metadata,
+                        RunStep.safe_metadata.op("-")("evaluation_visible_evidence"),
+                    )
+                )
                 .where(
                     RunStep.workspace_id == UUID(context.workspace_id),
                     RunStep.agent_run_id == run_id,

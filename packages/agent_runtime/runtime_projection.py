@@ -22,6 +22,7 @@ from packages.agent_runtime.context_budget import (
     ContextMessage,
     render_memory_content,
 )
+from packages.agent_runtime.evaluation_evidence import validated_receipt
 from packages.agent_runtime.events import AgentEvent
 from packages.agent_runtime.evidence_registry import (
     RAG_EVIDENCE_TOOL_IDENTITIES,
@@ -736,6 +737,11 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     }
     result: dict[str, Any] = {}
     for key, value in metadata.items():
+        if key == "evaluation_visible_evidence":
+            receipt = validated_receipt(value)
+            if receipt is not None:
+                result[key] = receipt
+            continue
         if key in {"response_headers_ms", "first_reasoning_ms", "first_content_ms"}:
             # No coercion of user strings, bools, infinities or negative clocks.
             if type(value) in (int, float) and 0 <= value < 86_400_000:

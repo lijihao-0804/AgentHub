@@ -63,6 +63,7 @@ from packages.evaluation.pricing import (
 )
 from packages.evaluation.taxonomy import classify_failure
 from packages.evaluation.trajectory import build_trajectory_observation
+from packages.evaluation.visible_evidence import visible_chunk_digests
 from packages.knowledge.contracts import KnowledgeRetriever, RetrievalQuery
 from packages.observability.timing import capture_timings
 from packages.tools.validation import is_valid_tool_identity
@@ -818,6 +819,24 @@ async def project_runtime_case(
     observation["failure_taxonomy"] = classify_failure(item.expected, observation)
     if evidence := _expected_tool_evidence(run, item):
         observation["scoring"] = {**observation.get("scoring", {}), **evidence}
+    if item.category == "KNOWLEDGE_QA" and agent_run.status == "SUCCEEDED" and step_rows:
+        try:
+            input_text = _case_input_text(item)
+        except (AttributeError, RuntimeError):
+            input_text = None
+        visible = await visible_chunk_digests(
+            session,
+            run=run,
+            variant=variant,
+            item=item,
+            agent_run=agent_run,
+            version=version,
+            steps=step_rows,
+            input_text=input_text,
+        )
+        if visible is not None:
+            observation["visible_chunk_digests"] = visible
+            observation["field_sources"]["visible_chunk_digests"] = "run_step.model.visible-v1"
     if (
         item.category == "KNOWLEDGE_QA"
         and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1

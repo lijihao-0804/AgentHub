@@ -170,8 +170,43 @@ def _retrieval_scope(observation, item, variant):
     return rows, plan
 
 
+def _qa_visibility(case, item, variant):
+    """Score run-bound compact evidence, never the union of retrieval/tool events."""
+    from packages.agent_runtime.evaluation_evidence import chunk_key
+
+    obs = case.observation or {}
+    groups = item.expected.get("evidence_sets")
+    if not groups or obs.get("visible_chunk_digests") is None:
+        return {}
+    if obs.get("driver_kind") != "runtime" or obs.get("observed_agent_status") != "SUCCEEDED":
+        return {}
+    _require_retrieval(
+        case.workspace_id == item.workspace_id == variant.workspace_id
+        and case.agent_run_id is not None
+        and obs.get("agent_run_id") == str(case.agent_run_id)
+        and obs.get("variant_hash") == variant.variant_hash
+        and obs.get("category") == "KNOWLEDGE_QA"
+        and case.experiment_variant_id == variant.id
+        and case.dataset_item_id == item.id
+    )
+    delivered = _chunk_ids(obs["visible_chunk_digests"])
+    _require_retrieval(
+        delivered is not None
+        and len(set(delivered)) == len(delivered)
+        and all(len(v) == 64 and not set(v) - set("0123456789abcdef") for v in delivered)
+    )
+    visible = set(delivered)
+    complete = any(
+        group and all(chunk_key(case.workspace_id, case.agent_run_id, k) in visible for k in group)
+        for group in groups
+    )
+    return {_COMPLETE_SET: int(complete)}
+
+
 def _retrieval_trial(case, item, variant):
     """One call per evaluated sample. Keep candidate, final and visible stages disjoint."""
+    if item.category == "KNOWLEDGE_QA":
+        return _qa_visibility(case, item, variant)
     from packages.evaluation.scoring.retrieval import (
         BindingRanking,
         component_metrics,
@@ -1244,7 +1279,9 @@ class EvaluationMetricsService:
             if _closed_item(item):
                 closed_items.add(item.id)
             if metric_name == _COMPLETE_SET:
-                if item.category != "RETRIEVAL":
+                if item.category != "RETRIEVAL" and not (
+                    item.category == "KNOWLEDGE_QA" and item.expected.get("evidence_sets")
+                ):
                     continue
                 value = _retrieval_trial(case, item, variant).get(metric_name)
                 metric = MetricValue(
@@ -1473,7 +1510,12 @@ class EvaluationMetricsService:
     ) -> list[EvaluationMetricResult]:
         grouped = defaultdict(list)
         for case, item, variant in rows:
-            if getattr(item, "category", None) == "RETRIEVAL" and variant is not None:
+            category = getattr(item, "category", None)
+            if variant is not None and (
+                category == "RETRIEVAL"
+                or category == "KNOWLEDGE_QA"
+                and (item.expected or {}).get("evidence_sets")
+            ):
                 grouped[variant.id].append(_retrieval_trial(case, item, variant))
 
         records = []
