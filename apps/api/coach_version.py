@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apps.api.coach_auth import CoachAccess
-from packages.agent_runtime.frozen import verified_agent_spec
+from packages.agent_runtime.frozen import FrozenAgentSpec, verified_agent_spec
 from packages.agent_runtime.models import AgentVersion
 from packages.core.errors.exceptions import AgentHubError
 
@@ -48,14 +48,18 @@ _RETRIEVAL_FIELDS = {
 
 
 def _context_only(version: AgentVersion) -> bool:
+    return _context_spec(version) is not None
+
+
+def _context_spec(version: AgentVersion) -> FrozenAgentSpec | None:
     frozen = verified_agent_spec(version)
     spec = version.resolved_spec
     if set(spec) != {"spec_schema_version", "model", "prompt", "runtime", "retrieval", "tools"}:
-        return False
+        return None
     runtime = spec["runtime"]
     memory = runtime.get("memory", {})
     retrieval = spec["retrieval"]
-    return (
+    allowed = (
         spec["tools"] == []
         and not frozen.model_plan.fallbacks
         and set(runtime) <= _RUNTIME_FIELDS
@@ -72,6 +76,7 @@ def _context_only(version: AgentVersion) -> bool:
         and frozen.worker_model_plan is None
         and frozen.memory_extractor is None
     )
+    return frozen if allowed else None
 
 
 async def require_coach_version(
@@ -80,7 +85,7 @@ async def require_coach_version(
     version_id: UUID,
     *,
     attached_replay: bool = False,
-) -> None:
+) -> FrozenAgentSpec:
     expected_id = os.getenv("AGENTHUB_COACH_VERSION_ID", "")
     expected_hash = os.getenv("AGENTHUB_COACH_SPEC_HASH", "")
     # A previous publication can serve its own already-attached Turn only.
@@ -123,9 +128,9 @@ async def require_coach_version(
                 and version.agent_id == access.agent_id
                 and version.id == version_id
                 and version.resolved_spec_hash == expected_hash
-                and _context_only(version)
+                and (spec := _context_spec(version)) is not None
             ):
-                return
+                return spec
         except (AgentHubError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             # Never return parser details or frozen configuration to the caller.
             pass

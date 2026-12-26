@@ -26,6 +26,7 @@ from apps.api.coach_presentation import (
 )
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
+from apps.api.coach_repository import Clarification, Recommendation, read_snapshot, recommend
 from apps.api.coach_revocation import revoke_subscribers
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_turns import coach_threads, submit_coach_turn
@@ -34,6 +35,7 @@ from apps.api.coach_version import require_coach_version
 from apps.api.dependencies import get_db_session_factory
 from apps.api.run_stream_response import run_admission
 from packages.agent_runtime.coach_scope import active_coach_runs
+from packages.agent_runtime.context_budget import ContextBudgetPolicy
 from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -133,6 +135,29 @@ async def revoke_conversation(conversation_id: UUID, request: Request, access: A
     ):
         await get_coach_runtime(request).cancel(access.context, run_id=run_id)
     return Response(status_code=204)
+
+
+@router.post("/{conversation_id}/repository-choice")
+async def choose_repository(
+    conversation_id: UUID, request: Request, response: Response, access: Access
+) -> Recommendation | Clarification:
+    """Rank a single anonymous snapshot without a Run, history write or repository access."""
+    snapshot = await read_snapshot(request)
+    factory = get_db_session_factory(request)
+    bindings = CoachBindings(factory)
+    keys = binding_keys(access, conversation_id)
+    thread_id = await bindings.require(access.context, **keys)
+    thread, version_id = await coach_threads(factory).resolve_agent_version(
+        access.context, thread_id
+    )
+    if thread.agent_id != access.agent_id or str(thread.created_by) != access.context.user_id:
+        raise AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
+    spec = await require_coach_version(factory, access, version_id)
+    advice = recommend(snapshot, ContextBudgetPolicy.from_frozen_spec(spec))
+    await bindings.require(access.context, **keys)
+    snapshot.check_current()
+    response.headers["Cache-Control"] = "no-store"
+    return advice
 
 
 @router.post("/{conversation_id}/proposals")

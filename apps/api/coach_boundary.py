@@ -79,6 +79,10 @@ class CoachBoundary:
                 return True
             case "POST", ["turns", "stream" | "resolve"] | ["proposals"]:
                 return True
+            case "POST", ["repository-choice"]:
+                return not scope.get("query_string") and not any(
+                    name.lower() in (b"origin", b"cookie") for name, _ in scope["headers"]
+                )
             case "GET", ["runs", run_id] | ["runs", run_id, "stream"]:
                 return _valid_id(run_id)
             case "POST", ["runs", run_id, "cancel"]:

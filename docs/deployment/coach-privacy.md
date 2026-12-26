@@ -148,6 +148,11 @@ selected facts, so IF must minimize and redact them before signing.
 
 ### Selected GitHub evidence
 
+Before selecting material, IF can request an
+[anonymous repository recommendation](coach-repository-choice.md).
+That local ranking step receives only a bounded snapshot of temporary
+codes, language categories and numeric bands. It cannot grant access.
+
 InterviewForge (IF) owns GitHub App consent, the user's repository selection
 and the read-only MCP client. It resolves a version, checks the repository
 and PR relationship and rechecks permissions before each new selection. It

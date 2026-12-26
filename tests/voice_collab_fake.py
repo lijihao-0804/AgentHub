@@ -190,6 +190,28 @@ def _check_github_opening(answer, *, cited=False):
     )
 
 
+def _check_repository_choice(client, path):
+    from scripts.voice_local import check
+
+    url = path + "/repository-choice"
+    first = dict(code="R01", language="python", size=2, recent=1, commits=3, tests=2, prs=2)
+    second = dict(code="R02", language="go", size=3, recent=3, commits=2)
+    snapshot = dict(expires_at=int(time.time()) + 90, candidates=[second, first])
+    chosen = client.post(url, json=snapshot)
+    check(
+        chosen.status_code == 200
+        and chosen.json() == dict(decision="recommend", candidate="R01", reason="evidence")
+        and chosen.headers.get("cache-control") == "no-store",
+        "anonymous recommendation",
+    )
+    snapshot["candidates"] = [first, {**first, "code": "R02"}]
+    check(
+        client.post(url, json=snapshot).json()
+        == dict(decision="clarify", candidate=None, reason="ambiguous"),
+        "ambiguous recommendation",
+    )
+
+
 def check_collaboration(info, *, scenario="retry"):
     """Check actual HTTP and WS projections before handing the lab to the site."""
     import httpx
@@ -205,6 +227,8 @@ def check_collaboration(info, *, scenario="retry"):
     ) as client:
         check(client.put(path).status_code == 200, "bind")
         try:
+            if scenario == "github":
+                _check_repository_choice(client, path)
             for text, status in (
                 ("请用柱状图展示库存：东区9，西区2。", "delivered"),
                 ("请用饼图展示甲乙的占比。", "unsupported"),
