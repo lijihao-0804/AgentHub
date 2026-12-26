@@ -48,7 +48,7 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
-[工程收敛与业务接入审计](docs/reviews/convergence-20261226/README.md) · [生产接入矩阵与 RAG 缺口](docs/reviews/convergence-20261226/production.md) · [整改清单](docs/reviews/convergence-20261226/todo.md)
+[六阶段验收与保留项](docs/reviews/convergence-20261226/acceptance.md) · [工程收敛与业务接入审计](docs/reviews/convergence-20261226/README.md) · [生产接入矩阵与 RAG 缺口](docs/reviews/convergence-20261226/production.md) · [整改清单](docs/reviews/convergence-20261226/todo.md)
 
 [评测 V5.0 · 工具已经写对，为什么用户还是拿到错答？](docs/reviews/context-evaluation-v50.md) 状态约束下，八轮工具卷前两遍整段通过从 229 增至 252/256，第三遍超时停发。跨记录卷中，16 次引用完整却答错值，全部来自同一记录内多个候选值的映射。未切换默认策略。[聚合指标与中断上下界](docs/reviews/context-evaluation-v50-results.json)
 
