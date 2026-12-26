@@ -233,8 +233,8 @@ async def stream_turn(
     identity = {"input_text": payload.input_text, "evidence": evidence}
     project = evidence.get("learning_facts", {}).get("project")
     if project is not None:
-        # Bind every signed source to the retry. Admit the site's focus and
-        # at most one related fact, never the full bundle or a past reply.
+        # Bind every signed source to the retry. Project only the current
+        # selection, without any history from previous grants.
         source = select_evidence(parse_material(project["material"]))
         await reserve_request(
             factory,

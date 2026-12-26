@@ -9,7 +9,10 @@ from packages.core.project_checks import Verification, find_verification, verifi
 from packages.core.project_evidence import comparison, denies_role, effective_fact
 from packages.core.redaction import redact_value
 from packages.core.repository_evidence import (
+    CompletionProbe,
     RepositoryProbe,
+    TestQuestion,
+    approved_context,
     repository_probe,
     select_records,
     source_kind,
@@ -280,8 +283,13 @@ def selection_task(source: ProjectEvidence) -> str:
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
     if isinstance(check := source.check, RepositoryProbe):
-        # Neither commit/PR prose nor arbitrary user identifiers need to
-        # enter a provider request. Only closed, public concepts cross it.
+        # Keep the signed, approved test steps as data. Never send repository
+        # locators, commit/PR prose, raw source labels or prior selections.
+        details = {}
+        if isinstance(check, (TestQuestion, CompletionProbe)) and any(
+            source_kind(s) == "测试" for s in source.sources
+        ):
+            details["evidence"] = approved_context(source.sources)
         return json.dumps(
             {
                 "kinds": ["项目摘要"]
@@ -290,6 +298,7 @@ def selection_data(source: ProjectEvidence) -> str:
                 "topic": check.topic,
                 "hypothesis": check.change,
                 "observation": check.observation,
+                **details,
             },
             ensure_ascii=False,
         )

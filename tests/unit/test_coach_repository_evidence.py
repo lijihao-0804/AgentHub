@@ -31,6 +31,79 @@ def _select(brief):
     return select_evidence(parse_material(brief))
 
 
+@pytest.mark.parametrize(
+    ("role", "rule", "test", "expected"),
+    [
+        (
+            "我只负责抄表验收，没有参与计费。",
+            "低谷期沿用夜间费率。",
+            "计量用例记录交界前一秒的账单，检查单价保持原值。",
+            ("低谷期", "交界前一秒", "单价保持原值"),
+        ),
+        (
+            "我负责合唱排练中的换人验证。",
+            "未获得替补确认时沿用原名单。",
+            "先发出邀请但不确认，检查领唱仍是原人员。",
+            ("未获得替补确认", "邀请但不确认", "领唱仍是原人员"),
+        ),
+        (
+            "我只负责回归测试，未参与调度逻辑开发。",
+            "操作被打断后保留进度。",
+            "第九秒暂停，等待五秒后继续，预期从第九秒恢复。",
+            ("被打断", "第九秒暂停", "等待五秒", "从第九秒恢复"),
+        ),
+    ],
+)
+def test_typed_grant_keeps_abstract_remit_and_concrete_rules_without_domain_matching(
+    role, rule, test, expected
+):
+    one = _select(f"【S6】待确认：测试：{test}")
+    assert "分工尚未核实" in one.question()
+    assert all(term in one.question() for term in expected[1:])
+    scope = _select(f"【S8】本人：{role}【S5】团队：代码：{rule}【S6】团队：测试：{test}")
+    data = json.loads(selection_data(scope))
+    assert data["kinds"] == ["职责", "代码", "测试"]
+    assert all(row["steps"] for row in data["evidence"])
+    for term in expected:
+        assert term in selection_data(scope) and term in selection_task(scope)
+        assert term in cited_probe(scope, "满载时如何检查任务去向？")
+    assert "满载" not in scope.question()
+    assert "实现归属" in scope.question()
+
+
+def test_weak_connection_is_a_question_and_an_explicit_disclaimer_is_binding():
+    role = "【S1】本人：协助排班系统做值班交接测试。"
+    code = "【S2】团队：代码：仓库容量不足时禁止继续入库。"
+    test = "【S3】团队：测试：图书入库时货架已满，预期没有新增库存。"
+    scope = _select(role + code + test)
+    assert "是否相关" in scope.question() and "所述职责" in selection_task(scope)
+    for denial in ("我没有参与费用计算。", "我没有参与值班交接测试。"):
+        assert len(_select("【S1】本人：" + denial + code + test).sources) == 1
+    assert "S3" not in [
+        s.label for s in _select(role + code + test.replace("图书", "撤回图书")).sources
+    ]
+    for left, right in (("甲项目", "乙项目"), ("版本V1", "版本V2")):
+        selected = _select(role + code.replace("仓库", left) + test.replace("图书", right))
+        assert len(selected.sources) < 3
+
+
+def test_complete_natural_draft_survives_but_a_new_assumption_or_measurement_does_not():
+    scope = _select("【S8】待确认：测试：第九秒暂停，等待五秒后继续，预期从第九秒恢复。")
+    draft = "第九秒暂停，等待五秒后继续，如何设计独立的对照用例来核实预期从第九秒恢复？"
+    assert cited_probe(scope, draft) == "【S8】分工尚未核实。按测试预期，" + draft
+    for bad in (
+        draft.replace("五秒", "五分钟"),
+        draft.replace("五秒", "六秒"),
+        draft.replace("第九秒暂停", "不第九秒暂停"),
+        draft.replace("如何", "你上线后如何"),
+        draft.replace("如何", "怎样验证，如何"),
+        draft.replace("如何", "如果数据库满载，如何"),
+        draft.replace("预期", "修改前后预期"),
+    ):
+        assert scope.check.accepted_tail(bad) is None
+        assert cited_probe(scope, bad) == "【S8】" + scope.question()
+
+
 def test_unknown_test_domain_keeps_the_check_and_never_guesses_queue_capacity():
     text = (
         "【S1】待确认：测试：缩略图生成任务一次接收两张图片，其中一张已损坏。提交时显示受理成功。"

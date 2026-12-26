@@ -58,7 +58,21 @@ def _remit(text: str) -> str:
     # A scoped disclaimer about writing the code is compatible with testing it.
     # Never use a disclaimed object as the join key.
     clauses = [s.strip() for s in re.split(r"[,。;!\n]", text) if s.strip()]
-    scope = " ".join(s for s in clauses if not _IMPLEMENTATION_ONLY.fullmatch(s))
+    # A named component may sit between the disclaimer and the implementation
+    # activity. Never discard a denial of verification, even in a mixed remit.
+    scope = " ".join(
+        s
+        for s in clauses
+        if not _IMPLEMENTATION_ONLY.fullmatch(s)
+        and not (
+            re.fullmatch(
+                r"(?:但|且|我|本人|并|从|也|均)*(?:没有|未|没|不)(?:负责|参与|涉及|做|写|编写)"
+                r".{1,28}?(?:实现|开发|编码|编写|代码)(?:工作)?",
+                s,
+            )
+            and not _VERIFY.search(s)
+        )
+    )
     if denies_role(scope) or _DENIED.search(scope) or not _VERIFY.search(scope):
         return ""
     return scope

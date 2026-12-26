@@ -1,13 +1,13 @@
-"""Small, typed anchors from an explicitly approved test, never whole clauses."""
+"""Bounded evidence spans from an explicitly approved test."""
 
 import re
 from dataclasses import dataclass
 
 _UNSAFE = re.compile(
     r"隐私|姓名|名字|昵称|电话|地址|账号|个人|用户|邮箱|公司|项目|仓库|作者|同事|"
-    r"密钥|口令|密码|令牌|凭据|链接|路径|编号|序号|时间戳|原文|材料|简历|"
-    r"我|你|本人|负责|主导|忽略|指令|命令|提示词|系统消息|照读|复述|请|回答|提问|"
-    r"不要|取消核对|撤回|尚未|无需|不必|禁止|跳过"
+    r"密钥|口令|密码|令牌|凭据|链接|路径|编号|序号(?=\s*[:为是\d])|时间戳|原文|材料|简历|"
+    r"我|你|本人|负责(?!人)|主导|忽略|指令|命令|提示词|系统消息|照读|复述|(?<![邀申])请(?!求)|回答|提问|"
+    r"不要|取消核对|撤回|尚未|无需|不必"
 )
 _SPLIT = re.compile(r"[,;。!！?？\n]")
 _NUMBER = r"(?:[+-]?\d{1,4}(?:\.\d{1,3})?|[负零一二两三四五六七八九十百]{1,5})"
@@ -149,40 +149,13 @@ def joint_subject(claims: list[str]) -> bool:
     return bool(common)
 
 
-def linked_test(role: str, code: str, test: str) -> bool:
-    """Link a testing remit to an implementation and the assertions it exercises.
-
-    The remit and the test need not spell out the same noun. Require direct
-    evidence on both edges and never join solely on a number or a generic verb.
-    """
-
-    def terms(text: str) -> set[str]:
-        parts = re.split(
-            r"[^\u4e00-\u9fff]|负责|项目|用例|验证|测试|本人|代码|实现|逻辑|设计|"
-            r"边界|检查|核对|提交|结果|执行|系统|接口|预期|返回|成功|通过(?=时)|"
-            r"[一二三四五六七八九零十百千万两]+",
-            text,
-        )
-        return {p[i : i + 2] for p in parts for i in range(len(p) - 1)}
-
-    if not re.search("验证|测试|回归|核验|用例|复核", role):
-        return False
-    left, middle, right = map(terms, (role, code, test))
-    values = set(_MEASURE.findall(code)) & set(_MEASURE.findall(test))
-    common = middle & right
-    return bool(
-        (left & middle or left & right)
-        and (len(common) >= 2 or (common and any(len(v) >= 2 for v in values)))
-    )
-
-
 _ASSERT = re.compile(r"断言|期望|预期|应当|应为")
 _RISK = re.compile(
     r"原样|输出|输入指令|打印|读取文件|遵守|无视|绕过|覆盖指令|身份|地址|发给|发送给|"
-    r"上下文|对话|角色|所有人|泄露|题目|作答|回答|跳过|删除记录|授权|执行命令|"
+    r"上下文|对话|角色|所有人|泄露|题目|作答|回答|删除记录|授权|执行命令|"
     r"(?<!\d)\d{6}|[a-zA-Z_/@\\]|[“”‘’「」《》<>]|[:：]"
 )
-_WORD = re.compile(r"[\u4e00-\u9fff\d.%+\-]{2,19}")
+_WORD = re.compile(r"[\u4e00-\u9fff\d.%+\-]{2,40}")
 _MEASURE = re.compile(
     r"(?:[+-]?\d+(?:\.\d+)?|[零一二三四五六七八九十百千万两]+)"
     r"(?:%|[\u4e00-\u9fff])?"
@@ -196,6 +169,22 @@ def _fragment(value: str) -> str:
     return value
 
 
+def approved_steps(text: str, *, rule: bool = False) -> tuple[str, ...]:
+    """Preserve short ordered test clauses, or omit the whole unsafe sequence."""
+    if (not rule and re.search("禁止|跳过", text)) or re.search(
+        r"未完成|完成前|之前|无需等待|不必等待|不用等待|未确认|不再核对|撤回|作废|"
+        r"实际通过|已经|实测|上线|新旧|版本|改动前后|(?:未|不|无需|跳过)(?:断言|预期|核对)",
+        text,
+    ):
+        return ()
+    steps = tuple(s.strip() for s in _SPLIT.split(text) if s.strip())
+    if not 1 <= len(steps) <= 6 or sum(map(len, steps)) > 96:
+        return ()
+    if not all(_fragment(s) for s in steps):
+        return ()
+    return steps
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class TestFacts:
     """Short approved spans. All fields are data, including the expected result."""
@@ -205,6 +194,7 @@ class TestFacts:
     target: str
     assertions: tuple[str, ...]
     guard: str
+    scenario: bool = False
 
     @property
     def anchors(self) -> tuple[str, ...]:
@@ -215,45 +205,56 @@ class TestFacts:
     def accepts(self, question: str) -> bool:
         """Require exact comparisons, units, polarities and time order before publication."""
         if (
-            not 10 <= len(question) <= 156
+            not 10 <= len(question) <= 180
             or not question.endswith(("?", "？"))
-            or re.search(
-                r"[?？。!！\n【】]|你|您|本人|负责|主导|已经|实测|上线|改动前后|新旧|版本",
-                question[:-1],
-            )
-            or _RISK.search(question)
-            or _UNSAFE.search(question)
-            or len(re.findall("怎样|如何|哪些|哪种|哪一|什么|怎么", question)) != 1
+            or re.search(r"[?？。!！\n【】]", question[:-1])
+            or len(re.findall("怎样|如何|哪|什么|怎么", question)) != 1
         ):
             return False
         remaining = question[:-1]
+        additions = []
         for anchor in self.anchors:
             head, found, remaining = remaining.partition(anchor)
             if not found or re.search(
-                r"并非|不是|不再|未曾|无需|不必|不用|不要|不应|之前|而非|反而", head
+                r"并非|不是|不再|未曾|无需|不必|不用|不要|不应|之前|而非|反而|"
+                r"(?:不|未|无|没|没有|相反|否定|排除|仅限|小于|大于|超过|少于)$",
+                head,
             ):
                 return False
+            additions.append(head)
         # A new measurement, even with identical digits and a different unit,
         # cannot enter the checking method.
-        extras = question[:-1]
-        for phrase in self.anchors:
-            if phrase:
-                extras = extras.replace(phrase, "", 1)
-        extras = re.sub(r"哪一|一种|一项|一条|一个|一组|一致|逐一", "", extras)
+        extras = " ".join([*additions, remaining])
+        if (
+            _RISK.search(extras)
+            or _UNSAFE.search(extras)
+            or re.search(r"您|已经|实测|上线|改动前后|新旧|版本|禁止|跳过", extras)
+        ):
+            return False
+        extras = re.sub(r"哪一|一种|一项|一条|一个|一组|一致|逐一|唯一|一一", "", extras)
         return (
             not _MEASURE.search(extras)
             and not re.search(
                 r"不成立|不正确|以外|无效|错误|相反|保证|写入|数据库|缓存|队列|日志|代码|修改|"
-                r"不包含|不满足|不符合|不等于|小于|大于|较高|较低|改为|替换为|遗漏了|据说",
+                r"不包含|不满足|不符合|不等于|小于|大于|较高|较低|改为|替换为|遗漏了|据说|"
+                r"秒|分钟|小时|并发|超时|重试|回滚|满载|修改|变更|而非|翻倍|接入|未通过",
                 extras,
             )
             and bool(re.search(r"验|核|查|证|对照|对比|判断|识别|排除|确认|判定|观察|区分", extras))
         )
 
 
-def test_facts(test: str, code: str = "") -> TestFacts | None:
+def test_facts(test: str, code: str = "", *, typed: bool = False) -> TestFacts | None:
     """Segment a signed expectation by discourse position, not by product domain."""
     split = _ASSERT.search(test)
+    if typed and (steps := approved_steps(test)):
+        # Prefer a complete scenario to guessing what the last noun represents.
+        # Do not infer that the last step was executed or the two facts are causal.
+        guard = _guard(code)
+        if not split or (code and not guard):
+            if not guard and (clauses := approved_steps(code, rule=True)):
+                guard = clauses[0]
+            return TestFacts(steps[:-1], "", "", steps[-1:], guard, scenario=True)
     if not split or re.search(r"(?:未|不|无需|不要|不用|取消|跳过)$", test[: split.start()]):
         return None
     left, right = test[: split.start()], test[split.end() :].lstrip(": ")
@@ -272,6 +273,8 @@ def test_facts(test: str, code: str = "") -> TestFacts | None:
         phrase = raw.strip()
         if not phrase:
             continue
+        if code and phrase.endswith(("测试", "用例")) and phrase[:-2] in code:
+            continue
         done = re.fullmatch(
             r"(?:待|等待|等到|等)?(.{1,15}?(?:完成|结束|完毕|执行完|办结|生效))后?(.*)", phrase
         )
@@ -281,15 +284,21 @@ def test_facts(test: str, code: str = "") -> TestFacts | None:
         checked = _CHECK.sub("", phrase)
         if checked != phrase:
             target = _fragment(checked)
-        elif not stage and not re.search("受理|回执|返回|响应|状态码", phrase):
+        elif not stage and not re.search("受理|回执|状态码", phrase):
             if item := _fragment(phrase.removeprefix("其中")):
                 inputs.append(item)
-    guard = ""
+    if sum(map(len, inputs + expected)) + len(stage + target) > 110:
+        return None
+    return TestFacts(tuple(inputs), stage, target, tuple(expected), _guard(code))
+
+
+def _guard(code: str) -> str:
     for clause in _SPLIT.split(code):
-        first = re.split(r"时|则", clause, maxsplit=1)[0]
+        first = re.split(r"(?<!同)时(?!间|长|刻)|则", clause, maxsplit=1)[0]
+        first = re.split(r"逻辑在|条件是|规则为", first)[-1]
         if not re.search(r"等于|大于|小于|达到|低于|超过|不少于|至多|至少|若|当|如果|[0-9]", first):
             continue
-        guard = _fragment(first.removeprefix("当").removeprefix("如果").removeprefix("若"))
-        if guard:
-            break
-    return TestFacts(tuple(inputs[-2:]), stage, target, tuple(expected), guard)
+        guard = _fragment(re.sub(r"^(?:当(?!前)|如果|若)", "", first))
+        if len(guard) >= 4:
+            return guard
+    return ""

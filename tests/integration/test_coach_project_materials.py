@@ -40,6 +40,48 @@ def _body(headers, path, material, token=None):
     return dict(input_text=PROJECT_REQUEST, client_token=token, learning_context=grant)
 
 
+async def test_signed_verification_and_rule_reach_model_before_cited_question(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    material = (
+        "【S1】本人：访客预约项目，我负责入场时间的边界测试，未参与通行逻辑开发。"
+        "【S2】团队：代码：访客预约的通行逻辑在当前时间大于等于预约开始时间时允许入场。"
+        "【S3】团队：测试：访客预约测试断言提前一秒被拒绝，恰好到预约开始时间时允许入场。"
+    )
+    draft = (
+        "针对当前时间大于等于预约开始时间这一条件，如何设计对照，"
+        "独立验证提前一秒被拒绝而恰好到预约开始时间时允许入场？"
+    )
+    _script(monkeypatch, model, (draft[:14], draft[14:]), ("下一题",))
+    async with client:
+        path, thread = await _open(client, owner)
+        body = _body(owner, path, material)
+        run, turn, events = await _post(client, path, owner, body)
+        prompt = model.requests[0].messages[-1].content
+        assert len(model.requests) == 1
+        for term in (
+            "入场时间的边界测试",
+            "未参与通行逻辑开发",
+            "当前时间大于等于预约开始时间",
+            "提前一秒被拒绝",
+            "恰好到预约开始时间时允许入场",
+        ):
+            assert term in prompt
+        _absent(("【S1】", "访客预约项目", body["learning_context"]["signature"]), prompt)
+        output = "【S1】【S2】【S3】只讨论验证范围，不推定实现归属。按测试预期，" + draft
+        assert _check_text(events, output, live=True) == [output]
+        status = await _status(client, owner, path, thread, run, output)
+        again, replay_turn, replay = await _post(client, path, owner, body)
+        assert (again, replay_turn, len(model.requests)) == (run, turn, 1)
+        _check_text(replay, output, live=False)
+        _absent((material, "未参与通行逻辑开发", "访客预约项目"), (events, status, replay))
+        await _post(client, path, owner, dict(input_text="普通问题", client_token=uuid4().hex))
+        _absent((PROJECT_REQUEST, "提前一秒", "入场", "通行逻辑"), model.requests[-1].messages)
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        assert (await client.get(f"{path}/runs/{run}", headers=owner)).status_code == 404
+
+
 async def test_late_check_is_in_the_prompt_and_final_read_without_the_summary(
     db_factory, monkeypatch
 ):

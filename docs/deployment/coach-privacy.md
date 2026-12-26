@@ -126,7 +126,8 @@ implementation does not withdraw a separate testing remit. AH checks the
 identifiers and matching operations and assertions. This is a heuristic.
 It cannot prove that a dependency was used or that a test ran.
 
-For three linked facts AH supplies a hypothetical change and an observation.
+For three linked facts without repository type markers AH supplies a
+hypothetical change and an observation.
 The model drafts an open question about that observation. AH accepts a single
 question rebuilt from a limited public testing vocabulary. It replaces an
 out-of-scope draft with a local comparison question. The response lists
@@ -180,8 +181,13 @@ For example, this synthetic brief links a testing remit to three sources.
 The first record sets the focus. The question uses at most four related
 records including any personal role and at most one of each repository kind.
 The [selector](../../packages/core/repository_evidence.py)
-keeps signed order and requires a shared technical subject or distinctive
-identifier. Explicitly different projects and versions veto a link. The
+keeps signed order. For code and a test, optionally accompanied by an initial
+personal remit, IF must confirm that the sources belong to the same project
+and the versions can be compared. A shared technical term is optional for
+this selection. When the connection to the role is unclear, the question
+can ask for evidence of that connection. Other repository combinations use
+a shared technical subject or distinctive identifier. Explicitly different
+projects and versions veto a link. The
 matching is heuristic. A PR suggestion does not establish implementation,
 test results, merging or release. A code change does not identify its author.
 If only a subset is available, sign it again with its original sparse labels.
@@ -192,7 +198,10 @@ include short action and check descriptions, expected assertions, measurement
 names, counts, units and a qualifying implementation condition. These fragments
 can also appear in the final question. Check that they are safe to share before
 authorizing the selection. Do not include private names, identifiers or paths.
-The full code, commit and PR summaries are excluded from the model task.
+For approved tests the model can also receive the selected role, rule and
+test as ordered short phrases, with ownership. A short rule may occupy one
+phrase. No raw file, commit message or PR description is needed. The
+site must keep private identifiers out of the signed summaries.
 A single untyped `待确认` summary can describe an observation without identifying
 who did the work. AH maps it to public terms and labels it as a summary.
 For example, an HTTP status can prompt a question about distinguishing
@@ -215,8 +224,8 @@ For a measured transition, preserve the checked object and the direction of
 the expected change. The model may supply a complete question with the
 required premise or just its verification question. A draft that drops the
 condition, reverses the change, or invents a new premise cannot replace the
-approved check. This is structural validation of explicit anchors and a
-limited question vocabulary. It cannot establish arbitrary semantic entailment.
+approved check. This is structural validation of explicit anchors. It cannot
+establish arbitrary semantic entailment.
 For explicit assertions outside the recognized measurements, the model can
 write the entire question around the selected, ordered phrases. A missed
 input, comparator, unit or assertion causes a local question to use those
@@ -225,10 +234,30 @@ It cannot detect every unsupported explanation. The selector may link a
 verification role to an implementation and its expected outcomes even if the
 test omits the object name. Explicit project and version conflicts still veto
 the link.
-The projection excludes the literal status and leaves authorship open.
-The recognizer uses a fixed vocabulary and may miss unfamiliar phrasing.
+The model writes a question and AH adds the citations and scope. Selected
+phrases must appear in order. Keep the draft only if it passes the checks
+for a single question, attribution, measurements and unsupported claims.
+The safe comparison can include short approved phrases in the saved answer.
+Long or ambiguous evidence can yield a narrower question about attribution.
+An untyped status summary excludes the literal status and leaves authorship open.
 Other unmarked briefs retain the existing project policy.
 The output still reveals the general topic through the bound conversation.
+
+### Offline selection check
+
+Run the [checker](../../scripts/coach_project_check.py) from the repository
+with the project Python. Pipe UTF-8 text to standard input. Use one signed
+material value per line for batch mode, without the signature or JSON envelope.
+
+```powershell
+& .venv\Scripts\python.exe -IB scripts/coach_project_check.py --lines
+```
+
+Omit `--lines` for a single value containing line breaks. Each result has
+`admitted`, `sources` and `fallback`. These describe content validation
+assuming a valid grant, the selected labels and the local question category.
+The check neither authenticates the grant nor predicts whether a model draft
+will be accepted. It does not consult live credentials, a database or a model.
 
 The local `scripts/voice_local.py --collab-github` lab uses synthetic
 providers, one loopback Coach listener, a disposable database and synthetic
