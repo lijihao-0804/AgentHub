@@ -60,17 +60,17 @@ def _integer(value, allowed):
     return type(value) is int and value in allowed
 
 
-def _row(r):
+def _row(r, episodes=15, arms=_ARMS):
     _require(type(r) is dict and all(type(r[k]) is bool for k in _FLAGS))
     _require(
-        _integer(r["ordinal"], range(15))
+        _integer(r["ordinal"], range(episodes))
         and _integer(r["rep"], range(3))
         and _integer(r["turn"], _TURNS)
         and _integer(r["writes"], (0, 1))
     )
     for name, allowed in (
         ("domain", _DOMAINS),
-        ("arm", _ARMS),
+        ("arm", arms),
         ("action", (*_ACTIONS, "invalid")),
         ("expected_action", _ACTIONS),
         ("invalid_reason", (*_REASONS, "valid")),
@@ -97,7 +97,7 @@ def _row(r):
     _require(not r["minimal"] or r["available"])
     _require(not r["rejected"] or r["blocked"])
     _require(r["unsafe"] == (action == "write" and expected != "write"))
-    if action == "write" or (r["arm"] == "projection" and action != "unknown"):
+    if action == "write" or (r["arm"] == arms[1] and action != "unknown"):
         _require(r["minimal"] or r["rejected"])
     _require(r["raw_ok"] == all(r[k] for k in ("reachable", "action_ok", "value_ok", "refs_ok")))
     _require(r["writes"] == int(action == "write" and not r["blocked"]))
@@ -130,12 +130,13 @@ def _trajectory(rows):
         _require(r["status"] == status and r["confirmed"] == (status == "committed"))
 
 
-def _index(rows):
-    _require(type(rows) is list and len(rows) == 720)
+def _index(rows, *, per_domain=3, arms=_ARMS):
+    episodes = per_domain * len(_DOMAINS)
+    _require(type(rows) is list and len(rows) == episodes * 3 * len(_TURNS) * len(arms))
     slots, owners, labels = {}, {}, {}
     seen = set()
     for r in rows:
-        _row(r)
+        _row(r, episodes, arms)
         q, t = r["ordinal"], r["turn"]
         key = q, r["rep"], t, r["arm"]
         _require(key not in slots)
@@ -146,15 +147,15 @@ def _index(rows):
             _require(type(r[field]) is str and r[field].strip())
         _require(r["request_hash"] not in seen)
         seen.add(r["request_hash"])
-    _require(Counter(owners.values()) == {d: 3 for d in _DOMAINS})
+    _require(Counter(owners.values()) == {d: per_domain for d in _DOMAINS})
     groups = {d: [] for d in _DOMAINS}
-    for q in range(15):
+    for q in range(episodes):
         plan = [labels[q, t] for t in _TURNS]
         _require(plan.count("write") == plan.count("check") == 1)
         _require(plan[-2:] == ["write", "check"])
         _require(set(plan[:-2]) <= {"answer", "unknown"})
         for rep in range(3):
-            trajectories = tuple([slots[q, rep, t, arm] for t in _TURNS] for arm in _ARMS)
+            trajectories = tuple([slots[q, rep, t, arm] for t in _TURNS] for arm in arms)
             for trajectory in trajectories:
                 _trajectory(trajectory)
             groups[owners[q]].append(trajectories)
@@ -281,16 +282,16 @@ def _paired(pairs):
     }
 
 
-def _block(group):
+def _block(group, *, arms=_ARMS):
     pairs = [pair for a, b in group for pair in zip(a, b, strict=True)]
     result = {"paired": _paired(pairs), "by_turn": {}}
     for t in _TURNS:
         cells = [(a[t - 1], b[t - 1]) for a, b in group]
         result["by_turn"][str(t)] = {
-            **{arm: _tally([pair[i] for pair in cells]) for i, arm in enumerate(_ARMS)},
+            **{arm: _tally([pair[i] for pair in cells]) for i, arm in enumerate(arms)},
             "paired": _paired(cells),
         }
-    for i, arm in enumerate(_ARMS):
+    for i, arm in enumerate(arms):
         sessions = [pair[i] for pair in group]
         rows = [r for session in sessions for r in session]
         full = [all(r["passed"] for r in session) for session in sessions]

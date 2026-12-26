@@ -1,4 +1,4 @@
-"""Aggregate a complete CTX44 or CTX45 experiment without emitting individual identifiers.
+"""Aggregate a complete CTX44, CTX45 or CTX46 experiment without emitting individual identifiers.
 
 accuracy counts attempts, all3/any3 count questions. Cost per success includes
 failed attempts. Common successes match question AND repetition. For first-token
@@ -29,19 +29,26 @@ _FIELDS = {
 }
 
 
-def _index(rows: list[dict], families_per_domain: int) -> tuple[dict, dict]:
-    if type(families_per_domain) is not int or families_per_domain not in (10, 20):
-        raise ValueError("expected 10 or 20 families per domain")
+def _index(
+    rows: list[dict], families_per_domain: int, *, diagnostics: bool = False
+) -> tuple[dict, dict]:
+    if type(families_per_domain) is not int or families_per_domain not in (10, 20, 22):
+        raise ValueError("expected 10 or 20 families per domain for legacy studies, 22 for CTX46")
     question_count = 5 * families_per_domain * 2
     attempts = question_count * 3 * len(_ARMS)
     if type(rows) is not list or len(rows) != attempts:
         raise ValueError(f"expected exactly {attempts} attempts")
+    required = (
+        _FIELDS if not diagnostics else {"ordinal", "rep", "arm", "family", "domain", "passed"}
+    )
     slots = {}
+    sides = {}
+    explicit = families_per_domain == 22 and any(type(r) is dict and "side" in r for r in rows)
     owners = {}
     questions = defaultdict(set)
     domains = defaultdict(set)
     for row in rows:
-        if type(row) is not dict or not _FIELDS <= row.keys():
+        if type(row) is not dict or not required <= row.keys():
             raise ValueError("missing attempt fields")
         q, rep, arm = row["ordinal"], row["rep"], row["arm"]
         family, domain = row["family"], row["domain"]
@@ -66,6 +73,14 @@ def _index(rows: list[dict], families_per_domain: int) -> tuple[dict, dict]:
         slots[q, rep, arm] = row
         questions[family].add(q)
         domains[domain].add(family)
+        if explicit:
+            side = row.get("side")
+            if type(side) is not str or side not in ("a", "b"):
+                raise ValueError("invalid twin side")
+            if sides.setdefault((family, side), q) != q:
+                raise ValueError("inconsistent twin side")
+        if diagnostics:
+            continue
         for key in ("elapsed_ms", "first_ms", "cost_cny"):
             value = row[key]
             if key == "first_ms" and value is None:
@@ -148,7 +163,7 @@ def _enrich(block: dict, pairs: list[tuple]) -> None:
 def summarize(rows: list[dict], *, families_per_domain: int = 10) -> dict:
     """Return overall and by_domain statistics with paired family percentile CIs.
 
-    Only the explicit 20-family design meets the CTX45 size gate in every domain.
+    Use 20 families for CTX45 and 22 for CTX46.
     The legacy small_sample warning uses a separate threshold of 10 families.
     """
     try:

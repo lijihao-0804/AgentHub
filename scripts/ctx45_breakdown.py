@@ -179,8 +179,8 @@ def _tally(rows):
 
 def summarize(rows: list[dict]) -> dict:
     """Require a balanced complete panel. Citation counts overlap and count proposals."""
-    if type(rows) is not list or len(rows) not in (120, 1200):
-        raise ValueError("Expected 20 or 200 questions with six trials each")
+    if type(rows) is not list or len(rows) not in (120, 1200, 1320):
+        raise ValueError("Expected 20, 200 or 220 questions with six trials each")
     size = len(rows) // 6
     slots = set()
     labels = {}
@@ -199,6 +199,11 @@ def summarize(rows: list[dict]) -> dict:
         slots.add((q, rep, arm))
     if Counter(d for d, _ in labels.values()) != dict.fromkeys(_DOMAINS, size // 5):
         raise ValueError("Unbalanced evaluation domains")
+
+    if size == 220:
+        from scripts.ctx44_pairing import _index
+
+        _index(rows, 22, diagnostics=True)
 
     def block(subset):
         return {arm: _tally([r for r in subset if r["arm"] == arm]) for arm in _ARMS}
