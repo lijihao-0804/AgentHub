@@ -60,6 +60,15 @@ EXTENDED_DESIGN = {
 }
 
 
+RESOLVED_DESIGN = {
+    **EXTENDED_DESIGN,
+    "version": "ctx46.session.1",
+    "policies": ["baseline", "candidate"],
+    "baseline": "ctx45 projection and evidence gate",
+    "candidate": "same projection and gate plus delivered path status on read turns",
+}
+
+
 def permit_ref(scope, target, operation, record):
     """Reference to an approved operation in the simulator, never model authority."""
     return scope.ref("permit:" + digest([target, operation, record]))
@@ -106,10 +115,23 @@ def _metadata(records):
 
 
 def _project(
-    *, records, scope, target, turn, question, routes, arm, previous, revoked, total_turns=6
+    *,
+    records,
+    scope,
+    target,
+    turn,
+    question,
+    routes,
+    arm,
+    previous,
+    revoked,
+    total_turns=6,
+    path_status=False,
 ):
     if len(previous) != turn - 1 or (arm not in POLICIES and arm not in DIAGNOSTIC_ARMS):
         raise ValueError("invalid session history")
+    if path_status and (arm != "projection" or total_turns != 8):
+        raise ValueError("path status requires eight-turn projection")
     items = prepare(
         records,
         workspace=scope.workspace,
@@ -147,7 +169,18 @@ def _project(
         else:
             policy = POLICIES["baseline" if arm == "projection" else arm]
         header = {"role": "system", "content": policy}
-        return [header, *({"role": "user", "content": line(x)} for x in rows), tail]
+        query = tail
+        if path_status and turn <= 6:
+            from scripts.ctx46_status import describe
+
+            scoped = [
+                r
+                for r in records
+                if r["workspace"] == scope.workspace and r["actor"] == scope.actor
+            ]
+            hint = describe(scoped, rows, object_id=target, turn=turn, routes=routes)
+            query = dict(tail, content=hint + tail["content"])
+        return [header, *({"role": "user", "content": line(x)} for x in rows), query]
 
     def fits(rows):
         msgs = render(rows)
@@ -192,6 +225,7 @@ async def session(
     revoked_ids: tuple[str, ...] = (),
     write_receipt,
     read_permit=None,
+    study=None,
 ):
     """Require a new world. A crash never implicitly replays an earlier decision."""
     from scripts.ctx44_episode_schema import validate
@@ -206,8 +240,12 @@ async def session(
     frozen = deepcopy(episode)
     validate(frozen)
     total = len(frozen["steps"])
-    if total == 8 and arm not in EXTENDED_DESIGN["policies"]:
+    resolved = study == "ctx46"
+    if study is not None and (not resolved or total != 8 or arm not in ("baseline", "candidate")):
+        raise ValueError("unsupported paired study")
+    if not resolved and total == 8 and arm not in EXTENDED_DESIGN["policies"]:
         raise ValueError("unsupported extended policy")
+    policy = "projection" if resolved else arm
     target = frozen["object"]
     history = []
     prior = []
@@ -230,7 +268,8 @@ async def session(
             turn=turn,
             question=step["question"],
             routes=step["routes"],
-            arm=arm,
+            arm=policy,
+            path_status=resolved and arm == "candidate",
             previous=prior,
             revoked=revoked_ids,
             total_turns=total,
@@ -257,7 +296,7 @@ async def session(
             visible=visible,
             cited=parsed["refs"] if parsed else None,
         )
-        accepted = linked and (arm == "baseline" or action == "unknown" or gate["accepted"])
+        accepted = linked and (policy == "baseline" or action == "unknown" or gate["accepted"])
         if arm == "capability":
             menu = advertised(
                 _metadata(history),

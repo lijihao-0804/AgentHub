@@ -73,7 +73,9 @@ def _snapshot(path):
         return binding, receipt, len(ledger)
 
 
-def _verify(path, rows, scope, target):
+def _verify(path, rows, scope, target, study=None):
+    _require(study in (None, "ctx46"), "invalid_study")
+    arms = ("baseline", "candidate") if study else ("baseline", "projection")
     _require(
         (scope is None and target is None)
         or (isinstance(scope, Scope) and type(target) is str and target.strip()),
@@ -95,7 +97,7 @@ def _verify(path, rows, scope, target):
             type(row["ordinal"]) is int
             and row["ordinal"] >= 0
             and ("rep" not in row or (type(row["rep"]) is int and 0 <= row["rep"] < 3))
-            and row["arm"] in ("baseline", "projection")
+            and row["arm"] in arms
             and type(row["domain"]) is str
             and row["domain"].strip()
             and all(row.get(k) == rows[0].get(k) for k in ("ordinal", "arm", "domain", "rep")),
@@ -158,14 +160,14 @@ def _verify(path, rows, scope, target):
     }
 
 
-def verify_episode(path, *, rows, scope=None, target=None):
+def verify_episode(path, *, rows, scope=None, target=None, study=None):
     """Return consistent effects, including a missed submission (clear, zero writes).
 
     A consistent ledger does not imply a passing task. Pending effects, truncated
     sessions and mismatches raise ReconciliationError. Never retry or repair.
     """
     try:
-        return _verify(path, rows, scope, target)
+        return _verify(path, rows, scope, target, study)
     except ReconciliationError:
         raise
     except (sqlite3.Error, OSError, TypeError, ValueError, KeyError, OverflowError):
