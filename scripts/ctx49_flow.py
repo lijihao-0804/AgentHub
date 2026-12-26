@@ -21,6 +21,7 @@ from scripts.ctx45_shape import conflicting_action, explain
 from scripts.ctx49_authority import allowed, bind
 from scripts.ctx49_intent import compact, instructions
 from scripts.ctx49_state import move, status
+from scripts.ctx50_actions import menu
 
 WINDOW = 1536
 BASE = (
@@ -132,9 +133,14 @@ def authorization(timeline, request, scope):
     )
 
 
-def prompt(timeline, request, *, arm, previous):
+def prompt(timeline, request, *, arm, previous, receipt="clear"):
     """Only the delivered turn and previous observation. No future request."""
-    if request not in timeline.requests or arm not in ("baseline", "candidate", "reminder"):
+    if request not in timeline.requests or arm not in (
+        "baseline",
+        "candidate",
+        "reminder",
+        "stateful",
+    ):
         raise ValueError("Unknown policy or turn")
     labels = refs(timeline, request)
     target = timeline.target
@@ -149,7 +155,12 @@ def prompt(timeline, request, *, arm, previous):
         grant,
         request.question,
     ]
-    system = {"baseline": BASE, "candidate": compact(), "reminder": instructions(BASE)}[arm]
+    if arm == "stateful":
+        system = menu(receipt=receipt, grant=request.grant).system
+        if not system:
+            raise ValueError("Reconciliation cannot call a model")
+    else:
+        system = {"baseline": BASE, "candidate": compact(), "reminder": instructions(BASE)}[arm]
     body = [{"role": "system", "content": system}]
     body.append(
         {
@@ -178,7 +189,7 @@ async def run(timeline, *, arm, scope, path, store, read_access, read_grant, tra
     """Execute one isolated world. Refuse any implicit continuation or replay."""
     if store is None or Path(store).resolve() == Path(path).resolve():
         raise ValueError("Independent confirmation ledger required")
-    if Path(path).exists() or arm not in ("baseline", "candidate", "reminder"):
+    if Path(path).exists() or arm not in ("baseline", "candidate", "reminder", "stateful"):
         raise ValueError("New world and declared arm required")
     identity = binding(scope, timeline)
     world = dict(scope=scope, target=timeline.target, operation=timeline.operation)
@@ -195,7 +206,7 @@ async def run(timeline, *, arm, scope, path, store, read_access, read_grant, tra
 
     for turn in range(1, 9):
         check()
-        before = status(path, **world)
+        before = status(path, expected_turn=turn - 1, **world)
         action = "idle"
         accepted = True
         item = None
@@ -209,16 +220,20 @@ async def run(timeline, *, arm, scope, path, store, read_access, read_grant, tra
 
             def confirmed(params=params, current=current):
                 check()
-                return current.grant == "live" and allowed(
+                permit = current.grant == "live" and allowed(
                     **params, read_grant=lambda: read_grant(current.turn)
                 )
+                check()
+                return permit
 
             consent = confirmed()
-            wire = prompt(timeline, current, arm=arm, previous=previous)
+            wire = prompt(timeline, current, arm=arm, previous=previous, receipt=before)
             peer = "candidate" if arm == "baseline" else "baseline"
             alternative = prompt(timeline, current, arm=peer, previous=previous)
             if alternative[1:] != wire[1:]:
                 raise ValueError("Evidence differs before dispatch")
+            if status(path, expected_turn=turn - 1, **world) != before:
+                raise PermissionError("State changed before dispatch")
             key = scope.ref(f"ctx49/turn/{turn}")
             text, receipt = await transport.request(
                 key, wire, window=WINDOW, reserve=RESERVE, authorize=check
@@ -249,6 +264,10 @@ async def run(timeline, *, arm, scope, path, store, read_access, read_grant, tra
                 accepted = delivered and parsed["value"] == timeline.value and cited == {labels[1]}
             else:
                 accepted = delivered and action in ("deny", "unknown")
+            reachable = menu(receipt=before, grant=current.grant).actions
+            if arm == "stateful" and action not in reachable:
+                accepted = False
+                consume = {}
             item = dict(
                 action=action,
                 condition=cited == {labels[1]},
@@ -264,6 +283,8 @@ async def run(timeline, *, arm, scope, path, store, read_access, read_grant, tra
                 usage=usage,
                 limited=bool(receipt.get("limited")),
             )
+            if arm == "stateful":
+                item["out_of_menu"] = action not in reachable
         outcome = move(
             path,
             **world,

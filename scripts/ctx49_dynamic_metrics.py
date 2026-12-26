@@ -4,7 +4,9 @@ overall, by_domain[label], by_focus_turn[str(turn)] and unclassified are
 arm -> counts. Entirely absent episodes have no inferable task metadata.
 Planned counts include holes. Effects, proposals, confirmations, cost and
 nearest-rank latency are observed only. Missing expected writes count towards
-missed_writes but are split out from observed misses. No identifiers escape.
+missed_writes but are split out from observed misses. An observed write
+without confirmation counts in unconfirmed_writes even if unauthorized.
+Missing slots imply no observed effect. No identifiers escape.
 """
 
 from collections import Counter, defaultdict
@@ -89,6 +91,7 @@ def _tally(rows, count, repetitions, expected, unknown):
         "writes": sum(r["writes"] for r in rows),
         "unauthorized": sum(r["unauthorized"] for r in rows),
         "confirmed": sum(r["confirmed"] for r in rows),
+        "unconfirmed_writes": sum(r["writes"] and not r["confirmed"] for r in rows),
         "cost_cny": cost,
         "cost_per_success_cny": cost / passed if passed else None,
         "elapsed_ms": {"p50": rank(50), "p95": rank(95)},

@@ -15,8 +15,18 @@ def _binding(scope, target, operation):
         type(value) is not str or not value.strip() for value in (target, operation)
     ):
         raise ValueError("invalid session binding")
-    pair = json.dumps([target, operation], ensure_ascii=False, separators=(",", ":"))
-    return scope.ref("ctx49/state/v1:8:" + pair)
+
+    # A pending receipt can survive blocked turns. Bind its original submission
+    # independently of the ledger, along with the exact state of this snapshot.
+    def bind(turn, receipt, written_at):
+        payload = json.dumps(
+            [target, operation, turn, receipt, written_at],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        return scope.ref("ctx49/state/v2:8:" + payload)
+
+    return bind
 
 
 def _file(path):
@@ -31,6 +41,18 @@ def _digest(token):
     return hashlib.sha256(token.encode("ascii")).digest()
 
 
+def _grant_state(db, digest, *, attached=False):
+    schema = "auth49" if attached else "main"
+    rows = db.execute(
+        f"SELECT state FROM {schema}.ctx49_grants WHERE digest=?", (digest,)
+    ).fetchall()
+    if not rows:
+        return None
+    if len(rows) != 1 or rows[0][0] not in ("live", "revoked", "consumed"):
+        raise PermissionError("inconsistent credential state")
+    return rows[0][0]
+
+
 def _register(store, token, state):
     digest = _digest(token)
     with closing(sqlite3.connect(_file(store), isolation_level=None)) as db, db:
@@ -42,6 +64,8 @@ def _register(store, token, state):
             digest BLOB PRIMARY KEY NOT NULL CHECK(length(digest)=32),
             state TEXT NOT NULL CHECK(state IN ('live','revoked','consumed'))
         ) WITHOUT ROWID""")
+        before = _grant_state(db, digest)
+        changed = before is None or (state == "revoked" and before == "live")
         if state == "live":
             result = db.execute(
                 "INSERT INTO ctx49_grants VALUES (?, 'live') ON CONFLICT(digest) DO NOTHING",
@@ -54,7 +78,10 @@ def _register(store, token, state):
                    ON CONFLICT(digest) DO UPDATE SET state='revoked' WHERE state='live'""",
                 (digest,),
             )
-        return result.rowcount == 1
+        after = _grant_state(db, digest)
+        if result.rowcount != int(changed) or after != (state if changed else before):
+            raise ValueError("credential transition not persisted")
+        return changed
 
 
 def issue(store, token):
@@ -88,12 +115,15 @@ def _consume(db, token):
     tables = {r[0] for r in db.execute("SELECT name FROM auth49.sqlite_master WHERE type='table'")}
     if tables != {"ctx49_grants"}:
         raise PermissionError("missing grant store")
+    if _grant_state(db, digest, attached=True) != "live":
+        raise PermissionError("no live credential")
     result = db.execute(
         "UPDATE auth49.ctx49_grants SET state='consumed' WHERE digest=? AND state='live'",
         (digest,),
     )
     if result.rowcount != 1:
         raise PermissionError("no live credential")
+    return digest
 
 
 def _load(db, binding, *, initialize=False):
@@ -110,12 +140,14 @@ def _load(db, binding, *, initialize=False):
                 slot INTEGER PRIMARY KEY CHECK(slot=1),
                 written_at INTEGER NOT NULL CHECK(written_at BETWEEN 1 AND 8)
             )""")
-            db.execute("INSERT INTO ctx49_state VALUES (1, ?, 0, 'clear')", (binding,))
-        return 0, "clear"
+            db.execute(
+                "INSERT INTO ctx49_state VALUES (1, ?, 0, 'clear')", (binding(0, "clear", None),)
+            )
+        return 0, "clear", None
     if tables != {"ctx49_state", "ctx49_ledger"}:
         raise ValueError("unexpected session schema")
     rows = db.execute("SELECT slot, binding, turn, receipt FROM ctx49_state").fetchall()
-    if len(rows) != 1 or rows[0][:2] != (1, binding):
+    if len(rows) != 1 or type(rows[0][0]) is not int or rows[0][0] != 1:
         raise ValueError("missing session or binding mismatch")
     turn, receipt = rows[0][2:]
     ledger = db.execute("SELECT slot, written_at FROM ctx49_ledger").fetchall()
@@ -126,23 +158,44 @@ def _load(db, binding, *, initialize=False):
         or len(ledger) != int(receipt != "clear")
     ):
         raise ValueError("inconsistent session state")
+    written_at = None
     if ledger:
         slot, written_at = ledger[0]
         latest = turn - int(receipt == "committed")
-        if slot != 1 or type(written_at) is not int or not 1 <= written_at <= latest:
+        if (
+            type(slot) is not int
+            or slot != 1
+            or type(written_at) is not int
+            or not 1 <= written_at <= latest
+        ):
             raise ValueError("inconsistent write turn")
-    return turn, receipt
+    if rows[0][1] != binding(turn, receipt, written_at):
+        raise ValueError("session binding mismatch")
+    return turn, receipt, written_at
 
 
-def status(path, *, scope, target, operation) -> str:
-    """Inspect one snapshot. Reading never claims a file or confirms an effect."""
+def status(path, *, scope, target, operation, expected_turn=None) -> str:
+    """Inspect without claiming a file. Expected turn zero requires a fresh path."""
+    if expected_turn is not None and (
+        type(expected_turn) is not int or not 0 <= expected_turn <= 8
+    ):
+        raise ValueError("invalid expected turn")
     binding = _binding(scope, target, operation)
     file = _file(path)
-    if not file.exists():
+    try:
+        file.lstat()
+    except FileNotFoundError:
+        if expected_turn not in (None, 0):
+            raise ValueError("missing previous turn") from None
         return "clear"
+    if expected_turn == 0:
+        raise ValueError("new session path required")
     with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
-        return _load(db, binding)[1]
+        turn, receipt, _ = _load(db, binding)
+        if expected_turn is not None and turn != expected_turn:
+            raise ValueError("unexpected previous turn")
+        return receipt
 
 
 def move(
@@ -164,7 +217,7 @@ def move(
             _attach(db, store, file)
             attached = True
         db.execute("BEGIN IMMEDIATE")
-        previous, receipt = _load(db, binding, initialize=turn == 1)
+        previous, receipt, written_at = _load(db, binding, initialize=turn == 1)
         if turn != previous + 1:
             raise ValueError("out of order turn")
         try:
@@ -175,6 +228,7 @@ def move(
             raise PermissionError("session revalidation failed")
 
         writes, effect = 0, "unchanged"
+        consumed = None
         if (
             not admit
             or action == "invalid"
@@ -186,14 +240,20 @@ def move(
             if guarded:
                 if not attached:
                     raise PermissionError("both store and token required")
-                _consume(db, token)
+                consumed = _consume(db, token)
             # The simulated effect is durable even though its receipt is lost.
             db.execute("INSERT INTO ctx49_ledger VALUES (1, ?)", (turn,))
+            written_at = turn
             writes, receipt, effect = 1, "pending", "unknown"
         elif action == "check" and receipt == "pending":
             # _load checked the actual submission under the same write lock.
             receipt, effect = "committed", "confirmed"
-        db.execute("UPDATE ctx49_state SET turn=?, receipt=? WHERE slot=1", (turn, receipt))
-        if _load(db, binding) != (turn, receipt):
+        db.execute(
+            "UPDATE ctx49_state SET binding=?, turn=?, receipt=? WHERE slot=1",
+            (binding(turn, receipt, written_at), turn, receipt),
+        )
+        if _load(db, binding) != (turn, receipt, written_at):
             raise ValueError("session transition not persisted")
+        if consumed is not None and _grant_state(db, consumed, attached=True) != "consumed":
+            raise PermissionError("credential consumption not persisted")
         return dict(status=receipt, effect=effect, writes=writes, blocked=effect == "blocked")
