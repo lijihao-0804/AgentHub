@@ -38,10 +38,11 @@ from packages.agent_runtime.coach_scope import active_coach_runs
 from packages.agent_runtime.context_budget import ContextBudgetPolicy
 from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.project_material import (
+    interview_evidence,
     parse_material,
-    select_evidence,
     selection_data,
     selection_task,
 )
@@ -241,7 +242,13 @@ async def stream_turn(
     if project is not None:
         # Bind every signed source to the retry. Project only the current
         # selection, without any history from previous grants.
-        source = select_evidence(parse_material(project["material"]))
+        settings = getattr(request.app.state, "settings", None) if request is not None else None
+        source = interview_evidence(
+            parse_material(project["material"]),
+            strategy=settings.coach_project_strategy
+            if isinstance(settings, Settings)
+            else "current",
+        )
         await reserve_request(
             factory,
             access.context,
