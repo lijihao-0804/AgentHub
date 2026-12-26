@@ -8,6 +8,7 @@ No shared turn counter, recordings, external model or stored transcripts.
 import hashlib
 import hmac
 import json
+import re
 import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -16,7 +17,7 @@ from uuid import uuid4
 from apps.api.voice_interview import InterviewQuestions
 from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
-from packages.core.project_material import PROJECT_REQUEST
+from packages.core.project_material import PROJECT_REQUEST, parse_material
 from packages.model_gateway.contracts import (
     ModelResponse,
     ModelStreamEvent,
@@ -49,10 +50,24 @@ _MATERIAL_TURNS = (
     ("更正，我只负责核对监控告警是否漏报，重投方案是团队做的。", "如何核对告警是否漏报？"),
     ("结束面试并复盘。", "核对告警和设计方案的分工已说清。下次可以补充漏报的验证依据。"),
 )
+_GITHUB_BRIEF = (
+    "【S1】本人：只负责缓存过期的回归验证，未参与底层实现。"
+    "【S2】团队：代码：缓存过期时检查到期时间，当前时间大于等于到期时间时删除条目。"
+    "【S3】团队：提交：缓存过期判断从大于改为大于等于。"
+    "【S4】团队：PR：缓存过期评审要求补充恰好到期时的读取测试，断言读不到旧值。"
+)
+_BRIEFS = {"materials": _BRIEF, "github": _GITHUB_BRIEF}
+# Leave both the opening and the corrected focus to the bounded project planner.
+_GITHUB_TURNS = (
+    ("开始面试。", "怎样验证？"),
+    ("更正，我没参与缓存实现，我只负责复核监控告警。", "怎样验证？"),
+    ("结束面试并复盘。", "下次补充一条可独立核实的记录，说明判断依据。"),
+)
 _SCENARIOS = {
     "retry": (_TURNS, (1, 2, 1, 2, 2)),
     "continuation": (_CONTINUATION_TURNS, (1, 1, 2, 2)),
     "materials": (_MATERIAL_TURNS, (1, 2, 2)),
+    "github": (_GITHUB_TURNS, (1, 2, 2)),
 }
 
 
@@ -66,7 +81,7 @@ class LocalQuestions(InterviewQuestions):
         state = panel.practice
         if state is None:
             index = 0
-        elif self.scenario == "materials":
+        elif self.scenario in _BRIEFS:
             index = state.round
         elif self.scenario == "continuation":
             # An empty fragment still leaves the same question open.
@@ -141,7 +156,7 @@ def install(app, *, scenario="retry"):
     app.router.lifespan_context = local_providers
 
 
-def _project_request(key, subject, conversation):
+def _project_request(key, subject, conversation, *, material=_BRIEF):
     token = uuid4().hex
     now = int(time.time())
     grant = dict(
@@ -150,13 +165,29 @@ def _project_request(key, subject, conversation):
         client_token=token,
         issued_at=now,
         expires_at=now + 60,
-        facts={"project": {"material": _BRIEF}},
+        facts={"project": {"material": material}},
     )
     raw = json.dumps(grant, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     grant["signature"] = hmac.new(
         key.encode(), b"coach-learning-v1\n" + raw.encode(), hashlib.sha256
     ).hexdigest()
     return dict(input_text=PROJECT_REQUEST, client_token=token, learning_context=grant)
+
+
+def _check_github_opening(answer, *, cited=False):
+    from scripts.voice_local import check
+
+    if cited:
+        check(
+            re.fullmatch(r"【S1】【S2】【S3】【S4】[^【】]+", answer),
+            "code, commit and PR citations",
+        )
+    check(
+        re.search("到期|过期", answer)
+        and re.search("恰好|刚好|正好|瞬间|等于|相等|边界|临界", answer)
+        and answer.endswith(("？", "?")),
+        "expiry boundary question",
+    )
 
 
 def check_collaboration(info, *, scenario="retry"):
@@ -166,6 +197,7 @@ def check_collaboration(info, *, scenario="retry"):
 
     from scripts.voice_local import check
 
+    material = _BRIEFS.get(scenario, "")
     headers = {"Authorization": "Bearer " + info["token"], "X-Coach-Subject": str(uuid4())}
     path = "/api/v1/coach/conversations/" + str(uuid4())
     with httpx.Client(
@@ -187,18 +219,31 @@ def check_collaboration(info, *, scenario="retry"):
                 check(detail.get("presentation_status") == status, "status " + status)
                 check(bool(detail.get("interactive_view")) == (status == "delivered"), "view")
                 check(bool(detail.get("final_output")), "prose")
-            if scenario == "materials":
+            if material:
                 body = _project_request(
-                    info["token"], headers["X-Coach-Subject"], path.rsplit("/", 1)[1]
+                    info["token"],
+                    headers["X-Coach-Subject"],
+                    path.rsplit("/", 1)[1],
+                    material=material,
                 )
                 response = client.post(path + "/turns/stream", json=body)
                 check("event: run.completed" in response.text, "signed project completion")
                 run = response.headers["x-agenthub-run-id"]
                 detail = client.get(path + "/runs/" + run).json()
                 answer = detail.get("final_output", "")
-                check(answer.startswith("【S7】【S2】") and "重投" in answer, "project citations")
-                check("【S3】" not in answer, "unrelated source")
-                check("示例甲" not in response.text + str(detail), "private source")
+                if scenario == "github":
+                    _check_github_opening(answer, cited=True)
+                    public = response.text + str(detail)
+                    check(
+                        all(source.fact not in public for source in parse_material(material)),
+                        "private source",
+                    )
+                else:
+                    check(
+                        answer.startswith("【S7】【S2】") and "重投" in answer, "project citations"
+                    )
+                    check("【S3】" not in answer, "unrelated source")
+                    check("示例甲" not in response.text + str(detail), "private source")
         finally:
             check(client.delete(path).status_code == 204, "text cleanup")
         path = "/api/v1/coach/conversations/" + str(uuid4())
@@ -221,8 +266,8 @@ def check_collaboration(info, *, scenario="retry"):
                                 type="interview",
                                 consent=True,
                                 style="project",
-                                role="后端开发" if scenario == "materials" else "质检员",
-                                material=_BRIEF if scenario == "materials" else "",
+                                role="后端开发" if material else "质检员",
+                                material=material,
                             )
                         )
                     )
@@ -268,6 +313,14 @@ def check_collaboration(info, *, scenario="retry"):
                             check("重投" in answer, "project question")
                         elif index == 1:
                             check("重投" not in answer and "告警" in answer, "correction")
+                    if scenario == "github":
+                        check(not re.search(r"【|[Ss]\s*\d", answer), "spoken source")
+                        if index == 0:
+                            _check_github_opening(answer)
+                        else:
+                            check(not re.search("缓存|过期|到期", answer), "withdrawn topic")
+                            if index == 1:
+                                check("告警" in answer, "corrected task")
                     check(("review" in progress) == finished, "review presence")
             check(progress["review"] == dict(scope="latest", answered=1, rounds=[1]), "review")
         finally:

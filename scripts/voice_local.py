@@ -5,6 +5,7 @@ Use .venv/Scripts/python.exe -IB scripts/voice_local.py --port 18184.
 voice implementation and leaves voice disabled. For local synthetic Coach QA,
 --collab rehearses a five-turn retry, --collab-continuation a four-turn
 split answer and --collab-materials a signed brief and spoken correction.
+--collab-github uses synthetic code, commit and PR summaries without GitHub access.
 PostgreSQL 16 binaries:
 @embedded-postgres/windows-x64 16.16.0-beta.19 unpacked below LIVE/pg.
 Session lifecycle inspired by https://github.com/dbfixtures/pytest-postgresql
@@ -411,16 +412,9 @@ def voice_check(info, path, headers, other, client):
         )
 
 
-def launch(args, pg_port):
-    import logging
-
-    logging.disable(logging.INFO)
-    migrate()
-    from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
-
-    configure_windows_asyncio_policy()
-    info = asyncio.run(seed())
-    info.update(
+def _lab_endpoints(args, seeded):
+    info = dict(
+        seeded,
         token=secrets.token_urlsafe(36),
         base_url=f"http://{HOST}:{args.port}",
         ws_url=f"ws://{HOST}:{args.port}",
@@ -431,11 +425,30 @@ def launch(args, pg_port):
         for k, v in info.items()
         if k in ("actor_id", "workspace_id", "agent_id", "version_id", "spec_hash", "token")
     }
+    targets = [(args.port, coach)]
+    if args.collab == "github":
+        # The repository lab only exercises the site-authorized Coach API.
+        # No management listener, login data or GitHub credentials.
+        info = {**coach, "base_url": info["base_url"], "ws_url": info["ws_url"]}
+    else:
+        targets.insert(0, (18185, {}))
+    return info, targets
+
+
+def launch(args, pg_port):
+    import logging
+
+    logging.disable(logging.INFO)
+    migrate()
+    from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
+
+    configure_windows_asyncio_policy()
+    info, targets = _lab_endpoints(args, asyncio.run(seed()))
     done = mp.Event()
     children = []
     published = False
     try:
-        for port, auth in [(18185, {}), (args.port, coach)]:
+        for port, auth in targets:
             ready = mp.Event()
             p = mp.Process(
                 target=serve,
@@ -457,16 +470,18 @@ def launch(args, pg_port):
                     break
                 check(process.is_alive(), "startup")
             check(ready.is_set(), "startup timeout")
-        smoke(info, args.check)
+        if args.collab != "github":
+            smoke(info, args.check)
         if args.collab:
             from tests.voice_collab_fake import check_collaboration
 
             check_collaboration(info, scenario=args.collab)
             print(f"Synthetic Coach GET and {args.collab} passed", flush=True)
-        print(
-            "HTTP, control and WS passed" if args.check else "HTTP and control passed",
-            flush=True,
-        )
+        if args.collab != "github":
+            print(
+                "HTTP, control and WS passed" if args.check else "HTTP and control passed",
+                flush=True,
+            )
         if args.check or args.check_http:
             return
         tmp = Path.cwd() / "connection.json"
@@ -490,7 +505,7 @@ def launch(args, pg_port):
                 p.join()
 
 
-def main():
+def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18184)
     group = parser.add_mutually_exclusive_group()
@@ -501,6 +516,12 @@ def main():
         "--collab-continuation", dest="collab", action="store_const", const="continuation"
     )
     group.add_argument("--collab-materials", dest="collab", action="store_const", const="materials")
+    group.add_argument("--collab-github", dest="collab", action="store_const", const="github")
+    return parser
+
+
+def main():
+    parser = _parser()
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535 or args.port == 18185:
         parser.error("Invalid Coach port")
