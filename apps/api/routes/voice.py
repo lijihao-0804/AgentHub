@@ -5,7 +5,7 @@ import json
 import os
 from contextlib import aclosing, suppress
 from dataclasses import asdict, replace
-from time import perf_counter
+from time import perf_counter, time
 from uuid import UUID
 
 from anyio import CancelScope
@@ -14,6 +14,7 @@ from fastapi import APIRouter, Response, WebSocket, WebSocketDisconnect
 from apps.api.coach_privacy import check_private_input
 from apps.api.voice_access import (
     VoiceGrant,
+    VoiceStop,
     authorize_voice,
     recheck_delivery,
     recheck_voice,
@@ -99,6 +100,8 @@ class Media:
         self.stats = TurnStats()
         self.exercise = PracticeTurn()
         self.panel = None
+        self.proof_expires: int | None = None
+        self.proof_timer: asyncio.TimerHandle | None = None
 
     async def receive(self):
         while True:
@@ -142,6 +145,14 @@ class Media:
                 if self.exercise.prior is not None and self.panel.site_scope != scope:
                     raise VoiceError("protocol")
                 self.exercise.consent(brief)
+                if "proof" in obj:
+                    # Wake a blocked send on expiry. The stop event is local to
+                    # this socket, never shared with a newer consent.
+                    self.proof_expires = obj["proof"]["expires_at"]
+                    self.proof_timer = asyncio.get_running_loop().call_later(
+                        max(0, self.proof_expires - time()), self.stop.set
+                    )
+                    self.check_input()
                 if self.panel is not None:
                     self.panel.site_scope = scope
                 continue
@@ -214,6 +225,11 @@ class Media:
                 yield frame
 
     def closed(self):
+        # Also cover a forward wall clock adjustment before the scheduled callback.
+        if self.panel is not None and self.panel.timer.cancelled():
+            self.stop.set()
+        if self.proof_expires is not None and time() >= self.proof_expires:
+            self.stop.set()
         return self.terminal or self.stop.is_set() or self.denied.is_set()
 
     async def _listen(self):
@@ -224,7 +240,11 @@ class Media:
             self.terminal = True
 
     async def aclose(self):
+        if self.proof_timer is not None:
+            self.proof_timer.cancel()
         self.terminal = True
+        if self.panel is not None:
+            self.panel.running = None
         if self.panel is not None and (self.stop.is_set() or self.denied.is_set()):
             history = getattr(getattr(self.ws.app, "state", None), "voice_questions", None)
             if history is not None:
@@ -293,10 +313,17 @@ class Media:
                 timer = loop.call_later(_BLOCKED_SEND_POLL, watch_stall)
                 try:
                     self.check_input()
-                    if isinstance(item, bytes):
-                        await self.ws.send_bytes(item)
-                    else:
-                        await self.ws.send_json(item)
+                    with CancelScope() as handoff:
+                        if isinstance(self.stop, VoiceStop):
+                            self.stop.sends.add(handoff)
+                        try:
+                            if isinstance(item, bytes):
+                                await self.ws.send_bytes(item)
+                            else:
+                                await self.ws.send_json(item)
+                        finally:
+                            if isinstance(self.stop, VoiceStop):
+                                self.stop.sends.discard(handoff)
                 finally:
                     timer.cancel()
                     if watcher is not None:
@@ -474,6 +501,7 @@ async def _serve(ws, grant, provider, ledger, turn_id):
         history = questions(ws.app)
         panel, previous = history.begin(grant)
         media.panel = panel
+        panel.running = stop
         media.exercise.prior = getattr(panel, "practice", None)
         if media.exercise.prior is not None and media.exercise.prior.partial is not None:
             # A fragment is offered to exactly one subsequent submission.

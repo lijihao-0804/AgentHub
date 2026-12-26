@@ -25,6 +25,7 @@ class _Panel:
     practice: PracticeState | None = field(default=None, repr=False)
     # None is unsigned. A signed brief without repository binding has an empty scope.
     site_scope: str | None = field(default=None, repr=False)
+    running: asyncio.Event | None = field(default=None, repr=False)
 
 
 class InterviewQuestions:
@@ -41,6 +42,9 @@ class InterviewQuestions:
         panel = self._slots.pop(thread, None)
         if panel:
             panel.timer.cancel()
+            if panel.running is not None:
+                panel.running.set()
+                panel.running = None
             panel.cue = None
             panel.practice = None
             panel.site_scope = None

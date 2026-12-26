@@ -242,10 +242,25 @@ async def _bound_read(ws: WebSocket, grant: VoiceGrant) -> None:
     raise AgentHubError("VOICE_UNAVAILABLE", "Voice is unavailable.", 503) from None
 
 
+class VoiceStop(asyncio.Event):
+    """Cancel outstanding transport awaits in the same loop turn as revocation."""
+
+    def __init__(self):
+        super().__init__()
+        self.sends: set[CancelScope] = set()
+
+    def set(self) -> None:
+        super().set()
+        # Do not cancel the reader, billing or the websocket owner. An event
+        # waiter alone can lose the race to a writable network buffer.
+        for send in tuple(self.sends):
+            send.cancel()
+
+
 @asynccontextmanager
 async def watch_voice(ws: WebSocket, grant: VoiceGrant) -> AsyncIterator[asyncio.Event]:
     """Share Coach's after-commit signal; independently detect other workers' commits."""
-    revoked = asyncio.Event()
+    revoked = VoiceStop()
     registry = _subscriptions(_request(ws))
     listeners = registry.setdefault(grant.thread_id, set())
     listeners.add(revoked)

@@ -52,7 +52,8 @@ class Socket:
 def turn(monkeypatch):
     ws = Socket()
     provider = FakeProvider()
-    history = SimpleNamespace(begin=lambda grant: (object(), None), finish=Mock())
+    panel = SimpleNamespace(timer=SimpleNamespace(cancelled=lambda: False), running=None)
+    history = SimpleNamespace(begin=lambda grant: (panel, None), finish=Mock())
     ledger = SimpleNamespace(finish=AsyncMock(side_effect=lambda _, **kw: kw["status"]))
 
     @asynccontextmanager
