@@ -7,6 +7,7 @@ import pytest
 
 from scripts import eval42_uncertainty as stats
 from tests.unit.test_e41_compare import _row
+from tests.unit.test_e42_evidence import _sample
 
 
 def _rows(*pairs):
@@ -20,6 +21,47 @@ def _rows(*pairs):
 
 def _run(rows, domains=("refund", "refund"), parent=True, k=3):
     return stats.quantify(rows, domains=list(domains), repetitions=k, parent_succeeded=parent)
+
+
+def test_swapped_repeat_labels_cannot_reverse_the_estimate():
+    _, rows = _sample("HOLDOUT")  # In-memory synthetic records with both bindings.
+    result = _run(rows, ["research"])
+    assert result["overall"]["estimates"]["pass_rate_delta"]["estimate"] == -1
+    for row in rows:
+        if row["rep"]:
+            row["arm"] = "baseline" if row["arm"] == "candidate" else "candidate"
+    with pytest.raises(ValueError, match="arm binding"):
+        _run(rows, ["research"])
+
+
+@pytest.mark.parametrize("field", ["agent_version_id", "resolved_spec_hash"])
+@pytest.mark.parametrize("damage", ["missing", "empty", "drift", "shared", "absent"])
+def test_incomplete_or_conflicting_bindings_are_rejected(field, damage):
+    _, rows = _sample("HOLDOUT")
+    if damage == "missing":
+        rows[-1]["obs"].pop(field)
+    elif damage == "empty":
+        for row in rows:
+            row["obs"][field] = " "
+    elif damage == "drift":
+        rows[-1]["obs"][field] = "a" * 64
+    elif damage == "shared":
+        for row in rows:
+            row["obs"][field] = rows[0]["obs"][field]
+    else:
+        for row in rows:
+            row["obs"].pop(field)
+    with pytest.raises(ValueError, match="arm binding"):
+        _run(rows, ["research"])
+
+
+def test_stripped_native_bindings_are_not_legacy_simulations():
+    _, rows = _sample()
+    for row in rows:
+        row["obs"].pop("resolved_spec_hash")
+        row["obs"].pop("agent_version_id")
+    with pytest.raises(ValueError, match="arm binding"):
+        _run(rows, ["research"], k=1)
 
 
 def test_stratification_keeps_family_repeats_and_plan_weights():
@@ -149,6 +191,7 @@ def test_compare_rejects_duplicate_slots_and_repeated_input_is_not_independent()
 
 def test_single_repeat_never_says_three_or_measures_consistency():
     result = _run(_rows(("0", "1")), ["research"], k=1)
+    assert "unverified_arm_binding" in result["warnings"]
     assert "singleton_domain" in result["warnings"]
     assert "all_pass_is_for_planned_k_not_three" in result["warnings"]
     summary = result["overall"]

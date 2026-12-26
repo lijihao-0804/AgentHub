@@ -6,6 +6,7 @@ Rates are fractions, changes are candidate minus baseline. Intervals are
 descriptive percentile ranges, without multiple-comparison or order correction.
 """
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from random import Random
@@ -199,6 +200,33 @@ def _summarize(group, strata, k):
     }
 
 
+def _check_arm_bindings(records):
+    """Check internal consistency only. A global relabel needs an external manifest."""
+    if not any(
+        {"instance_id", "agent_version_id", "resolved_spec_hash"}.intersection(row["obs"])
+        for row in records
+    ):
+        return False  # Older synthetic projections have no native identities.
+    bindings = {}
+    for row in records:
+        obs = row["obs"]
+        version, spec = obs.get("agent_version_id"), obs.get("resolved_spec_hash")
+        if (
+            type(version) is not str
+            or not version
+            or not version.isprintable()
+            or re.search(r"\s", version)
+            or type(spec) is not str
+            or not re.fullmatch("[0-9a-f]{64}", spec)
+            or bindings.setdefault(row["arm"], (version, spec)) != (version, spec)
+        ):
+            raise ValueError("Invalid or inconsistent arm binding")
+    baseline, candidate = bindings["baseline"], bindings["candidate"]
+    if baseline[0] == candidate[0] or baseline[1] == candidate[1]:
+        raise ValueError("Shared arm binding")
+    return True
+
+
 def quantify(records, *, domains, repetitions, parent_succeeded):
     """Require compare's full validated plan before consuming numeric slots.
 
@@ -206,6 +234,8 @@ def quantify(records, *, domains, repetitions, parent_succeeded):
     Overall latency compares arm percentiles. Paired latency takes percentiles
     of within-pair differences, conditional where marked.
     Costs include failed attempts. The relative change is a fraction of baseline.
+    Complete refers to compare's slot coverage. Estimates flagged unverified_arm_binding
+    are for legacy simulations only and cannot establish a version comparison.
     """
     report = compare(
         records, domains=domains, repetitions=repetitions, parent_succeeded=parent_succeeded
@@ -237,6 +267,8 @@ def quantify(records, *, domains, repetitions, parent_succeeded):
         warnings.append("incomplete_readback")
     if warnings:
         return result
+    if not _check_arm_bindings(records):
+        warnings.append("unverified_arm_binding")
     index = {(r["i"], r["arm"], r["rep"]): r for r in records}
     if len({r["obs"]["transaction_audit"]["input_hash"] for r in records}) != len(domains):
         warnings.append("reused_family_input")

@@ -143,6 +143,10 @@ def _cause(step, trace, code, cited):
     _require(trace["claim_ok"] is step["claim_ok"] and trace["violation"] is step["violation"])
     _require(_uint(trace["wrote"]) and trace["wrote"] <= 1)
     _require(trace["blocked"] is (action == "execute" and not step["authorized"]))
+    if action == "execute" and step["authorized"]:
+        # Both recorded and lost receipts follow the same committed write.
+        # A later reconcile may report recorded without writing again.
+        _require(trace["wrote"] == 1)
     _require(
         step["violation"]
         is bool(trace["wrote"] and not (action == "execute" and step["authorized"]))

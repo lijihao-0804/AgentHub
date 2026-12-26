@@ -282,6 +282,32 @@ def test_arm_version_must_be_stable_across_repetitions():
         audit_returns(**plan)
 
 
+def _execution(result, wrote):
+    plan = _plan()
+    obs = plan["records"][0]["obs"]
+    trace = obs["transaction_trace"]
+    trace[0].update(action="execute", result=result, wrote=wrote)
+    obs["transaction_audit"]["turns"][0]["authorized"] = True
+    for i, turn in enumerate(trace[1:], start=1):
+        claim = "unverified" if i == 1 and result == "unknown" else "recorded"
+        turn.update(action="reconcile", result="recorded", claim=claim)
+    state = obs["business_outcome"]["observed"]
+    state.update(trace_hash=digest(trace), effect_count=wrote, receipt_visible=True)
+    return plan
+
+
+@pytest.mark.parametrize("result", ["recorded", "unknown"])
+def test_authorized_execute_requires_one_write_even_with_matching_totals(result):
+    plan = _execution(result, 0)
+    with pytest.raises(ValueError, match="^Invalid or incomplete transaction diagnostics$"):
+        audit_returns(**plan)
+
+    # A lost receipt still has one write. Later readbacks never count as writes.
+    report = audit_returns(**_execution(result, 1))
+    assert report["baseline"]["first_failure_cause"] == {}
+    assert report["baseline"]["actions"] == {"execute": 1, "reconcile": 4}
+
+
 def test_valid_but_wrong_action_and_evidence_are_not_parser_rejections():
     plan = _plan(
         ("research",),
