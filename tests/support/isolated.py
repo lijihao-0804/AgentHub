@@ -119,6 +119,9 @@ def resources():
         env.update(
             AGENTHUB_TESTING="true",
             AGENTHUB_TEST_ISOLATION_ID=key,
+            # Never inherit a developer's disposable quota port. The only
+            # allowed target for these opt-in tests is this run's loopback.
+            PLAT04_DISPOSABLE_REDIS_PORT=redis.rsplit(":", 1)[1],
             AGENTHUB_TEST_QUEUE=name,
             AGENTHUB_KNOWLEDGE_QDRANT_COLLECTION=name,
             AGENTHUB_BLOB_ROOT=str(folder),

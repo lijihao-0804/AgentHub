@@ -1,8 +1,17 @@
 from __future__ import annotations
 
 from celery import Celery
-from celery.signals import task_postrun, task_prerun, worker_process_init, worker_process_shutdown
+from celery.signals import (
+    heartbeat_sent,
+    task_postrun,
+    task_prerun,
+    worker_process_init,
+    worker_process_shutdown,
+    worker_ready,
+    worker_shutdown,
+)
 
+from apps.worker.health import ConsumerHealth
 from apps.worker.runtime import init_worker_runtime, shutdown_worker_runtime
 from apps.worker.tasks.retention_policy import retention_days
 from apps.worker.tasks.vector_gc_policy import gc_policy
@@ -132,6 +141,10 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
 
 
 celery_app = create_celery_app()
+_health = ConsumerHealth()
+worker_ready.connect(_health.ready, dispatch_uid="agenthub.health.ready")
+heartbeat_sent.connect(_health.heartbeat, dispatch_uid="agenthub.health.heartbeat")
+worker_shutdown.connect(_health.close, dispatch_uid="agenthub.health.close")
 task_prerun.connect(task_started, dispatch_uid="agenthub.telemetry.start")
 task_postrun.connect(task_finished, dispatch_uid="agenthub.telemetry.end")
 

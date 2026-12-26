@@ -559,7 +559,10 @@ async def _process_knowledge_ingestion(
 def process_knowledge_ingestion(_task, job_id: str) -> None:
     try:
         parsed_job_id = UUID(job_id)
-    except ValueError:
+    except (AttributeError, TypeError, ValueError):
+        # The broker input can be malformed. Do not retry it, log its value,
+        # or guess a job id. Any real pending row is reconciled from the DB.
+        logger.warning("knowledge_ingestion_invalid_delivery")
         return
     settings = get_settings()
     run_in_worker_runtime(
@@ -597,11 +600,23 @@ async def _reconcile_knowledge_ingestion(settings: Settings, *, session_factory=
         factory = session_factory
     try:
         async with factory() as session:
-            await reconcile_ingestion_jobs(
+            result = await reconcile_ingestion_jobs(
                 session,
                 queue=CeleryIngestionQueue(celery_app),
                 settings=settings,
             )
+            # Exhausted rows are terminal. Failed enqueue attempts stay pending.
+            # Separate events keep both counts visible through the logging allowlist.
+            if result.failed_job_ids:
+                logger.warning(
+                    "knowledge_ingestion_recovery_exhausted",
+                    extra={"count": len(result.failed_job_ids)},
+                )
+            if result.enqueue_failures:
+                logger.warning(
+                    "knowledge_ingestion_recovery_pending",
+                    extra={"count": len(result.enqueue_failures)},
+                )
     finally:
         if engine is not None:
             await engine.dispose()

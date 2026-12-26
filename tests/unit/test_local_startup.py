@@ -182,6 +182,10 @@ def test_local_readiness_requires_storage_proxy_login_and_own_worker(monkeypatch
                         "postgres": "healthy",
                         "redis": "healthy",
                         "qdrant": "degraded" if broken == "qdrant" else "healthy",
+                        "queue": "healthy",
+                        "worker": "healthy",
+                        "backlog": "empty",
+                        "broker_delivery": "clear",
                     }
                 },
             )
@@ -189,7 +193,7 @@ def test_local_readiness_requires_storage_proxy_login_and_own_worker(monkeypatch
             return httpx.Response(503 if broken == "login" else 200)
         assert path == "/api/v1/health"
         return httpx.Response(
-            200, json={"service": "other" if broken == "proxy" else "agenthub-api"}
+            200, json={"service": "other" if broken == "proxy" else "agenthub-api", "status": "ok"}
         )
 
     client = httpx.Client(transport=httpx.MockTransport(respond))

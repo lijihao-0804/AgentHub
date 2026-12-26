@@ -40,22 +40,45 @@ def ensure_running(processes: dict[str, subprocess.Popen]) -> None:
 
 def wait_ready(processes: dict[str, subprocess.Popen], worker: str, timeout: float = 90) -> None:
     deadline = time.monotonic() + timeout
-    checks = dict.fromkeys(("API dependencies", "Web login", "Web API proxy", "worker"), False)
+    required = {
+        "postgres": ("healthy",),
+        "redis": ("healthy",),
+        "qdrant": ("healthy",),
+        "queue": ("healthy",),
+        "worker": ("healthy",),
+        "backlog": ("empty",),
+        "broker_delivery": ("clear", "in_flight"),
+    }
+    names = ("API dependencies", "Web login", "Web API proxy", "worker")
+    checks = dict.fromkeys(names, False)
+    unavailable = []
     with httpx.Client(trust_env=False, timeout=2) as client:
         while time.monotonic() < deadline:
             ensure_running(processes)
+            # A previous pong cannot establish that this invocation's worker
+            # is still responding when the API and web checks finally pass.
+            checks = dict.fromkeys(names, False)
+            unavailable = []
             try:
                 deps = client.get("http://127.0.0.1:8000/api/v1/dependencies").raise_for_status()
-                statuses = deps.json()["dependencies"]
-                checks["API dependencies"] = all(
-                    statuses.get(key) == "healthy" for key in ("postgres", "redis", "qdrant")
-                )
+                payload = deps.json()
+                statuses = payload.get("dependencies") if isinstance(payload, dict) else None
+                if isinstance(statuses, dict):
+                    unavailable = [
+                        key for key, allowed in required.items() if statuses.get(key) not in allowed
+                    ]
+                    checks["API dependencies"] = not unavailable
                 checks["Web login"] = client.get("http://127.0.0.1:3000/login").is_success
                 proxy = client.get("http://127.0.0.1:3000/api/v1/health").raise_for_status()
-                checks["Web API proxy"] = proxy.json().get("service") == "agenthub-api"
-            except (httpx.HTTPError, KeyError, ValueError):
-                checks["Web API proxy"] = False
-            if not checks["worker"] and time.monotonic() < deadline:
+                health = proxy.json()
+                checks["Web API proxy"] = (
+                    isinstance(health, dict)
+                    and health.get("service") == "agenthub-api"
+                    and health.get("status") == "ok"
+                )
+            except (httpx.HTTPError, ValueError):
+                pass
+            if all(checks[name] for name in names[:-1]) and time.monotonic() < deadline:
                 # Bound Celery broker retries as well as the time spent waiting for a reply.
                 try:
                     probe = subprocess.run(
@@ -64,13 +87,17 @@ def wait_ready(processes: dict[str, subprocess.Popen], worker: str, timeout: flo
                         timeout=min(5, max(0.1, deadline - time.monotonic())),
                     )
                     checks["worker"] = probe.returncode == 0
-                except subprocess.TimeoutExpired:
+                except (OSError, subprocess.TimeoutExpired):
                     pass
-            if all(checks.values()):
+            if all(checks.values()) and time.monotonic() < deadline:
                 ensure_running(processes)
                 return
             time.sleep(min(0.5, max(0, deadline - time.monotonic())))
     missing = ", ".join(role for role, ready in checks.items() if not ready)
+    if unavailable:
+        missing += f" ({', '.join(unavailable)})"
+    if not missing:
+        missing = "checks within the startup deadline"
     raise RuntimeError(f"Startup timed out waiting for {missing}.")
 
 

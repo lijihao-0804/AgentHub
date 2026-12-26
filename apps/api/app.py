@@ -44,6 +44,7 @@ from apps.api.routes.threads import router as threads_router
 from apps.api.routes.voice import router as voice_router
 from apps.api.routes.voice_evaluation import router as voice_evaluation_router
 from apps.api.routes.wiki import router as wiki_router
+from apps.api.worker_health import probe_queue
 from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
 from packages.approvals.notifications import ApprovalWebhook
 from packages.core.config.settings import Settings, get_settings
@@ -81,7 +82,8 @@ async def lifespan(app: FastAPI):
         app.state.db_engine, app.state.db_session_factory = create_database(
             settings.database_url, settings=settings, workspace_rls=settings.workspace_rls_enabled
         )
-        app.state.redis = redis_asyncio.from_url(settings.redis_url, decode_responses=True)
+        if settings.redis_url.strip():
+            app.state.redis = redis_asyncio.from_url(settings.redis_url, decode_responses=True)
 
     warm_task: asyncio.Task[None] | None = None
     if settings.knowledge_warm_models_on_start and not settings.testing:
@@ -263,44 +265,53 @@ async def probe_postgres(app: FastAPI, settings: Settings) -> str:
                 await connection.execute(text("SELECT 1"))
         return "healthy"
     except Exception:
-        logger.warning("dependency_probe_failed", extra={"dependency": "postgres"}, exc_info=True)
+        logger.warning("dependency_probe_failed", extra={"dependency": "postgres"})
         return "degraded"
 
 
 async def probe_redis(app: FastAPI, settings: Settings) -> str:
     client = app.state.redis
+    if not settings.redis_url.strip():
+        return "disabled"
     if client is None:
         return "disabled" if settings.testing else "degraded"
     try:
         async with asyncio.timeout(settings.ready_timeout_ms / 1000):
-            await client.ping()
-        return "healthy"
+            return "healthy" if await client.ping() is True else "degraded"
     except Exception:
-        logger.warning("dependency_probe_failed", extra={"dependency": "redis"}, exc_info=True)
+        logger.warning("dependency_probe_failed", extra={"dependency": "redis"})
         return "degraded"
 
 
 async def probe_qdrant(settings: Settings) -> str:
+    if not settings.qdrant_url.strip():
+        return "disabled"
     try:
-        async with httpx.AsyncClient(
-            timeout=settings.ready_timeout_ms / 1000, trust_env=False
-        ) as client:
-            response = await client.get(f"{settings.qdrant_url.rstrip('/')}/healthz")
-            response.raise_for_status()
+        timeout = settings.ready_timeout_ms / 1000
+        async with (
+            asyncio.timeout(timeout),
+            httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False) as client,
+        ):
+            async with client.stream(
+                "GET", f"{settings.qdrant_url.rstrip('/')}/readyz"
+            ) as response:
+                response.raise_for_status()
         return "healthy"
     except Exception:
         return "degraded"
 
 
 async def probe_dependencies(app: FastAPI, settings: Settings) -> dict[str, str]:
-    postgres, redis, qdrant = await asyncio.gather(
+    postgres, redis, qdrant, queue = await asyncio.gather(
         probe_postgres(app, settings),
         probe_redis(app, settings),
         probe_qdrant(settings),
+        probe_queue(app.state.redis, settings),
     )
     return {
         "postgres": postgres,
         "redis": redis,
         "qdrant": qdrant,
+        **queue,
         "langfuse": "disabled" if not settings.langfuse_enabled else "degraded",
     }
