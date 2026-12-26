@@ -460,7 +460,7 @@ def launch(args, pg_port):
             from tests.voice_collab_fake import check_collaboration
 
             check_collaboration(info)
-            print("Synthetic Coach GET and three-turn practice passed", flush=True)
+            print("Synthetic Coach GET and five-turn rehearsal passed", flush=True)
         print(
             "HTTP, control and WS passed" if args.check else "HTTP and control passed",
             flush=True,

@@ -1,6 +1,6 @@
 """Loopback-only fixtures for scripts/voice_local.py --collab.
 
-Use the last delivered panel round so browser resampling and silence do not
+Use the last delivered panel state so browser resampling and silence do not
 change the script. A cancelled question does not advance the sequence.
 No shared turn counter, recordings, external model or stored transcripts.
 """
@@ -22,24 +22,35 @@ from packages.model_gateway.contracts import (
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from tests.voice_fake import FakeProvider
 
-_ROUND = ContextVar[int]("synthetic_panel_round")
+_INDEX = ContextVar[int]("synthetic_panel_step")
 _TURNS = (
     ("开始面试。", "这次验收中你负责哪一步？"),
     ("我只核对了十二份交接单，主管负责审批。", "如何复核异常记录？"),
-    ("结束面试并复盘。", "把核对与审批分开说明。下次可用一份异常样本验证交接流程。"),
+    ("我想重答上一题。", ""),
+    ("更正，我只复核了三份交接单，审批由主管完成。", "如何确认交接时间？"),
+    ("结束面试并复盘。", "把复核与审批分开说明。下次可用异常样本验证交接流程。"),
 )
 
 
 class LocalQuestions(InterviewQuestions):
     def begin(self, grant):
         panel, cue = super().begin(grant)
-        _ROUND.set(panel.practice.round if panel.practice else 0)
+        state = panel.practice
+        if not state:
+            index = 0
+        elif state.retrying:
+            index = 3
+        elif state.answers and "三份交接单" in state.answers[-1].response:
+            index = 4
+        else:
+            index = state.round
+        _INDEX.set(index)
         return panel, cue
 
 
 class PracticeProvider(FakeProvider):
     async def recognize(self, frames, usage):
-        self.text, self.answer = _TURNS[min(_ROUND.get(), 2)]
+        self.text, self.answer = _TURNS[_INDEX.get()]
         return await super().recognize(frames, usage)
 
 
@@ -48,7 +59,11 @@ class TextProvider:
         # Let the real planner resolve any explicitly supplied chart data.
         # Other negotiated requests exercise the missing-view path.
         task = request.messages[-1].content or ""
-        if "东区" in task and "西区" in task:
+        if "线程池" in task:
+            answer = "这一步提交前，队列还剩多少空位？"
+        elif "消费者" in task:
+            answer = "退出时，哪条记录已经随本地事务提交？"
+        elif "东区" in task and "西区" in task:
             answer = "东区库存为 9，西区为 2，东区多 7。"
         elif "饼图" in task:
             answer = "可以用各项数量除以总量来计算占比。"
@@ -120,7 +135,7 @@ def check_collaboration(info):
         path = "/api/v1/coach/conversations/" + str(uuid4())
         check(client.put(path).status_code == 200, "voice bind")
         try:
-            for index in range(3):
+            for index, number in enumerate((1, 2, 1, 2, 2)):
                 with connect(
                     info["ws_url"] + path + "/voice",
                     additional_headers={**headers, "X-Voice-Request": uuid4().hex},
@@ -154,8 +169,15 @@ def check_collaboration(info):
                         check(event["type"] in ("transcript", "answer", "done"), "voice response")
                         if event["type"] == "done":
                             progress = event["practice"]
-                            check(heard and progress["finished"] == (index == 2), "practice")
-                            check(("review" in progress) == (index == 2), "review presence")
+                            check(heard and progress["finished"] == (index == 4), "practice")
+                            check(progress["round"] == number, "round")
+                            if index == 0:
+                                original = event["text"]
+                            if index == 2:
+                                check(
+                                    event["text"] == original and not progress["evidence"], "retry"
+                                )
+                            check(("review" in progress) == (index == 4), "review presence")
                             break
             check(progress["review"] == dict(scope="latest", answered=1, rounds=[1]), "review")
         finally:
