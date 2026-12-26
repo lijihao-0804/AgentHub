@@ -594,3 +594,60 @@ async def test_expired_pair_is_not_replayed_or_restored_after_the_focus_is_remov
             },
             _PRIVATE,
         )
+
+
+async def test_unassigned_code_and_commit_ground_one_signed_technical_question(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    material = (
+        "【S6】待确认：代码：温室遮阳帘在光照强度大于等于八千勒克斯时展开。"
+        "【S2】待确认：提交：温室遮阳帘的展开条件从严格大于改为大于等于。"
+    )
+    draft = "如何设计对照用例来验证临界点的判断方向？"
+    _script(monkeypatch, model, (draft[:8], draft[8:]), ("普通回复",))
+    async with client:
+        path, thread = await _open(client, owner)
+        body = _body(owner, path, material)
+        run, turn, live = await _post(client, path, owner, body)
+        assert len(model.requests) == 1
+        messages = model.requests[0].messages
+        prompt = messages[-1].content
+        assert "光照强度大于等于八千勒克斯" in prompt
+        assert "从严格大于改为大于等于" in prompt
+        private = ("待确认：代码：", "待确认：提交：", body["learning_context"]["signature"])
+        _absent((*private, "【S6】", "【S2】"), messages)
+
+        output = live[-1]["payload"]["output"]
+        assert output.startswith("【S6】【S2】") and output.count("【") == 2
+        assert "分工尚未核实" in output and "八千勒克斯" in output
+        assert draft in output and output.count("？") == 1
+        _absent(("你", "您", "我", "本人", "主导", "?"), output)
+        assert _check_text(live, output, live=True) == [output]
+        status = await _status(client, owner, path, thread, run, output)
+
+        replay_run, replay_turn, replay = await _post(client, path, owner, body)
+        assert (replay_run, replay_turn, len(model.requests)) == (run, turn, 1)
+        _check_text(replay, output, live=False)
+        _absent(private, (live, status, replay))
+
+        ordinary = dict(input_text="普通问题", client_token=uuid4().hex)
+        last, last_turn, normal = await _post(client, path, owner, ordinary)
+        _check_text(normal, "普通回复", live=True)
+        assert len(model.requests) == 2
+        _absent(
+            (*private, PROJECT_REQUEST, "【S6】", "【S2】", "遮阳帘", "勒克斯", "严格大于", draft),
+            model.requests[-1].messages,
+        )
+        await _check_storage(
+            db_factory,
+            thread,
+            {run: (turn, PROJECT_REQUEST), last: (last_turn, ordinary["input_text"])},
+            private,
+        )
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        assert (await client.get(f"{path}/runs/{run}", headers=owner)).status_code == 404
+        assert (
+            await client.post(path + "/turns/stream", headers=owner, json=body)
+        ).status_code == 404
+        assert len(model.requests) == 2

@@ -21,6 +21,7 @@ from packages.core.project_material import (
     select_evidence,
 )
 from packages.core.redaction import redact_value
+from packages.core.repository_evidence import RuleProbe
 from packages.voice import (
     clarification,
     continuation,
@@ -785,9 +786,11 @@ def messages(
     if step.action in {"replay", "pause", "verify"} or step != plan(state, text):
         raise VoiceError("invalid_interview_step")
     if step.verification:
-        # An abstract counterfactual and a public observation are sufficient.
-        # No labels, identifiers, raw claims or unrelated lookup results.
-        return policy._messages(_BOUNDARY + step.verification.task(), "开始面试。", [])
+        # Technical conditions are data. Keep labels and raw identifiers out.
+        data = (
+            step.verification.premise if isinstance(step.verification, RuleProbe) else "开始面试。"
+        )
+        return policy._messages(_BOUNDARY + step.verification.task(), data, [])
     state = step.reopened or state
     text = step.candidate(text)
     variation = step.action in {"variant", "counterexample"}

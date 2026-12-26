@@ -39,6 +39,26 @@ def test_voice_uses_abstract_conditions_then_drops_rejected_work(panel, material
     assert all(term not in exposed for term in ("Canary", "【", "S8", "S7", "S4", "你主导"))
 
 
+def test_unassigned_rule_uses_technical_comparison_until_spoken_correction(panel):
+    material = (
+        "【S3】待确认：代码：当flux_limit小于七时关闭分流。"
+        "【S8】待确认：提交：判断条件从小于等于七改为小于七。"
+    )
+    frame = dict(EVENT, style="project", material=material)
+    draft = "怎样用边界输入验证调整后的判断是否正确？"
+    first = _done(panel, frame, answer=draft)["text"]
+    assert first.endswith(draft) and "从小于等于七改为小于七" in first
+    assert "分工尚未核实" in first and "关闭分流" in first
+    assert "关闭分流" in str(panel.prompts)
+    second = _done(
+        panel, frame, text="更正，我没参与分流实现，我只负责监控告警。", answer="如何核实分流逻辑？"
+    )["text"]
+    assert "告警" in second and "分流" not in second
+    assert all(
+        t not in str(panel.spoken) + str(panel.prompts) for t in ("【", "S3", "S8", "flux_limit")
+    )
+
+
 def test_spoken_check_uses_later_observation_even_when_the_draft_only_checks_the_reply(panel):
     material = "【S7】待确认：SyntheticCanary 投递消息后等消费者处理完，独立核对库存。"
     frame = dict(EVENT, style="project", material=material)

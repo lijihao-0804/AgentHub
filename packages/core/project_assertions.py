@@ -185,7 +185,73 @@ def approved_steps(text: str, *, rule: bool = False) -> tuple[str, ...]:
     return steps
 
 
-def method_question(draft: str, evidence: tuple[str, ...]) -> str | None:
+_OPERATORS = {
+    ">=": "大于等于",
+    "≥": "大于等于",
+    "<=": "小于等于",
+    "≤": "小于等于",
+    "==": "等于",
+    "!=": "不等于",
+    "≠": "不等于",
+    ">": "大于",
+    "<": "小于",
+    "->": "改为",
+    "→": "改为",
+    "&&": "且",
+    "||": "或",
+}
+_OPERATOR = re.compile("|".join(map(re.escape, _OPERATORS)))
+_SYMBOL = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*")
+_LITERALS = {"true": "真", "false": "假", "null": "空值", "none": "空值"}
+_UNITS = {"ms": "毫秒", "s": "秒", "min": "分钟", "kg": "千克", "g": "克", "mm": "毫米"}
+_TECHNICAL_RISK = re.compile(
+    r"发回|泄露|复印原|提示语|照抄|口述|朗读|粘贴|发给|真实姓名|人名|账户|手机号|"
+    r"提交人|提交者|合并人|负责人|邮箱|签名者|分工|私钥|机密|转发|由.{1,8}(?:编写|开发|负责)|"
+    r"(?i:secret|password|token|[a-f0-9]{12,})|[@#/\x60\\{}\[\]]|(?<!\d)\d{6}|"
+    r"符号[甲乙丙丁戊己庚辛壬癸]|[?？]|\.\.|\d\s+\d|\d[eE][+-]?\d|!(?!=)|"
+    r"署名|同学|工程师|录入者|编写者|实现者|参与者|个人信息|人员|请勿|改写|背诵"
+)
+_RULE = re.compile(
+    r"大于|小于|等于|超过|达到|不足|少于|低于|高于|不满|至少|最多|"
+    r"条件|判断|比较|如果|当.+时|若|则|否则|为空|存在|允许|拒绝|"
+    r"改为|改成|改用|替换|调整|变为|变更|新增|增加|移除|不再|修复|调用|返回"
+)
+
+
+def rule_projection(claim: str, aliases: dict[str, str]) -> str:
+    """Project a bounded technical summary. Never forward identifier spellings."""
+    if not claim or _TECHNICAL_RISK.search(claim):
+        return ""
+
+    def alias(match: re.Match) -> str:
+        word = match[0]
+        if word.lower() in _LITERALS:
+            return _LITERALS[word.lower()]
+        if match.string[: match.start()].rstrip()[-1:].isdigit():
+            return _UNITS.get(word, "?")
+        if word not in aliases and len(aliases) >= 10:
+            return "?"
+        if word not in aliases:
+            aliases[word] = "符号" + "甲乙丙丁戊己庚辛壬癸"[len(aliases)]
+        return aliases[word]
+
+    # Compare placeholders consistently within this grant, even when the
+    # commit precedes the implementation. Keep both sides of a condition.
+    text = _OPERATOR.sub(lambda m: _OPERATORS[m[0]], claim)
+    text = _SYMBOL.sub(alias, text)
+    if "?" in text or not _RULE.search(text):
+        return ""
+    text = re.sub(r"[ \t]", "", text).replace(":", ",")
+    # Validate the words without stripping grouping from the final condition.
+    flat = re.sub(r"\([^()]*\)", lambda match: match[0][1:-1], text)
+    if not approved_steps(flat, rule=True) or len(text) > 100:
+        return ""
+    return "，".join(s for s in _SPLIT.split(text) if s)
+
+
+def method_question(
+    draft: str, evidence: tuple[str, ...], *, comparing_change: bool = False
+) -> str | None:
     """Accept a standalone investigation question, never a rewritten test premise."""
     if (
         not 14 <= len(draft) <= 88
@@ -197,6 +263,8 @@ def method_question(draft: str, evidence: tuple[str, ...]) -> str | None:
     # Counts of proposed controls and idioms are not new measurements of
     # the system. Any other quantity belongs only in the bound premise.
     body = re.sub(r"^你会(?=如何|怎样|怎么)", "", draft[:-1])
+    if comparing_change:
+        body = re.sub(r"改动|变更|修改", "调整", body)
     body = re.sub(
         r"哪一|[一两](?:组|个|种|项|条|步|份|类|处)|一致|逐一|唯一|一一|同一|进一步|"
         r"不一致|一旦|之一|两者|两种|两侧|两边|双方",

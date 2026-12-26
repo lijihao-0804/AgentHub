@@ -11,6 +11,7 @@ from packages.core.redaction import redact_value
 from packages.core.repository_evidence import (
     CompletionProbe,
     RepositoryProbe,
+    RuleProbe,
     TestQuestion,
     approved_context,
     repository_probe,
@@ -283,6 +284,16 @@ def selection_task(source: ProjectEvidence) -> str:
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
     if isinstance(check := source.check, RepositoryProbe):
+        if isinstance(check, RuleProbe):
+            return json.dumps(
+                {
+                    "kinds": [source_kind(s) for s in source.sources],
+                    "ownership": "待确认",
+                    "implementation": check.observation,
+                    "commit_summary": check.change,
+                },
+                ensure_ascii=False,
+            )
         # Keep the signed, approved test steps as data. Never send repository
         # locators, commit/PR prose, raw source labels or prior selections.
         details = {}

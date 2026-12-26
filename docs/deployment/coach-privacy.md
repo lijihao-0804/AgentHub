@@ -185,7 +185,19 @@ keeps signed order. For code and a test, optionally accompanied by an initial
 personal remit, IF must confirm that the sources belong to the same project
 and the versions can be compared. A shared technical term is optional for
 this selection. When the connection to the role is unclear, the question
-can ask for evidence of that connection. Other repository combinations use
+can ask for evidence of that connection.
+
+The same confirmation allows a code condition and a commit summary to be
+compared when authorship is marked `待确认`. For this pair, or a single
+unattributed code or commit rule, AH can send short technical conditions
+to the model and include them in the question. Within the selection,
+identifiers use consistent local aliases. The interviewer asks how to
+check the behavior and leaves authorship open. Neither a completed rollout
+nor a causal link is implied. A withdrawal, an explicit scope conflict,
+or doubt about the condition itself blocks the comparison. The voice
+panel uses the same rule without reading source labels aloud.
+
+Other repository combinations use
 a shared technical subject or distinctive identifier. Explicitly different
 projects and versions veto a link. The
 matching is heuristic. A PR suggestion does not establish implementation,
