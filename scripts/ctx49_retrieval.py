@@ -73,7 +73,7 @@ def expand(events, selected, *, target, question, fits):
     if not anchors:
         return selected
     family = re.sub(r"\d+", "#", root)
-    identifiers = [codes(t) for t in texts]
+    identifiers = [codes(t) | (roots if i in anchors else set()) for i, t in enumerate(texts)]
     siblings = [
         {k for k in group - roots if re.sub(r"\d+", "#", k) == family} for group in identifiers
     ]
@@ -118,11 +118,13 @@ def expand(events, selected, *, target, question, fits):
     # A question can name a relation on the way to the requested attribute.
     # Compare all endpoints, preferring no expansion for equal specificity.
     paths = {}
+    endpoints = defaultdict(set)
 
     def visit(i, path, added, labels, revision, strength):
         if ends[i]:
             match = max(map(len, ends[i]))
             if strength > 1 or (len(labels) >= 2 and match >= 3):
+                endpoints[min(match, 6)].add(i)
                 score = (min(match, 6), -len(added), strength, -len(path))
                 paths[added] = max(score, paths.get(added, ()))
         if len(path) >= 4:
@@ -143,11 +145,11 @@ def expand(events, selected, *, target, question, fits):
         rev = requested | versions[i]
         if len(rev) <= 1:
             visit(i, (i,), frozenset(), (), rev, 6)
-    if not paths:
+    if not paths or len(endpoints[max(endpoints)]) != 1:
         return selected
     counts = Counter(paths.values())
     for added, score in sorted(paths.items(), key=lambda pair: pair[1], reverse=True):
-        if not added or counts[score] > 1:
+        if not added or counts[score] > 1 or score[0] < max(endpoints):
             return selected
         proposal = [e for i, e in enumerate(events) if i in base or i in added]
         if fits(proposal):

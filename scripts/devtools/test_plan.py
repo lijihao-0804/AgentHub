@@ -347,6 +347,8 @@ SUITES = {
         "ctx49_pairs",
         "ctx49_protocol",
         "ctx49_refusals",
+        "ctx49_release_binding",
+        "ctx49_release_selection",
         "ctx49_retrieval",
         "ctx49_risk",
         "ctx49_scope",

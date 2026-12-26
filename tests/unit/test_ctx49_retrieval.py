@@ -122,6 +122,27 @@ def test_cross_reference_from_intermediate_row():
     assert run(data) == data
 
 
+def test_budget_cannot_replace_destination_with_weaker_match():
+    data = rows("R42 绑定白桦林", "白桦林仅有入库日期", "白桦林转查雪松桥", "雪松桥入库点为东")
+    assert run(data, limit=2, question="入库点在哪？") == data[:1]
+    assert run(data, limit=3, question="入库点在哪？") == [data[i] for i in (0, 2, 3)]
+
+
+@pytest.mark.parametrize("target", ["H61", "V61"])
+def test_preselected_records_must_not_break_fork_ties(target):
+    data = rows(
+        target + "走兰舟",
+        "派工K7把兰舟转给石斑",
+        "仓管D5的石斑入库点在甲区",
+        "仓管D6的石斑入库点在乙区",
+    )
+    opts = dict(target=target, question="入库点在哪？", fits=lambda group: True)
+    assert expand(data[:3], data[:1], **opts) == data[:3]
+    for side in (2, 3):
+        base = [data[0], data[side]]
+        assert expand(data, base, **opts) == base
+
+
 def test_reverse_independently_numbered_chain_with_intermediate_query_match():
     data = rows(
         "仓单G1的栗树收件站为东楼",
