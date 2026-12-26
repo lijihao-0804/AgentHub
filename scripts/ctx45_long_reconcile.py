@@ -74,7 +74,7 @@ def _snapshot(path):
 
 
 def _verify(path, rows, scope, target, study=None):
-    _require(study in (None, "ctx46"), "invalid_study")
+    _require(study in (None, "ctx46", "ctx47"), "invalid_study")
     arms = ("baseline", "candidate") if study else ("baseline", "projection")
     _require(
         (scope is None and target is None)
@@ -82,6 +82,11 @@ def _verify(path, rows, scope, target, study=None):
         "invalid_scope",
     )
     _require(type(rows) in (list, tuple) and len(rows) == 8, "incomplete_receipts")
+    if study == "ctx47":
+        from scripts.ctx47_session_audit import validate_routes
+
+        _require(type(scope) is Scope, "invalid_scope")
+        validate_routes(rows)
     binding, actual, writes = _snapshot(path)
     tag = _REF.fullmatch(binding)[1]
     if scope is not None:

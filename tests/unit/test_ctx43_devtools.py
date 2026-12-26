@@ -14,7 +14,7 @@ def test_context_suite_only_uses_synthetic_unit_tests(monkeypatch):
         assert command[1:3] == ["-m", "pytest"] and "not integration" in command
         selected = [p for p in command if p.endswith(".py")]
         local = sorted(
-            "tests/unit/" + p.name for p in Path(__file__).parent.glob("test_ctx4[3456]_*.py")
+            "tests/unit/" + p.name for p in Path(__file__).parent.glob("test_ctx4[34567]_*.py")
         )
         assert sorted(selected) == local
         return 0

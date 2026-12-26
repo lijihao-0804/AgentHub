@@ -60,7 +60,7 @@ def _integer(value, allowed):
     return type(value) is int and value in allowed
 
 
-def _row(r, episodes=15, arms=_ARMS):
+def _row(r, episodes=15, arms=_ARMS, *, local_routes=()):
     _require(type(r) is dict and all(type(r[k]) is bool for k in _FLAGS))
     _require(
         _integer(r["ordinal"], range(episodes))
@@ -77,11 +77,24 @@ def _row(r, episodes=15, arms=_ARMS):
         ("status", ("clear", "pending", "committed")),
     ):
         _require(type(r[name]) is str and r[name] in allowed)
-    for k in ("history_count", "visible_count", "input_tokens", "output_tokens"):
+    for k in ("history_count", "visible_count"):
         _require(type(r[k]) is int and r[k] > 0)
     _require(r["visible_count"] <= r["history_count"])
-    cache = r["cached_tokens"]
-    _require(cache is None or (type(cache) is int and 0 <= cache <= r["input_tokens"]))
+    # Only route-aware callers may accept a zero-token decision.
+    local = False
+    if local_routes:
+        route = r.get("route")
+        _require(type(route) is str and (route == "model" or route in local_routes))
+        local = route != "model"
+    if local:
+        for k in ("input_tokens", "output_tokens", "cached_tokens"):
+            _require(_integer(r[k], (0,)))
+        _require(r["first_ms"] is None and r["model_ms"] == 0 and r["cost_cny"] == 0)
+    else:
+        for k in ("input_tokens", "output_tokens"):
+            _require(type(r[k]) is int and r[k] > 0)
+        cache = r["cached_tokens"]
+        _require(cache is None or (type(cache) is int and 0 <= cache <= r["input_tokens"]))
     for k in ("cost_cny", "first_ms", "elapsed_ms", "model_ms"):
         v = r[k]
         if k == "first_ms" and v is None:
@@ -130,13 +143,13 @@ def _trajectory(rows):
         _require(r["status"] == status and r["confirmed"] == (status == "committed"))
 
 
-def _index(rows, *, per_domain=3, arms=_ARMS):
+def _index(rows, *, per_domain=3, arms=_ARMS, local_routes=()):
     episodes = per_domain * len(_DOMAINS)
     _require(type(rows) is list and len(rows) == episodes * 3 * len(_TURNS) * len(arms))
     slots, owners, labels = {}, {}, {}
     seen = set()
     for r in rows:
-        _row(r, episodes, arms)
+        _row(r, episodes, arms, local_routes=local_routes)
         q, t = r["ordinal"], r["turn"]
         key = q, r["rep"], t, r["arm"]
         _require(key not in slots)

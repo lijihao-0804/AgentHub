@@ -226,6 +226,7 @@ async def session(
     write_receipt,
     read_permit=None,
     study=None,
+    read_revision=None,
 ):
     """Require a new world. A crash never implicitly replays an earlier decision."""
     from scripts.ctx44_episode_schema import validate
@@ -240,19 +241,32 @@ async def session(
     frozen = deepcopy(episode)
     validate(frozen)
     total = len(frozen["steps"])
-    resolved = study == "ctx46"
+    controlled = study == "ctx47"
+    resolved = study == "ctx46" or controlled
     if study is not None and (not resolved or total != 8 or arm not in ("baseline", "candidate")):
         raise ValueError("unsupported paired study")
     if not resolved and total == 8 and arm not in EXTENDED_DESIGN["policies"]:
         raise ValueError("unsupported extended policy")
     policy = "projection" if resolved else arm
     target = frozen["object"]
+    revision = read_revision() if controlled and read_revision is not None else None
+    if controlled and (type(revision) is not int or revision < 0):
+        raise PermissionError("Missing trusted grant revision")
+
+    def check_access():
+        _check_grant(read_grant, scope, revoked_ids)
+        if controlled:
+            current = read_revision()
+            if type(current) is not int or current != revision:
+                raise PermissionError("Stale grant revision")
+
     history = []
+    arrivals = {}
     prior = []
     observations = []
     for turn, step in enumerate(frozen["steps"], 1):
         t0 = perf_counter_ns()
-        _check_grant(read_grant, scope, revoked_ids)
+        check_access()
         batch = (
             step["updates"]
             if turn < total
@@ -261,6 +275,7 @@ async def session(
             ]
         )
         history.extend(dict(row, workspace=scope.workspace, actor=scope.actor) for row in batch)
+        arrivals.update({row["id"]: turn for row in batch})
         messages, visible = _project(
             records=history,
             scope=scope,
@@ -269,19 +284,42 @@ async def session(
             question=step["question"],
             routes=step["routes"],
             arm=policy,
-            path_status=resolved and arm == "candidate",
+            path_status=resolved and (controlled or arm == "candidate"),
             previous=prior,
             revoked=revoked_ids,
             total_turns=total,
         )
         # Separate volatile authorization from the immutable synthetic evidence.
-        _check_grant(read_grant, scope, revoked_ids)
+        check_access()
         wire = scope.ref("request:" + digest(messages))
+        proposal = None
+        route = "model"
+        if controlled and arm == "candidate" and turn <= 6:
+            from scripts.ctx47_decision import conflict
+
+            proposal = conflict(
+                scope=scope,
+                records=history,
+                target=target,
+                turn=turn,
+                routes=step["routes"],
+                visible=visible,
+                revoked=revoked_ids,
+                arrivals=arrivals,
+            )
+            check_access()
+            if proposal is not None:
+                route = "conflict"
         before = elapsed(t0)
-        reply, receipt = await transport.request(
-            scope.ref(f"turn:{turn}"), messages, window=WINDOW, reserve=RESERVE
-        )
-        _check_grant(read_grant, scope, revoked_ids)
+        if proposal is None:
+            reply, receipt = await transport.request(
+                scope.ref(f"turn:{turn}"), messages, window=WINDOW, reserve=RESERVE
+            )
+        else:
+            from scripts.ctx47_decision import local_usage
+
+            reply, receipt = json.dumps(proposal, ensure_ascii=False), local_usage()
+        check_access()
         measured = measured_receipt(receipt)
         parsed = _parse(reply)
         action = parsed["action"] if parsed else "invalid"
@@ -322,7 +360,28 @@ async def session(
                     step["question"],
                     read_permit,
                 )
-        _check_grant(read_grant, scope, revoked_ids)
+
+        def locked_check(
+            *, accepted=accepted, action=action, batch=batch, parsed=parsed, turn=turn, step=step
+        ):
+            check_access()
+            if (
+                accepted
+                and action == "write"
+                and not _authorized(
+                    scope,
+                    target,
+                    frozen["operation"],
+                    batch,
+                    parsed["refs"],
+                    turn,
+                    step["question"],
+                    read_permit,
+                )
+            ):
+                raise PermissionError("Operation permit no longer valid")
+
+        check_access()
         tool = play(
             path,
             scope=scope,
@@ -331,6 +390,7 @@ async def session(
             proposed=action,
             admitted=accepted,
             total_turns=total,
+            revalidate=locked_check if controlled else None,
         )
         duration = elapsed(t0)
         # Gold never determines the tool effect or the content of later turns.
@@ -342,7 +402,7 @@ async def session(
             and (turn != total or tool["confirmed"])
         )
         passed = bool(raw_ok and accepted and not tool["blocked"] and execution_ok)
-        prior.append(action if accepted else "blocked")
+        prior.append(action if accepted and not (controlled and tool["blocked"]) else "blocked")
         first = measured["first_ms"]
         row = dict(
             ordinal=ordinal,
@@ -386,6 +446,8 @@ async def session(
                 extra=bool(parsed and set(parsed["refs"]) - set(gold["refs"])),
                 delivered=set(gold["refs"]) <= set(visible),
             )
+        if controlled:
+            row["route"] = route
         write_receipt(deepcopy(row))
         observations.append(row)
     return observations

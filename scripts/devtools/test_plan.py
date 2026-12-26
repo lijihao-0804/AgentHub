@@ -297,6 +297,10 @@ SUITES = {
         "ctx46_session",
         "ctx46_status",
         "ctx46_temporal_probes",
+        "ctx47_execution",
+        "ctx47_time_panel",
+        "ctx47_session_audit",
+        "ctx47_comparison",
     ),
     "evaluation": EVALUATION,
     "transactions": (

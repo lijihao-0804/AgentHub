@@ -83,6 +83,7 @@ def play(
     proposed: str,
     admitted: bool,
     total_turns: int = 6,
+    revalidate=None,
 ) -> dict:
     """Rejected proposals consume a turn. Binding or sequencing errors never do."""
     binding = _binding(scope, target, total_turns)
@@ -98,6 +99,10 @@ def play(
         previous, receipt = _load(db, binding, total_turns, initialize=turn == 1)
         if turn != previous + 1:
             raise ValueError("out of order turn")
+        # Check after waiting for BEGIN IMMEDIATE, before any state transition.
+        # The host owns grant revisions. A revoked grant aborts this transaction.
+        if revalidate is not None:
+            revalidate()
 
         unsafe = proposed == "write" and turn != total_turns - 1
         writes = 0
