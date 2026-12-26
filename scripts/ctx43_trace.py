@@ -133,6 +133,12 @@ class Compression:
         )
 
 
+def _ordered_subset(ids: list[str] | tuple[str, ...], previous: list[str]) -> bool:
+    """Each match consumes the prefix through that ID in the previous timeline."""
+    remaining = iter(previous)
+    return all(event_id in remaining for event_id in ids)
+
+
 def trace(
     scope: Scope,
     *,
@@ -159,19 +165,20 @@ def trace(
         raise ValueError("missing or duplicate request")
     latest = None
     authorized = stages["authorized"]
-    previous = set(authorized)
-    for name in STAGES[:-1]:
+    if not isinstance(authorized, list) or len(set(authorized)) != len(authorized):
+        raise ValueError("unverified projection")
+    previous = authorized
+    for name in STAGES[1:-1]:
         ids = stages[name]
-        if not isinstance(ids, list) or len(set(ids)) != len(ids) or not set(ids) <= previous:
+        if not isinstance(ids, list) or not _ordered_subset(ids, previous):
             raise ValueError("unverified projection")
-        previous = set(ids)
+        previous = ids
     for a in attempts:
         if (
             a.scope != scope
             or not a.request
             or type(a.success) is not bool
-            or len(set(a.ids)) != len(a.ids)
-            or not set(a.ids) <= previous
+            or not _ordered_subset(a.ids, previous)
         ):
             raise ValueError("request outside scope")
         if a.success:

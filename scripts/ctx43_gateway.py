@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -9,9 +10,15 @@ from contextlib import aclosing
 from decimal import Decimal
 from time import perf_counter_ns
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from scripts.ctx43_budget import admit
 from scripts.ctx43_cost import usage_row
+from scripts.ctx43_summary import (
+    SummaryAdmissionError,
+    SummaryHardFailure,
+    summary_deadline_expired,
+)
 
 from packages.core.execution_context.models import (
     OrganizationContext,
@@ -30,13 +37,25 @@ def elapsed(start):
     return (perf_counter_ns() - start) / 1_000_000
 
 
+class MeteringFailure(SummaryHardFailure, IncompleteAttempt):
+    """A reservation, dispatch, or settlement has no safe continuation."""
+
+
+_blocked_ledgers = WeakValueDictionary()
+
+
 class ContextTransport(EvaluationGateway):
     """No hidden retries. A partial/invalid stream keeps the whole reservation."""
 
     async def request(self, request_id, messages, *, window, reserve):
-        messages, report = admit(messages, window=window, reserve=reserve)
+        if getattr(self, "_blocked", False) or id(self._ledger) in _blocked_ledgers:
+            raise MeteringFailure("context ledger blocked")
         if window > 8192:
             raise ValueError("unsupported window")
+        try:
+            messages, report = admit(messages, window=window, reserve=reserve)
+        except ValueError as exc:
+            raise SummaryAdmissionError("context admission failed") from exc
         size = len(json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode())
         ctx = WorkspaceExecutionContext(
             workspace_id=self._workspace,
@@ -76,7 +95,31 @@ class ContextTransport(EvaluationGateway):
             messages=tuple(ModelMessage(**msg) for msg in messages),
             retry_policy=RetryPolicy(max_attempts=1),
         )
-        self._ledger.reserve(request_id, input_bytes=size, max_tokens=reserve)
+        try:
+            return await self._metered(
+                request_id, size, reserve, window, gateway, ctx, profile, request, report
+            )
+        except (Exception, asyncio.CancelledError) as error:
+            # Keep the original reservation. A later call must not spend the
+            # balance, even if an outer evaluation loop catches the exception.
+            self._blocked = True
+            try:
+                _blocked_ledgers[id(self._ledger)] = self._ledger
+            except TypeError:
+                # Some slotted test doubles do not support weak references.
+                pass
+            if isinstance(error, asyncio.CancelledError):
+                if not summary_deadline_expired():
+                    raise
+            elif isinstance(error, MeteringFailure):
+                raise
+            raise MeteringFailure("context metering incomplete") from None
+
+    async def _metered(
+        self, request_id, size, reserve, window, gateway, ctx, profile, request, report
+    ):
+        if self._ledger.reserve(request_id, input_bytes=size, max_tokens=reserve) is False:
+            raise MeteringFailure("context reservation denied")
         start = perf_counter_ns()
         text = ""
         first = token = None
@@ -93,7 +136,7 @@ class ContextTransport(EvaluationGateway):
                     if event.response:
                         response = event.response
         except Exception:
-            raise IncompleteAttempt("context stream interrupted") from None
+            raise MeteringFailure("context stream interrupted") from None
         duration = elapsed(start)
         if (
             response is None
@@ -103,11 +146,15 @@ class ContextTransport(EvaluationGateway):
             or text != response.content
             or response.finish_reason != "stop"
         ):
-            raise IncompleteAttempt("no complete metered response")
+            raise MeteringFailure("no complete metered response")
         usage = response.usage
-        self._ledger.settle(
+        if usage.output_tokens > reserve or usage.input_tokens + usage.output_tokens > window:
+            raise MeteringFailure("context usage exceeds limit")
+        settled = self._ledger.settle(
             request_id, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens
         )
+        if settled is False:
+            raise MeteringFailure("context settlement denied")
         return text, dict(
             **usage_row(
                 estimated=report["estimated"],

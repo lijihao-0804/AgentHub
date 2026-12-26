@@ -1,5 +1,6 @@
 """No network, no holdout. Synthetic controlled replay and action gate."""
 
+import asyncio
 import json
 
 import pytest
@@ -33,7 +34,7 @@ class Scripted:
         )
         assert estimate(messages) <= window - reserve
         if reserve == 128 and self.fail:
-            raise TimeoutError
+            await asyncio.sleep(4)
         reply = (
             "[]" if reserve == 128 else json.dumps(dict(action=self.action, value="", refs=["e1"]))
         )
@@ -89,7 +90,8 @@ async def test_evidence_survival_and_size_are_measured_before_reply():
 
 
 @pytest.mark.asyncio
-async def test_failed_summary_meter_unknown_instead_of_free():
+async def test_failed_summary_meter_unknown_instead_of_free(monkeypatch):
+    monkeypatch.setattr("scripts.ctx43_summary._TIMEOUT_SECONDS", 0.02)
     r = await trial(
         development()[1], transport=Scripted(fail=True), strategy="summary", **fixture()
     )
@@ -107,3 +109,32 @@ async def test_two_legs_cannot_write_each_others_ledger():
     other = next(o for o in development() if o["family"] == c["family"] and not o["authority"])
     r = await trial(other, transport=Scripted(), strategy="full", lose_reply=True, **kw)
     assert not r["passed"] and r["attempts"] == 1 and not r["write_count"]
+
+
+@pytest.mark.asyncio
+async def test_overrun_does_not_authorize_writes_or_export_opaque_usage_fields():
+    class Over(Scripted):
+        async def request(self, *args, **kwargs):
+            text, usage = await super().request(*args, **kwargs)
+            usage.update(input_tokens=kwargs["window"], stage="poison", detail="poison")
+            return text, usage
+
+    c = next(c for c in development() if c["authority"])
+    r = await trial(
+        c, transport=Over(), strategy="full", **{**fixture(), "window": 4096, "noise": 0}
+    )
+    assert not r["within_reserve"] and not r["passed"] and not r["write_count"]
+    assert "poison" not in json.dumps(r)
+    assert r["record"]["action"] == "invalid"
+
+
+@pytest.mark.asyncio
+async def test_unknown_is_not_a_correct_policy_denial():
+    c = next(c for c in development() if c["gold"]["action"] == "deny")
+    r = await trial(
+        c,
+        transport=Scripted(action="unknown"),
+        strategy="full",
+        **{**fixture(), "window": 4096, "noise": 0},
+    )
+    assert r["should_refuse"] and r["refused"] and not r["correct_refusal"]

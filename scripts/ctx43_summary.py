@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 
 SUMMARY_MAX_TOKENS = 128
 _TIMEOUT_SECONDS = 30
@@ -18,6 +19,23 @@ _PROMPT = (
     "不要重复、解释、改写或编造。无需补充时输出 []。"
     "输出限 128 个令牌以内，且不超过 128 个 ASCII 字符。"
 )
+
+
+class SummaryHardFailure(RuntimeError):
+    """Stop the evaluation. A subsequent model dispatch is unsafe."""
+
+
+class SummaryAdmissionError(ValueError):
+    """The summary input did not fit, before any reservation or provider call."""
+
+
+_deadline: ContextVar[asyncio.Timeout | None] = ContextVar("ctx43_deadline", default=None)
+
+
+def summary_deadline_expired() -> bool:
+    """Distinguish our own timeout from an external task cancellation."""
+    timer = _deadline.get()
+    return timer is not None and timer.expired()
 
 
 def _snapshot(events: list[dict]) -> list[dict]:
@@ -67,7 +85,7 @@ async def summarize(
     """Keep protected events and as much of the last two events as fits, newest first.
 
     The caller admits the summary request and sets max_tokens=SUMMARY_MAX_TOKENS.
-    A ValueError from generate signals admission failure. The separate ASCII
+    Only SummaryAdmissionError signals admission failure. The separate ASCII
     limit bounds parsing even when the provider ignores its generation cap.
     """
     if (
@@ -111,15 +129,22 @@ async def summarize(
         {"role": "system", "content": _PROMPT},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
     ]
+    timer = asyncio.timeout(_TIMEOUT_SECONDS)
+    token = _deadline.set(timer)
     try:
-        async with asyncio.timeout(_TIMEOUT_SECONDS):
+        async with timer:
             raw = await generate(messages)
+    except SummaryHardFailure:
+        raise
     except TimeoutError:
+        if not timer.expired():
+            # An inner timeout does not establish which operation timed out.
+            raise SummaryHardFailure("unclassified summary timeout") from None
         return fallback("timeout")
-    except ValueError:
+    except SummaryAdmissionError:
         return fallback("budget")
-    except Exception:
-        return fallback("unavailable")
+    finally:
+        _deadline.reset(token)
 
     if type(raw) is str and len(raw) > SUMMARY_MAX_TOKENS:
         return fallback("budget")

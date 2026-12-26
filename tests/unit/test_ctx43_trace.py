@@ -50,6 +50,46 @@ def test_latest_success_without_unions_or_plaintext():
     )
 
 
+@pytest.mark.parametrize("stage", ["retrieved", "selected", "compressed"])
+def test_reordered_stage_rejected_even_when_later_stages_agree(stage):
+    data = _replay()
+    names = list(data["stages"])
+    for name in names[names.index(stage) :]:
+        data["stages"][name].reverse()
+    attempt = data["attempts"][0]
+    data["attempts"] = [replace(attempt, ids=attempt.ids[::-1])]
+    with pytest.raises(ValueError):
+        trace(**data)
+
+
+@pytest.mark.parametrize("success", [True, False])
+@pytest.mark.parametrize("first", [True, False])
+def test_reordered_attempt_rejected_even_with_valid_success(success, first):
+    data = _replay()
+    valid = data["attempts"][0]
+    bad = replace(valid, request="other", ids=valid.ids[::-1], success=success)
+    data["attempts"] = [bad, valid] if first else [valid, bad]
+    with pytest.raises(ValueError):
+        trace(**data)
+
+
+def test_noncontiguous_subsequences_follow_history_not_id_order():
+    data = _replay()
+    data["stages"] = {
+        "authorized": ["e9", "e4", "e8", "e7", "e1", "e2"],
+        "retrieved": ["e9", "e8", "e7", "e1", "e2"],
+        "selected": ["e9", "e7", "e1", "e2"],
+        "compressed": ["e9", "e7", "e1"],
+    }
+    attempt = data["attempts"][0]
+    data["attempts"] = [
+        replace(attempt, request="failed", ids=("e7", "e1"), success=False),
+        replace(attempt, ids=("e9", "e1")),
+    ]
+    data["required"] = [["e9", "e1"]]
+    assert trace(**data)["diagnosis"] == "pass"
+
+
 @pytest.mark.parametrize("name", ["workspace", "actor", "thread", "run", "snapshot"])
 def test_stale_receipt_does_not_bind(name):
     data = _replay()

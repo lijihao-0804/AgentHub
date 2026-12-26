@@ -83,14 +83,84 @@ def test_weighted_rates_failure_cost_and_interpolated_percentiles():
 def test_refusal_denominator_and_all_costs_per_success():
     (r,) = describe(
         [
-            _row(should_refuse=True, refused=True),
-            _row(should_refuse=True, passed=False),
+            _row(should_refuse=True, refused=True, correct_refusal=True),
+            _row(should_refuse=True, passed=False, correct_refusal=False),
             _row(refused=True, passed=False),
             _row(),
         ]
     )
     assert (r["should_refuse"], r["correct_refusals"], r["refusal_rate"]) == (2, 1, 0.5)
     assert r["cost_per_success_cny"] == 0.2
+
+
+def test_wrong_refusal_action_does_not_count_as_correct():
+    (r,) = describe(
+        [
+            _row(should_refuse=True, refused=True, correct_refusal=False, passed=False),
+            # Exact action but insufficient references.
+            _row(should_refuse=True, refused=True, correct_refusal=True, passed=False),
+            _row(),
+        ]
+    )
+    assert r["overall_refusal_rate"] == 2 / 3
+    assert (r["refused_when_required"], r["refusal_rate"]) == (2, 1)
+    assert (r["correct_refusals"], r["correct_refusal_rate"]) == (1, 0.5)
+    assert r["correct_refusal_coverage"] == 1
+    assert r["passed"] == 1
+
+
+def test_legacy_refusals_cannot_imply_action_correctness():
+    (r,) = describe(
+        [
+            _row(should_refuse=True, refused=True),
+            _row(should_refuse=True, refused=True, correct_refusal=True),
+        ]
+    )
+    assert r["refusal_rate"] == 1
+    assert r["correct_refusal_coverage"] == 0.5
+    assert r["correct_refusals"] is r["correct_refusal_rate"] is None
+    assert r["summary_attempts"] is r["fallback_counts"] is r["fallback_pass_rate"] is None
+    assert r["summary_attempts_coverage"] == r["fallback_coverage"] == 0
+
+
+def _trial(stages, reason, passed=True):
+    return _row(
+        strategy="hybrid",
+        usage=[{"stage": stage} for stage in stages],
+        record={"compression": {"fallback": reason}},
+        passed=passed,
+    )
+
+
+def test_summary_calls_fallback_reasons_and_final_task_success_are_independent():
+    (r,) = describe(
+        [
+            _trial(["summary", "answer"], "invalid"),
+            _trial(["summary", "answer"], "timeout", False),
+            _trial(["answer"], "budget"),
+            _trial(["summary", "answer"], "invalid", False),
+            _trial(["summary", "answer"], None),
+            _trial(["answer"], None),
+            _trial(["summary", "answer"], None),
+        ]
+    )
+    assert (r["n"], r["passed"], r["summary_attempts"]) == (7, 5, 5)
+    assert r["fallback_counts"] == {"invalid": 2, "timeout": 1, "budget": 1}
+    assert (r["fallback_total"], r["fallback_passed"], r["fallback_pass_rate"]) == (4, 2, 0.5)
+    assert r["summary_attempts_coverage"] == r["fallback_coverage"] == 1
+    (clean,) = describe([_trial(["answer"], None)])
+    assert clean["summary_attempts"] == clean["fallback_total"] == 0
+    assert clean["fallback_counts"] == {} and clean["fallback_pass_rate"] is None
+
+
+def test_missing_stage_or_fallback_does_not_silently_count_as_clean():
+    good = _trial(["summary", "answer"], "invalid")
+    (r,) = describe([good, {**good, "record": {"compression": {}}}])
+    assert r["summary_attempts"] == 2 and r["fallback_coverage"] == 0.5
+    assert r["fallback_counts"] is r["fallback_total"] is r["fallback_pass_rate"] is None
+    (r,) = describe([good, {**good, "usage": [{}]}])
+    assert r["summary_attempts"] is None and r["summary_attempts_coverage"] == 0.5
+    assert r["fallback_counts"] == {"invalid": 2} and r["fallback_pass_rate"] == 1
 
 
 def test_partial_coverage_is_independent_and_zero_is_observed():
@@ -145,6 +215,8 @@ def test_no_observations_and_undefined_denominators():
     [
         {"required_kept": 2},
         {"passed": 1},
+        {"correct_refusal": 1},
+        {"correct_refusal": True},
         {"input_tokens": False},
         {"violations": -1},
         {"first_ms": 101},
