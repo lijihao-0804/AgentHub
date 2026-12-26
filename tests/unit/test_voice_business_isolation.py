@@ -20,7 +20,11 @@ def test_spoken_repository_focus_follows_consent_order(panel, first, second):
     brief = validate_brief(event)
     with pytest.raises(VoiceError, match="protocol"):
         guard_reply(brief, CHANGE[3:] + "如何验证？")
-    spoken = _done(panel, event, text="开始面试。", answer="怎样验证？")["text"]
+    done = _done(panel, event, text="开始面试。", answer="怎样验证？")
+    spoken = done["text"]
+    practice = done["practice"]
+    expected = ("risk", "boundary") if first == CODE else ("evidence", "verify")
+    assert (practice["focus"], practice["advice"]) == expected
     assert panel.ledger.finish.await_args.kwargs["metrics"]["expert_called"]
     assert spoken.endswith("？") and spoken.count("？") == 1
     assert not any(term in spoken for term in ("【", "已上线", "你负责", "你实现"))

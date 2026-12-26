@@ -26,6 +26,7 @@ from packages.core.repository_evidence import (
     RepositoryProbe,
     RuleProbe,
     TestQuestion,
+    boundary_question,
 )
 from packages.voice import (
     clarification,
@@ -261,18 +262,15 @@ _CONTROL_LEAD = (
 )
 _CONTROL_END = r"(?:了|吧|啊|呀|呢|吗|谢谢|继续|可以吗)*"
 _NO_REPLY = re.compile(
-    _CONTROL_LEAD
-    + r"(?:没(?:有)?(?:作答|回答|答题|答|想好)|未(?:作答|回答)|"
+    _CONTROL_LEAD + r"(?:没(?:有)?(?:作答|回答|答题|答|想好)|未(?:作答|回答)|"
     r"不(?:想|愿意|打算)?(?:作答|回答|答题|答)|不(?:会|懂)|"
     r"不(?:太)?(?:清楚|知道|确定)|答不上来?|回答不了|不会答|没思路|想不起来)"
-    rf"{_TURN_OBJECT}?"
-    + _CONTROL_END
+    rf"{_TURN_OBJECT}?" + _CONTROL_END
 )
 _SKIP = re.compile(
     rf"(?:{_NO_REPLY.pattern})?{_CONTROL_LEAD}"
     r"(?:换(?:个|一[个道])?(?:问题|题)|下一[道个]?题|"
-    rf"(?:把{_TURN_OBJECT}先?)?跳过{_TURN_OBJECT}?(?:下一[道个]?题)?)"
-    + _CONTROL_END
+    rf"(?:把{_TURN_OBJECT}先?)?跳过{_TURN_OBJECT}?(?:下一[道个]?题)?)" + _CONTROL_END
 )
 # Only for pairing an answer. The routing and one-way material gate stay unchanged.
 _PROCESS_SKIP = re.compile(
@@ -413,6 +411,15 @@ def plan(state: PracticeState, text: str) -> Step:
             evidence = select_evidence(active.brief.sources)
             if check := evidence.check:
                 step = replace(step, verification=check)
+                # The panel and subsequent turn must refer to the technical
+                # check actually asked, not the generic opening on ownership.
+                if step.mode == "project":
+                    if isinstance(check, RuleProbe):
+                        step = replace(step, focus="evidence", advice="verify")
+                    elif isinstance(check, RepositoryProbe) and boundary_question(
+                        active.brief.sources[0], check
+                    ):
+                        step = replace(step, focus="risk", advice="boundary")
             else:
                 step = replace(step, local_question=evidence.question())
     if (
