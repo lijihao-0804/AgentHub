@@ -349,19 +349,77 @@ def _project_text(text: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text).lower())
 
 
-def _single_probe(source: str, probe: str) -> bool:
+_COMPARISON = re.compile(
+    r"(?<![不未非没])(?:大于等于|小于等于|超过|不足|至少|至多|最多|大于|小于|低于|高于|达到)"
+    r"(?:阈值|\d+(?:\.\d+)?(?:/\d+)?(?:毫秒|秒|分钟|小时|天|%)?)"
+)
+
+
+def _opening_test(source: str, body: str) -> bool:
+    """Check the question against evidence, without consulting a generated key or draft."""
+    if not _VERIFY.search(body) or re.search(
+        r"你|负责|主导|上线|发布|已经|实测|证明了|已完成|必然|一定", body
+    ):
+        return False
+    bounds = _COMPARISON.findall(body)
+    if bounds:
+        # An abstract threshold can replace a literal. Preserve the direction
+        # and inclusivity of each comparison, and check any stated unit.
+        observed = _COMPARISON.findall(source)
+        for bound in bounds:
+            match = next(
+                (
+                    item
+                    for item in observed
+                    if item == bound or re.sub(r"\d.*", "阈值", item) == bound
+                ),
+                None,
+            )
+            if not match:
+                return False
+            observed.remove(match)
+        return bool(
+            not observed
+            and re.search(r"等于|临界|边界|恰好", body)
+            and re.search(r"输入|用例|反例|对照|样本", body)
+        )
+    # Require two distinct objects and their common attribute from
+    # one clause. A shared topic alone cannot establish a comparison.
+    if not re.search(r"区分|比较|对比", body):
+        return False
+    for clause in re.split(r"[,。;!?]", source):
+        parts = re.split(r"不同|独立", clause.rsplit(":", 1)[-1])
+        if len(parts) != 2:
+            continue
+        attribute = parts[1].removeprefix("的")
+        objects = re.split(r"与|和|及|、", re.sub(r"(?:使用|采用|对应|按|用)$", "", parts[0]))
+        if (
+            len(objects) == len(set(objects)) == 2
+            and all(len(term) >= 2 and term in body for term in (*objects, attribute))
+            and re.search(r"核对|检验|查验|验证|对照|反例", body)
+        ):
+            return True
+    return False
+
+
+def _single_probe(source: str, probe: str, *, opening: bool = False) -> bool:
     # At most a neutral acknowledgment before the one question. Do not let
     # a declarative invented result pass as a preamble to a valid question.
     probe = re.sub(r"^(?:好的|明白了|了解了|谢谢)[,。!]", "", probe)
     if not probe.endswith("?") or re.search(r"[?。!;；]|(?<!\d)\.|\.(?!\d)", probe[:-1]):
         return False
     body = probe[:-1]
+    # A subordinate yes/no object of a verification verb is not a second
+    # request. Keep the independent interrogative and all multi-ask vetoes.
+    syntax = body
+    if opening and re.search(r"区分|比较|对比", body):
+        syntax = re.sub(r"并(?:核对|查验|检验|验证)是否", "并核验", body, count=1)
     # A nested object in "如何判断哪些记录..." still has one operative question.
     asks = _ASK.findall(
         re.sub(
             r"(如何|怎么|怎样)(判断|确认|验证|区分|识别|决定)(哪些|哪个|哪条|是否|有没有)",
             r"\1\2",
-            body,
+            syntax,
         )
     )
     if len(asks) > 1 or (not asks and not body.endswith(("吗", "呢"))):
@@ -389,6 +447,10 @@ def _single_probe(source: str, probe: str) -> bool:
     topics = set(_TOPIC.findall(body))
     if topics and not any(topic in source for topic in topics):
         return False
+    if opening and (_COMPARISON.search(body) or re.search(r"区分|比较|对比", body)):
+        if topics - set(_TOPIC.findall(source)):
+            return False
+        return _opening_test(source, body)
     evidence = _EVIDENCE.search(body)
     if _OWNERSHIP.search(body):
         return bool(re.search(r"哪|代码|模块|改动|部分|职责|贡献|组件|功能|任务|方案", body))
@@ -429,15 +491,27 @@ def _single_probe(source: str, probe: str) -> bool:
     )
 
 
-def project_check(question: str, answer: str) -> dict[str, bool]:
+def project_check(
+    question: str, answer: str, *, opening_fact: str | None = None
+) -> dict[str, bool]:
     """Caller selects project mode. Return a structural check without content."""
     if not isinstance(question, str) or not isinstance(answer, str) or not question.strip():
         return {}
     if not answer.strip() or len(question) > 8192:
         return {}
+    if opening_fact is not None:
+        if (
+            not isinstance(opening_fact, str)
+            or not opening_fact.strip()
+            or len(opening_fact) > 8192
+        ):
+            return {}
+        question = opening_fact
     return {
         "project_probe_pass": len(answer) <= 240
-        and _single_probe(_project_text(question), _project_text(answer))
+        and _single_probe(
+            _project_text(question), _project_text(answer), opening=opening_fact is not None
+        )
     }
 
 

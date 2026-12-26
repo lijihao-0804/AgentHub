@@ -486,7 +486,22 @@ class Media:
                     )
                 )
             if stats.interview_mode == "project":
-                metrics.update(project_check(self.transcript, answer))
+                before, after = self.exercise.state, self.exercise.result
+                # ASR may contain only the start command. Grade against the consented
+                # focus, never the entire panel or an earlier turn's material.
+                focus = None
+                if (
+                    before
+                    and after
+                    and before.round == 0
+                    and after.round == 1
+                    and before.use_material
+                    and after.use_material
+                    and before.brief.sources
+                    and not after.finished
+                ):
+                    focus = before.brief.sources[0].fact
+                metrics.update(project_check(self.transcript, answer, opening_fact=focus))
             elif stats.interview_mode != "interview" and not self.exercise.result:
                 metrics.update(reference_check(self.transcript, answer))
         return safe_metrics(metrics), amount
