@@ -784,7 +784,7 @@ def messages(
     if step.verification:
         # An abstract counterfactual and a public observation are sufficient.
         # No labels, identifiers, raw claims or unrelated lookup results.
-        return policy._messages(_BOUNDARY, step.verification.task(), [])
+        return policy._messages(_BOUNDARY + step.verification.task(), "开始面试。", [])
     state = step.reopened or state
     text = step.candidate(text)
     variation = step.action in {"variant", "counterexample"}

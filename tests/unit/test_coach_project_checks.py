@@ -165,3 +165,32 @@ def test_recency_update_and_expiration_are_distinct_checks_with_opaque_public_ca
         (move.replace("order", "线程池"), eviction),
     ]:
         assert evidence(role + code + test).check is None
+
+
+@pytest.mark.parametrize(
+    ("predicate", "condition", "bound"),
+    [
+        ("cursor不是sentinel", "小于", "下限"),
+        ("item.parent 并非 head", ">", "上限"),
+        ("node不属于roots", "<=", "下限"),
+        ("entry != sentinel", "大于等于", "上限"),
+    ],
+)
+def test_code_predicates_are_not_role_denials_and_clamping_differs_from_branching(
+    predicate, condition, bound
+):
+    items = (
+        "【S3】本人：负责缓存验证，没有参与算法设计。"
+        f"【S6】团队：当{predicate}且deadline {condition} neighbor.deadline时，"
+        "deadline设为neighbor.deadline。"
+        "【S4】团队：时钟设为8，缓存写入，时钟设为2，断言空列表等于store.expire()。"
+    )
+    selected = evidence(items)
+    tail = "如何通过时钟回拨后清理出的条目识别两种实现的差异？"
+    answer = cited_probe(selected, tail)
+    assert answer == f"【S3】【S6】【S4】验证缓存过期时，如果去掉到期时间的{bound}，" + tail
+    assert "回拨" not in evidence(items.replace("设为2", "设为9")).question()
+    assert bound not in evidence(items.replace("deadline设为", "other设为")).question()
+    assert evidence(items.replace(predicate, "不是我负责")).check is None
+    assert evidence(items.replace("负责缓存验证", "我没有参与缓存测试")).check is None
+    assert evidence(items.replace("缓存写入", "线程池写入")).check is None

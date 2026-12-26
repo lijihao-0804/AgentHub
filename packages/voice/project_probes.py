@@ -286,6 +286,22 @@ _REPLY_CHECKS = (
 )
 
 
+def _boundary_check(claim: str) -> str:
+    # A role correction withdraws the brief. Only a boundary explicitly
+    # identified by the speaker can narrow the next practice question.
+    if not re.search(r"回归|测试|验证|核对|复核|检查|断言|用例", claim):
+        return ""
+    if re.search(r"时钟回拨|时间回拨|时钟倒退", claim):
+        return "如果时钟回拨，怎样对照回拨前后的结果来验证时间边界？"
+    if re.search(r"过期|到期|有效期", claim):
+        return "怎样安排到期前、刚好到期和到期后的三次读取，验证过期边界？"
+    if "缓存" in claim:
+        if re.search(r"淘汰|移除|替换", claim):
+            return "缓存满时，怎样用两组不同的访问顺序验证被淘汰的条目？"
+        return "如果同一个键被连续更新两次，怎样验证缓存返回的是哪一次写入的值？"
+    return ""
+
+
 def source_follow_up(
     sources: tuple[Source, ...], candidate: str, asked: tuple[str, ...], draft: str
 ) -> str:
@@ -294,6 +310,11 @@ def source_follow_up(
     claim = reply_task(candidate)
     terms = _anchors(claim)
     subjects = project_evidence.subjects(claim)
+    boundary = _boundary_check(claim) if not sources else ""
+    if boundary and _key(boundary) not in prior and not re.search(
+        r"回拨|到期|过期|淘汰|缓存|写入|读取|时钟|临界|边界", draft
+    ):
+        return boundary
     if (
         draft.endswith(("?", "？"))
         and not re.search(r"[!！。;；?？\n]", draft[:-1])
@@ -316,6 +337,8 @@ def source_follow_up(
         and not project_evidence.separate_scopes(claim, s.fact)
     )
     if not relevant:
+        if boundary and _key(boundary) not in prior:
+            return boundary
         for topic, check in _REPLY_CHECKS:
             if topic in terms and _key(check) not in prior:
                 return check
