@@ -97,6 +97,12 @@ def test_ownership_does_not_hide_comparable_implementation_and_change(reverse, r
             "符号甲大于9",
             "符号甲大于等于9",
         ),
+        (
+            "当station_total==0时暂停派单。",
+            "暂停条件由“station_total!=0”调整为“station_total==0”。",
+            "符号甲不等于0",
+            "符号甲等于0",
+        ),
     ],
 )
 @pytest.mark.parametrize(

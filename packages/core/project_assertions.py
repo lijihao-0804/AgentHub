@@ -240,7 +240,9 @@ def change_clause(claim: str) -> str:
     """
     delta = has_delta(claim)
     clauses = []
-    for part in _SPLIT.split(claim):
+    # Keep != intact until the operator pass. An exclamation point on its
+    # own remains subject to the technical-fragment guard.
+    for part in re.split(r"[,;。\n]", claim):
         part = part.strip()
         if not part or (delta and _ROLLOUT_NOTE.fullmatch(part)):
             continue
