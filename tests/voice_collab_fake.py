@@ -156,7 +156,20 @@ def install(app, *, scenario="retry"):
     app.router.lifespan_context = local_providers
 
 
-def _project_request(key, subject, conversation, *, material=_BRIEF):
+def _signed_frame(key, subject, conversation, request, frame, scope_digest):
+    now = int(time.time())
+    proof = dict(issued_at=now, expires_at=now + 60, scope_digest=scope_digest)
+    payload = dict(
+        **proof, subject_id=subject, conversation_id=conversation, request_key=request, frame=frame
+    )
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    proof["signature"] = hmac.new(
+        key.encode(), b"coach-voice-material-v1\n" + raw.encode(), hashlib.sha256
+    ).hexdigest()
+    return dict(frame, proof=proof)
+
+
+def _project_request(key, subject, conversation, *, material=_BRIEF, scope_digest=None):
     token = uuid4().hex
     now = int(time.time())
     grant = dict(
@@ -167,6 +180,8 @@ def _project_request(key, subject, conversation, *, material=_BRIEF):
         expires_at=now + 60,
         facts={"project": {"material": material}},
     )
+    if scope_digest:
+        grant["facts"]["project"]["scope_digest"] = scope_digest
     raw = json.dumps(grant, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     grant["signature"] = hmac.new(
         key.encode(), b"coach-learning-v1\n" + raw.encode(), hashlib.sha256
@@ -220,6 +235,9 @@ def check_collaboration(info, *, scenario="retry"):
     from scripts.voice_local import check
 
     material = _BRIEFS.get(scenario, "")
+    digest = (
+        hashlib.sha256(b"synthetic/repo/revision").hexdigest() if scenario == "github" else None
+    )
     headers = {"Authorization": "Bearer " + info["token"], "X-Coach-Subject": str(uuid4())}
     path = "/api/v1/coach/conversations/" + str(uuid4())
     with httpx.Client(
@@ -249,6 +267,7 @@ def check_collaboration(info, *, scenario="retry"):
                     headers["X-Coach-Subject"],
                     path.rsplit("/", 1)[1],
                     material=material,
+                    scope_digest=digest,
                 )
                 response = client.post(path + "/turns/stream", json=body)
                 check("event: run.completed" in response.text, "signed project completion")
@@ -278,23 +297,30 @@ def check_collaboration(info, *, scenario="retry"):
             for index, (number, turn) in enumerate(zip(rounds, turns, strict=True)):
                 finished = index == len(rounds) - 1
                 waiting = continuation and index == 1
+                request = uuid4().hex
                 with connect(
                     info["ws_url"] + path + "/voice",
-                    additional_headers={**headers, "X-Voice-Request": uuid4().hex},
+                    additional_headers={**headers, "X-Voice-Request": request},
                     proxy=None,
                 ) as ws:
                     check(json.loads(ws.recv(timeout=15))["type"] == "ready", "ready")
-                    ws.send(
-                        json.dumps(
-                            dict(
-                                type="interview",
-                                consent=True,
-                                style="project",
-                                role="后端开发" if material else "质检员",
-                                material=material,
-                            )
-                        )
+                    frame = dict(
+                        type="interview",
+                        consent=True,
+                        style="project",
+                        role="后端开发" if material else "质检员",
+                        material=material,
                     )
+                    if digest:
+                        frame = _signed_frame(
+                            info["token"],
+                            headers["X-Coach-Subject"],
+                            path.rsplit("/", 1)[1],
+                            request,
+                            frame,
+                            digest,
+                        )
+                    ws.send(json.dumps(frame))
                     # At least 100 ms total, with distinct packet boundaries.
                     for _ in range(2):
                         ws.send(b"\x08\x00" * (800 + index * 100))

@@ -167,6 +167,20 @@ authorize each summary. AgentHub has no GitHub credential or tool invocation
 in this flow. It cannot attest to the origin, authorship or freshness of a
 summary, or learn of a revocation until IF withdraws the binding.
 
+For repository-backed requests, the site can also sign a 64-character lowercase
+hexadecimal `facts.project.scope_digest` derived from the confirmed repository
+and immutable revision scope. The site owns the mapping and rechecks it on
+every attempt. Browser-supplied hashes cannot confer authority. The digest
+participates in request identity, even if the selected text is unchanged.
+A changed digest, its removal or a material change on the same key must be
+refused. Expiry and signature renewal alone do not change retry identity.
+The scope is not part of the model prompt. Unscoped clients cannot detect a
+repository change from identical excerpts on the platform alone.
+
+The site must strip browser cookies and Origin before constructing Coach
+requests. The platform refuses mixed browser and service identities.
+For the separate voice protocol see [voice source proofs](voice.md#signed-voice-sources).
+
 Use the same single-turn project grant or the approved voice brief. Start
 each repository fact with `代码：`, `提交：`, `PR：` or `测试：` after the ownership marker.
 Use the test label for an explicitly selected test file and show it to the
