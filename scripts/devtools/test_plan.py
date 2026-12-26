@@ -344,6 +344,7 @@ SUITES = {
         "ctx49_flow",
         "ctx49_flow_extra",
         "ctx49_frontier",
+        "ctx49_inference",
         "ctx49_integrity",
         "ctx49_intent",
         "ctx49_pairs",
