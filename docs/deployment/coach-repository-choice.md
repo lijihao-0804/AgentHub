@@ -61,6 +61,8 @@ The [local pairwise model](../../packages/core/repository_choice.py) fits
 fixed synthetic preferences once per process. A specific language is a hard
 filter. A known empty repository is excluded. A candidate needs evidence
 of a commit, PR or test, or both a nonempty size and a known recency band.
+A single matching candidate must meet the same evidence requirement. A known
+recency band of zero is valid with a nonempty size. Missing recency is unknown.
 Only four numeric features reach the model after budget admission. Size,
 identity and list order confer no ranking advantage. Missing signals add no
 positive evidence. A lead below two-to-one model odds calls for clarification.

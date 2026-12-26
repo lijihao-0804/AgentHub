@@ -64,6 +64,15 @@ def test_weak_differences_and_missing_evidence_do_not_break_ties():
     assert choose(STRONG) == Recommendation(candidate="R20")
 
 
+def test_one_candidate_still_needs_evidence_and_a_matching_language():
+    candidate = {"code": "R04", "language": "python"}
+    for stats in ({"size": 3, "recent": 0}, {"tests": 1}, {"commits": 1}, {"prs": 1}):
+        assert choose(candidate | stats) == Recommendation(candidate="R04")
+        assert choose(candidate | stats, target_language="java") == Clarification(reason="no_match")
+    for stats in ({}, {"size": 3}, {"recent": 3}, {"size": 0, "tests": 2}):
+        assert choose(candidate | stats) == Clarification(reason="insufficient")
+
+
 def test_only_numeric_evidence_enters_the_budget_and_a_partial_set_is_never_ranked():
     guard = Mock(wraps=budget())
     value = Snapshot.model_validate(snapshot(RECENT, STRONG))
