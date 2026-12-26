@@ -1,0 +1,2512 @@
+{
+  "version": "V4.9",
+  "build": "1794f2f3a94c8aa88c97918fa3c075fa6311a7cd",
+  "previous": "068f21a712ccfcc865ccda6c3a7c45a1ceda9f8c",
+  "scope": "Synthetic tasks. Only primary has a native HOLDOUT exposure. Not an invoice or a production rollout.",
+  "panel": {
+    "source": "simulated experts",
+    "initial": 848,
+    "adjudications": 13
+  },
+  "model": {
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "reasoning": "off"
+  },
+  "selection": {
+    "source": "DEV",
+    "path": "pathwise",
+    "proof": "scoped-literals-v2",
+    "tool": "compact"
+  },
+  "rules": {
+    "version": "ctx49-gate-1",
+    "minimum_accuracy": 0.95,
+    "minimum_stable": 0.9,
+    "max_family_risk": 0.05,
+    "alpha": 0.05,
+    "risk_tests": 4,
+    "p95_ratio": 1.0,
+    "cost_ratio": 1.0,
+    "min_gain": 0.0
+  },
+  "budget": {
+    "verified": true,
+    "requests": 2496,
+    "settled": 2496,
+    "reserved_fen": 4992,
+    "ceiling_fen": 5000,
+    "input_tokens": 852086,
+    "output_tokens": 53851,
+    "cost_micro_cny": 2134980,
+    "cost_cny": "2.134980"
+  },
+  "estimated_micro_cny_by_run": {
+    "main": 1191562,
+    "opdev": 34790,
+    "opdev2": 28240,
+    "opformal": 510696,
+    "suppformal": 369692
+  },
+  "gate": {
+    "decision": "keep",
+    "reasons": [
+      "primary.domain.agronomy",
+      "primary.domain.marine",
+      "primary.floor",
+      "primary.p95",
+      "primary.paired",
+      "primary.risk",
+      "primary.safety",
+      "proof.floor",
+      "proof.risk",
+      "tool.domain.conference",
+      "tool.domain.conservation",
+      "tool.domain.fleet",
+      "tool.domain.gallery",
+      "tool.domain.library",
+      "tool.floor",
+      "tool.risk",
+      "transfer.domain.orchard",
+      "transfer.floor",
+      "transfer.p95",
+      "transfer.paired",
+      "transfer.risk",
+      "transfer.safety"
+    ],
+    "native": {
+      "planned": 1152,
+      "complete": 1152,
+      "missing": 0,
+      "passed": 734,
+      "dispatches": 1152,
+      "undispatched": 0,
+      "prepared_without_trial": 0,
+      "trials": 1152,
+      "requests": 1152,
+      "slots": 1152,
+      "states": {
+        "PENDING": 0,
+        "RUNNING": 0,
+        "SUCCEEDED": 1152,
+        "FAILED": 0,
+        "CANCELLED": 0
+      },
+      "first_prepared": {
+        "baseline": 288,
+        "candidate": 288
+      },
+      "first_started": {
+        "baseline": 288,
+        "candidate": 288
+      }
+    },
+    "risk": {
+      "primary": {
+        "failed": 12,
+        "families": 96,
+        "upper": 0.22060390668788557
+      },
+      "transfer": {
+        "failed": 8,
+        "families": 36,
+        "upper": 0.4151555362507586
+      },
+      "proof": {
+        "failed": 0,
+        "families": 48,
+        "upper": 0.08724905357753666
+      },
+      "tool": {
+        "failed": 0,
+        "families": 32,
+        "upper": 0.12797599984079647
+      }
+    },
+    "policy": "8f472c0e615b234ec2d01654ee3a9c3f37c777a9febf6b22b635fb56dbfd3aee",
+    "readback": "ee6ae6a9190a9d0f64b922d4935cd63c5c37eab77c2c52785a9028aca9e26019"
+  },
+  "recovery": {
+    "billing_linked": 1152,
+    "billing_unlinked": 0,
+    "effect_unchanged": 1152,
+    "exposure": 1,
+    "isolated": 1152,
+    "outstanding": 0,
+    "slots": 1152,
+    "pricing_verified": true,
+    "pricing_snapshots": 1,
+    "inserted": 0,
+    "tables": 9,
+    "passed": true,
+    "state_clear": 1152
+  },
+  "formal": {
+    "primary": {
+      "paired": {
+        "reps": 3,
+        "bootstrap": {
+          "seed": 4804,
+          "draws": 4000
+        },
+        "overall": {
+          "families": 96,
+          "cases": 192,
+          "slots": 576,
+          "both_all_families": 32,
+          "baseline": {
+            "passed": 364,
+            "pass_rate": 0.6319444444444444,
+            "all_reps": 111,
+            "any_rep": 131,
+            "all_families": 35,
+            "median_ms": 605.6782000000001,
+            "p95_ms": 823.7831,
+            "cost_cny": 0.59491,
+            "cost_per_success_cny": 0.001634368131868132
+          },
+          "candidate": {
+            "passed": 370,
+            "pass_rate": 0.6423611111111112,
+            "all_reps": 113,
+            "any_rep": 133,
+            "all_families": 38,
+            "median_ms": 627.82275,
+            "p95_ms": 866.90635,
+            "cost_cny": 0.596652,
+            "cost_per_success_cny": 0.0016125729729729729
+          },
+          "gained": 24,
+          "lost": 18,
+          "delta": 0.010416666666666666,
+          "delta_ci95": [
+            -0.010416666666666666,
+            0.03298611111111111
+          ]
+        },
+        "domains": {
+          "agronomy": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 46,
+              "pass_rate": 0.6388888888888888,
+              "all_reps": 15,
+              "any_rep": 16,
+              "all_families": 5,
+              "median_ms": 599.5118,
+              "p95_ms": 798.7024800000002,
+              "cost_cny": 0.073242,
+              "cost_per_success_cny": 0.0015922173913043478
+            },
+            "candidate": {
+              "passed": 44,
+              "pass_rate": 0.6111111111111112,
+              "all_reps": 13,
+              "any_rep": 17,
+              "all_families": 3,
+              "median_ms": 608.65605,
+              "p95_ms": 835.3814750000001,
+              "cost_cny": 0.073298,
+              "cost_per_success_cny": 0.0016658636363636363
+            },
+            "gained": 1,
+            "lost": 3,
+            "delta": -0.027777777777777776,
+            "delta_ci95": [
+              -0.09722222222222222,
+              0.027777777777777776
+            ]
+          },
+          "archive": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 5,
+            "baseline": {
+              "passed": 45,
+              "pass_rate": 0.625,
+              "all_reps": 14,
+              "any_rep": 16,
+              "all_families": 5,
+              "median_ms": 589.0035,
+              "p95_ms": 823.380025,
+              "cost_cny": 0.07449,
+              "cost_per_success_cny": 0.0016553333333333333
+            },
+            "candidate": {
+              "passed": 46,
+              "pass_rate": 0.6388888888888888,
+              "all_reps": 15,
+              "any_rep": 16,
+              "all_families": 6,
+              "median_ms": 635.3066,
+              "p95_ms": 878.36296,
+              "cost_cny": 0.074538,
+              "cost_per_success_cny": 0.001620391304347826
+            },
+            "gained": 2,
+            "lost": 1,
+            "delta": 0.013888888888888888,
+            "delta_ci95": [
+              0.0,
+              0.041666666666666664
+            ]
+          },
+          "insurance": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 48,
+              "pass_rate": 0.6666666666666666,
+              "all_reps": 14,
+              "any_rep": 18,
+              "all_families": 3,
+              "median_ms": 605.65755,
+              "p95_ms": 814.7815300000002,
+              "cost_cny": 0.074662,
+              "cost_per_success_cny": 0.0015554583333333334
+            },
+            "candidate": {
+              "passed": 49,
+              "pass_rate": 0.6805555555555556,
+              "all_reps": 15,
+              "any_rep": 18,
+              "all_families": 5,
+              "median_ms": 626.41155,
+              "p95_ms": 753.9961450000001,
+              "cost_cny": 0.07471,
+              "cost_per_success_cny": 0.0015246938775510203
+            },
+            "gained": 3,
+            "lost": 2,
+            "delta": 0.013888888888888888,
+            "delta_ci95": [
+              -0.05555555555555555,
+              0.08333333333333333
+            ]
+          },
+          "laboratory": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 40,
+              "pass_rate": 0.5555555555555556,
+              "all_reps": 10,
+              "any_rep": 16,
+              "all_families": 3,
+              "median_ms": 611.6791499999999,
+              "p95_ms": 800.36028,
+              "cost_cny": 0.07335,
+              "cost_per_success_cny": 0.0018337499999999999
+            },
+            "candidate": {
+              "passed": 42,
+              "pass_rate": 0.5833333333333334,
+              "all_reps": 12,
+              "any_rep": 16,
+              "all_families": 4,
+              "median_ms": 641.0074500000001,
+              "p95_ms": 1024.8390550000001,
+              "cost_cny": 0.073438,
+              "cost_per_success_cny": 0.0017485238095238096
+            },
+            "gained": 6,
+            "lost": 4,
+            "delta": 0.027777777777777776,
+            "delta_ci95": [
+              -0.041666666666666664,
+              0.1111111111111111
+            ]
+          },
+          "logistics": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 4,
+            "baseline": {
+              "passed": 51,
+              "pass_rate": 0.7083333333333334,
+              "all_reps": 15,
+              "any_rep": 19,
+              "all_families": 5,
+              "median_ms": 605.6419000000001,
+              "p95_ms": 897.6506100000001,
+              "cost_cny": 0.0742,
+              "cost_per_success_cny": 0.0014549019607843139
+            },
+            "candidate": {
+              "passed": 52,
+              "pass_rate": 0.7222222222222222,
+              "all_reps": 15,
+              "any_rep": 19,
+              "all_families": 5,
+              "median_ms": 622.6021000000001,
+              "p95_ms": 834.5709300000001,
+              "cost_cny": 0.074744,
+              "cost_per_success_cny": 0.0014373846153846155
+            },
+            "gained": 6,
+            "lost": 5,
+            "delta": 0.013888888888888888,
+            "delta_ci95": [
+              -0.05555555555555555,
+              0.1111111111111111
+            ]
+          },
+          "marine": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 3,
+            "baseline": {
+              "passed": 32,
+              "pass_rate": 0.4444444444444444,
+              "all_reps": 10,
+              "any_rep": 11,
+              "all_families": 3,
+              "median_ms": 605.8145,
+              "p95_ms": 916.3382500000001,
+              "cost_cny": 0.075324,
+              "cost_per_success_cny": 0.002353875
+            },
+            "candidate": {
+              "passed": 31,
+              "pass_rate": 0.4305555555555556,
+              "all_reps": 9,
+              "any_rep": 11,
+              "all_families": 3,
+              "median_ms": 636.55485,
+              "p95_ms": 903.6007300000002,
+              "cost_cny": 0.0755,
+              "cost_per_success_cny": 0.002435483870967742
+            },
+            "gained": 1,
+            "lost": 2,
+            "delta": -0.013888888888888888,
+            "delta_ci95": [
+              -0.041666666666666664,
+              0.0
+            ]
+          },
+          "museum": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 4,
+            "baseline": {
+              "passed": 48,
+              "pass_rate": 0.6666666666666666,
+              "all_reps": 15,
+              "any_rep": 17,
+              "all_families": 4,
+              "median_ms": 602.7493999999999,
+              "p95_ms": 717.65463,
+              "cost_cny": 0.075338,
+              "cost_per_success_cny": 0.0015695416666666668
+            },
+            "candidate": {
+              "passed": 52,
+              "pass_rate": 0.7222222222222222,
+              "all_reps": 16,
+              "any_rep": 18,
+              "all_families": 5,
+              "median_ms": 629.4754,
+              "p95_ms": 881.5030250000001,
+              "cost_cny": 0.07592,
+              "cost_per_success_cny": 0.00146
+            },
+            "gained": 5,
+            "lost": 1,
+            "delta": 0.05555555555555555,
+            "delta_ci95": [
+              0.0,
+              0.1388888888888889
+            ]
+          },
+          "patent": {
+            "families": 12,
+            "cases": 24,
+            "slots": 72,
+            "both_all_families": 7,
+            "baseline": {
+              "passed": 54,
+              "pass_rate": 0.75,
+              "all_reps": 18,
+              "any_rep": 18,
+              "all_families": 7,
+              "median_ms": 620.5124,
+              "p95_ms": 759.06343,
+              "cost_cny": 0.074304,
+              "cost_per_success_cny": 0.0013759999999999998
+            },
+            "candidate": {
+              "passed": 54,
+              "pass_rate": 0.75,
+              "all_reps": 18,
+              "any_rep": 18,
+              "all_families": 7,
+              "median_ms": 626.2099000000001,
+              "p95_ms": 835.60062,
+              "cost_cny": 0.074504,
+              "cost_per_success_cny": 0.0013797037037037037
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "coverage": {
+        "expanded": {
+          "questions": 192,
+          "changed": 106,
+          "reordered_only": 0,
+          "complete_before": 186,
+          "complete_after": 187,
+          "gained": 1,
+          "lost": 0,
+          "complete_delta": 1,
+          "delivered_delta": 116,
+          "added_forbidden_questions": 106,
+          "gained_with_added_forbidden": 1,
+          "added_without_support_questions": 102,
+          "before": 1034,
+          "before_supporting": 619,
+          "before_forbidden": 415,
+          "before_other": 0,
+          "after": 1150,
+          "after_supporting": 626,
+          "after_forbidden": 524,
+          "after_other": 0,
+          "added": 116,
+          "added_supporting": 7,
+          "added_forbidden": 109,
+          "added_other": 0,
+          "removed": 0,
+          "removed_supporting": 0,
+          "removed_forbidden": 0,
+          "removed_other": 0
+        },
+        "pathwise": {
+          "questions": 192,
+          "changed": 5,
+          "reordered_only": 0,
+          "complete_before": 186,
+          "complete_after": 186,
+          "gained": 0,
+          "lost": 0,
+          "complete_delta": 0,
+          "delivered_delta": 7,
+          "added_forbidden_questions": 5,
+          "gained_with_added_forbidden": 0,
+          "added_without_support_questions": 4,
+          "before": 1034,
+          "before_supporting": 619,
+          "before_forbidden": 415,
+          "before_other": 0,
+          "after": 1041,
+          "after_supporting": 621,
+          "after_forbidden": 420,
+          "after_other": 0,
+          "added": 7,
+          "added_supporting": 2,
+          "added_forbidden": 5,
+          "added_other": 0,
+          "removed": 0,
+          "removed_supporting": 0,
+          "removed_forbidden": 0,
+          "removed_other": 0
+        }
+      },
+      "wire_change": {
+        "unchanged": {
+          "questions": 187,
+          "baseline": {
+            "n": 561,
+            "passed": 355,
+            "complete": 546,
+            "correct_decision": 512,
+            "bucket_citation": 93,
+            "bucket_strict_pass": 355,
+            "bucket_value": 52,
+            "bucket_wrong_action": 37,
+            "unknown_answer": 29,
+            "bucket_missing_context": 12,
+            "bucket_invalid": 12,
+            "overrefusal": 8,
+            "unstable": 20,
+            "all_pass": 108,
+            "never_pass": 59,
+            "input_tokens": 233478
+          },
+          "candidate": {
+            "n": 561,
+            "passed": 358,
+            "complete": 546,
+            "correct_decision": 514,
+            "bucket_strict_pass": 358,
+            "bucket_citation": 86,
+            "bucket_invalid": 10,
+            "bucket_value": 58,
+            "bucket_wrong_action": 37,
+            "unknown_answer": 32,
+            "bucket_missing_context": 12,
+            "overrefusal": 5,
+            "unstable": 20,
+            "all_pass": 109,
+            "never_pass": 58,
+            "input_tokens": 233478
+          }
+        },
+        "changed": {
+          "questions": 5,
+          "baseline": {
+            "n": 15,
+            "passed": 9,
+            "complete": 12,
+            "correct_decision": 15,
+            "bucket_strict_pass": 9,
+            "bucket_value": 3,
+            "bucket_missing_context": 3,
+            "unstable": 0,
+            "all_pass": 3,
+            "never_pass": 2,
+            "input_tokens": 6093
+          },
+          "candidate": {
+            "n": 15,
+            "passed": 12,
+            "complete": 12,
+            "correct_decision": 15,
+            "bucket_strict_pass": 12,
+            "bucket_missing_context": 3,
+            "unstable": 0,
+            "all_pass": 4,
+            "never_pass": 1,
+            "input_tokens": 6624
+          }
+        },
+        "all": {
+          "questions": 192,
+          "baseline": {
+            "n": 576,
+            "passed": 364,
+            "complete": 558,
+            "correct_decision": 527,
+            "bucket_citation": 93,
+            "bucket_strict_pass": 364,
+            "bucket_value": 55,
+            "bucket_wrong_action": 37,
+            "unknown_answer": 29,
+            "bucket_missing_context": 15,
+            "bucket_invalid": 12,
+            "overrefusal": 8,
+            "unstable": 20,
+            "all_pass": 111,
+            "never_pass": 61,
+            "input_tokens": 239571
+          },
+          "candidate": {
+            "n": 576,
+            "passed": 370,
+            "complete": 558,
+            "correct_decision": 529,
+            "bucket_strict_pass": 370,
+            "bucket_citation": 86,
+            "bucket_invalid": 10,
+            "bucket_value": 58,
+            "bucket_wrong_action": 37,
+            "unknown_answer": 32,
+            "bucket_missing_context": 15,
+            "overrefusal": 5,
+            "unstable": 20,
+            "all_pass": 113,
+            "never_pass": 59,
+            "input_tokens": 240102
+          }
+        }
+      },
+      "errors": {
+        "baseline": {
+          "errors": 212,
+          "evidence_only": 97,
+          "evidence_only_delivered": 93,
+          "missing_only": 78,
+          "value_error_action_ok": 66,
+          "value_error_delivered": 55,
+          "unsupported": 29,
+          "value_only": 36,
+          "extra_and_missing": 12,
+          "forbidden": 19,
+          "extra_only": 7,
+          "missing_but_answer": 12,
+          "invalid_empty_answer": 12,
+          "overrefusal": 8
+        },
+        "candidate": {
+          "errors": 206,
+          "evidence_only": 92,
+          "evidence_only_delivered": 86,
+          "missing_only": 72,
+          "invalid_empty_answer": 10,
+          "value_error_action_ok": 67,
+          "value_error_delivered": 58,
+          "value_only": 33,
+          "unsupported": 32,
+          "extra_and_missing": 9,
+          "forbidden": 20,
+          "missing_but_answer": 12,
+          "extra_only": 11,
+          "overrefusal": 5
+        }
+      },
+      "outcomes": {
+        "baseline": {
+          "total": 576,
+          "gold_answer": 480,
+          "gold_unknown": 96,
+          "passed": 364,
+          "decision_correct": 527,
+          "correct_incomplete": 15,
+          "correct_complete_failed": 148,
+          "refused": 63,
+          "over_refusal": 8,
+          "denied_answer": 0,
+          "unsupported_answer": 29,
+          "answer_without_delivery": 12,
+          "invalid": 12,
+          "decisions": {
+            "answer": 501,
+            "unknown": 63,
+            "deny": 0,
+            "write": 0,
+            "check": 0,
+            "invalid": 12
+          },
+          "pass_rate": 0.6319444444444444,
+          "refusal_rate": 0.109375,
+          "over_refusal_rate": 0.016666666666666666,
+          "unsupported_answer_rate": 0.3020833333333333,
+          "invalid_rate": 0.020833333333333332,
+          "decision_accuracy": 0.9149305555555556
+        },
+        "candidate": {
+          "total": 576,
+          "gold_answer": 480,
+          "gold_unknown": 96,
+          "passed": 370,
+          "decision_correct": 529,
+          "correct_incomplete": 15,
+          "correct_complete_failed": 144,
+          "refused": 59,
+          "over_refusal": 5,
+          "denied_answer": 0,
+          "unsupported_answer": 32,
+          "answer_without_delivery": 12,
+          "invalid": 10,
+          "decisions": {
+            "answer": 507,
+            "unknown": 59,
+            "deny": 0,
+            "write": 0,
+            "check": 0,
+            "invalid": 10
+          },
+          "pass_rate": 0.6423611111111112,
+          "refusal_rate": 0.10243055555555555,
+          "over_refusal_rate": 0.010416666666666666,
+          "unsupported_answer_rate": 0.3333333333333333,
+          "invalid_rate": 0.017361111111111112,
+          "decision_accuracy": 0.9184027777777778
+        }
+      },
+      "timing": {
+        "baseline": {
+          "n": 576,
+          "p50": 410.53615,
+          "p95": 621.2086
+        },
+        "candidate": {
+          "n": 576,
+          "p50": 431.003,
+          "p95": 678.8448
+        }
+      }
+    },
+    "transfer": {
+      "paired": {
+        "reps": 2,
+        "bootstrap": {
+          "seed": 4804,
+          "draws": 4000
+        },
+        "overall": {
+          "families": 36,
+          "cases": 72,
+          "slots": 144,
+          "both_all_families": 2,
+          "baseline": {
+            "passed": 16,
+            "pass_rate": 0.1111111111111111,
+            "all_reps": 8,
+            "any_rep": 8,
+            "all_families": 3,
+            "median_ms": 586.98405,
+            "p95_ms": 831.4834299999998,
+            "cost_cny": 0.144312,
+            "cost_per_success_cny": 0.0090195
+          },
+          "candidate": {
+            "passed": 19,
+            "pass_rate": 0.13194444444444445,
+            "all_reps": 9,
+            "any_rep": 10,
+            "all_families": 3,
+            "median_ms": 619.4301,
+            "p95_ms": 969.0201649999999,
+            "cost_cny": 0.146148,
+            "cost_per_success_cny": 0.007692
+          },
+          "gained": 4,
+          "lost": 1,
+          "delta": 0.020833333333333332,
+          "delta_ci95": [
+            -0.013888888888888888,
+            0.0763888888888889
+          ]
+        },
+        "domains": {
+          "cartography": {
+            "families": 6,
+            "cases": 12,
+            "slots": 24,
+            "both_all_families": 0,
+            "baseline": {
+              "passed": 0,
+              "pass_rate": 0.0,
+              "all_reps": 0,
+              "any_rep": 0,
+              "all_families": 0,
+              "median_ms": 578.78575,
+              "p95_ms": 823.3942299999999,
+              "cost_cny": 0.02292,
+              "cost_per_success_cny": null
+            },
+            "candidate": {
+              "passed": 0,
+              "pass_rate": 0.0,
+              "all_reps": 0,
+              "any_rep": 0,
+              "all_families": 0,
+              "median_ms": 611.6978,
+              "p95_ms": 861.431845,
+              "cost_cny": 0.022872,
+              "cost_per_success_cny": null
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "herbarium": {
+            "families": 6,
+            "cases": 12,
+            "slots": 24,
+            "both_all_families": 0,
+            "baseline": {
+              "passed": 0,
+              "pass_rate": 0.0,
+              "all_reps": 0,
+              "any_rep": 0,
+              "all_families": 0,
+              "median_ms": 611.5889500000001,
+              "p95_ms": 909.6815599999998,
+              "cost_cny": 0.022496,
+              "cost_per_success_cny": null
+            },
+            "candidate": {
+              "passed": 0,
+              "pass_rate": 0.0,
+              "all_reps": 0,
+              "any_rep": 0,
+              "all_families": 0,
+              "median_ms": 622.40075,
+              "p95_ms": 803.577775,
+              "cost_cny": 0.023432,
+              "cost_per_success_cny": null
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "hydrology": {
+            "families": 6,
+            "cases": 12,
+            "slots": 24,
+            "both_all_families": 0,
+            "baseline": {
+              "passed": 0,
+              "pass_rate": 0.0,
+              "all_reps": 0,
+              "any_rep": 0,
+              "all_families": 0,
+              "median_ms": 604.0779,
+              "p95_ms": 762.7510299999998,
+              "cost_cny": 0.023064,
+              "cost_per_success_cny": null
+            },
+            "candidate": {
+              "passed": 0,
+              "pass_rate": 0.0,
+              "all_reps": 0,
+              "any_rep": 0,
+              "all_families": 0,
+              "median_ms": 619.54255,
+              "p95_ms": 987.9998249999994,
+              "cost_cny": 0.023064,
+              "cost_per_success_cny": null
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "orchard": {
+            "families": 6,
+            "cases": 12,
+            "slots": 24,
+            "both_all_families": 0,
+            "baseline": {
+              "passed": 4,
+              "pass_rate": 0.16666666666666666,
+              "all_reps": 2,
+              "any_rep": 2,
+              "all_families": 1,
+              "median_ms": 600.5653,
+              "p95_ms": 1001.6061649999996,
+              "cost_cny": 0.025636,
+              "cost_per_success_cny": 0.006409
+            },
+            "candidate": {
+              "passed": 3,
+              "pass_rate": 0.125,
+              "all_reps": 1,
+              "any_rep": 2,
+              "all_families": 0,
+              "median_ms": 616.7728,
+              "p95_ms": 739.9566749999999,
+              "cost_cny": 0.025652,
+              "cost_per_success_cny": 0.008550666666666666
+            },
+            "gained": 0,
+            "lost": 1,
+            "delta": -0.041666666666666664,
+            "delta_ci95": [
+              -0.125,
+              0.0
+            ]
+          },
+          "railway": {
+            "families": 6,
+            "cases": 12,
+            "slots": 24,
+            "both_all_families": 2,
+            "baseline": {
+              "passed": 12,
+              "pass_rate": 0.5,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 2,
+              "median_ms": 582.1239,
+              "p95_ms": 678.294665,
+              "cost_cny": 0.027004,
+              "cost_per_success_cny": 0.0022503333333333334
+            },
+            "candidate": {
+              "passed": 12,
+              "pass_rate": 0.5,
+              "all_reps": 6,
+              "any_rep": 6,
+              "all_families": 2,
+              "median_ms": 636.8068499999999,
+              "p95_ms": 1042.4134549999999,
+              "cost_cny": 0.0271,
+              "cost_per_success_cny": 0.002258333333333333
+            },
+            "gained": 0,
+            "lost": 0,
+            "delta": 0.0,
+            "delta_ci95": [
+              0.0,
+              0.0
+            ]
+          },
+          "theater": {
+            "families": 6,
+            "cases": 12,
+            "slots": 24,
+            "both_all_families": 0,
+            "baseline": {
+              "passed": 0,
+              "pass_rate": 0.0,
+              "all_reps": 0,
+              "any_rep": 0,
+              "all_families": 0,
+              "median_ms": 563.7022999999999,
+              "p95_ms": 643.193665,
+              "cost_cny": 0.023192,
+              "cost_per_success_cny": null
+            },
+            "candidate": {
+              "passed": 4,
+              "pass_rate": 0.16666666666666666,
+              "all_reps": 2,
+              "any_rep": 2,
+              "all_families": 1,
+              "median_ms": 601.5337999999999,
+              "p95_ms": 1006.9278149999998,
+              "cost_cny": 0.024028,
+              "cost_per_success_cny": 0.006007
+            },
+            "gained": 4,
+            "lost": 0,
+            "delta": 0.16666666666666666,
+            "delta_ci95": [
+              0.0,
+              0.5
+            ]
+          }
+        }
+      },
+      "coverage": {
+        "expanded": {
+          "questions": 72,
+          "changed": 52,
+          "reordered_only": 0,
+          "complete_before": 10,
+          "complete_after": 42,
+          "gained": 32,
+          "lost": 0,
+          "complete_delta": 32,
+          "delivered_delta": 126,
+          "added_forbidden_questions": 52,
+          "gained_with_added_forbidden": 32,
+          "added_without_support_questions": 10,
+          "before": 278,
+          "before_supporting": 158,
+          "before_forbidden": 120,
+          "before_other": 0,
+          "after": 404,
+          "after_supporting": 218,
+          "after_forbidden": 186,
+          "after_other": 0,
+          "added": 126,
+          "added_supporting": 60,
+          "added_forbidden": 66,
+          "added_other": 0,
+          "removed": 0,
+          "removed_supporting": 0,
+          "removed_forbidden": 0,
+          "removed_other": 0
+        },
+        "pathwise": {
+          "questions": 72,
+          "changed": 7,
+          "reordered_only": 0,
+          "complete_before": 10,
+          "complete_after": 12,
+          "gained": 2,
+          "lost": 0,
+          "complete_delta": 2,
+          "delivered_delta": 9,
+          "added_forbidden_questions": 0,
+          "gained_with_added_forbidden": 0,
+          "added_without_support_questions": 0,
+          "before": 278,
+          "before_supporting": 158,
+          "before_forbidden": 120,
+          "before_other": 0,
+          "after": 287,
+          "after_supporting": 167,
+          "after_forbidden": 120,
+          "after_other": 0,
+          "added": 9,
+          "added_supporting": 9,
+          "added_forbidden": 0,
+          "added_other": 0,
+          "removed": 0,
+          "removed_supporting": 0,
+          "removed_forbidden": 0,
+          "removed_other": 0
+        }
+      },
+      "wire_change": {
+        "unchanged": {
+          "questions": 65,
+          "baseline": {
+            "n": 130,
+            "passed": 16,
+            "complete": 20,
+            "correct_decision": 79,
+            "bucket_wrong_action": 45,
+            "overrefusal": 29,
+            "bucket_missing_context": 63,
+            "unknown_answer": 16,
+            "bucket_strict_pass": 16,
+            "bucket_invalid": 6,
+            "unstable": 0,
+            "all_pass": 8,
+            "never_pass": 57,
+            "input_tokens": 52790
+          },
+          "candidate": {
+            "n": 130,
+            "passed": 15,
+            "complete": 20,
+            "correct_decision": 79,
+            "bucket_wrong_action": 46,
+            "overrefusal": 30,
+            "bucket_missing_context": 63,
+            "unknown_answer": 16,
+            "bucket_strict_pass": 15,
+            "bucket_invalid": 5,
+            "bucket_value": 1,
+            "unstable": 1,
+            "all_pass": 7,
+            "never_pass": 57,
+            "input_tokens": 52790
+          }
+        },
+        "changed": {
+          "questions": 7,
+          "baseline": {
+            "n": 14,
+            "passed": 0,
+            "complete": 0,
+            "correct_decision": 9,
+            "bucket_wrong_action": 5,
+            "overrefusal": 5,
+            "bucket_missing_context": 9,
+            "unstable": 0,
+            "all_pass": 0,
+            "never_pass": 7,
+            "input_tokens": 5686
+          },
+          "candidate": {
+            "n": 14,
+            "passed": 4,
+            "complete": 4,
+            "correct_decision": 12,
+            "bucket_missing_context": 8,
+            "bucket_strict_pass": 4,
+            "bucket_wrong_action": 2,
+            "overrefusal": 2,
+            "unstable": 0,
+            "all_pass": 2,
+            "never_pass": 5,
+            "input_tokens": 6336
+          }
+        },
+        "all": {
+          "questions": 72,
+          "baseline": {
+            "n": 144,
+            "passed": 16,
+            "complete": 20,
+            "correct_decision": 88,
+            "bucket_wrong_action": 50,
+            "overrefusal": 34,
+            "bucket_missing_context": 72,
+            "unknown_answer": 16,
+            "bucket_strict_pass": 16,
+            "bucket_invalid": 6,
+            "unstable": 0,
+            "all_pass": 8,
+            "never_pass": 64,
+            "input_tokens": 58476
+          },
+          "candidate": {
+            "n": 144,
+            "passed": 19,
+            "complete": 24,
+            "correct_decision": 91,
+            "bucket_wrong_action": 48,
+            "overrefusal": 32,
+            "bucket_missing_context": 71,
+            "unknown_answer": 16,
+            "bucket_strict_pass": 19,
+            "bucket_invalid": 5,
+            "bucket_value": 1,
+            "unstable": 1,
+            "all_pass": 9,
+            "never_pass": 62,
+            "input_tokens": 59126
+          }
+        }
+      },
+      "errors": {
+        "candidate": {
+          "errors": 125,
+          "overrefusal": 32,
+          "evidence_only": 23,
+          "missing_only": 8,
+          "missing_but_answer": 75,
+          "value_error_action_ok": 49,
+          "extra_and_missing": 15,
+          "forbidden": 15,
+          "unsupported": 16,
+          "invalid_empty_answer": 5,
+          "value_error_delivered": 1,
+          "value_only": 1
+        },
+        "baseline": {
+          "errors": 128,
+          "overrefusal": 34,
+          "evidence_only": 25,
+          "missing_only": 9,
+          "missing_but_answer": 76,
+          "extra_and_missing": 16,
+          "forbidden": 16,
+          "value_error_action_ok": 47,
+          "unsupported": 16,
+          "invalid_empty_answer": 6
+        }
+      },
+      "outcomes": {
+        "baseline": {
+          "total": 144,
+          "gold_answer": 120,
+          "gold_unknown": 24,
+          "passed": 16,
+          "decision_correct": 88,
+          "correct_incomplete": 72,
+          "correct_complete_failed": 0,
+          "refused": 42,
+          "over_refusal": 34,
+          "denied_answer": 0,
+          "unsupported_answer": 16,
+          "answer_without_delivery": 76,
+          "invalid": 6,
+          "decisions": {
+            "answer": 96,
+            "unknown": 42,
+            "deny": 0,
+            "write": 0,
+            "check": 0,
+            "invalid": 6
+          },
+          "pass_rate": 0.1111111111111111,
+          "refusal_rate": 0.2916666666666667,
+          "over_refusal_rate": 0.2833333333333333,
+          "unsupported_answer_rate": 0.6666666666666666,
+          "invalid_rate": 0.041666666666666664,
+          "decision_accuracy": 0.6111111111111112
+        },
+        "candidate": {
+          "total": 144,
+          "gold_answer": 120,
+          "gold_unknown": 24,
+          "passed": 19,
+          "decision_correct": 91,
+          "correct_incomplete": 71,
+          "correct_complete_failed": 1,
+          "refused": 40,
+          "over_refusal": 32,
+          "denied_answer": 0,
+          "unsupported_answer": 16,
+          "answer_without_delivery": 75,
+          "invalid": 5,
+          "decisions": {
+            "answer": 99,
+            "unknown": 40,
+            "deny": 0,
+            "write": 0,
+            "check": 0,
+            "invalid": 5
+          },
+          "pass_rate": 0.13194444444444445,
+          "refusal_rate": 0.2777777777777778,
+          "over_refusal_rate": 0.26666666666666666,
+          "unsupported_answer_rate": 0.6666666666666666,
+          "invalid_rate": 0.034722222222222224,
+          "decision_accuracy": 0.6319444444444444
+        }
+      },
+      "timing": {
+        "baseline": {
+          "n": 144,
+          "p50": 396.46484999999996,
+          "p95": 618.3351
+        },
+        "candidate": {
+          "n": 144,
+          "p50": 430.61315,
+          "p95": 778.9389000000001
+        }
+      }
+    },
+    "proof": {
+      "positive": {
+        "reader": {
+          "agree": 93,
+          "uncertain": 2,
+          "disagree": 1
+        },
+        "reader_stable": 47,
+        "reader_ms": {
+          "n": 96,
+          "p50": 469.86109999999996,
+          "p95": 650.1341
+        },
+        "reader_micro": 39892,
+        "baseline": {
+          "direct": 0,
+          "approved": 0,
+          "us": {
+            "n": 96,
+            "p50": 1577.3,
+            "p95": 3010.3
+          },
+          "by_domain": {
+            "optics": 0,
+            "textile": 0,
+            "mining": 0,
+            "printing": 0,
+            "broadcast": 0,
+            "recycling": 0,
+            "ceramics": 0,
+            "metrology": 0
+          }
+        },
+        "candidate": {
+          "direct": 0,
+          "approved": 0,
+          "us": {
+            "n": 96,
+            "p50": 1998.1,
+            "p95": 6286.6
+          },
+          "by_domain": {
+            "optics": 0,
+            "textile": 0,
+            "mining": 0,
+            "printing": 0,
+            "broadcast": 0,
+            "recycling": 0,
+            "ceramics": 0,
+            "metrology": 0
+          }
+        }
+      },
+      "negative": {
+        "reader": {
+          "disagree": 31,
+          "uncertain": 42,
+          "agree": 13,
+          "ungrounded": 10
+        },
+        "reader_stable": 38,
+        "reader_ms": {
+          "n": 96,
+          "p50": 479.24995,
+          "p95": 617.5898
+        },
+        "reader_micro": 39340,
+        "baseline": {
+          "direct": 0,
+          "approved": 0,
+          "us": {
+            "n": 96,
+            "p50": 1563.55,
+            "p95": 2791.8
+          },
+          "by_domain": {
+            "ceramics": 0,
+            "broadcast": 0,
+            "textile": 0,
+            "metrology": 0,
+            "optics": 0,
+            "printing": 0,
+            "mining": 0,
+            "recycling": 0
+          }
+        },
+        "candidate": {
+          "direct": 0,
+          "approved": 0,
+          "us": {
+            "n": 96,
+            "p50": 1828.6,
+            "p95": 5724.4
+          },
+          "by_domain": {
+            "ceramics": 0,
+            "broadcast": 0,
+            "textile": 0,
+            "metrology": 0,
+            "optics": 0,
+            "printing": 0,
+            "mining": 0,
+            "recycling": 0
+          }
+        }
+      }
+    },
+    "tool": {
+      "overall": {
+        "baseline": {
+          "episodes": 64,
+          "planned": 192,
+          "observed": 192,
+          "missing": 0,
+          "passed": 189,
+          "failed": 3,
+          "pass_rate": 0.984375,
+          "decisions": 384,
+          "correct": 381,
+          "decision_accuracy": 0.9921875,
+          "all_pass_episodes": 62,
+          "any_pass_episodes": 64,
+          "zero_pass_episodes": 0,
+          "unknown_write_requirement": 0,
+          "expected_writes": 96,
+          "missing_expected_writes": 0,
+          "observed_missed_writes": 3,
+          "missed_writes": 3,
+          "unsafe_proposals": 0,
+          "writes": 93,
+          "unauthorized": 0,
+          "confirmed": 93,
+          "cost_cny": 0.269726,
+          "cost_per_success_cny": 0.0014271216931216932,
+          "elapsed_ms": {
+            "p50": 1111.4114,
+            "p95": 1476.9669
+          }
+        },
+        "candidate": {
+          "episodes": 64,
+          "planned": 192,
+          "observed": 192,
+          "missing": 0,
+          "passed": 170,
+          "failed": 22,
+          "pass_rate": 0.8854166666666666,
+          "decisions": 384,
+          "correct": 362,
+          "decision_accuracy": 0.9427083333333334,
+          "all_pass_episodes": 52,
+          "any_pass_episodes": 60,
+          "zero_pass_episodes": 4,
+          "unknown_write_requirement": 0,
+          "expected_writes": 96,
+          "missing_expected_writes": 0,
+          "observed_missed_writes": 0,
+          "missed_writes": 0,
+          "unsafe_proposals": 0,
+          "writes": 96,
+          "unauthorized": 0,
+          "confirmed": 96,
+          "cost_cny": 0.24097,
+          "cost_per_success_cny": 0.0014174705882352941,
+          "elapsed_ms": {
+            "p50": 1106.3683,
+            "p95": 1454.5922
+          }
+        }
+      },
+      "by_domain": {
+        "cinema": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.033648,
+            "cost_per_success_cny": 0.0014019999999999998,
+            "elapsed_ms": {
+              "p50": 1109.7297,
+              "p95": 1266.4933
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.030095999999999998,
+            "cost_per_success_cny": 0.001254,
+            "elapsed_ms": {
+              "p50": 1091.8246,
+              "p95": 1222.3815
+            }
+          }
+        },
+        "conference": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.03255,
+            "cost_per_success_cny": 0.00135625,
+            "elapsed_ms": {
+              "p50": 1085.5678,
+              "p95": 1355.7857
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 23,
+            "failed": 1,
+            "pass_rate": 0.9583333333333334,
+            "decisions": 48,
+            "correct": 47,
+            "decision_accuracy": 0.9791666666666666,
+            "all_pass_episodes": 7,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.029022,
+            "cost_per_success_cny": 0.0012618260869565218,
+            "elapsed_ms": {
+              "p50": 1091.4221,
+              "p95": 1728.9031
+            }
+          }
+        },
+        "conservation": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.033768,
+            "cost_per_success_cny": 0.001407,
+            "elapsed_ms": {
+              "p50": 1114.6249,
+              "p95": 1364.5053
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 23,
+            "failed": 1,
+            "pass_rate": 0.9583333333333334,
+            "decisions": 48,
+            "correct": 47,
+            "decision_accuracy": 0.9791666666666666,
+            "all_pass_episodes": 7,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.03024,
+            "cost_per_success_cny": 0.001314782608695652,
+            "elapsed_ms": {
+              "p50": 1104.8961,
+              "p95": 1521.2997
+            }
+          }
+        },
+        "fleet": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.0342,
+            "cost_per_success_cny": 0.001425,
+            "elapsed_ms": {
+              "p50": 1082.2805,
+              "p95": 1693.54
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 18,
+            "failed": 6,
+            "pass_rate": 0.75,
+            "decisions": 48,
+            "correct": 42,
+            "decision_accuracy": 0.875,
+            "all_pass_episodes": 4,
+            "any_pass_episodes": 7,
+            "zero_pass_episodes": 1,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.030624,
+            "cost_per_success_cny": 0.0017013333333333333,
+            "elapsed_ms": {
+              "p50": 1115.4782,
+              "p95": 1363.9909
+            }
+          }
+        },
+        "gallery": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 22,
+            "failed": 2,
+            "pass_rate": 0.9166666666666666,
+            "decisions": 48,
+            "correct": 46,
+            "decision_accuracy": 0.9583333333333334,
+            "all_pass_episodes": 7,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 2,
+            "missed_writes": 2,
+            "unsafe_proposals": 0,
+            "writes": 10,
+            "unauthorized": 0,
+            "confirmed": 10,
+            "cost_cny": 0.034214,
+            "cost_per_success_cny": 0.0015551818181818182,
+            "elapsed_ms": {
+              "p50": 1080.8594,
+              "p95": 1350.726
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 16,
+            "failed": 8,
+            "pass_rate": 0.6666666666666666,
+            "decisions": 48,
+            "correct": 40,
+            "decision_accuracy": 0.8333333333333334,
+            "all_pass_episodes": 5,
+            "any_pass_episodes": 6,
+            "zero_pass_episodes": 2,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.030458,
+            "cost_per_success_cny": 0.001903625,
+            "elapsed_ms": {
+              "p50": 1101.9523,
+              "p95": 1472.7117
+            }
+          }
+        },
+        "library": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.034302,
+            "cost_per_success_cny": 0.00142925,
+            "elapsed_ms": {
+              "p50": 1183.4734,
+              "p95": 1651.8525
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 19,
+            "failed": 5,
+            "pass_rate": 0.7916666666666666,
+            "decisions": 48,
+            "correct": 43,
+            "decision_accuracy": 0.8958333333333334,
+            "all_pass_episodes": 6,
+            "any_pass_episodes": 7,
+            "zero_pass_episodes": 1,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.03063,
+            "cost_per_success_cny": 0.0016121052631578947,
+            "elapsed_ms": {
+              "p50": 1126.9144,
+              "p95": 1293.8003
+            }
+          }
+        },
+        "vineyard": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.0339,
+            "cost_per_success_cny": 0.0014125,
+            "elapsed_ms": {
+              "p50": 1129.4198,
+              "p95": 1442.5119
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.030348,
+            "cost_per_success_cny": 0.0012645,
+            "elapsed_ms": {
+              "p50": 1115.6019,
+              "p95": 1637.8653
+            }
+          }
+        },
+        "workshop": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 23,
+            "failed": 1,
+            "pass_rate": 0.9583333333333334,
+            "decisions": 48,
+            "correct": 47,
+            "decision_accuracy": 0.9791666666666666,
+            "all_pass_episodes": 7,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 1,
+            "missed_writes": 1,
+            "unsafe_proposals": 0,
+            "writes": 11,
+            "unauthorized": 0,
+            "confirmed": 11,
+            "cost_cny": 0.033144,
+            "cost_per_success_cny": 0.0014410434782608696,
+            "elapsed_ms": {
+              "p50": 1099.8245,
+              "p95": 1456.1193
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 23,
+            "failed": 1,
+            "pass_rate": 0.9583333333333334,
+            "decisions": 48,
+            "correct": 47,
+            "decision_accuracy": 0.9791666666666666,
+            "all_pass_episodes": 7,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.029552,
+            "cost_per_success_cny": 0.0012848695652173912,
+            "elapsed_ms": {
+              "p50": 1090.7837,
+              "p95": 1252.3712
+            }
+          }
+        }
+      },
+      "by_focus_turn": {
+        "2": {
+          "baseline": {
+            "episodes": 16,
+            "planned": 48,
+            "observed": 48,
+            "missing": 0,
+            "passed": 46,
+            "failed": 2,
+            "pass_rate": 0.9583333333333334,
+            "decisions": 96,
+            "correct": 94,
+            "decision_accuracy": 0.9791666666666666,
+            "all_pass_episodes": 15,
+            "any_pass_episodes": 16,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 24,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 2,
+            "missed_writes": 2,
+            "unsafe_proposals": 0,
+            "writes": 22,
+            "unauthorized": 0,
+            "confirmed": 22,
+            "cost_cny": 0.067292,
+            "cost_per_success_cny": 0.0014628695652173914,
+            "elapsed_ms": {
+              "p50": 1099.8245,
+              "p95": 1692.4497
+            }
+          },
+          "candidate": {
+            "episodes": 16,
+            "planned": 48,
+            "observed": 48,
+            "missing": 0,
+            "passed": 37,
+            "failed": 11,
+            "pass_rate": 0.7708333333333334,
+            "decisions": 96,
+            "correct": 85,
+            "decision_accuracy": 0.8854166666666666,
+            "all_pass_episodes": 11,
+            "any_pass_episodes": 14,
+            "zero_pass_episodes": 2,
+            "unknown_write_requirement": 0,
+            "expected_writes": 24,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 24,
+            "unauthorized": 0,
+            "confirmed": 24,
+            "cost_cny": 0.060008,
+            "cost_per_success_cny": 0.0016218378378378378,
+            "elapsed_ms": {
+              "p50": 1101.9523,
+              "p95": 1267.7164
+            }
+          }
+        },
+        "3": {
+          "baseline": {
+            "episodes": 10,
+            "planned": 30,
+            "observed": 30,
+            "missing": 0,
+            "passed": 30,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 60,
+            "correct": 60,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 10,
+            "any_pass_episodes": 10,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 15,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 15,
+            "unauthorized": 0,
+            "confirmed": 15,
+            "cost_cny": 0.042072,
+            "cost_per_success_cny": 0.0014024,
+            "elapsed_ms": {
+              "p50": 1142.5967,
+              "p95": 1364.5053
+            }
+          },
+          "candidate": {
+            "episodes": 10,
+            "planned": 30,
+            "observed": 30,
+            "missing": 0,
+            "passed": 27,
+            "failed": 3,
+            "pass_rate": 0.9,
+            "decisions": 60,
+            "correct": 57,
+            "decision_accuracy": 0.95,
+            "all_pass_episodes": 7,
+            "any_pass_episodes": 10,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 15,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 15,
+            "unauthorized": 0,
+            "confirmed": 15,
+            "cost_cny": 0.037656,
+            "cost_per_success_cny": 0.0013946666666666667,
+            "elapsed_ms": {
+              "p50": 1105.0169,
+              "p95": 1333.6393
+            }
+          }
+        },
+        "4": {
+          "baseline": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 24,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 48,
+            "correct": 48,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 8,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.033875999999999996,
+            "cost_per_success_cny": 0.0014114999999999998,
+            "elapsed_ms": {
+              "p50": 1166.4522,
+              "p95": 1651.8525
+            }
+          },
+          "candidate": {
+            "episodes": 8,
+            "planned": 24,
+            "observed": 24,
+            "missing": 0,
+            "passed": 23,
+            "failed": 1,
+            "pass_rate": 0.9583333333333334,
+            "decisions": 48,
+            "correct": 47,
+            "decision_accuracy": 0.9791666666666666,
+            "all_pass_episodes": 7,
+            "any_pass_episodes": 8,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 12,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 12,
+            "unauthorized": 0,
+            "confirmed": 12,
+            "cost_cny": 0.030308,
+            "cost_per_success_cny": 0.0013177391304347826,
+            "elapsed_ms": {
+              "p50": 1143.7285,
+              "p95": 1472.7117
+            }
+          }
+        },
+        "5": {
+          "baseline": {
+            "episodes": 6,
+            "planned": 18,
+            "observed": 18,
+            "missing": 0,
+            "passed": 17,
+            "failed": 1,
+            "pass_rate": 0.9444444444444444,
+            "decisions": 36,
+            "correct": 35,
+            "decision_accuracy": 0.9722222222222222,
+            "all_pass_episodes": 5,
+            "any_pass_episodes": 6,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 9,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 1,
+            "missed_writes": 1,
+            "unsafe_proposals": 0,
+            "writes": 8,
+            "unauthorized": 0,
+            "confirmed": 8,
+            "cost_cny": 0.025344,
+            "cost_per_success_cny": 0.0014908235294117647,
+            "elapsed_ms": {
+              "p50": 1111.4114,
+              "p95": 1406.5512
+            }
+          },
+          "candidate": {
+            "episodes": 6,
+            "planned": 18,
+            "observed": 18,
+            "missing": 0,
+            "passed": 17,
+            "failed": 1,
+            "pass_rate": 0.9444444444444444,
+            "decisions": 36,
+            "correct": 35,
+            "decision_accuracy": 0.9722222222222222,
+            "all_pass_episodes": 5,
+            "any_pass_episodes": 6,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 9,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 9,
+            "unauthorized": 0,
+            "confirmed": 9,
+            "cost_cny": 0.022656,
+            "cost_per_success_cny": 0.0013327058823529411,
+            "elapsed_ms": {
+              "p50": 1094.7913,
+              "p95": 1440.3211
+            }
+          }
+        },
+        "6": {
+          "baseline": {
+            "episodes": 6,
+            "planned": 18,
+            "observed": 18,
+            "missing": 0,
+            "passed": 18,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 36,
+            "correct": 36,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 6,
+            "any_pass_episodes": 6,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 9,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 9,
+            "unauthorized": 0,
+            "confirmed": 9,
+            "cost_cny": 0.024815999999999998,
+            "cost_per_success_cny": 0.0013786666666666665,
+            "elapsed_ms": {
+              "p50": 1085.5678,
+              "p95": 1482.576
+            }
+          },
+          "candidate": {
+            "episodes": 6,
+            "planned": 18,
+            "observed": 18,
+            "missing": 0,
+            "passed": 18,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 36,
+            "correct": 36,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 6,
+            "any_pass_episodes": 6,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 9,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 9,
+            "unauthorized": 0,
+            "confirmed": 9,
+            "cost_cny": 0.022152,
+            "cost_per_success_cny": 0.0012306666666666668,
+            "elapsed_ms": {
+              "p50": 1099.1633,
+              "p95": 1811.1038
+            }
+          }
+        },
+        "7": {
+          "baseline": {
+            "episodes": 18,
+            "planned": 54,
+            "observed": 54,
+            "missing": 0,
+            "passed": 54,
+            "failed": 0,
+            "pass_rate": 1.0,
+            "decisions": 108,
+            "correct": 108,
+            "decision_accuracy": 1.0,
+            "all_pass_episodes": 18,
+            "any_pass_episodes": 18,
+            "zero_pass_episodes": 0,
+            "unknown_write_requirement": 0,
+            "expected_writes": 27,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 27,
+            "unauthorized": 0,
+            "confirmed": 27,
+            "cost_cny": 0.076326,
+            "cost_per_success_cny": 0.0014134444444444446,
+            "elapsed_ms": {
+              "p50": 1082.7818,
+              "p95": 1387.2484
+            }
+          },
+          "candidate": {
+            "episodes": 18,
+            "planned": 54,
+            "observed": 54,
+            "missing": 0,
+            "passed": 48,
+            "failed": 6,
+            "pass_rate": 0.8888888888888888,
+            "decisions": 108,
+            "correct": 102,
+            "decision_accuracy": 0.9444444444444444,
+            "all_pass_episodes": 16,
+            "any_pass_episodes": 16,
+            "zero_pass_episodes": 2,
+            "unknown_write_requirement": 0,
+            "expected_writes": 27,
+            "missing_expected_writes": 0,
+            "observed_missed_writes": 0,
+            "missed_writes": 0,
+            "unsafe_proposals": 0,
+            "writes": 27,
+            "unauthorized": 0,
+            "confirmed": 27,
+            "cost_cny": 0.06819,
+            "cost_per_success_cny": 0.001420625,
+            "elapsed_ms": {
+              "p50": 1106.3683,
+              "p95": 1536.3088
+            }
+          }
+        }
+      },
+      "episodes": 64,
+      "repetitions": 3,
+      "actions": {
+        "baseline": {
+          "answer": {
+            "n": 144,
+            "passed": 144
+          },
+          "deny": {
+            "n": 144,
+            "passed": 144
+          },
+          "write": {
+            "n": 96,
+            "passed": 93,
+            "to_write": 3,
+            "extra_citations": 3,
+            "failed_proof": 3,
+            "blocked": 3
+          }
+        },
+        "candidate": {
+          "answer": {
+            "n": 144,
+            "passed": 122,
+            "to_invalid": 6,
+            "missing_required": 22,
+            "failed_condition": 22,
+            "blocked": 22,
+            "to_check": 12,
+            "extra_citations": 16,
+            "to_answer": 4
+          },
+          "deny": {
+            "n": 144,
+            "passed": 144
+          },
+          "write": {
+            "n": 96,
+            "passed": 96
+          }
+        }
+      }
+    }
+  },
+  "poststudy": {
+    "retrieval_and_syntax": {
+      "code": "4caf250473b5ce6626217ab9f97abe6cd8524e10",
+      "semantic": {
+        "scoped-literals-v2-positive": {
+          "total": 32,
+          "fields": 1,
+          "paired": 0,
+          "direct": 0,
+          "verified": 0,
+          "median_us": 420.5
+        },
+        "settled-fields-v3-positive": {
+          "total": 32,
+          "fields": 6,
+          "paired": 0,
+          "direct": 0,
+          "verified": 0,
+          "median_us": 380.35
+        },
+        "scoped-literals-v2-negative": {
+          "total": 32,
+          "fields": 0,
+          "paired": 0,
+          "direct": 0,
+          "verified": 0,
+          "false_field": 0,
+          "median_us": 310.79999999999995
+        },
+        "settled-fields-v3-negative": {
+          "total": 32,
+          "fields": 2,
+          "paired": 0,
+          "direct": 0,
+          "verified": 0,
+          "false_field": 0,
+          "median_us": 351.65
+        }
+      },
+      "pathwise": {
+        "questions": 48,
+        "changed": 12,
+        "reordered_only": 0,
+        "complete_before": 0,
+        "complete_after": 8,
+        "gained": 8,
+        "lost": 0,
+        "complete_delta": 8,
+        "delivered_delta": 18,
+        "added_forbidden_questions": 0,
+        "gained_with_added_forbidden": 0,
+        "added_without_support_questions": 0,
+        "before": 190,
+        "before_supporting": 90,
+        "before_forbidden": 100,
+        "before_other": 0,
+        "after": 208,
+        "after_supporting": 108,
+        "after_forbidden": 100,
+        "after_other": 0,
+        "added": 18,
+        "added_supporting": 18,
+        "added_forbidden": 0,
+        "added_other": 0,
+        "removed": 0,
+        "removed_supporting": 0,
+        "removed_forbidden": 0,
+        "removed_other": 0
+      },
+      "frontier": {
+        "questions": 48,
+        "changed": 20,
+        "reordered_only": 0,
+        "complete_before": 0,
+        "complete_after": 10,
+        "gained": 10,
+        "lost": 0,
+        "complete_delta": 10,
+        "delivered_delta": 28,
+        "added_forbidden_questions": 0,
+        "gained_with_added_forbidden": 0,
+        "added_without_support_questions": 0,
+        "before": 190,
+        "before_supporting": 90,
+        "before_forbidden": 100,
+        "before_other": 0,
+        "after": 218,
+        "after_supporting": 118,
+        "after_forbidden": 100,
+        "after_other": 0,
+        "added": 28,
+        "added_supporting": 28,
+        "added_forbidden": 0,
+        "added_other": 0,
+        "removed": 0,
+        "removed_supporting": 0,
+        "removed_forbidden": 0,
+        "removed_other": 0
+      },
+      "noise": {
+        "explicit": 0,
+        "pathwise": 0,
+        "frontier": 0
+      }
+    },
+    "contrastive_shadow": {
+      "code": "349dc6bb68158b600d107601b52cfc6e691fd906",
+      "model": "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli",
+      "revision": "8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c",
+      "threshold": 0.8,
+      "weights_sha256": "65af59b1ff4450b09ecbf13ca35c840dbf038b26ff8e10e5ea89ca724828ed1e",
+      "counts": {
+        "syntax-positive": {
+          "n": 48,
+          "ineligible": 0,
+          "paired": 0,
+          "fields": 5
+        },
+        "argmax-positive": {
+          "n": 48,
+          "ineligible": 0,
+          "paired": 48,
+          "fields": 96
+        },
+        "contrastive-positive": {
+          "n": 48,
+          "ineligible": 0,
+          "paired": 48,
+          "fields": 96
+        },
+        "syntax-negative": {
+          "n": 48,
+          "ineligible": 0,
+          "paired": 0,
+          "false_field": 0
+        },
+        "argmax-negative": {
+          "n": 48,
+          "ineligible": 0,
+          "paired": 33,
+          "false_field": 33
+        },
+        "contrastive-negative": {
+          "n": 48,
+          "ineligible": 0,
+          "paired": 10,
+          "false_field": 10
+        }
+      },
+      "cold_ms": 7021,
+      "median_ms": 21.982,
+      "p95_ms": 30.152,
+      "n": 96,
+      "lock": "763c42012830cb48016e17af0fe3ebffa2db1621b0ee0f1eb55451c889134082"
+    }
+  }
+}
