@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.config.settings import Settings, get_settings
-from packages.knowledge.chunking import ChunkCandidate
+from packages.knowledge.chunking import ChunkCandidate, chunk_candidate
 from packages.knowledge.chunking_policy import ChunkingPolicy, ChunkingStrategy
 from packages.knowledge.models import (
     Document,
@@ -63,9 +63,21 @@ def _now() -> datetime:
 def _lease_is_valid(job: IngestionJob, lease_token: str, now: datetime) -> bool:
     return (
         job.status == IngestionJobStatus.PROCESSING
+        and bool(lease_token)
         and job.lease_token == lease_token
         and job.lease_expires_at is not None
         and job.lease_expires_at > now
+    )
+
+
+def _matches_claim(job: IngestionJob, claim: ClaimedIngestionJob) -> bool:
+    # A worker may have advanced the stage since claiming this attempt.
+    return (
+        job.id == claim.id
+        and job.workspace_id == claim.workspace_id
+        and job.knowledge_base_id == claim.knowledge_base_id
+        and job.document_revision_id == claim.document_revision_id
+        and job.attempt_count == claim.attempt_count
     )
 
 
@@ -90,8 +102,7 @@ async def claim_ingestion_job(
         and_(
             IngestionJob.status == IngestionJobStatus.PROCESSING,
             IngestionJob.stage.in_(tuple(IngestionStage)),
-            IngestionJob.lease_expires_at.is_not(None),
-            IngestionJob.lease_expires_at <= now,
+            or_(IngestionJob.lease_expires_at.is_(None), IngestionJob.lease_expires_at <= now),
         ),
     )
     result = await session.execute(
@@ -110,6 +121,7 @@ async def claim_ingestion_job(
             updated_at=now,
         )
         .returning(IngestionJob)
+        .execution_options(populate_existing=True)
     )
     job = result.scalar_one_or_none()
     if job is None:
@@ -122,6 +134,7 @@ async def claim_ingestion_job(
                 IngestionJob.attempt_count >= settings.knowledge_ingestion_max_attempts,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if exhausted is not None:
             await _exhaust_attempts(session, exhausted, now)
@@ -135,13 +148,19 @@ async def claim_ingestion_job(
         .join(Document, Document.id == DocumentRevision.document_id)
         .where(
             DocumentRevision.id == job.document_revision_id,
+            DocumentRevision.workspace_id == job.workspace_id,
+            DocumentRevision.knowledge_base_id == job.knowledge_base_id,
+            DocumentRevision.ingestion_status.in_(
+                (RevisionIngestionStatus.PENDING, RevisionIngestionStatus.PROCESSING)
+            ),
             Document.workspace_id == job.workspace_id,
             Document.knowledge_base_id == job.knowledge_base_id,
         )
         .with_for_update(of=DocumentRevision)
+        .execution_options(populate_existing=True)
     )
     row = result.one_or_none()
-    if row is None:
+    if row is None or not _lease_is_valid(job, lease_token, _now()):
         await session.rollback()
         return None
     revision, document_title = row
@@ -231,7 +250,10 @@ async def advance_ingestion_stage(
     job = await _lock_owned_job(session, job_id, lease_token)
     if job is None:
         return False
-    if job.stage != expected_stage:
+    if job.stage != expected_stage or (expected_stage, next_stage) not in (
+        (IngestionStage.PARSING, IngestionStage.CHUNKING),
+        (IngestionStage.EMBEDDING, IngestionStage.INDEXING),
+    ):
         await session.rollback()
         return False
     job.stage = next_stage
@@ -256,30 +278,71 @@ async def persist_chunks_and_advance(
         now = _now()
         if job is None or not _lease_is_valid(job, claim.lease_token, now):
             return False
-        if job.stage != IngestionStage.CHUNKING:
+        if job.stage != IngestionStage.CHUNKING or not _matches_claim(job, claim):
             return False
-
-        document_id = await _document_id_for_revision(session, claim.document_revision_id)
-        chunk_insert = insert(DocumentChunk.__table__)
-        upsert = chunk_insert.on_conflict_do_update(
-            index_elements=[DocumentChunk.chunk_id],
-            set_={
-                "workspace_id": chunk_insert.excluded.workspace_id,
-                "knowledge_base_id": chunk_insert.excluded.knowledge_base_id,
-                "document_id": chunk_insert.excluded.document_id,
-                "document_revision_id": chunk_insert.excluded.document_revision_id,
-                "ordinal": chunk_insert.excluded.ordinal,
-                "normalized_content_hash": chunk_insert.excluded.normalized_content_hash,
-                "text": chunk_insert.excluded.text,
-                "locator": chunk_insert.excluded.locator,
-            },
+        policy = claim.chunking_policy
+        if (
+            not chunks
+            or policy is None
+            or claim.stage not in (IngestionStage.PARSING, IngestionStage.CHUNKING)
+        ):
+            return False
+        for ordinal, chunk in enumerate(chunks):
+            if (
+                type(chunk.ordinal) is not int
+                or not chunk.text.strip()
+                or len(chunk.text) > policy.size_chars
+                or chunk
+                != chunk_candidate(job.document_revision_id, ordinal, chunk.text, chunk.locator)
+            ):
+                return False
+        document_id = await session.scalar(
+            select(DocumentRevision.document_id).where(
+                DocumentRevision.id == job.document_revision_id,
+                DocumentRevision.workspace_id == job.workspace_id,
+                DocumentRevision.knowledge_base_id == job.knowledge_base_id,
+                DocumentRevision.ingestion_status == RevisionIngestionStatus.PROCESSING,
+                DocumentRevision.blob_key == claim.blob_key,
+                DocumentRevision.media_type == claim.media_type,
+                DocumentRevision.chunking_strategy == policy.strategy,
+                DocumentRevision.chunk_size_chars == policy.size_chars,
+                DocumentRevision.chunk_overlap_chars == policy.overlap_chars,
+            )
         )
+        if document_id is None:
+            return False
+        # The job lock serializes the entire set. A replay may reuse an identical
+        # set but cannot move a global chunk ID or mix two splits of a revision.
+        existing = (
+            await session.scalars(
+                select(DocumentChunk)
+                .where(
+                    DocumentChunk.workspace_id == job.workspace_id,
+                    DocumentChunk.knowledge_base_id == job.knowledge_base_id,
+                    DocumentChunk.document_revision_id == job.document_revision_id,
+                )
+                .order_by(DocumentChunk.ordinal)
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        if existing and (
+            len(existing) != len(chunks)
+            or any(
+                ChunkCandidate(
+                    row.chunk_id, row.ordinal, row.normalized_content_hash, row.text, row.locator
+                )
+                != chunk
+                for row, chunk in zip(existing, chunks, strict=True)
+            )
+        ):
+            return False
+        chunk_insert = insert(DocumentChunk.__table__)
         # Bind rows separately: a single multi-VALUES statement exceeds
         # asyncpg's 32,767-argument limit at 3,277 chunks. All batches and
         # the stage transition still commit together under the job lock.
-        for batch in batched(chunks, _CHUNK_WRITE_BATCH_SIZE):
+        for batch in batched(() if existing else chunks, _CHUNK_WRITE_BATCH_SIZE):
             await session.execute(
-                upsert,
+                chunk_insert,
                 [
                     {
                         "id": uuid4(),
@@ -296,6 +359,10 @@ async def persist_chunks_and_advance(
                     for chunk in batch
                 ],
             )
+        now = _now()
+        if not _lease_is_valid(job, claim.lease_token, now):
+            await session.rollback()
+            return False
         job.stage = IngestionStage.EMBEDDING
         job.updated_at = now
     return True
@@ -346,7 +413,11 @@ async def finalize_ingestion_ready(
         ).all()
         revision = next((item for item in revisions if item.id == job.document_revision_id), None)
         now = _now()
-        if revision is None or not _lease_is_valid(job, lease_token, now):
+        if (
+            revision is None
+            or revision.ingestion_status != RevisionIngestionStatus.PROCESSING
+            or not _lease_is_valid(job, lease_token, now)
+        ):
             return False
         revision.ingestion_status = RevisionIngestionStatus.READY
         # Completion changes ingestion state, never restores a deleted or
@@ -370,15 +441,6 @@ async def finalize_ingestion_ready(
     return True
 
 
-async def _document_id_for_revision(session: AsyncSession, revision_id: UUID) -> UUID:
-    document_id = await session.scalar(
-        select(DocumentRevision.document_id).where(DocumentRevision.id == revision_id)
-    )
-    if document_id is None:
-        raise ValueError("document revision does not exist")
-    return document_id
-
-
 async def release_ingestion_for_retry(
     session: AsyncSession,
     *,
@@ -389,6 +451,9 @@ async def release_ingestion_for_retry(
 ) -> bool:
     job = await _lock_owned_job(session, claim.id, claim.lease_token)
     if job is None:
+        return False
+    if not _matches_claim(job, claim):
+        await session.rollback()
         return False
     now = _now()
     delay_seconds = retry_base_seconds * (2 ** max(claim.attempt_count - 1, 0))
@@ -413,17 +478,29 @@ async def fail_ingestion_job(
     job = await _lock_owned_job(session, claim.id, claim.lease_token)
     if job is None:
         return False
+    if not _matches_claim(job, claim):
+        await session.rollback()
+        return False
+    result = await session.execute(
+        update(DocumentRevision)
+        .where(
+            DocumentRevision.id == job.document_revision_id,
+            DocumentRevision.workspace_id == job.workspace_id,
+            DocumentRevision.knowledge_base_id == job.knowledge_base_id,
+            DocumentRevision.ingestion_status == RevisionIngestionStatus.PROCESSING,
+        )
+        .values(ingestion_status=RevisionIngestionStatus.FAILED)
+    )
+    now = _now()
+    if result.rowcount == 0 or not _lease_is_valid(job, claim.lease_token, now):
+        await session.rollback()
+        return False
     job.status = IngestionJobStatus.FAILED
     job.lease_token = None
     job.lease_expires_at = None
     job.last_error_code = error_code
     job.safe_error_message = safe_message
-    job.updated_at = _now()
-    await session.execute(
-        update(DocumentRevision)
-        .where(DocumentRevision.id == job.document_revision_id)
-        .values(ingestion_status=RevisionIngestionStatus.FAILED)
-    )
+    job.updated_at = now
     await session.commit()
     return True
 
@@ -439,7 +516,14 @@ async def _exhaust_attempts(session: AsyncSession, job: IngestionJob, now: datet
     job.updated_at = now
     await session.execute(
         update(DocumentRevision)
-        .where(DocumentRevision.id == job.document_revision_id)
+        .where(
+            DocumentRevision.id == job.document_revision_id,
+            DocumentRevision.workspace_id == job.workspace_id,
+            DocumentRevision.knowledge_base_id == job.knowledge_base_id,
+            DocumentRevision.ingestion_status.in_(
+                (RevisionIngestionStatus.PENDING, RevisionIngestionStatus.PROCESSING)
+            ),
+        )
         .values(ingestion_status=RevisionIngestionStatus.FAILED)
     )
 
@@ -456,19 +540,23 @@ async def reconcile_ingestion_jobs(
         IngestionJob.status == IngestionJobStatus.PENDING,
         IngestionJob.stage.in_(tuple(IngestionStage)),
         IngestionJob.created_at <= grace_cutoff,
-        or_(IngestionJob.next_attempt_at.is_(None), IngestionJob.next_attempt_at <= now),
+        or_(
+            and_(IngestionJob.next_attempt_at.is_(None), IngestionJob.updated_at <= grace_cutoff),
+            IngestionJob.next_attempt_at <= now,
+        ),
     )
     stale_processing = and_(
         IngestionJob.status == IngestionJobStatus.PROCESSING,
         IngestionJob.stage.in_(tuple(IngestionStage)),
-        IngestionJob.lease_expires_at <= now,
+        or_(IngestionJob.lease_expires_at.is_(None), IngestionJob.lease_expires_at <= now),
     )
     result = await session.scalars(
         select(IngestionJob)
         .where(or_(due_pending, stale_processing))
-        .order_by(IngestionJob.created_at, IngestionJob.id)
+        .order_by(IngestionJob.updated_at, IngestionJob.id)
         .limit(settings.knowledge_reconciliation_batch_size)
         .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
     )
     jobs = list(result)
     requeued: list[UUID] = []
@@ -481,7 +569,9 @@ async def reconcile_ingestion_jobs(
         job.status = IngestionJobStatus.PENDING
         job.lease_token = None
         job.lease_expires_at = None
-        job.next_attempt_at = now
+        # Consumers can claim immediately. Only a second reconciliation scan
+        # should wait for the delivery grace period.
+        job.next_attempt_at = None
         job.updated_at = now
         requeued.append(job.id)
     await session.commit()

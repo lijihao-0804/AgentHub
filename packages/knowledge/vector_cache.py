@@ -3,6 +3,10 @@
 The v1 binary payload uses network-order IEEE binary64 values (sparse: uint32,
 binary64 pairs). Neither rounding to float32 nor a normalized text hash is safe
 here: fresh and replayed records must use the same inputs and values.
+
+The v2 checksum binds these bytes to the entire cache key. A payload-only
+checksum cannot detect a vector and its digest copied to a different row.
+Such legacy rows are repaired lazily through the normal miss path.
 """
 
 from __future__ import annotations
@@ -26,10 +30,16 @@ def encoder_fingerprint(encoder: object) -> str | None:
     try:
         method = getattr(encoder, "document_cache_fingerprint", None)
         value = method() if callable(method) else None
+        if not isinstance(value, str) or not re.fullmatch("[a-f0-9]{64}", value):
+            return None
+        # Independently hosted deployments can use the same model alias.
+        endpoint = getattr(encoder, "base_url", None)
+        if isinstance(endpoint, str):
+            return hashlib.sha256(f"endpoint-v1:{value}:{endpoint}".encode()).hexdigest()
     except Exception:
         # Adapters may still encode even when their runtime identity is unavailable.
         return None
-    return value if isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) else None
+    return value
 
 
 def _invalid() -> KnowledgeProviderError:
@@ -58,9 +68,7 @@ def _pack(vector, dimension: int | None) -> bytes:
     return bytes(output)
 
 
-def _unpack(payload: bytes, checksum: bytes, dimension: int | None):
-    if hashlib.sha256(payload).digest() != checksum:
-        raise _invalid()
+def _unpack(payload: bytes, dimension: int | None):
     if dimension is not None:
         if dimension < 1 or len(payload) != dimension * 8:
             raise _invalid()
@@ -92,8 +100,31 @@ async def resolve_document_vectors(
     check_owner: Callable[[], Awaitable[None]] | None = None,
 ):
     """Resolve one modality in input order. A None identity always does a full encode."""
-    if not fingerprint:
-        return await asyncio.to_thread(encode, texts)
+    if (
+        modality not in ("dense", "sparse")
+        or (modality == "dense" and (type(dimension) is not int or dimension < 1))
+        or (modality == "sparse" and dimension is not None)
+    ):
+        raise _invalid()
+
+    async def checked_encode(batch):
+        if check_owner is not None:
+            await check_owner()
+        result = await asyncio.to_thread(encode, batch)
+        if check_owner is not None:
+            await check_owner()
+        if not isinstance(result, Sequence) or len(result) != len(batch):
+            raise _invalid()
+        return result
+
+    if not isinstance(fingerprint, str) or not re.fullmatch("[a-f0-9]{64}", fingerprint):
+        return await checked_encode(texts)
+
+    namespace = f"document-v2:{workspace_id}:{modality}:{dimension}:{fingerprint}:".encode()
+
+    def checksum(key, payload):
+        return hashlib.sha256(namespace + key.encode("ascii") + payload).digest()
+
     keys = [hashlib.sha256(text.encode("utf-8")).hexdigest() for text in texts]
     distinct = dict(zip(keys, texts, strict=True))
     scope = (
@@ -106,9 +137,11 @@ async def resolve_document_vectors(
     async def read(session, hashes, *, evict_invalid=False):
         rows = await session.execute(query.where(Cache.text_hash.in_(hashes)))
         valid = {}
-        for key, payload, checksum in sorted(rows):
+        for key, payload, digest in sorted(rows):
             try:
-                valid[key] = _unpack(payload, checksum, dimension)
+                if checksum(key, payload) != digest:
+                    raise _invalid()
+                valid[key] = _unpack(payload, dimension)
             except KnowledgeProviderError:
                 if not evict_invalid:
                     raise
@@ -119,7 +152,7 @@ async def resolve_document_vectors(
                         *scope,
                         Cache.text_hash == key,
                         Cache.vector == payload,
-                        Cache.vector_sha256 == checksum,
+                        Cache.vector_sha256 == digest,
                     )
                 )
         return valid
@@ -129,13 +162,7 @@ async def resolve_document_vectors(
     missing = [k for k in distinct if k not in vectors]
     if missing:
         # No database transaction or connection is held over model inference.
-        if check_owner is not None:
-            await check_owner()
-        encoded = await asyncio.to_thread(encode, [distinct[k] for k in missing])
-        if check_owner is not None:
-            await check_owner()
-        if len(encoded) != len(missing):
-            raise _invalid()
+        encoded = await checked_encode([distinct[k] for k in missing])
         rows = []
         for key, vector in zip(missing, encoded, strict=True):
             payload = _pack(vector, dimension)
@@ -146,7 +173,7 @@ async def resolve_document_vectors(
                     encoder_fingerprint=fingerprint,
                     text_hash=key,
                     vector=payload,
-                    vector_sha256=hashlib.sha256(payload).digest(),
+                    vector_sha256=checksum(key, payload),
                 )
             )
         # Consistent acquisition order prevents lock-order inversion between batches.
