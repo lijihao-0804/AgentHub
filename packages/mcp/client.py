@@ -249,6 +249,18 @@ class _Observation:
         # The SDK may send from a pooled writer task after a wait. The borrower's
         # own context (including its Run owner) must authorize this physical call.
         fence = self.dispatch_fence
+        if not self.in_call_phase or self.call_dispatched:
+            raise McpRemoteError(MCP_CALL_ABANDONED)
+        if fence is not None and fence.consume is not None:
+            # Admission can predate a pool wait. Recheck the original borrower's
+            # authority before spending its single durable write permission.
+            if (
+                not await fence.allowed()
+                or not self.in_call_phase
+                or fence is not self.dispatch_fence
+                or self.call_dispatched
+            ):
+                raise McpRemoteError(MCP_CALL_ABANDONED)
         if fence is not None and not await fence.take():
             raise McpRemoteError(MCP_CALL_ABANDONED)
         if not self.in_call_phase or fence is not self.dispatch_fence:
@@ -361,11 +373,17 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
         if request.method == "POST":
             message = json.loads(request.content) if request.content else {}
             is_call = message.get("method") == "tools/call"
+        # A pooled writer can outlive its borrower while checking the peer.
+        # Never attach the next borrower's key or spend its write claim.
+        borrower = self._observation.dispatch_fence
+        if is_call and not self._observation.in_call_phase:
+            raise McpRemoteError(MCP_CALL_ABANDONED)
         revalidate = getattr(self._inner, "revalidate", None)
         if callable(revalidate):
             await revalidate()
-        if is_call and not self._observation.in_call_phase:
-            # SDK writers run in the owner task and can outlive a cancelled borrower.
+        if is_call and (
+            not self._observation.in_call_phase or borrower is not self._observation.dispatch_fence
+        ):
             raise McpRemoteError(MCP_CALL_ABANDONED)
         request.headers["Accept-Encoding"] = "identity"
         request.headers.pop("X-AgentHub-Idempotency-Key", None)
@@ -968,19 +986,22 @@ class McpClientAdapter:
                 DispatchState.DEFINITE_RESPONSE,
                 failure_code=exc.failure_code,
             )
-        if getattr(result, "is_error", False):
-            structured = data["structured_content"]
-            # Older literature servers also used this catch-all after commit.
-            # A definite response in either format leaves the effect unknown.
-            if (
-                isinstance(structured, Mapping)
-                and structured.get("dispatch_state") == "UNKNOWN_OUTCOME"
-            ) or "The literature server failed to complete this call." in data["content"]:
-                return McpCallOutcome(
-                    McpCallStatus.INDETERMINATE,
-                    DispatchState.DEFINITE_RESPONSE,
-                    failure_code=MCP_TOOL_CALL_FAILED,
-                )
+        structured = data["structured_content"]
+        is_error = getattr(result, "is_error", False)
+        # Explicit uncertainty takes precedence over a missing error flag.
+        # Older literature servers also used this catch-all after commit.
+        if (
+            isinstance(structured, Mapping)
+            and structured.get("dispatch_state") == "UNKNOWN_OUTCOME"
+        ) or (
+            is_error and "The literature server failed to complete this call." in data["content"]
+        ):
+            return McpCallOutcome(
+                McpCallStatus.INDETERMINATE,
+                DispatchState.DEFINITE_RESPONSE,
+                failure_code=MCP_TOOL_CALL_FAILED,
+            )
+        if is_error:
             return McpCallOutcome(
                 McpCallStatus.TOOL_ERROR,
                 DispatchState.DEFINITE_RESPONSE,

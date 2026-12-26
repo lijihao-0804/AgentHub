@@ -6,8 +6,10 @@ from sqlalchemy.exc import OperationalError
 
 from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime
+from packages.control_plane.panel_access import lock_panel_manager
 from packages.evaluation.online.terminal import ONLINE_TASK, observe
-from packages.evaluation.scoring.dispatch import RESCORE_TASK, execute, reconcile
+from packages.evaluation.scoring import dispatch
+from packages.evaluation.scoring.dispatch import RESCORE_TASK, reconcile
 
 _OPTIONS = dict(
     ignore_result=True,
@@ -30,6 +32,10 @@ def _run(operation, workspace_id: str, run_id: str) -> None:
             await operation(session, workspace, run)
 
     run_in_worker_runtime(work)
+
+
+async def execute(session, workspace_id: UUID, run_id: UUID) -> None:
+    await dispatch.execute(session, workspace_id, run_id, authorize=lock_panel_manager)
 
 
 @celery_app.task(name=RESCORE_TASK, **_OPTIONS)

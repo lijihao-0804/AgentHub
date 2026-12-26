@@ -472,17 +472,24 @@ class ActionRuntime(DispatchEnforcement):
                 try:
                     # Receipt lookup is a separate read. It is still subject
                     # to the enclosing experiment fence, never a second WRITE.
-                    if fence is not None and fence.consume is not None:
-                        fence = fence.parent
-                    with bind_dispatch_fence(fence):
-                        async with asyncio.timeout(5):
+                    if fence is not None and not fence.live():
+                        return result
+                    reader = fence.parent if fence is not None and fence.consume else fence
+                    with bind_dispatch_fence(reader):
+                        async with asyncio.timeout(5) as deadline:
                             confirmed = await lookup(
                                 context,
                                 definition,
                                 result.reconcile_revision_id,
                                 idempotency_key=idempotency_key,
                             )
-                    if confirmed.status is ActionExecutionStatus.SUCCEEDED:
+                    # A late receipt remains available to manual reconciliation.
+                    # It cannot complete an abandoned claim in this worker.
+                    if (
+                        not deadline.expired()
+                        and (fence is None or fence.live())
+                        and confirmed.status is ActionExecutionStatus.SUCCEEDED
+                    ):
                         return confirmed
                 except Exception:
                     pass

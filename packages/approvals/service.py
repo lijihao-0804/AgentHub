@@ -44,7 +44,7 @@ from packages.approvals.receipt_connector import (
 )
 from packages.control_plane.audit import append_audit
 from packages.control_plane.models import OrganizationMembership
-from packages.control_plane.rbac import APPROVE_ACTION, RECONCILE_ACTION
+from packages.control_plane.rbac import APPROVE_ACTION, RECONCILE_ACTION, RUN_ACTION, WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.errors.exceptions import AgentHubError
@@ -561,18 +561,7 @@ class ApprovalService:
             claim = current_action_claim()
             if has_unknown_delegation(run) or not _can_claim(run, claim):
                 return None
-            if (
-                await session.scalar(
-                    select(Approval.id)
-                    .where(
-                        Approval.workspace_id == workspace_id,
-                        Approval.run_id == run.id,
-                        Approval.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME,
-                    )
-                    .limit(1)
-                )
-                is not None
-            ):
+            if await _dispatch_blocked(session, workspace_id, run.id):
                 return None
             claimed = await session.scalar(
                 select(Approval)
@@ -627,6 +616,10 @@ class ApprovalService:
             run = await _lock_action_run(session, workspace_id, claimed.id)
             if run is None or run.id != run_id or run.execution_owner != owner:
                 return False
+            if consume and _user_uuid(context) != run.created_by:
+                # An independent approver may resume the graph, never substitute
+                # their grants for the actor recorded on the locked Run.
+                return False
             row = await session.scalar(
                 select(Approval)
                 .where(
@@ -663,31 +656,29 @@ class ApprovalService:
             if not owns_execution(run, owner, now):
                 return False
             if run.status == "CANCEL_REQUESTED" or (access_revoked and run.status == "RUNNING"):
-                row.execution_status = ApprovalExecutionStatus.FAILED
-                row.failure_code = "ACTION_NOT_DISPATCHED"
-                row.safe_failure_message = "The action stopped before dispatch."
-                row.executed_at = now
+                _retire_undispatched(row, now)
                 await session.commit()
                 return False
             if (
                 run.status != "RUNNING"
                 or has_unknown_delegation(run)
-                or await session.scalar(
-                    select(Approval.id)
-                    .where(
-                        Approval.workspace_id == workspace_id,
-                        Approval.run_id == run_id,
-                        Approval.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME,
-                    )
-                    .limit(1)
-                )
-                is not None
+                or await _dispatch_blocked(session, workspace_id, run_id)
             ):
                 return False
             now = datetime.now(UTC)
             if not owns_execution(run, owner, now):
                 return False
             if consume:
+                # Preflight and transport handshakes can outlive a grant. Lock
+                # the actor's current grants until the dispatch permit commits.
+                allowed = await _write_granted(session, context, row)
+                now = datetime.now(UTC)
+                if not owns_execution(run, owner, now):
+                    return False
+                if not allowed:
+                    _retire_undispatched(row, now)
+                    await session.commit()
+                    return False
                 row.dispatch_started_at = now
                 await session.commit()
             return True
@@ -1084,6 +1075,42 @@ async def _require_proposal_owner(
         raise AgentHubError("RUN_EXECUTION_LEASE_LOST", "Run ownership was lost.", 409)
 
 
+def _retire_undispatched(row: Approval, now: datetime) -> None:
+    row.execution_status = ApprovalExecutionStatus.FAILED
+    row.failure_code = "ACTION_NOT_DISPATCHED"
+    row.safe_failure_message = "The action stopped before dispatch."
+    row.executed_at = now
+
+
+async def _write_granted(
+    session: AsyncSession, context: WorkspaceExecutionContext, row: Approval
+) -> bool:
+    required = {WORKSPACE_READ, "agent_run", "tool_run"}
+    if row.decision_source == "DELEGATED":
+        required.update({APPROVE_ACTION, RUN_ACTION})
+    try:
+        return required <= await locked_actor_permissions(session, context)
+    except AgentHubError as exc:
+        if exc.code != "FORBIDDEN":
+            raise
+        return False
+
+
+async def _dispatch_blocked(session: AsyncSession, workspace_id: UUID, run_id: UUID) -> bool:
+    # Reconciliation can commit before the original owner releases the Run.
+    # A declaration resolves one action but cannot restart sibling dispatch.
+    blocker = await session.scalar(
+        select(Approval.id)
+        .where(
+            Approval.workspace_id == workspace_id,
+            Approval.run_id == run_id,
+            Approval.execution_status.in_(MANUAL_OUTCOMES | {"UNKNOWN_OUTCOME"}),
+        )
+        .limit(1)
+    )
+    return blocker is not None
+
+
 def _can_claim(run: AgentRun, claim: tuple[UUID, str | None, str] | None) -> bool:
     if claim is None:
         # Direct reservation is not authority to dispatch or report success.
@@ -1201,7 +1228,8 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
         # alone cannot prove the interrupted graph completed successfully.
         return False
     elif (
-        run.final_output is not None
+        isinstance(run.final_output, str)
+        and run.final_output.strip()
         and run.waiting_approval_id is None
         and ApprovalExecutionStatus.FAILED not in outcomes
     ):

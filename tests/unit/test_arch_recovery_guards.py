@@ -9,6 +9,7 @@ from packages.agent_runtime.graph.execution_lease import _release_locked
 from packages.agent_runtime.models import AgentRunEvent
 from packages.approvals.contracts import ApprovalExecutionStatus as Status
 from packages.approvals.reconciliation import _reconcile_locked
+from packages.control_plane.rbac import DEVELOPER_PERMISSIONS, ORGANIZATION_ADMIN_PERMISSIONS
 from packages.core.execution_context.dispatch import bind_action_claim
 from tests.unit.test_arch_approval_receipts import case as case
 
@@ -40,11 +41,17 @@ async def test_cancel_between_claim_and_run_commit(case, path, consumed):
     run.waiting_approval_id = row.id
     if not consumed:
         run.status = "CANCEL_REQUESTED"
-    case.session.scalar.side_effect = [run, row, None]
+    case.ctx.permissions = DEVELOPER_PERMISSIONS
+    # A cancellation stops at the locked claim. Otherwise the sibling probe
+    # precedes the locked organization and workspace role reads.
+    case.session.scalar.side_effect = (
+        [run, row, None, "MEMBER", "DEVELOPER"] if consumed else [run, row]
+    )
     allowed = await case.svc.authorize_dispatch(
         case.ctx, row, run_id=run.id, owner="worker", consume=True
     )
     assert allowed is consumed
+    assert case.session.scalar.await_count == (5 if consumed else 2)
     case.session.commit.assert_awaited_once()
     if consumed:
         assert row.dispatch_started_at is not None
@@ -64,15 +71,36 @@ async def test_cancel_between_claim_and_run_commit(case, path, consumed):
 
 
 @pytest.mark.parametrize("path", ["lease", "beat"])
+@pytest.mark.parametrize("role", ["VIEWER", None])
+async def test_revoked_before_dispatch_preserves_non_dispatch_receipt(case, path, role):
+    run, row = case.run, case.row
+    run.waiting_approval_id = row.id
+    case.ctx.permissions = DEVELOPER_PERMISSIONS
+    case.session.scalar.side_effect = [run, row, None, "MEMBER", role]
+    assert not await case.svc.authorize_dispatch(
+        case.ctx, row, run_id=run.id, owner="worker", consume=True
+    )
+    case.session.commit.assert_awaited_once()
+    assert row.dispatch_started_at is None and row.executed_at is not None
+    assert (row.execution_status, row.failure_code) == ("FAILED", "ACTION_NOT_DISPATCHED")
+    run.status = "CANCEL_REQUESTED"
+    await _recover_after_crash(case, path)
+    assert (run.status, run.failure_code) == ("CANCELLED", None)
+    assert (row.execution_status, row.failure_code) == ("FAILED", "ACTION_NOT_DISPATCHED")
+
+
+@pytest.mark.parametrize("path", ["lease", "beat"])
 @pytest.mark.parametrize("conclusion", [Status.CONFIRMED_NOT_EXECUTED, Status.CONFIRMED_SUCCEEDED])
 async def test_manual_receipt_before_owner_loss_needs_no_checkpoint_probe(case, path, conclusion):
     run, row = case.run, case.row
     run.waiting_approval_id = row.id
     run.final_output = None
-    case.session.scalar.side_effect = [run, row, None]
+    case.ctx.permissions = ORGANIZATION_ADMIN_PERMISSIONS
+    case.session.scalar.side_effect = [run, row, None, "OWNER"]
     assert await case.svc.authorize_dispatch(
         case.ctx, row, run_id=run.id, owner="worker", consume=True
     )
+    assert case.session.scalar.await_count == 4 and row.dispatch_started_at is not None
     case.session.scalar.side_effect = [run, row]
     with bind_action_claim(run.id, "worker", row.logical_action_id):
         await case.svc.complete_execution(case.ctx, row.id, status=Status.UNKNOWN_OUTCOME)

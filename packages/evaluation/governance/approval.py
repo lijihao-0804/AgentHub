@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from packages.control_plane.models import OrganizationMembership, Workspace
+from packages.control_plane.models import OrganizationMembership, User, Workspace
+from packages.control_plane.rbac import APPROVE_ACTION
 from packages.control_plane.services import TenantService
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
@@ -20,10 +23,7 @@ class EvaluationApprovalActorProvider:
 
     async def context_for(self, run: EvaluationExperimentRun) -> WorkspaceExecutionContext:
         async with self.session_factory() as session:
-            workspace = await session.scalar(
-                select(Workspace).where(Workspace.id == run.workspace_id)
-            )
-            if workspace is None:
+            if not isinstance(run.created_by, UUID):
                 raise AgentHubError(
                     "EVALUATION_APPROVAL_ACTOR_UNAVAILABLE",
                     "The evaluation approval operator is unavailable.",
@@ -31,8 +31,13 @@ class EvaluationApprovalActorProvider:
                 )
             actor_id = await session.scalar(
                 select(OrganizationMembership.user_id)
+                .join(
+                    Workspace, Workspace.organization_id == OrganizationMembership.organization_id
+                )
+                .join(User, User.id == OrganizationMembership.user_id)
                 .where(
-                    OrganizationMembership.organization_id == workspace.organization_id,
+                    Workspace.id == run.workspace_id,
+                    User.is_active.is_(True),
                     OrganizationMembership.role.in_({"OWNER", "ADMIN"}),
                     OrganizationMembership.user_id != run.created_by,
                 )
@@ -50,13 +55,25 @@ class EvaluationApprovalActorProvider:
                 trace_id=f"evaluation-approval:{run.id}",
                 user_id=str(actor_id),
             )
-            return (
+            context = (
                 await TenantService().get_workspace_access(
                     session,
                     principal=principal,
                     workspace_id=run.workspace_id,
                 )
             ).context
+            if (
+                context is None
+                or context.user_id != str(actor_id)
+                or context.workspace_id != str(run.workspace_id)
+                or APPROVE_ACTION not in context.permissions
+            ):
+                raise AgentHubError(
+                    "EVALUATION_APPROVAL_ACTOR_UNAVAILABLE",
+                    "The evaluation approval operator is unavailable.",
+                    409,
+                )
+            return context
 
 
 __all__ = ["EvaluationApprovalActorProvider"]

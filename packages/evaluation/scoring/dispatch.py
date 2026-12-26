@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from sqlalchemy import Float, select
@@ -110,7 +111,13 @@ async def reconcile(session: AsyncSession, broker) -> None:
             logging.getLogger(__name__).warning("Rescore republication deferred")
 
 
-async def execute(session: AsyncSession, workspace_id: UUID, run_id: UUID) -> None:
+async def execute(
+    session: AsyncSession,
+    workspace_id: UUID,
+    run_id: UUID,
+    *,
+    authorize: Callable[[AsyncSession, UUID, UUID], Awaitable[bool]] | None = None,
+) -> None:
     run = await get_run(session, workspace_id, run_id, lock=True)
     if progress(run) == "QUEUED":
         run.metrics_snapshot = {
@@ -125,6 +132,13 @@ async def execute(session: AsyncSession, workspace_id: UUID, run_id: UUID) -> No
     # Hold the row lock across verification, computation and the final write.
     try:
         async with session.begin_nested():
+            # QUEUED -> RUNNING commits and releases locks. Recheck the persisted
+            # creator here, including on redelivery, until the scoring write commits.
+            if authorize is not None and (
+                not isinstance(run.created_by, UUID)
+                or not await authorize(session, workspace_id, run.created_by)
+            ):
+                raise AgentHubError("FORBIDDEN", "Scoring access was revoked.", 403)
             await ScoringRunService(session).execute_rescore(
                 workspace_id=workspace_id, scoring_run_id=run_id
             )

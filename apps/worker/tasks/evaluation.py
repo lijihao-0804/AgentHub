@@ -14,9 +14,17 @@ from apps.worker.runtime import run_in_worker_runtime, worker_gateway_options, w
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
+from packages.control_plane.models import (
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
+from packages.control_plane.rbac import EVALUATION_RUN, resolve_permissions
 from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
 from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.build_identity import EnvironmentBuildIdentityProvider
@@ -92,6 +100,46 @@ def execute_experiment_run(_task, run_id: str) -> None:
     )
 
 
+class WorkerExperimentRunner(ExperimentRunner):
+    """Revalidate the actor at preparation, execution and subsequent dispatch fences."""
+
+    @staticmethod
+    async def _active_case(session, run, case):
+        if not run.lease_owner or run.lease_generation is None:
+            return None
+        if not isinstance(run.created_by, UUID) or case.workspace_id != run.workspace_id:
+            raise AgentHubError("FORBIDDEN", "Evaluation identity is unavailable.", 403)
+        org, member = OrganizationMembership, WorkspaceMembership
+        # Read columns instead of cached ORM objects. An org administrator does
+        # not need a workspace seat, but a seat alone never grants org access.
+        roles = await session.execute(
+            select(org.role, member.role)
+            .select_from(EvaluationExperimentRun)
+            .join(Workspace, Workspace.id == EvaluationExperimentRun.workspace_id)
+            .join(User, User.id == EvaluationExperimentRun.created_by)
+            .join(
+                org, (org.organization_id == Workspace.organization_id) & (org.user_id == User.id)
+            )
+            .outerjoin(
+                member,
+                (member.organization_id == Workspace.organization_id)
+                & (member.workspace_id == Workspace.id)
+                & (member.user_id == User.id),
+            )
+            .where(
+                EvaluationExperimentRun.id == run.id,
+                Workspace.id == run.workspace_id,
+                User.id == run.created_by,
+                User.is_active.is_(True),
+            )
+        )
+        seat = roles.one_or_none()
+        if seat is None or EVALUATION_RUN not in resolve_permissions(*seat):
+            raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
+        # Permission lookup can itself outlast the lease.
+        return await ExperimentRunner._active_case(session, run, case)
+
+
 async def _execute_experiment_run(run_id: UUID, *, settings=None, session_factory=None) -> None:
     app_settings = settings or get_settings()
     engine = None
@@ -103,7 +151,7 @@ async def _execute_experiment_run(run_id: UUID, *, settings=None, session_factor
         judge = await _build_judge(app_settings, factory, run_id)
         driver = await _build_driver(app_settings, factory, judge=judge)
         trace_sink = ProductionTraceSink()
-        await ExperimentRunner(
+        await WorkerExperimentRunner(
             factory,
             driver=driver,
             trace_sink=trace_sink,
