@@ -315,6 +315,10 @@ SUITES = {
         "ctx47_closure",
         "ctx47_paths",
         "ctx47_stop",
+        "ctx48_quality",
+        "ctx48_long_gold",
+        "ctx48_consistency",
+        "ctx48_panel",
     ),
     "evaluation": EVALUATION,
     "transactions": (
