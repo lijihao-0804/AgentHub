@@ -2,7 +2,7 @@
 
 import pytest
 from scripts.ctx48_ablation import STRICT_PROMPT
-from scripts.ctx49_intent import instructions
+from scripts.ctx49_intent import compact, instructions
 
 
 @pytest.mark.parametrize("base", ["", "  原文\r\n", "问句？\t", "执行。", STRICT_PROMPT])
@@ -11,6 +11,14 @@ def test_append_only_constant_suffix(base):
     assert instructions(base) == base + suffix
     assert instructions(base) == instructions(base)
     assert suffix.startswith(" ") and 0 < len(suffix.strip()) <= 180
+
+
+def test_compact_policy_keeps_decision_and_reference_contract():
+    from scripts.ctx49_flow import BASE
+
+    assert len(compact().encode()) < len(BASE.encode())
+    for token in ("answer", "deny", "write", "unknown", "check", "value", "refs", "JSON"):
+        assert token in compact()
 
 
 def test_preserve_action_and_output_contract():
