@@ -5,6 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from packages.core.project_checks import Verification, find_verification, verification
 from packages.core.project_evidence import comparison, denies_role, effective_fact
 from packages.core.redaction import redact_value
 
@@ -190,8 +191,19 @@ def probe(source: Source, *, variant: int = 0) -> str:
 class ProjectEvidence:
     primary: Source
     related: Source | None = None
+    test: Source | None = None
+
+    @property
+    def check(self) -> Verification | None:
+        if self.test is None:
+            return None
+        if self.related and (check := verification(self.primary, self.related, self.test)):
+            return check
+        raise ValueError("Unrelated project check.")
 
     def question(self, *, variant: int = 0) -> str:
+        if self.check:
+            return self.check.fallback(variant)
         if self.related is None:
             return probe(self.primary, variant=variant)
         pair = comparison(self.primary, self.related)
@@ -201,12 +213,14 @@ class ProjectEvidence:
 
     @property
     def sources(self) -> tuple[Source, ...]:
-        return (self.primary, self.related) if self.related else (self.primary,)
+        return tuple(s for s in (self.primary, self.related, self.test) if s is not None)
 
 
 def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
     """Keep the site's focus. Signed order breaks ties between equally useful checks."""
     primary, *others = sources
+    if triple := find_verification(primary, others):
+        return ProjectEvidence(primary, *triple)
     related = None
     best = 0
     for other in others:
@@ -217,6 +231,8 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
 
 
 def selection_task(source: ProjectEvidence) -> str:
+    if check := source.check:
+        return f"{PROJECT_REQUEST}\n{check.task()}"
     scope = "两条关联事实" if source.related else "唯一一条已确认事实"
     return (
         f"{PROJECT_REQUEST}\n"
@@ -235,7 +251,9 @@ def selection_data(source: ProjectEvidence) -> str:
 
 
 def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
-    """Never insert model text, even a partial echo, into events or history."""
+    """Rebuild a question from public words before any event or history write."""
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
+    if check := evidence.check:
+        return labels + check.question(selection)
     return labels + evidence.question(variant=1 if selection.strip() == "B" else 0)

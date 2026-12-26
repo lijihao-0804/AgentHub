@@ -112,13 +112,30 @@ no remaining facts, omit project practice. An expired grant cannot replay a
 POST. Expiry alone does not revoke the conversation or erase a past question.
 Revoke the binding to block access to an existing receipt.
 
-AH keeps the first fact as the focus and may select one [related fact](../../packages/core/project_evidence.py)
+AH keeps the first fact as the focus. A personal verification remit can link
+to two team or third-party facts about the same mechanism when one describes
+an implementation condition and the other describes an observable test.
+For example, a cache test can check whether changing the order of entries
+affects which keys survive a write. A disclaimer about writing the underlying
+implementation does not withdraw a separate testing remit. AH checks the
+[link](../../packages/core/project_checks.py) using public concepts, shared
+identifiers and matching operations and assertions. This is a heuristic.
+It cannot prove that a dependency was used or that a test ran.
+
+For three linked facts AH supplies a hypothetical change and an observation.
+The model drafts an open question about that observation. AH accepts a single
+question rebuilt from a limited public testing vocabulary. It replaces an
+out-of-scope draft with a local comparison question. The response lists
+the labels in focus, implementation, test order, such as `【S7】【S1】【S3】`.
+Code identifiers, literal thresholds and user names have no insertion slots.
+
+Otherwise AH may select one [related fact](../../packages/core/project_evidence.py)
 to check responsibility, a denial, measurement conditions or a verification method.
 An explicit project mismatch can veto an otherwise plausible match. When the
 link is unclear AH uses the first fact alone. An explicit correction may narrow
 the model input to the replacement task. The request digest still binds the
 entire signed selection. Only the selected facts and their attribution enter
-the budgeted model request. The model selects a
+the budgeted model request. For one or two sources the model selects a
 question from a [bounded set](../../packages/core/project_material.py).
 An unrecognized nonempty selection on a normal completion uses the first
 candidate. AH buffers the draft and emits only the local question and its

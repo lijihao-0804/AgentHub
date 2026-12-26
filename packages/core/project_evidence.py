@@ -86,7 +86,9 @@ _PROJECT_NAMES = (
 def _projects(text: str) -> set[str]:
     # Compare explicit scope locally. Do not treat a project name as a
     # technical subject, echo it or forward it as a separate identifier.
-    return {name for pattern in _PROJECT_NAMES for name in pattern.findall(text)} - {
+    # In "甲项目 parse_value" the trailing method is not a second project
+    # name. Whitespace has already been normalized at this point.
+    prefix = {name for pattern in _PROJECT_NAMES[2:] for name in pattern.findall(text)} - {
         "这个",
         "当前",
         "同一",
@@ -94,6 +96,7 @@ def _projects(text: str) -> set[str]:
         "该项",
         "同一个",
     }
+    return prefix or {name for pattern in _PROJECT_NAMES[:2] for name in pattern.findall(text)}
 
 
 def effective_fact(fact: str) -> str:

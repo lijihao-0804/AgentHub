@@ -40,6 +40,54 @@ def _body(headers, path, material, token=None):
     return dict(input_text=PROJECT_REQUEST, client_token=token, learning_context=grant)
 
 
+async def test_three_source_check_buffers_draft_and_keeps_technical_details_out_of_replay_context(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    brief = (
+        "【S5】本人：负责验证 parse_header 的边界，未参与底层实现。"
+        "【S1】团队：parse_header 中当 HeaderCanary <= 7 时调用 parse_value()。"
+        "【S8】非本人：parse_header 测试断言 assertRaises 抛出异常。"
+        "【S2】团队：UnusedCanary 缓存回填。"
+    )
+    private = (
+        *_PRIVATE,
+        "parse_header",
+        "HeaderCanary",
+        "parse_value",
+        "UnusedCanary",
+        "assertRaises",
+    )
+    tail = "如何设计边界输入，通过异常类型识别这个变化？"
+    _script(
+        monkeypatch,
+        model,
+        (tail[:6], tail[6:]),
+        (tail, "【S99】你主导 HeaderCanary"),
+        ("普通回复",),
+    )
+    async with client:
+        path, thread = await _open(client, owner)
+        expected = {}
+        for suffix in (tail, "怎样设计一组输入，通过异常类型区分改动前后的行为？"):
+            run, turn, live = await _post(client, path, owner, _body(owner, path, brief))
+            expected[run] = turn, PROJECT_REQUEST
+            answer = "【S5】【S1】【S8】验证解析边界时，如果把小于等于改成严格小于，" + suffix
+            assert _check_text(live, answer, live=True) == [answer]
+            result = await _status(client, owner, path, thread, run, answer)
+            _absent(private, (live, result))
+            current = model.requests[-1].messages
+            _absent(("UnusedCanary", "【S5】", suffix), current)
+            for term in ("未参与底层实现", "HeaderCanary", "assertRaises"):
+                assert term in current[-1].content
+        ordinary = dict(input_text="普通问题", client_token=uuid4().hex)
+        run, turn, _ = await _post(client, path, owner, ordinary)
+        expected[run] = turn, ordinary["input_text"]
+        _absent((*private, PROJECT_REQUEST, "【S1】", "验证解析边界"), model.requests[-1].messages)
+        assert len(model.requests) == 3
+        await _check_storage(db_factory, thread, expected, private)
+
+
 async def test_project_source_is_single_turn_even_on_echo_retry_and_correction(
     db_factory, monkeypatch
 ):
