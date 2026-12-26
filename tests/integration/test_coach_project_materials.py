@@ -602,7 +602,8 @@ async def test_unassigned_code_and_commit_ground_one_signed_technical_question(
     client, owner, model = await classroom(db_factory, monkeypatch)
     material = (
         "【S6】待确认：代码：温室遮阳帘在光照强度大于等于八千勒克斯时展开。"
-        "【S2】待确认：提交：温室遮阳帘的展开条件从严格大于改为大于等于。"
+        "【S2】待确认：提交：补丁与当前代码块匹配。"
+        "温室遮阳帘的展开条件从“严格大于”改为“大于等于”。尚未验证运行效果。"
     )
     draft = "如何设计对照用例来验证临界点的判断方向？"
     _script(monkeypatch, model, (draft[:8], draft[8:]), ("普通回复",))
@@ -616,7 +617,7 @@ async def test_unassigned_code_and_commit_ground_one_signed_technical_question(
         assert "光照强度大于等于八千勒克斯" in prompt
         assert "从严格大于改为大于等于" in prompt
         private = ("待确认：代码：", "待确认：提交：", body["learning_context"]["signature"])
-        _absent((*private, "【S6】", "【S2】"), messages)
+        _absent((*private, "【S6】", "【S2】", "补丁", "运行效果"), messages)
 
         output = live[-1]["payload"]["output"]
         assert output.startswith("【S6】【S2】") and output.count("【") == 2

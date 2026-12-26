@@ -209,13 +209,52 @@ _TECHNICAL_RISK = re.compile(
     r"提交人|提交者|合并人|负责人|邮箱|签名者|分工|私钥|机密|转发|由.{1,8}(?:编写|开发|负责)|"
     r"(?i:secret|password|token|[a-f0-9]{12,})|[@#/\x60\\{}\[\]]|(?<!\d)\d{6}|"
     r"符号[甲乙丙丁戊己庚辛壬癸]|[?？]|\.\.|\d\s+\d|\d[eE][+-]?\d|!(?!=)|"
-    r"署名|同学|工程师|录入者|编写者|实现者|参与者|个人信息|人员|请勿|改写|背诵"
+    r"署名|同学|工程师|录入者|编写者|实现者|参与者|个人信息|人员|请勿|改写|背诵|"
+    r"部署|发布|投产|实测|上线|已生效|已合并"
 )
 _RULE = re.compile(
     r"大于|小于|等于|超过|达到|不足|少于|低于|高于|不满|至少|最多|"
     r"条件|判断|比较|如果|当.+时|若|则|否则|为空|存在|允许|拒绝|"
     r"改为|改成|改用|替换|调整|变为|变更|新增|增加|移除|不再|修复|调用|返回"
 )
+_DELTA = re.compile(
+    r"(?:从|由)[^,。;\n]{1,65}?(?:改[为成用到至]|变[为成]|调整[为到]|变更为|替换为|降至|升至)."
+    r"|.(?:→|->).|(?:修改|变更|调整|改动)前.{1,65}(?:修改|变更|调整|改动)后."
+)
+_ROLLOUT_NOTE = re.compile(
+    r"(?:尚未|还未|未经|未|没有|无法)(?:验证|确认|核实|核验|评估|测试)?"
+    r"(?:实际|线上|生产环境|上线|发布|部署|运行){1,3}(?:的)?(?:效果|影响|结果|表现|状态|情况|行为)"
+)
+_QUOTED = re.compile(r"""“([^“”]+)”|‘([^‘’]+)’|「([^「」]+)」|『([^『』]+)』|"([^"]+)"|'([^']+)'""")
+
+
+def has_delta(text: str) -> bool:
+    return bool(_DELTA.search(text))
+
+
+def change_clause(claim: str) -> str:
+    """Separate a rule delta from diff provenance and unverified rollout notes.
+
+    Only remove whole metadata clauses. Keep preconditions, negation, scope
+    and any conflicting or unsafe language available to the ordinary guards.
+    """
+    delta = has_delta(claim)
+    clauses = []
+    for part in _SPLIT.split(claim):
+        part = part.strip()
+        if not part or (delta and _ROLLOUT_NOTE.fullmatch(part)):
+            continue
+        if (
+            re.fullmatch(r"[\u4e00-\u9fff]{3,40}", part)
+            and re.search(r"片段|代码块|补丁|差异|改动行|新增行|删除行", part)
+            and re.search(r"相同|一致|匹配|对应|重合", part)
+            and not has_delta(part)
+            and not re.search(r"未|不|无|没|若|仅|当(?!前)|条件|判断|否则|撤|作废|更正", part)
+            and not (_UNSAFE.search(part) or _RISK.search(part) or _TECHNICAL_RISK.search(part))
+        ):
+            continue
+        clauses.append(part)
+    return ",".join(clauses)
 
 
 def rule_projection(claim: str, aliases: dict[str, str]) -> str:
@@ -237,7 +276,16 @@ def rule_projection(claim: str, aliases: dict[str, str]) -> str:
 
     # Compare placeholders consistently within this grant, even when the
     # commit precedes the implementation. Keep both sides of a condition.
-    text = _OPERATOR.sub(lambda m: _OPERATORS[m[0]], claim)
+    # Quotation marks can delimit operands in a human-readable comparison.
+    # Validate their contents like any other data and reject broken pairs.
+    def operand(match: re.Match) -> str:
+        quoted = match[0]
+        if _RULE.search(quoted) or _OPERATOR.search(quoted):
+            return quoted[1:-1]
+        return quoted
+
+    text = _QUOTED.sub(operand, claim)
+    text = _OPERATOR.sub(lambda m: _OPERATORS[m[0]], text)
     text = _SYMBOL.sub(alias, text)
     if "?" in text or not _RULE.search(text):
         return ""
@@ -265,6 +313,11 @@ def method_question(
     body = re.sub(r"^你会(?=如何|怎样|怎么)", "", draft[:-1])
     if comparing_change:
         body = re.sub(r"改动|变更|修改", "调整", body)
+        if evidence and has_delta(evidence[-1]):
+            body = re.sub(
+                r"(?:新旧|两)(?:个)?版(?:本)?(?=的|规则|条件|判断|逻辑|行为)", "调整前后", body
+            )
+            body = re.sub(r"两套(?=规则|条件|判断|逻辑)", "", body)
     body = re.sub(
         r"哪一|[一两](?:组|个|种|项|条|步|份|类|处)|一致|逐一|唯一|一一|同一|进一步|"
         r"不一致|一旦|之一|两者|两种|两侧|两边|双方",
