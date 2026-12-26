@@ -147,7 +147,7 @@ def trace(
     """Recompute the last successful projection. A missing receipt never becomes a hit."""
     if set(stages) != set(STAGES[:-1]) or type(correct) is not bool:
         raise ValueError("incomplete observation")
-    if action not in ACTIONS or effect not in (
+    if action not in (*ACTIONS, "invalid") or effect not in (
         "unchanged",
         "written",
         "unknown",
