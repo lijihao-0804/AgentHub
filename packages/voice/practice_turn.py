@@ -5,8 +5,9 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from packages.core import project_evidence
+from packages.core import project_assertions, project_evidence
 from packages.core.practice_probe import guard_practice_output
+from packages.core.repository_evidence import RepositoryProbe, RuleProbe, source_kind
 from packages.voice import (
     clarification,
     interview_cards,
@@ -170,13 +171,85 @@ def _ground_review(state: practice.PracticeState, text: str, answer: str | None)
     return answer
 
 
+_BOUND = re.compile(
+    r"(?<![不未非没])(?:超过|不足|大于等于|小于等于|至少|至多|最多|大于|小于|低于|高于|达到)"
+    r"(?:阈值|[0-9]{1,5}(?:\.[0-9]{1,5})?)"
+    r"(?![0-9./])(?:毫秒|秒|分钟|小时|天|%)?"
+)
+
+
+def _boundary_question(focus: practice.Source, check: RepositoryProbe) -> str:
+    """Recover only comparison operators and bounded quantities, never raw clauses."""
+    if (
+        type(check) is not RepositoryProbe
+        or check.basis != "代码"
+        or check.change != "分工还不明确"
+        or focus.ownership != "待确认"
+        or source_kind(focus) != "代码"
+    ):
+        return ""
+    fact = unicodedata.normalize("NFKC", focus.fact)
+    if project_evidence.denies_role(fact) or re.search(
+        r"撤回|作废|取消|更正|不再|不确定|未确认|并非|不是|计划|建议|改为|变更|指令", fact
+    ):
+        return ""
+    # Revalidate complete comparison sentences before extracting any values.
+    # Never admit a number just because a surrounding clause was rejected.
+    sentences = []
+    for sentence in re.split(r"[。;\n]", fact.partition(":")[2]):
+        normalized = re.sub(r"(?<![0-9./])[0-9]{1,5}/[1-9][0-9]{0,4}(?![0-9./])", "阈值", sentence)
+        if _BOUND.search(normalized):
+            rule = project_assertions.rule_projection(normalized, {})
+            if not rule:
+                return ""
+            sentences.append(rule)
+    bounds = _BOUND.findall("，".join(sentences))
+    if not 1 <= len(bounds) <= 2:
+        return ""
+    terms = []
+    for projected in bounds:
+        if projected.endswith(("秒", "分钟", "小时", "天")):
+            projected = "时间间隔" + projected
+        terms.append(projected)
+    return f"针对{'、'.join(terms)}的条件，怎样用恰好等于阈值的输入验证边界判断？"
+
+
+def _short_rule_question(check: RuleProbe) -> str:
+    """Use only bounded contrasts from the selected, already projected rule."""
+    for rule in (check.observation, check.change):
+        for clause in rule.split("，"):
+            pair = re.fullmatch(
+                r"([一-鿿]{2,6}?)(?:和|与|及)([一-鿿]{2,6}?)(?:使用|采用|用|对应|按)"
+                r"(?:不同|独立)的?([一-鿿]{1,5})",
+                clause,
+            )
+            if pair and not re.search(r"你|我|指令|姓名|负责|人员|身份|署名|不要|请", clause):
+                left, right, kind = pair.groups()
+                return f"怎样区分{left}与{right}各自的{kind}，并核对是否存在重复或漏报？"
+    if check.compares_rules:
+        return "怎样用同一组输入区分调整前后的判断？"
+    return "怎样设计一组对照输入，检验这条判断在边界处是否符合预期？"
+
+
 def _sourced_answer(
     state: practice.PracticeState, text: str, step: practice.Step, draft: str
 ) -> str:
     if step.local_question:
         return step.local_question
     if step.verification:
-        return step.verification.question(draft)
+        check = step.verification
+        question = check.question(draft)
+        if step.action == "open" and isinstance(check, RepositoryProbe):
+            brief = (step.reopened or state).brief
+            if isinstance(check, RuleProbe):
+                try:
+                    guard_reply(brief, question)
+                except VoiceError:
+                    # The replacement still passes all normal speech guards.
+                    return _short_rule_question(check)
+            elif boundary := _boundary_question(brief.sources[0], check):
+                return boundary
+        return question
     if step.action in {"pause", "verify", "replay"}:
         return draft
     # Discard any unsafe draft in full, before splitting, captions or TTS.
