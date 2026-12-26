@@ -5,10 +5,16 @@ import unicodedata
 from dataclasses import dataclass, replace
 
 from packages.core.practice_probe import guard_practice_output
-from packages.voice import clarification, interview_cards, policy, practice, public_cards
-from packages.voice.brief import guard_reply
+from packages.voice import (
+    clarification,
+    interview_cards,
+    policy,
+    practice,
+    project_probes,
+    public_cards,
+)
+from packages.voice.brief import echoes_source, guard_reply
 from packages.voice.contracts import MAX_SPEECH_CHARS, VoiceError
-from packages.voice.project_probes import improve_probe
 
 _QUOTED = re.compile(r"""[“”「」『』‘’"《》]|(?<!\w)'|'(?!\w)""")
 _BLAME = re.compile(
@@ -31,6 +37,21 @@ _NUMBER = re.compile(
 _EMPTY = re.compile(
     r"^(?:回答|整体|表现|你|不错|很好|很棒|清晰|思路|得|非常|继续努力|继续加油|加油|[,。!\s])+$"
 )
+_UNSUPPORTED_PROJECT = re.compile(
+    r"(?:你|您|本人).{0,15}(?:当时|负责|拍板|决定|选用|选择|实现|设计|开发|优化|主导|交付|参与|完成)|"
+    r"提升|提高|增长|降低|下降|改善|减少|缩短|翻倍|成功率|优化了|节省|%|\d+(?:倍|秒|毫秒|次)",
+)
+
+
+def _unsafe_source_draft(brief: practice.Brief, answer: str) -> bool:
+    """The model never sees the labelled brief. Still guard short or split echoes."""
+    folded = unicodedata.normalize("NFKC", answer)
+    return bool(
+        echoes_source(brief, folded)
+        or _UNSUPPORTED_PROJECT.search(folded)
+        or _ATTRIBUTION.search(folded)
+        or _QUOTED.search(folded)
+    )
 
 
 def _project_check(reply: str) -> str:
@@ -76,14 +97,14 @@ def _unsupported(answer: str, reply: str) -> bool:
     return bool(_QUOTED.search(normalized) or numbers - set(_NUMBER.findall(source)))
 
 
-def _ground_review(state: practice.PracticeState, text: str, answer: str) -> str:
+def _ground_review(state: practice.PracticeState, text: str, answer: str | None) -> str:
     """An unanswered prompt, role brief or reference cannot support a quotation."""
     pairs = practice.review_pairs(state, text)
     if not pairs:
         return "还没有可复盘的作答。下次先说出你的判断，再给一个能验证它的例子。"
     pair = pairs[-1]
     reply = practice._current_claim(pair.response)
-    if _unsupported(answer, reply):
+    if answer is None or _unsupported(answer, reply):
         if state.brief.style == "fundamentals" or state.track == "interview":
             # Use only the last actual reply, never an unanswered question,
             # a résumé, a caller-provided fact, or the rejected model text.
@@ -110,6 +131,33 @@ def _ground_review(state: practice.PracticeState, text: str, answer: str) -> str
             )
         return "这轮先不判对错。" + _project_check(reply)
     return answer
+
+
+def _sourced_answer(
+    state: practice.PracticeState, text: str, step: practice.Step, draft: str
+) -> str:
+    if step.local_question:
+        return step.local_question
+    if step.action in {"pause", "verify", "replay"}:
+        return draft
+    # Discard any unsafe draft in full, before splitting, captions or TTS.
+    unsafe = _unsafe_source_draft(state.brief, draft)
+    if step.finished:
+        return _ground_review(state, text, None if unsafe else draft)
+    if step.action == "clarify":
+        return "只需要说出你的判断和一条能核实它的依据。" if unsafe else draft
+    if step.action in {"switch", "variant", "counterexample"} or step.mode == "interview":
+        if step.action == "switch" and any(draft == item.question for item in state.history):
+            unsafe = True
+        return "如果只改变一个条件，什么情况会让判断失效？" if unsafe else draft
+    active = step.reopened or state
+    asked = tuple(item.question for item in (*active.answers, *active.history))
+    return project_probes.source_follow_up(
+        active.brief.sources if step.use_material else (),
+        step.candidate(text),
+        asked,
+        "" if unsafe else clarification.trim_opening(draft),
+    )
 
 
 @dataclass(slots=True, repr=False)
@@ -144,6 +192,10 @@ class PracticeTurn:
         asked = {normalized(item.question) for item in active.history}
         if normalized(answer) not in asked:
             return answer
+        if active.brief.sources:
+            return project_probes.source_follow_up(
+                (), text, tuple(item.question for item in active.history), ""
+            )
         alternatives = {
             "scope": "其中哪一项是你亲自决定的？",
             "principle": "这个判断依赖的关键前提是什么？",
@@ -168,26 +220,33 @@ class PracticeTurn:
     def complete(self, text: str, answer: str, step: practice.Step) -> str:
         if self.state is None or self.result is not None:
             raise VoiceError("protocol")
-        # Check the original as well as the actual spoken version. A guard
-        # failure must not be hidden by shortening or substituting a question.
-        guard_reply(self.state.brief, answer)
-        practice._plain(answer, MAX_SPEECH_CHARS)
         active = step.reopened or self.state
         candidate_text = step.candidate(text)
+        sourced = bool(active.brief.sources)
+        draft = answer
+        if sourced:
+            answer = _sourced_answer(self.state, text, step, draft)
+        # Free-text drafts and local selections still pass the speech guards.
+        guard_reply(self.state.brief, answer)
+        practice._plain(answer, MAX_SPEECH_CHARS)
         if step.mode in {"interview", "project"}:
             answer = clarification.trim_opening(answer)
         answer = self._distinct(answer, step, candidate_text)
         if (
-            step.mode == "project"
-            or (
-                self.state.brief.style == "mixed"
-                and step.mode == "interview"
-                and step.track is None
-                and step.action in {"probe", "repair"}
+            not sourced
+            and (
+                step.mode == "project"
+                or (
+                    self.state.brief.style == "mixed"
+                    and step.mode == "interview"
+                    and step.track is None
+                    and step.action in {"probe", "repair"}
+                )
             )
-        ) and step.action in {"open", "probe", "repair"}:
+            and step.action in {"open", "probe", "repair"}
+        ):
             material, candidate = practice.project_sources(active, candidate_text, step)
-            answer = improve_probe(
+            answer = project_probes.improve_probe(
                 answer,
                 material=material,
                 candidate=candidate,
@@ -201,8 +260,7 @@ class PracticeTurn:
             answer = guard_practice_output(mode, active.history[-1].question, answer)
         answer = self._distinct(answer, step, candidate_text)
         guard_reply(self.state.brief, answer)
-        draft = answer
-        if step.finished:
+        if step.finished and not sourced:
             answer = _ground_review(self.state, text, answer)
             guard_reply(self.state.brief, answer)
         policy.admit_speech(answer)

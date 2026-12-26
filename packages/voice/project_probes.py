@@ -4,6 +4,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from packages.core.project_material import Source, probe
+
 # Match the request for a role, not a question about how a task was done.
 _SCOPE = re.compile(
     r"(?:你|您|本人|具体|主要|亲自|自己|实际|请说明|请问|在(?:这个|该|这次)?(?:项目|团队|工作)[里中]?)*"
@@ -233,6 +235,95 @@ def _key(text: str) -> str:
     text = re.sub(r"^(?:(?:请问|请说说|请说明|能否说说|你|您|会|具体|当时),?)+", "", text)
     text = re.sub(r"怎么样|怎么|怎样|如何", "如何", text)
     return text.removesuffix("呢")
+
+
+def _reply_task(candidate: str) -> str:
+    # A denial may name the exact mechanism the candidate did NOT own.
+    # Prefer the speaker's stated task after a contrast over that mechanism.
+    claim = re.split(r"而是|我(?:只|仅)(?:负责)?", current_claim(candidate))[-1]
+    clauses = [
+        part
+        for part in re.split(r"[,，。；;]", claim)
+        if part.strip() and not re.search(r"不是|并非|没有|没做|不负责|未参与|未负责", part)
+    ]
+    personal = [part for part in clauses if not re.search("团队|同事|主管|别人|他人", part)]
+    return " ".join(personal or clauses)
+
+
+_PUBLIC_TERMS = re.compile(
+    r"核对|复核|抽检|压测|测试|比对|验证|回归|回放|日志|告警|监控|漏报|去重|重投|"
+    r"幂等|索引|缓存|事务|重试|回滚|限流|超时|队列|消息|检索|召回|重排|并发|回源"
+)
+
+
+def echoes_fact(fact: str, spoken: str) -> bool:
+    """Compare compact text. Allow short public terms, never a free-text name."""
+    if not fact:
+        return False
+    if fact in spoken or any(spoken[i : i + 3] in fact for i in range(len(spoken) - 2)):
+        return True
+    return any(
+        pair in fact and not _PUBLIC_TERMS.fullmatch(pair)
+        for pair in (spoken[i : i + 2] for i in range(len(spoken) - 1))
+    )
+
+
+def _anchors(claim: str) -> set[str]:
+    return set(re.findall(r"(?=([一-鿿]{3}|(?<![a-z])[a-z]{3,}))", claim.casefold())) | set(
+        _PUBLIC_TERMS.findall(claim)
+    )
+
+
+_REPLY_CHECKS = (
+    ("告警", "怎样用独立记录核实告警是否漏报？"),
+    ("压测", "两次压测结果不一致时，怎样排除请求分布变化的影响？"),
+    ("回归", "用哪个回归用例可以验证问题是否重现？"),
+    ("日志", "如果日志缺了一段，哪份独立记录能帮助查清实际发生了什么？"),
+)
+
+
+def source_follow_up(
+    sources: tuple[Source, ...], candidate: str, asked: tuple[str, ...], draft: str
+) -> str:
+    """Keep an anchored question or pick one closed alternative without raw text."""
+    prior = {_key(q) for q in asked}
+    claim = _reply_task(candidate)
+    terms = _anchors(claim)
+    if (
+        draft.endswith(("?", "？"))
+        and not re.search(r"[!！。;；?？\n]", draft[:-1])
+        and not re.search(r"(?:你|您)(?!会|能否|打算|可以|准备)", draft)
+        and _key(draft) not in prior
+        and not (_STACKED.search(draft) or _scope(draft) or broad_question(draft))
+        and not _contradicts_correction(draft, candidate)
+        and any(t in draft.casefold() for t in terms)
+    ):
+        return draft
+
+    relevant = [s for s in sources if terms & _anchors(s.fact)]
+    if not relevant:
+        for topic, check in _REPLY_CHECKS:
+            if topic in terms and _key(check) not in prior:
+                return check
+
+    recent = {_key(q) for q in asked[-3:]}
+    target = _target("", claim)
+    if target.operation or target.gap in {"contrast", "coverage", "boundary"}:
+        # Never interpolate _topic's free-text excerpt in a sourced interview.
+        return _next_question(_Target(target.gap or "handoff", False, target.operation, ""), recent)
+
+    if sources:
+        # Prefer a different source only when the speaker actually raised it.
+        # Matching is local. Neither the matching fragment nor a label is spoken.
+        for source in relevant or sources[:1]:
+            for variant in (0, 1):
+                question = probe(source, variant=variant)
+                if "你负责" in question and re.search("团队|同事|我们|别人|没有|未参与", candidate):
+                    continue
+                if _key(question) not in prior:
+                    return question
+
+    return _next_question(_Target(target.gap, False, "", ""), recent)
 
 
 def _scope(text: str) -> bool:

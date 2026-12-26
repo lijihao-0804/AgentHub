@@ -363,10 +363,10 @@ async def run_turn(
         mark("routing_ms")
         if step.reopened is not None:
             turn.previous = step.reopened.history[-1].question
-        if step.action in {"replay", "pause", "verify"}:
-            # No model, filler, or assessment for a held answer. Deliver
-            # through the same speech guards, synthesis and consent gates.
-            local = step.piece.prompt if step.piece else turn.previous
+        if step.local_question or step.action in {"replay", "pause", "verify"}:
+            # Local questions and held answers still use the same speech
+            # guards, synthesis and consent gates. No model call or filler.
+            local = step.local_question or (step.piece.prompt if step.piece else turn.previous)
             if step.action == "verify":
                 stats.recognition_review = True
             answer = turn.complete(text, local, step)

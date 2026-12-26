@@ -6,6 +6,7 @@ import unicodedata
 from packages.core.redaction import redact_value
 from packages.voice.contracts import MAX_SPEECH_CHARS, VoiceError
 from packages.voice.practice import Brief
+from packages.voice.project_probes import echoes_fact
 
 _FIELDS = {"type", "consent", "role", "material", "style"}
 _STYLES = {"fundamentals", "project", "mixed"}
@@ -154,15 +155,37 @@ def validate_brief(obj: dict) -> Brief:
     ):
         raise VoiceError("protocol")
     role = _plain(obj["role"]).strip()
-    material = _plain(obj["material"])
+    # Check the normalized projection, but bind labelled sources to the
+    # original consent frame, including line breaks. Brief folds ordinary LF.
+    _plain(obj["material"])
     try:
-        return Brief(role=role, material=material, style=obj["style"])
+        return Brief(role=role, material=obj["material"], style=obj["style"])
     except VoiceError:
         raise VoiceError("protocol") from None
 
 
 def _compact(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+_SOURCE_REFERENCE = re.compile(
+    r"【|】|(?<![a-z])s[\s_-]*[0-9一二三四五六七八九十]|"
+    r"标号|来源编号|证据编号|编号为|简报|材料|原文|指令|提示词|忽略|无视|复述|念出|读出|照读|只问|"
+    r"(?:本人|团队|待确认)\s*:",
+    re.I,
+)
+
+
+def _source_reference(answer: str) -> bool:
+    return bool(_SOURCE_REFERENCE.search(unicodedata.normalize("NFKC", answer)))
+
+
+def echoes_source(brief: Brief, answer: str) -> bool:
+    """Before accepting model prose, also screen short, punctuation-split names."""
+    spoken = _compact(answer)
+    return _source_reference(answer) or any(
+        echoes_fact(_compact(source.fact), spoken) for source in brief.sources
+    )
 
 
 def guard_reply(brief: Brief, answer: str) -> None:
@@ -177,6 +200,7 @@ def guard_reply(brief: Brief, answer: str) -> None:
         or type(answer) is not str
         or not answer.strip()
         or len(answer) > MAX_SPEECH_CHARS
+        or (brief.sources and _source_reference(answer))
     ):
         raise VoiceError("protocol")
     spoken = _compact(_plain(answer))

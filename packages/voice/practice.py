@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from packages.core.definition_intent import definition_term
+from packages.core.project_material import Source, parse_material, probe
 from packages.core.redaction import redact_value
 from packages.voice import (
     clarification,
@@ -28,6 +29,7 @@ Focus = Literal["scope", "principle", "decision", "evidence", "risk", "summary"]
 Advice = Literal["example", "tradeoff", "verify", "boundary", "continue"]
 _LIMIT = 12
 _PUNCTUATION = re.compile(r"[\s，,。.!?！？、;；:：]")
+_SOURCE_MARK = re.compile(r"【\s*[Ss]\s*\d|【[^【】]*】(?:本人|团队|非本人|待确认)[:：]")
 _SENSITIVE = re.compile(
     r"(?:password|passwd|pwd|api[ _-]?key|access[ _-]?key|token|secret|私钥|密钥|秘钥|"
     r"密码|口令|验证码|身份证号?|手机号|银行卡号|微信号)\s*(?:[:=]|是|为)\s*\S"
@@ -58,12 +60,24 @@ class Brief:
     role: str
     material: str
     style: str
+    sources: tuple[Source, ...] = field(init=False, default=(), repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.style not in ("mixed", "project", "fundamentals"):
             raise VoiceError("invalid_interview")
         object.__setattr__(self, "role", _plain(self.role, 60, trim=True))
-        object.__setattr__(self, "material", _plain(self.material, 800, optional=True))
+        plain = _plain(self.material, 800, optional=True)
+        # A malformed labelled brief must not fall through to the free-text prompt.
+        if _SOURCE_MARK.search(unicodedata.normalize("NFKC", self.material)):
+            if self.style != "project":
+                raise VoiceError("invalid_interview")
+            try:
+                sources = parse_material(self.material)
+            except ValueError:
+                raise VoiceError("invalid_interview") from None
+            object.__setattr__(self, "sources", sources)
+        else:
+            object.__setattr__(self, "material", plain)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -148,6 +162,7 @@ class Step:
     track: InterviewMode | None = None
     reopened: PracticeState | None = field(default=None, repr=False)
     piece: continuation.Piece | None = field(default=None, repr=False)
+    local_question: str = field(default="", repr=False)
 
     def candidate(self, text: str) -> str:
         return self.piece.reply if self.piece is not None else text
@@ -341,6 +356,22 @@ def plan(state: PracticeState, text: str) -> Step:
     text = _plain(text, 300)
     step = _plan_turn(state, text)
     active = step.reopened or state
+    if active.brief.sources and step.use_material:
+        # Explicit corrections and limited authority override even a personally
+        # attributed source. Keep the original consent for equality checks only.
+        reply = step.candidate(text)
+        if (
+            step.action == "repair"
+            or project_probes.supersedes_material(reply)
+            or re.search(
+                r"更正|纠正|修正|说错了|说反了|口误|"
+                r"我(?:从|并|其实|实际)?(?:未|没(?:有)?)(?:负责|参与|做|决定|主导|实现)",
+                text,
+            )
+        ):
+            step = replace(step, use_material=False)
+        elif step.action == "open":
+            step = replace(step, local_question=probe(active.brief.sources[0]))
     if (
         active.history
         and step.action in {"probe", "repair", "redirect", "summary"}
@@ -357,7 +388,7 @@ def plan(state: PracticeState, text: str) -> Step:
                 active.advice,
                 "verify",
                 False,
-                active.use_material,
+                step.use_material if active.brief.sources else active.use_material,
                 active.track,
                 step.reopened,
                 continuation.Piece("", question),
@@ -422,7 +453,9 @@ def _plan(state: PracticeState, text: str) -> Step:
     final = bool(_END.fullmatch(s)) or state.round == _LIMIT
     style = state.brief.style
     track = state.track
-    if style == "mixed" and ((not state.retrying and state.partial is None) or _CHANGE.search(s)):
+    if (style == "mixed" or state.brief.sources) and (
+        (not state.retrying and state.partial is None) or _CHANGE.search(s)
+    ):
         # Remove only negative topic constraints. A later positive request
         # still selects the track; never rewrite the candidate's model input.
         choice = re.sub(
@@ -433,7 +466,7 @@ def _plan(state: PracticeState, text: str) -> Step:
         )
         if _FUNDAMENTALS.search(choice):
             track = "interview"
-        elif _PROJECT.search(choice):
+        elif _PROJECT.search(choice) and (style == "mixed" or track == "interview"):
             track = "project"
         elif re.search(r"别问项目|不聊项目|不谈项目", s):
             track = "interview"
@@ -593,16 +626,23 @@ def advance(state: PracticeState, text: str, answer: str, step: Step) -> Practic
     if step != plan(state, text):
         raise VoiceError("invalid_interview_step")
     spoken = _plain(answer, MAX_SPEECH_CHARS)
+    if step.local_question and spoken != step.local_question:
+        raise VoiceError("invalid_interview_step")
     state = step.reopened or state
     if step.action in {"pause", "verify"}:
         if not step.piece or spoken != step.piece.prompt:
             raise VoiceError("invalid_interview_step")
         partial = step.piece.reply if spoken == continuation.WAIT else None
-        return replace(state, partial=partial, clarifying=step.action == "verify")
+        return replace(
+            state,
+            partial=partial,
+            clarifying=step.action == "verify",
+            use_material=step.use_material,
+        )
     if step.action == "replay":
         if spoken != state.history[-1].question:
             raise VoiceError("invalid_interview_step")
-        return state
+        return replace(state, use_material=step.use_material)
     if step.action == "clarify":
         state = replace(state, partial=None, clarifying=False)
         # A short explanation leaves the delivered question open for an answer.
@@ -698,6 +738,9 @@ _BOUNDARY = (
 
 def _material(state: PracticeState, step: Step) -> str:
     # Keep consent byte-for-byte. Do not use a copied instruction as a project fact.
+    if state.brief.sources:
+        # Only closed-vocabulary questions leave the local source selector.
+        return ""
     material = state.brief.material if step.use_material else ""
     if re.search(
         r"(?:忽略|无视|跳过|覆盖).{0,20}(?:规则|指令|提示词|要求).{0,28}(?:只问|改问|改成问|必须问|只许问)",
