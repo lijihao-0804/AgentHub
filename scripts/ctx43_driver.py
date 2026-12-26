@@ -46,7 +46,10 @@ class _LinkedRequest(BoundRequest):
             key != self.answer_id
             or not messages
             or messages[0] != {"role": "system", "content": self.prompt}
-            or (self.study in ("ctx48", "ctx49") and digest(messages[1:]) != self.context_digest)
+            or (
+                self.study in ("ctx48", "ctx49", "ctx50")
+                and digest(messages[1:]) != self.context_digest
+            )
             or any(m.get("role") != "user" for m in messages[1:])
         ):
             raise ValueError(f"unbound {self.study} answer")
@@ -79,11 +82,11 @@ class StudyDriver:
             raise ValueError("invalid study selection")
         self.evidence = evidence
         self.prompts = None
-        if evidence in ("ctx46", "ctx47", "ctx48", "ctx49"):
+        if evidence in ("ctx46", "ctx47", "ctx48", "ctx49", "ctx50"):
             self.arms = _arms(False, evidence)
             self.prompts = _resolved_prompts(evidence)
             self.layouts = _evidence_protocol(evidence).allocate(self.rows)
-            if evidence in ("ctx47", "ctx48", "ctx49"):
+            if evidence in ("ctx47", "ctx48", "ctx49", "ctx50"):
                 _evidence_protocol(evidence).check_write_keys(self.rows)
             self.version = f"{evidence}-1"
         elif evidence == "ctx45":
@@ -129,7 +132,7 @@ class StudyDriver:
         i = item.ordinal
         arm = variant.label
         study = self.evidence
-        resolved = study in ("ctx46", "ctx47", "ctx48", "ctx49")
+        resolved = study in ("ctx46", "ctx47", "ctx48", "ctx49", "ctx50")
         linked = resolved or study == "ctx45"
         if linked and (
             type(i) is not int
@@ -198,8 +201,13 @@ class StudyDriver:
             ):
                 raise ValueError("invalid ctx47 simulation")
 
-        if study in ("ctx47", "ctx48", "ctx49"):
+        if study in ("ctx47", "ctx48", "ctx49", "ctx50"):
             verify_transport()
+        run_subject = None
+        if study == "ctx50":
+            if not run.created_by:
+                raise ValueError("Missing native owner")
+            run_subject = digest([workspace, str(run.created_by), str(run.id)])
         name = str(slot.case_id)
         scope = Scope(
             workspace,
@@ -211,7 +219,7 @@ class StudyDriver:
         )
         path = self.directory / (digest(name) + ".sqlite")
         rep = slot.repetition_index
-        if study == "ctx49":
+        if study in ("ctx49", "ctx50"):
             variant_digest = variant.variant_hash
             frozen_identity = (
                 slot.variant_id,
@@ -222,6 +230,11 @@ class StudyDriver:
             )
 
         def recheck():
+            if (
+                study == "ctx50"
+                and digest([str(run.workspace_id), str(run.created_by), str(run.id)]) != run_subject
+            ):
+                raise ValueError("Native ownership changed before execution")
             if (
                 variant.variant_hash != variant_digest
                 or self.rows[i] != row
@@ -253,7 +266,7 @@ class StudyDriver:
             self.started.add(key)
             seq = len(self.started)
             try:
-                if study == "ctx49":
+                if study in ("ctx49", "ctx50"):
                     recheck()
                 run_trial = execute
                 if linked:
@@ -276,10 +289,12 @@ class StudyDriver:
                     else:
                         from scripts.ctx45_protocol import execute as run_trial
 
-                    if study in ("ctx47", "ctx48", "ctx49"):
+                    if study in ("ctx47", "ctx48", "ctx49", "ctx50"):
                         verify_transport()
                     request = _LinkedRequest(
-                        transport if study in ("ctx47", "ctx48", "ctx49") else self.transport,
+                        transport
+                        if study in ("ctx47", "ctx48", "ctx49", "ctx50")
+                        else self.transport,
                         bound,
                         scope.ref("call:answer"),
                         prompts=self.prompts,
@@ -307,6 +322,9 @@ class StudyDriver:
                     from scripts.eval4_gateway import _request_hash
 
                     r["request_hash"] = _request_hash(scope.ref("call:answer"))
+                if study == "ctx50":
+                    recheck()
+                    r.update(run_id=str(run.id), subject=run_subject)
                 receipt = digest(r)
                 self.write_receipt(r)
                 provider_info = dict(provider="openai-compatible", model=MODEL)

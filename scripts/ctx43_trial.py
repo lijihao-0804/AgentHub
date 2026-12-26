@@ -62,7 +62,7 @@ def render(events, question, *, strategy=None):
         from scripts.ctx48_reasoning import PROMPT as decision_system
 
         system = decision_system
-    if strategy in ("explicit", "expanded", "pathwise", "frontier"):
+    if strategy in ("explicit", "expanded", "pathwise", "frontier", "factbound"):
         from scripts.ctx48_ablation import STRICT_PROMPT
 
         system = STRICT_PROMPT
@@ -97,10 +97,18 @@ async def project(public, *, strategy, window, generate):
 
     def fits(rows):
         # Keep the retrieval decision independent of the wording under test.
-        if strategy in ("matched", "composed", "explicit", "expanded", "pathwise", "frontier"):
+        if strategy in (
+            "matched",
+            "composed",
+            "explicit",
+            "expanded",
+            "pathwise",
+            "frontier",
+            "factbound",
+        ):
             # Equal evidence, even at the soft limit or byte ceiling.
             arms = ("matched", "composed")
-            if strategy in ("explicit", "expanded", "pathwise", "frontier"):
+            if strategy in ("explicit", "expanded", "pathwise", "frontier", "factbound"):
                 arms += ("explicit",)
             for arm in arms:
                 wire = render(rows, q, strategy=arm)
@@ -127,6 +135,7 @@ async def project(public, *, strategy, window, generate):
         "expanded",
         "pathwise",
         "frontier",
+        "factbound",
     ):
         from packages.agent_runtime.context.evidence_focus import choose
         from scripts.ctx47_closure import select
@@ -138,7 +147,7 @@ async def project(public, *, strategy, window, generate):
             from scripts.ctx48_bridge import expand as expand_chains
 
             kept = expand_chains(events, kept, **opts)
-        if strategy in ("pathwise", "frontier"):
+        if strategy in ("pathwise", "frontier", "factbound"):
             from scripts.ctx49_retrieval import expand as complete_path
 
             prior = deepcopy(kept)
@@ -154,6 +163,19 @@ async def project(public, *, strategy, window, generate):
                 or [e for e in original if e["id"] in chosen] != kept
             ):
                 raise ValueError("Retrieval changed the authorized projection")
+            if strategy == "factbound":
+                from scripts.ctx50_paths import expand as bridge_facts
+
+                protected = deepcopy(kept)
+                kept = bridge_facts(deepcopy(events), deepcopy(kept), **opts)
+                ids = {e["id"] for e in kept}
+                if (
+                    len(kept) > len(protected) + 4
+                    or not {e["id"] for e in protected} <= ids
+                    or kept != [e for e in original if e["id"] in ids]
+                    or not fits(kept)
+                ):
+                    raise ValueError("Fact path changed a protected premise")
         original_ids = {r["id"] for r in first}
         if not fits(kept) or [r for r in kept if r["id"] in original_ids] != first:
             raise ValueError("Adaptive selection lost a protected premise or exceeded budget")
@@ -297,7 +319,14 @@ async def trial(
         text, receipt = await transport.request(request_id, messages, window=cap, reserve=reserve)
         usage[-1].update(measured_receipt(receipt))
         if receipt.get("limited") is True:
-            if text or strategy not in ("matched", "composed", "explicit", "expanded", "pathwise"):
+            if text or strategy not in (
+                "matched",
+                "composed",
+                "explicit",
+                "expanded",
+                "pathwise",
+                "factbound",
+            ):
                 raise ValueError("Unexpected truncated answer")
             usage[-1]["limited"] = True
         return text
@@ -341,7 +370,7 @@ async def trial(
     t3 = perf_counter_ns()
     if type(require_write_proof) is not bool:
         raise ValueError("Invalid proof mode")
-    if strategy in ("matched", "composed", "explicit", "expanded", "pathwise") and (
+    if strategy in ("matched", "composed", "explicit", "expanded", "pathwise", "factbound") and (
         not require_write_proof
         or any(
             type(u.get(key)) is not int or u[key] <= 0
@@ -350,6 +379,11 @@ async def trial(
         )
     ):
         raise ValueError("Incomplete metering or write guard in paired decision")
+    original_reply = reply
+    if strategy == "factbound":
+        from scripts.ctx50_binding import bind_reply
+
+        reply = bind_reply(reply, events=kept, target=target, question=public["question"])
     proposal = _parse(reply)
     proof_blocked = False
     if require_write_proof and proposal and proposal["action"] == "write":
@@ -441,11 +475,16 @@ async def trial(
         from scripts.ctx44_audit import audit_response, proposal_shape
 
         result_audit["proposal_audit"] = audit_response(reply, gold=gold, visible=actual)
+        if strategy == "factbound":
+            result_audit["raw_proposal_audit"] = audit_response(
+                original_reply, gold=gold, visible=actual
+            )
+            result_audit["changed_refs"] = original_reply != reply
         result_audit["proposal_shape"] = proposal_shape(reply)
         from scripts.ctx45_shape import explain
 
         result_audit["invalid_reason"] = explain(reply)
-        if strategy in ("matched", "composed", "explicit", "expanded", "pathwise"):
+        if strategy in ("matched", "composed", "explicit", "expanded", "pathwise", "factbound"):
             result_audit["limited"] = usage[-1].get("limited") is True
         if require_write_proof:
             from scripts.ctx45_shape import conflicting_action
