@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import String, case, cast, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import with_expression
+from sqlalchemy.orm import load_only, with_expression
 
 from packages.agent_runtime.models import Agent, AgentRun, AgentVersion
 from packages.agent_runtime.runtime import AgentRunService
@@ -70,6 +70,41 @@ def _not_found() -> NoReturn:
     # The same answer whether the thread belongs to another workspace or to
     # nobody at all: a 404 that varied would be an existence oracle.
     raise AgentHubError(NOT_FOUND, NOT_FOUND_MESSAGE, 404)
+
+
+def _thread_view(context: WorkspaceExecutionContext, thread: AgentThread) -> AgentThread:
+    # Several clients derive the title from the first prompt. Never modify a
+    # managed object when projecting metadata for a less privileged reader.
+    if AGENT_RUN in context.permissions:
+        return thread
+    return AgentThread(
+        id=thread.id,
+        workspace_id=thread.workspace_id,
+        agent_id=thread.agent_id,
+        title="[redacted]",
+        kind=thread.kind,
+        created_by=thread.created_by,
+        created_at=thread.created_at,
+        updated_at=thread.updated_at,
+        turn_count=thread.turn_count,
+    )
+
+
+_TURN_METADATA = (
+    ThreadTurn.id,
+    ThreadTurn.workspace_id,
+    ThreadTurn.thread_id,
+    ThreadTurn.sequence,
+    ThreadTurn.agent_run_id,
+    ThreadTurn.agent_version_id,
+    ThreadTurn.created_at,
+)
+_RUN_METADATA = (AgentRun.id, AgentRun.agent_version_id, AgentRun.status, AgentRun.failure_code)
+
+
+def _turn_metadata(turn: ThreadTurn) -> ThreadTurn:
+    # Explicit allowlist also excludes request tokens and input hashes.
+    return ThreadTurn(**{field.key: getattr(turn, field.key) for field in _TURN_METADATA})
 
 
 def _thread_id_conflict() -> NoReturn:
@@ -247,13 +282,13 @@ class ThreadService:
                 .limit(bounded)
                 .offset(max(offset, 0))
             )
-            return list(await session.scalars(query))
+            return [_thread_view(context, row) for row in await session.scalars(query)]
 
     async def get_thread(self, context: WorkspaceExecutionContext, thread_id: UUID) -> AgentThread:
         workspace_id = _require(context, WORKSPACE_READ)
         async with self.session_factory() as session:
             thread = await self._load(session, workspace_id, thread_id)
-            return thread
+            return _thread_view(context, thread)
 
     async def update_thread(
         self, context: WorkspaceExecutionContext, thread_id: UUID, *, title: str
@@ -337,18 +372,20 @@ class ThreadService:
         bounded = max(1, min(limit, MAX_PAGE_SIZE))
         async with self.session_factory() as session:
             await self._load(session, workspace_id, thread_id)
-            return list(
-                await session.scalars(
-                    select(ThreadTurn)
-                    .where(
-                        ThreadTurn.workspace_id == workspace_id,
-                        ThreadTurn.thread_id == thread_id,
-                    )
-                    .order_by(ThreadTurn.sequence)
-                    .limit(bounded)
-                    .offset(max(offset, 0))
+            query = (
+                select(ThreadTurn)
+                .where(
+                    ThreadTurn.workspace_id == workspace_id,
+                    ThreadTurn.thread_id == thread_id,
                 )
+                .order_by(ThreadTurn.sequence)
+                .limit(bounded)
+                .offset(max(offset, 0))
             )
+            if AGENT_RUN in context.permissions:
+                return list(await session.scalars(query))
+            rows = await session.scalars(query.options(load_only(*_TURN_METADATA)))
+            return [_turn_metadata(turn) for turn in rows]
 
     async def resolve_agent_version(
         self, context: WorkspaceExecutionContext, thread_id: UUID
@@ -744,7 +781,7 @@ class ThreadService:
         from creation time or sequence.
         """
 
-        workspace_id = _workspace_id(context)
+        workspace_id = _require(context, AGENT_RUN)
         async with self.session_factory() as session:
             stable = await session.scalar(
                 select(AgentRun).where(
@@ -856,7 +893,7 @@ class ThreadService:
         *,
         user_input: str,
     ) -> ThreadTurn:
-        workspace_id = _workspace_id(context)
+        workspace_id = _require(context, AGENT_RUN)
         text = _validated_input(user_input)
         digest = _input_hash(text)
         token = (client_token or "").strip()
@@ -966,21 +1003,40 @@ class ThreadService:
         workspace_id = _require(context, WORKSPACE_READ)
         async with self.session_factory() as session:
             thread = await self._load(session, workspace_id, thread_id)
-            rows = (
-                await session.execute(
-                    select(ThreadTurn, AgentRun)
-                    .outerjoin(
-                        AgentRun,
-                        (AgentRun.workspace_id == ThreadTurn.workspace_id)
-                        & (AgentRun.thread_turn_id == ThreadTurn.id),
+            history_query = (
+                select(ThreadTurn, AgentRun)
+                .outerjoin(
+                    AgentRun,
+                    (AgentRun.workspace_id == ThreadTurn.workspace_id)
+                    & (AgentRun.thread_id == ThreadTurn.thread_id)
+                    & (AgentRun.thread_turn_id == ThreadTurn.id)
+                    & (AgentRun.input_text == ThreadTurn.user_input)
+                    & (ThreadTurn.agent_run_id.is_(None) | (ThreadTurn.agent_run_id == AgentRun.id))
+                    & (
+                        ThreadTurn.agent_version_id.is_(None)
+                        | (ThreadTurn.agent_version_id == AgentRun.agent_version_id)
                     )
-                    .where(
-                        ThreadTurn.workspace_id == workspace_id,
-                        ThreadTurn.thread_id == thread_id,
-                    )
-                    .order_by(ThreadTurn.sequence)
+                    & ThreadTurn.legacy_recovery_required.is_(False),
                 )
-            ).all()
+                .where(ThreadTurn.workspace_id == workspace_id, ThreadTurn.thread_id == thread_id)
+                .order_by(ThreadTurn.sequence)
+            )
+            may_read = AGENT_RUN in context.permissions
+            if not may_read:
+                history_query = history_query.options(
+                    load_only(*_TURN_METADATA), load_only(*_RUN_METADATA)
+                )
+            rows = [
+                (turn, run)
+                if may_read
+                else (
+                    _turn_metadata(turn),
+                    AgentRun(**{field.key: getattr(run, field.key) for field in _RUN_METADATA})
+                    if run is not None
+                    else None,
+                )
+                for turn, run in (await session.execute(history_query)).all()
+            ]
             if thread.kind != kinds.SUPPORT or not rows:
                 return [(turn, run, None) for turn, run in rows]
 
@@ -1005,7 +1061,7 @@ class ThreadService:
                 )
                 .order_by(Approval.created_at, Approval.id)
             )
-            if SUPPORT_RECORDS_READ in context.permissions:
+            if may_read and SUPPORT_RECORDS_READ in context.permissions:
                 # The action's stored key and confirmed result must identify the
                 # same local record. A remote result or assistant text is insufficient.
                 local = (

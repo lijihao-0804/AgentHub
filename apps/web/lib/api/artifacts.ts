@@ -1,4 +1,4 @@
-import { apiBaseUrl, ApiError, apiRequest, isRecord, type AuthInput } from "@/lib/api/client";
+import { apiBaseUrl, ApiError, apiRequest, isRecord, notifyWorkspaceDenial, type AuthInput } from "@/lib/api/client";
 import { listItems } from "@/lib/api/tenancy";
 
 /**
@@ -515,6 +515,7 @@ export async function downloadArtifactExport(
   input: AuthInput,
   artifactId: string,
   format: ArtifactExportFormat,
+  signal?: AbortSignal,
 ): Promise<void> {
   const token = input.accessToken.trim();
   if (!token) {
@@ -525,8 +526,11 @@ export async function downloadArtifactExport(
     method: "GET",
     headers: { Authorization: `Bearer ${token}` },
     credentials: "include",
+    cache: "no-store",
+    signal,
   });
   if (!response.ok) {
+    if (response.status === 403) notifyWorkspaceDenial(path);
     const body = (await response.json().catch(() => null)) as unknown;
     const error = isRecord(body) && isRecord(body.error) ? body.error : {};
     throw new ApiError(
@@ -536,6 +540,7 @@ export async function downloadArtifactExport(
     );
   }
   const blob = await response.blob();
+  signal?.throwIfAborted();
   const filename = parseFilenameFromHeader(
     response.headers.get("Content-Disposition"),
     `artifact-${artifactId.slice(0, 8)}.${format}`,

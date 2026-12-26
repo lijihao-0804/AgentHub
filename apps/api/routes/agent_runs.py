@@ -22,7 +22,7 @@ from packages.agent_runtime.queue import AgentRunQueue
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.observability.runs import safe_step_metadata
+from packages.observability.runs import safe_snapshots, safe_step_metadata
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["agent-runs"])
 
@@ -51,7 +51,13 @@ def _run_response(context: WorkspaceExecutionContext, run: object) -> AgentRunRe
     response = AgentRunResponse.model_validate(run)
     if "agent_run" in context.permissions:
         return response
-    return response.model_copy(update={"input_text": None, "final_output": None})
+    return response.model_copy(
+        update={
+            "input_text": None,
+            "final_output": None,
+            "effective_knowledge_snapshots": safe_snapshots(response.effective_knowledge_snapshots),
+        }
+    )
 
 
 def _approval_service(request: Request):

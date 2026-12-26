@@ -68,6 +68,7 @@ from packages.threads.summary_eligibility import (
     EligibilityResult,
     SummaryEligibilityService,
     ThreadSummaryEligibilityRecord,
+    _permissions,
 )
 from packages.threads.summary_review_manifest import (
     SummaryProtectedExcerptRequest,
@@ -450,7 +451,7 @@ class SummaryReviewService:
             async with session.begin():
                 await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
                 record, stored_sources, stored_excerpts = await self._load_exact_review(
-                    session, workspace_id=workspace_id, thread_id=thread_id,
+                    session, workspace_id=workspace_id, thread_id=thread_id, actor_id=actor_id,
                     review_id=review_id, revision=revision,
                 )
                 await self._check_current_eligibility(
@@ -606,6 +607,7 @@ class SummaryReviewService:
         self._assert_binding_matches_job(binding, job)
         record, stored_sources, stored_excerpts = await self._load_exact_review(
             session,
+            actor_id=job.created_by,
             workspace_id=binding.workspace_id,
             thread_id=binding.thread_id,
             review_id=stored_binding.review_id,
@@ -858,7 +860,7 @@ class SummaryReviewService:
                 workspace_membership.role if workspace_membership is not None else None,
             )
         actor_permissions = permissions_by_actor.get(actor_id, frozenset())
-        if WORKSPACE_READ not in actor_permissions:
+        if not {WORKSPACE_READ, "agent_run"} <= actor_permissions:
             raise self._permission_error()
         if require_actor_admin and WORKSPACE_ADMIN not in actor_permissions:
             raise AgentHubError(
@@ -1098,6 +1100,7 @@ class SummaryReviewService:
         self,
         session: AsyncSession,
         *,
+        actor_id: UUID,
         workspace_id: UUID,
         thread_id: UUID,
         review_id: UUID,
@@ -1107,6 +1110,15 @@ class SummaryReviewService:
         tuple[SummaryReviewSource, ...],
         tuple[SummaryReviewExcerpt, ...],
     ]:
+        # Authorize before fetching even the persisted excerpts. The original
+        # reviewer or job snapshot cannot grant access after a role change.
+        permissions = await _permissions(session, workspace_id, actor_id, allow_missing=True)
+        if not {WORKSPACE_READ, "agent_run"} <= permissions:
+            raise AgentHubError(
+                "SUMMARY_REVIEW_PERMISSION_REVOKED",
+                "Current workspace permission does not authorize this review.",
+                403,
+            )
         record = await session.scalar(
             select(SummaryReviewRecord).where(
                 SummaryReviewRecord.workspace_id == workspace_id,

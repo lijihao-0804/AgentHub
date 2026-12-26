@@ -65,8 +65,8 @@ export async function listWorkspaces(accessToken: string): Promise<Workspace[] |
  * uses it for the active workspace, so the UI can present a role-appropriate
  * surface instead of letting users discover 403s by submit.
  */
-export function getWorkspace(workspaceId: string, accessToken: string): Promise<Workspace> {
-  return apiRequest<Workspace>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, accessToken);
+export function getWorkspace(workspaceId: string, accessToken: string, signal?: AbortSignal): Promise<Workspace> {
+  return apiRequest<Workspace>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, accessToken, { signal });
 }
 
 export function createOrganization(accessToken: string, body: { name: string }): Promise<Organization> {

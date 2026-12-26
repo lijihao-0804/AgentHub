@@ -56,6 +56,7 @@ async function transport<T>(
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       credentials: "include",
+      cache: "no-store",
       ...(init.signal !== undefined ? { signal: init.signal } : {}),
       ...(init.formData !== undefined
         ? { body: init.formData }
@@ -79,6 +80,7 @@ async function transport<T>(
   }
   const body = (await response.json().catch(() => null)) as unknown;
   if (!response.ok) {
+    if (response.status === 403) notifyWorkspaceDenial(path);
     const error = isRecord(body) && isRecord(body.error) ? body.error : {};
     // A body that is not the API envelope (a proxy's HTML error page, an
     // empty body) means the API itself never answered -- report that as its
@@ -99,6 +101,19 @@ async function transport<T>(
 }
 
 const inFlightGets = new Map<string, Promise<unknown>>();
+
+export function invalidateWorkspaceReads() {
+  // An old request may still finish, but a new page must never join it.
+  inFlightGets.clear();
+}
+
+export function notifyWorkspaceDenial(path: string) {
+  // Exclude the workspace access probe itself to avoid a 403 refresh loop.
+  const workspace = /^\/api\/v1\/workspaces\/([^/]+)\//.exec(path)?.[1];
+  if (workspace && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("agenthub:workspace-denied", { detail: workspace }));
+  }
+}
 
 export async function apiRequest<T>(
   path: string,

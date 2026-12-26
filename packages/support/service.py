@@ -8,7 +8,17 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.control_plane.audit import append_audit
-from packages.control_plane.rbac import SUPPORT_RECORDS_MANAGE, SUPPORT_RECORDS_READ
+from packages.control_plane.models import (
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
+from packages.control_plane.rbac import (
+    SUPPORT_RECORDS_MANAGE,
+    SUPPORT_RECORDS_READ,
+    resolve_permissions,
+)
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.models import OPEN_TICKET_STATUSES, Customer, Ticket
@@ -22,10 +32,42 @@ class Page[T](TypedDict):
 type TicketRow = Row[tuple[Ticket, str, str]]
 
 
-def _workspace(context: WorkspaceExecutionContext, permission: str) -> UUID:
+async def _workspace(
+    session: AsyncSession, context: WorkspaceExecutionContext, permission: str
+) -> UUID:
     if permission not in context.permissions or context.user_id is None:
         raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
-    return UUID(context.workspace_id)
+    workspace_id = UUID(context.workspace_id)
+    actor = UUID(context.user_id)
+    org_id = UUID(context.organization.organization_id)
+    # Read scalar roles rather than potentially stale ORM identities. Keep the
+    # granting rows locked until the records have been read or updated.
+    org_role = await session.scalar(
+        select(OrganizationMembership.role)
+        .join(User, User.id == OrganizationMembership.user_id)
+        .join(Workspace, Workspace.organization_id == OrganizationMembership.organization_id)
+        .where(
+            User.id == actor,
+            User.is_active.is_(True),
+            Workspace.id == workspace_id,
+            Workspace.organization_id == org_id,
+        )
+        .with_for_update(read=True)
+    )
+    if org_role is None:
+        raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+    member_role = await session.scalar(
+        select(WorkspaceMembership.role)
+        .where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.organization_id == org_id,
+            WorkspaceMembership.user_id == actor,
+        )
+        .with_for_update(read=True)
+    )
+    if permission not in resolve_permissions(org_role, member_role):
+        raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+    return workspace_id
 
 
 def _audit(
@@ -71,7 +113,7 @@ async def _page[T](
 async def list_customers(
     session: AsyncSession, context: WorkspaceExecutionContext, *, q: str, limit: int, offset: int
 ) -> Page[Customer]:
-    query = _customers(_workspace(context, SUPPORT_RECORDS_READ))
+    query = _customers(await _workspace(session, context, SUPPORT_RECORDS_READ))
     needle = q.strip()
     if needle:
         query = query.where(
@@ -94,7 +136,7 @@ async def register_customer(
     name: str,
     email: str | None,
 ) -> tuple[Customer, bool]:
-    workspace_id = _workspace(context, SUPPORT_RECORDS_MANAGE)
+    workspace_id = await _workspace(session, context, SUPPORT_RECORDS_MANAGE)
     customer = await session.scalar(
         insert(Customer)
         .values(workspace_id=workspace_id, customer_ref=customer_ref, name=name, email=email)
@@ -121,7 +163,7 @@ async def list_tickets(
     limit: int,
     offset: int,
 ) -> Page[Ticket]:
-    workspace_id = _workspace(context, SUPPORT_RECORDS_READ)
+    workspace_id = await _workspace(session, context, SUPPORT_RECORDS_READ)
     customer = await session.scalar(_customers(workspace_id).where(Customer.id == customer_id))
     if customer is None:
         raise AgentHubError("CUSTOMER_NOT_FOUND", "The customer was not found.", 404)
@@ -157,7 +199,8 @@ async def _ticket(
 async def ticket_detail(
     session: AsyncSession, context: WorkspaceExecutionContext, ticket_id: UUID
 ) -> TicketRow:
-    return await _ticket(session, _workspace(context, SUPPORT_RECORDS_READ), ticket_id)
+    workspace_id = await _workspace(session, context, SUPPORT_RECORDS_READ)
+    return await _ticket(session, workspace_id, ticket_id)
 
 
 async def change_status(
@@ -168,7 +211,7 @@ async def change_status(
     expected_version: int,
     status: str,
 ) -> TicketRow:
-    workspace_id = _workspace(context, SUPPORT_RECORDS_MANAGE)
+    workspace_id = await _workspace(session, context, SUPPORT_RECORDS_MANAGE)
     row = await _ticket(session, workspace_id, ticket_id, for_update=True)
     ticket = row[0]
     if ticket.status == status and ticket.version in (expected_version, expected_version + 1):

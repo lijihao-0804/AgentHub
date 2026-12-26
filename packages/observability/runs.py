@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -216,15 +217,31 @@ def safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _safe_snapshots(snapshots: Any) -> list[dict[str, Any]]:
+def safe_snapshots(snapshots: Any) -> list[dict[str, str]]:
+    """Project only typed binding identifiers from historical JSON records."""
     if not isinstance(snapshots, list):
         return []
-    allowed = {"binding_mode", "knowledge_base_id", "snapshot_hash", "snapshot_id"}
-    return [
-        {key: value for key, value in item.items() if key in allowed}
-        for item in snapshots
-        if isinstance(item, Mapping)
-    ]
+    result = []
+    for item in snapshots:
+        if not isinstance(item, Mapping):
+            continue
+        binding = {}
+        for key in ("knowledge_base_id", "snapshot_id"):
+            value = item.get(key)
+            if isinstance(value, str):
+                try:
+                    binding[key] = str(UUID(value))
+                except ValueError:
+                    continue
+        digest = item.get("snapshot_hash")
+        if isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            binding["snapshot_hash"] = digest
+        mode = item.get("binding_mode")
+        if mode in ("LATEST", "PINNED"):
+            binding["binding_mode"] = mode
+        if binding:
+            result.append(binding)
+    return result
 
 
 def _duration_ms(started_at: datetime | None, completed_at: datetime | None) -> float | None:
@@ -476,7 +493,7 @@ class RunQueryService:
                 agent_version_number=int(row[1]),
                 approval_summary=_summary_from_row(row),
             )
-            detail["effective_knowledge_snapshots"] = _safe_snapshots(
+            detail["effective_knowledge_snapshots"] = safe_snapshots(
                 run.effective_knowledge_snapshots
             )
             detail["trace_url"] = None
@@ -687,4 +704,5 @@ __all__ = [
     "classify_failure",
     "decode_run_cursor",
     "encode_run_cursor",
+    "safe_snapshots",
 ]

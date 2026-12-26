@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { InlineError } from "@/components/ui/states";
 import { useWorkspaceMutation } from "@/hooks/use-workspace-data";
@@ -19,15 +19,21 @@ export default function ArtifactExportButtons({
   const { t } = useI18n();
   const mutation = useWorkspaceMutation(`artifact-export:${artifactId}`);
   const [activeFormat, setActiveFormat] = useState<ArtifactExportFormat | null>(null);
+  const download = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => download.current?.abort(), [artifactId]);
 
   async function runExport(format: ArtifactExportFormat) {
+    if (download.current) return;
+    const controller = new AbortController();
+    download.current = controller;
     setActiveFormat(format);
     try {
       await mutation.run(async (auth) => {
-        await downloadArtifactExport(auth, artifactId, format);
+        await downloadArtifactExport(auth, artifactId, format, controller.signal);
         return true;
       });
     } finally {
+      download.current = null;
       setActiveFormat(null);
     }
   }

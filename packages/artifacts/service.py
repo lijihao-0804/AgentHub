@@ -8,12 +8,18 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 
 from packages.agent_runtime.models import AgentRun
 from packages.artifacts.drafting import DraftReport, SourceArtifactRecord, build_report_draft
 from packages.artifacts.models import Artifact
 from packages.artifacts.renderers import RenderedExport, render_artifact_export
-from packages.artifacts.schemas import validate_artifact_content
+from packages.artifacts.schemas import (
+    ANALYSIS_FINDING,
+    INCIDENT_REPORT,
+    SUPPORT_HANDOFF,
+    validate_artifact_content,
+)
 from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -56,6 +62,33 @@ def _not_found() -> NoReturn:
     raise AgentHubError(NOT_FOUND, NOT_FOUND_MESSAGE, 404)
 
 
+def _require_content(context: WorkspaceExecutionContext) -> UUID:
+    _require(context, WORKSPACE_READ)
+    return _require(context, AGENT_RUN)
+
+
+# Titles can be excerpts of prompts or SQL, even on copies without a run_id.
+_METADATA = (
+    Artifact.id,
+    Artifact.workspace_id,
+    Artifact.thread_id,
+    Artifact.run_id,
+    Artifact.type,
+    Artifact.created_by,
+    Artifact.created_at,
+    Artifact.updated_at,
+)
+
+
+def _metadata_only(row: Artifact) -> Artifact:
+    # Never mutate a tracked row or return a deferred loader to the caller.
+    return Artifact(
+        **{column.key: getattr(row, column.key) for column in _METADATA},
+        title="",
+        content={},
+    )
+
+
 def _validated_title(value: str) -> str:
     title = value.strip()
     if not title or len(title) > MAX_TITLE_LENGTH:
@@ -90,12 +123,24 @@ class ArtifactService:
                 .limit(bounded)
                 .offset(max(offset, 0))
             )
+            if AGENT_RUN not in context.permissions:
+                query = query.options(load_only(*_METADATA, raiseload=True))
+                return [_metadata_only(row) for row in await session.scalars(query)]
             return list(await session.scalars(query))
 
     async def get(self, context: WorkspaceExecutionContext, artifact_id: UUID) -> Artifact:
         workspace_id = _require(context, WORKSPACE_READ)
         async with self.session_factory() as session:
-            return await self._load(session, workspace_id, artifact_id)
+            query = select(Artifact).where(
+                Artifact.workspace_id == workspace_id, Artifact.id == artifact_id
+            )
+            may_read = AGENT_RUN in context.permissions
+            if not may_read:
+                query = query.options(load_only(*_METADATA, raiseload=True))
+            artifact = await session.scalar(query)
+            if artifact is None:
+                _not_found()
+            return artifact if may_read else _metadata_only(artifact)
 
     async def export(
         self,
@@ -104,15 +149,8 @@ class ArtifactService:
         *,
         fmt: str,
     ) -> RenderedExport:
-        workspace_id = _require(context, WORKSPACE_READ)
-        async with self.session_factory() as session:
-            artifact = await session.scalar(
-                select(Artifact).where(
-                    Artifact.workspace_id == workspace_id, Artifact.id == artifact_id
-                )
-            )
-            if artifact is None:
-                _not_found()
+        _require(context, AGENT_RUN)
+        artifact = await self.get(context, artifact_id)
         return render_artifact_export(
             artifact.type,
             artifact.title,
@@ -129,7 +167,7 @@ class ArtifactService:
         *,
         target_type: str,
     ) -> DraftReport:
-        workspace_id = _require(context, WORKSPACE_READ)
+        workspace_id = _require_content(context)
         async with self.session_factory() as session:
             thread = await session.scalar(
                 select(AgentThread).where(
@@ -151,33 +189,43 @@ class ArtifactService:
                     .limit(MAX_PAGE_SIZE)
                 )
             )
-            turns = list(
-                await session.scalars(
-                    select(ThreadTurn)
-                    .where(
-                        ThreadTurn.workspace_id == workspace_id,
-                        ThreadTurn.thread_id == thread_id,
-                    )
-                    .order_by(ThreadTurn.sequence.asc())
-                    .limit(50)
-                )
+            turn_scope = (
+                ThreadTurn.workspace_id == workspace_id,
+                ThreadTurn.thread_id == thread_id,
             )
-            run_ids = [turn.agent_run_id for turn in turns if turn.agent_run_id is not None]
-            run_outputs: list[str] = []
-            if run_ids:
-                runs = list(
+            turn_inputs: list[str] = []
+            if target_type in {ANALYSIS_FINDING, INCIDENT_REPORT, SUPPORT_HANDOFF}:
+                order = (
+                    ThreadTurn.sequence.desc()
+                    if target_type == ANALYSIS_FINDING
+                    else ThreadTurn.sequence.asc()
+                )
+                turn_inputs = list(
                     await session.scalars(
-                        select(AgentRun).where(
-                            AgentRun.workspace_id == workspace_id,
-                            AgentRun.id.in_(run_ids),
-                        )
+                        select(ThreadTurn.user_input)
+                        .where(*turn_scope)
+                        .order_by(order)
+                        .limit(50 if target_type == SUPPORT_HANDOFF else 1)
                     )
                 )
-                by_id = {run.id: run.final_output for run in runs}
-                for rid in run_ids:
-                    out = by_id.get(rid)
-                    if isinstance(out, str) and out.strip():
-                        run_outputs.append(out.strip())
+            run_outputs: list[str] = []
+            if target_type == SUPPORT_HANDOFF:
+                # The first 50 inputs are not a reliable window on the latest response.
+                latest = await session.scalar(
+                    select(AgentRun.final_output)
+                    .join(ThreadTurn, ThreadTurn.agent_run_id == AgentRun.id)
+                    .where(
+                        *turn_scope,
+                        AgentRun.workspace_id == workspace_id,
+                        AgentRun.thread_id == thread_id,
+                        AgentRun.thread_turn_id == ThreadTurn.id,
+                        AgentRun.final_output.regexp_match(r"\S"),
+                    )
+                    .order_by(ThreadTurn.sequence.desc())
+                    .limit(1)
+                )
+                if latest and latest.strip():
+                    run_outputs.append(latest.strip())
 
         sources = [
             SourceArtifactRecord(
@@ -188,7 +236,6 @@ class ArtifactService:
             )
             for item in artifacts
         ]
-        turn_inputs = [turn.user_input for turn in turns if turn.user_input]
         return build_report_draft(
             target_type,
             thread_title=thread.title,

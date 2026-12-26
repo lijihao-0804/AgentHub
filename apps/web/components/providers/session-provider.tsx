@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { ApiError, setTokenRefresher, toApiError } from "@/lib/api/client";
+import { ApiError, invalidateWorkspaceReads, setTokenRefresher, toApiError } from "@/lib/api/client";
 import { login as loginRequest, logout as logoutRequest, refresh as refreshRequest, register as registerRequest } from "@/lib/api/auth";
 import { getWorkspace, listOrganizations, listWorkspaces, type Organization, type Workspace } from "@/lib/api/tenancy";
 
@@ -24,7 +24,7 @@ import { getWorkspace, listOrganizations, listWorkspaces, type Organization, typ
  *  - The refresh token is owned by the backend as an HttpOnly cookie and
  *    is never read here; it only travels via `credentials: "include"`.
  *  - `sessionId` is the single frontend session generation. It increments
- *    on sign-in, sign-out and every workspace switch, so workspace-scoped
+ *    on sign-in, sign-out, workspace switches and access changes, so scoped
  *    pages can drop stale responses and reset their own state.
  */
 
@@ -123,7 +123,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
   const permissions = currentAccess?.permissions ?? null;
   const permissionsFailed = currentAccess !== null && currentAccess.permissions === null;
   const retryPermissions = useCallback(() => {
-    setAccess(null);
+    setAccess((previous) => previous?.permissions ? previous : null);
     setAccessAttempt((attempt) => attempt + 1);
   }, []);
   const [tenancyLoading, setTenancyLoading] = useState(false);
@@ -307,6 +307,28 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
+  useEffect(() => {
+    if (!workspaceId) return;
+    const refresh = () => {
+      if (!document.hidden) setAccessAttempt((attempt) => attempt + 1);
+    };
+    const denied = (event: Event) => {
+      if ((event as CustomEvent).detail === encodeURIComponent(workspaceId)) {
+        setAccessAttempt((attempt) => attempt + 1);
+      }
+    };
+    window.addEventListener("agenthub:workspace-denied", denied);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("agenthub:workspace-denied", denied);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [workspaceId]);
+
   // Track the active workspace's access so the UI can present a
   // role-appropriate surface (see the `permissions` context field).
   useEffect(() => {
@@ -316,15 +338,30 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     const generation = (accessGenerationRef.current += 1);
+    const controller = new AbortController();
     void (async () => {
+      let next: string[] | null = null;
       try {
-        const workspace = await getWorkspace(workspaceId, accessToken);
-        if (accessGenerationRef.current !== generation) return;
-        setAccess({ workspaceId, sessionId, permissions: workspace?.permissions ?? null });
+        const workspace = await getWorkspace(workspaceId, accessToken, controller.signal);
+        if (Array.isArray(workspace?.permissions) && workspace.permissions.every(p => typeof p === "string")) {
+          next = workspace.permissions;
+        }
       } catch {
-        if (accessGenerationRef.current === generation) setAccess({ workspaceId, sessionId, permissions: null });
+        // Losing confirmation also invalidates previously authorized content.
       }
+      if (controller.signal.aborted || accessGenerationRef.current !== generation) return;
+      const changed = permissions !== null &&
+        (next === null || next.length !== permissions.length || permissions.some((p) => !next.includes(p)));
+      if (changed) {
+        invalidateWorkspaceReads();
+        pendingTask.current = null;
+        // AppShell keys the whole page by sessionId, including summaries,
+        // paginated results, streamed replies and handoff drafts.
+        setSessionId((current) => current + 1);
+      }
+      setAccess({ workspaceId, sessionId: changed ? sessionId + 1 : sessionId, permissions: next });
     })();
+    return () => controller.abort();
   }, [status, accessToken, workspaceId, sessionId, accessAttempt]);
 
   const adoptSession = useCallback(
@@ -419,6 +456,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
 
   const reloadTenancy = useCallback(async () => {
     if (!accessToken) return;
+    setAccessAttempt((attempt) => attempt + 1);
     const available = await loadTenancy(accessToken);
     if (available !== null && available.length > 0 && !available.some((workspace) => workspace.id === workspaceId)) {
       selectInitialWorkspace(available);

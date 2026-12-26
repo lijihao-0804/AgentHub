@@ -245,8 +245,8 @@ class SummaryEligibilityService:
         actor_id: UUID,
     ) -> EligibilityResult:
         permissions = await _permissions(session, workspace_id, actor_id)
-        if WORKSPACE_READ not in permissions:
-            raise AgentHubError("FORBIDDEN", "Workspace access is required.", 403)
+        if not {WORKSPACE_READ, "agent_run"} <= permissions:
+            raise AgentHubError("FORBIDDEN", "Thread content access is required.", 403)
         try:
             source, turn, identity = await self._load_source(
                 session, workspace_id, thread_id, trigger_run_id, source_id
@@ -254,9 +254,7 @@ class SummaryEligibilityService:
         except (ThreadHistorySourceIntegrityError, TypeError, ValueError):
             return EligibilityResult(EligibilityDecision.UNKNOWN, "SOURCE_UNVERIFIED")
         if (
-            turn.artifact_ids
-            and WORKSPACE_READ not in permissions
-            or turn.evidence_registry
+            turn.evidence_registry
             and "knowledge_run" not in permissions
             or any(
                 message.role == "tool" or message.tool_calls for message in turn.messages

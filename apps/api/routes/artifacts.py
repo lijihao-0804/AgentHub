@@ -18,7 +18,12 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 
 PREFIX = "/api/v1/workspaces/{workspace_id}"
 
-router = APIRouter(prefix=PREFIX, tags=["artifacts"])
+
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+router = APIRouter(prefix=PREFIX, tags=["artifacts"], dependencies=[Depends(_no_store)])
 context_dependency = Depends(get_agent_run_workspace_context)
 type_query = Query(default=None, max_length=64)
 limit_query = Query(default=50, ge=1, le=200)
@@ -120,6 +125,7 @@ async def export_artifact(
         content=rendered.content,
         media_type=rendered.media_type,
         headers={
+            "Cache-Control": "private, no-store",
             "Content-Disposition": rendered.content_disposition,
             "X-Content-Type-Options": "nosniff",
         },

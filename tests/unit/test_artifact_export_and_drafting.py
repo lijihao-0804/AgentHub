@@ -7,12 +7,13 @@ import io
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
 
 from apps.api.routes import artifacts as artifacts_routes
 from packages.artifacts.drafting import (
@@ -20,6 +21,7 @@ from packages.artifacts.drafting import (
     SourceArtifactRecord,
     build_report_draft,
 )
+from packages.artifacts.models import Artifact
 from packages.artifacts.renderers import (
     ARTIFACT_EXPORT_FORMAT_UNSUPPORTED,
     EXPORT_FORMAT_CSV,
@@ -37,6 +39,8 @@ from packages.artifacts.schemas import (
     SUPPORT_HANDOFF,
     validate_artifact_content,
 )
+from packages.artifacts.service import ArtifactService
+from packages.control_plane.rbac import DEVELOPER_PERMISSIONS, VIEWER_PERMISSIONS
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import (
@@ -434,6 +438,7 @@ def test_artifact_export_and_draft_http_routes(monkeypatch: pytest.MonkeyPatch) 
         f"/api/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/export?format=md"
     )
     assert res_md.status_code == 200
+    assert "no-store" in res_md.headers["cache-control"]
     assert res_md.headers["content-type"].startswith("text/markdown")
     assert res_md.headers["x-content-type-options"] == "nosniff"
     assert "INC-2026-091" in res_md.text
@@ -455,6 +460,7 @@ def test_artifact_export_and_draft_http_routes(monkeypatch: pytest.MonkeyPatch) 
         json={"type": INCIDENT_REPORT},
     )
     assert res_draft.status_code == 200
+    assert "no-store" in res_draft.headers["cache-control"]
     body = res_draft.json()
     assert body["type"] == INCIDENT_REPORT
     assert body["content"]["summary"]
@@ -466,3 +472,100 @@ def test_artifact_export_and_draft_http_routes(monkeypatch: pytest.MonkeyPatch) 
     )
     assert res_bad_draft.status_code == 422
     assert res_bad_draft.json()["error"]["code"] == ARTIFACT_DRAFT_TYPE_UNSUPPORTED
+
+
+def _developer(workspace: UUID, user: UUID) -> WorkspaceExecutionContext:
+    return WorkspaceExecutionContext(
+        organization=OrganizationContext(
+            principal=PrincipalContext(request_id="req", trace_id="trace", user_id=str(user)),
+            organization_id=str(uuid4()),
+            org_role="MEMBER",
+        ),
+        workspace_id=str(workspace),
+        permissions=DEVELOPER_PERMISSIONS,
+    )
+
+
+@pytest.mark.asyncio
+async def test_handoff_latest_output_is_independent_of_first_50_inputs() -> None:
+    thread = uuid4()
+    factory = MagicMock()
+    session = AsyncMock()
+    factory.return_value.__aenter__.return_value = session
+    session.scalar.side_effect = [MagicMock(title="Support"), "response-51"]
+    session.scalars.side_effect = [[], [f"question-{i}" for i in range(1, 51)]]
+    draft = await ArtifactService(factory).draft_report(
+        _developer(uuid4(), uuid4()), thread, target_type=SUPPORT_HANDOFF
+    )
+    assert draft.content["problem"] == "question-1"
+    assert "response-51" in draft.content["findings"][0]
+    query = session.scalar.await_args.args[0]
+    sql = str(query.compile(dialect=postgresql.dialect()))
+    assert "ORDER BY thread_turns.sequence DESC" in sql
+    assert "thread_turns.agent_run_id = agent_runs.id" in sql
+    assert "agent_runs.thread_turn_id = thread_turns.id" in sql
+    for table in ("agent_runs", "thread_turns"):
+        assert f"{table}.workspace_id =" in sql and f"{table}.thread_id =" in sql
+
+
+@pytest.mark.parametrize("recorded", [False, True])
+def test_artifact_downgrade_preserves_only_metadata(monkeypatch, recorded) -> None:
+    workspace, thread, user = uuid4(), uuid4(), uuid4()
+    context = _developer(workspace, user)
+    artifact = Artifact(
+        id=uuid4(),
+        workspace_id=workspace,
+        thread_id=thread,
+        run_id=uuid4() if recorded else None,
+        created_by=user,
+        created_at=CREATED_AT,
+        updated_at=CREATED_AT,
+        type=SUPPORT_HANDOFF,
+        title="PRIVATE_FIRST",
+        content={**_sample_artifacts()[SUPPORT_HANDOFF][1], "findings": ["PRIVATE_LAST"]},
+    )
+    factory = MagicMock()
+    session = AsyncMock()
+    factory.return_value.__aenter__.return_value = session
+    service = ArtifactService(factory)
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(artifacts_routes.router)
+    app.dependency_overrides[artifacts_routes.get_agent_run_workspace_context] = lambda: context
+    monkeypatch.setattr(artifacts_routes, "_service", lambda request: service)
+    root = f"/api/v1/workspaces/{workspace}"
+    detail = f"{root}/artifacts/{artifact.id}"
+    listing = f"{root}/threads/{thread}/artifacts"
+    with TestClient(app) as client:
+        session.scalar.return_value = artifact
+        assert client.get(detail).json()["title"] == "PRIVATE_FIRST"
+        assert "PRIVATE_LAST" in client.get(f"{detail}/export?format=md").text
+
+        context = context.model_copy(update={"permissions": VIEWER_PERMISSIONS})
+        session.scalar.side_effect = [artifact, thread]
+        session.scalars.return_value = [artifact]
+        one = client.get(detail)
+        many = client.get(listing)
+        assert one.status_code == many.status_code == 200
+        assert many.json() == [one.json()]
+        assert one.json()["id"] == str(artifact.id)
+        assert one.json()["title"] == "" and one.json()["content"] == {}
+        for response in (one, many):
+            assert "no-store" in response.headers["cache-control"]
+            assert "PRIVATE_" not in response.text
+        for call in (session.scalar.await_args_list[-2], session.scalars.await_args):
+            sql = str(call.args[0].compile(dialect=postgresql.dialect()))
+            assert "artifacts.title" not in sql and "artifacts.content" not in sql
+        assert artifact.title == "PRIVATE_FIRST" and artifact.content["findings"]
+
+        factory.reset_mock()
+        for fmt in ("csv", "docx", "md", "MD"):
+            denied = client.get(f"{detail}/export?format={fmt}")
+            assert denied.status_code == 403
+            assert "content-disposition" not in denied.headers
+            assert b"PRIVATE_" not in denied.content
+        for kind in (SUPPORT_HANDOFF, ANALYSIS_FINDING, INCIDENT_REPORT, PAPER_SHORTLIST):
+            denied = client.post(f"{listing}/draft", json={"type": kind})
+            assert denied.status_code == 403
+            assert denied.json()["error"]["code"] == "FORBIDDEN"
+        factory.assert_not_called()

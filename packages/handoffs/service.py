@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from packages.artifacts.models import Artifact
 from packages.artifacts.schemas import SUPPORT_HANDOFF
@@ -25,6 +26,43 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.handoffs.models import HandoffCase
 from packages.threads.models import AgentThread
 
+_METADATA = (
+    HandoffCase.id,
+    HandoffCase.workspace_id,
+    HandoffCase.thread_id,
+    HandoffCase.source_artifact_id,
+    HandoffCase.source_hash,
+    HandoffCase.status,
+    HandoffCase.version,
+    HandoffCase.created_by,
+    HandoffCase.assignee_id,
+    HandoffCase.claimed_by,
+    HandoffCase.closed_by,
+    HandoffCase.created_at,
+    HandoffCase.updated_at,
+    HandoffCase.claimed_at,
+    HandoffCase.closed_at,
+)
+
+
+def _read_query(permissions):
+    query = select(HandoffCase)
+    if HANDOFF_HANDLE not in permissions:
+        query = query.options(load_only(*_METADATA, raiseload=True))
+    return query
+
+
+def _project(row, permissions):
+    if row is None or HANDOFF_HANDLE in permissions:
+        return row
+    # A cached ORM identity can already contain the full case. Never return
+    # it to a metadata reader or mutate the retained evidence in place.
+    return HandoffCase(
+        **{attr.key: getattr(row, attr.key) for attr in _METADATA},
+        closure_reason=None,
+        unresolved_items=[],
+    )
+
 
 def fail(code, message, status=409):
     raise AgentHubError(code, message, status)
@@ -33,32 +71,38 @@ def fail(code, message, status=409):
 async def access(session, context, permission, *, user_id=None):
     """Lock relevant membership rows so revocation cannot race a committed write."""
     workspace_id = UUID(context.workspace_id)
+    if context.user_id is None:
+        fail("FORBIDDEN", "Current membership is required.", 403)
     actor_id = user_id or UUID(context.user_id)
     workspace = await session.get(Workspace, workspace_id)
-    user = await session.scalar(select(User).where(User.id == actor_id).with_for_update(read=True))
-    if workspace is None or user is None or not user.is_active:
+    if workspace is None or workspace.organization_id != UUID(context.organization.organization_id):
         fail("FORBIDDEN", "Current membership is required.", 403)
-    org = await session.scalar(
-        select(OrganizationMembership)
+    active = await session.scalar(
+        select(User.is_active).where(User.id == actor_id).with_for_update(read=True)
+    )
+    if not active:
+        fail("FORBIDDEN", "Current membership is required.", 403)
+    org_role = await session.scalar(
+        select(OrganizationMembership.role)
         .where(
             OrganizationMembership.organization_id == workspace.organization_id,
             OrganizationMembership.user_id == actor_id,
         )
         .with_for_update(read=True)
     )
-    member = await session.scalar(
-        select(WorkspaceMembership)
+    member_role = await session.scalar(
+        select(WorkspaceMembership.role)
         .where(
             WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.organization_id == workspace.organization_id,
             WorkspaceMembership.user_id == actor_id,
         )
         .with_for_update(read=True)
     )
-    if org is None or permission not in resolve_permissions(
-        org.role, member.role if member else None
-    ):
+    permissions = resolve_permissions(org_role, member_role) if org_role else frozenset()
+    if permission not in permissions:
         fail("FORBIDDEN", "Current membership does not permit this action.", 403)
-    return workspace, actor_id
+    return workspace, actor_id, permissions
 
 
 def source_hash(artifact):
@@ -79,7 +123,7 @@ class HandoffService:
 
     async def open(self, context, artifact_id):
         async with self.session_factory() as session:
-            workspace, actor = await access(session, context, HANDOFF_HANDLE)
+            workspace, actor, _ = await access(session, context, HANDOFF_HANDLE)
             # Thread deletion locks the thread too; then both sides lock the source.
             source = await session.scalar(
                 select(Artifact).where(
@@ -127,7 +171,7 @@ class HandoffService:
 
     async def list_for_thread(self, context, thread_id, *, limit=50, offset=0):
         async with self.session_factory() as session:
-            workspace, _ = await access(session, context, WORKSPACE_READ)
+            workspace, _, permissions = await access(session, context, WORKSPACE_READ)
             thread = await session.scalar(
                 select(AgentThread.id).where(
                     AgentThread.workspace_id == workspace.id, AgentThread.id == thread_id
@@ -135,21 +179,18 @@ class HandoffService:
             )
             if thread is None:
                 fail("THREAD_NOT_FOUND", "The thread was not found.", 404)
-            return list(
-                await session.scalars(
-                    select(HandoffCase)
-                    .where(
-                        HandoffCase.workspace_id == workspace.id, HandoffCase.thread_id == thread_id
-                    )
-                    .order_by(HandoffCase.created_at.desc(), HandoffCase.id.desc())
-                    .limit(max(1, min(limit, 200)))
-                    .offset(max(0, offset))
-                )
+            rows = await session.scalars(
+                _read_query(permissions)
+                .where(HandoffCase.workspace_id == workspace.id, HandoffCase.thread_id == thread_id)
+                .order_by(HandoffCase.created_at.desc(), HandoffCase.id.desc())
+                .limit(max(1, min(limit, 200)))
+                .offset(max(0, offset))
             )
+            return [_project(row, permissions) for row in rows]
 
     async def get_for_artifact(self, context, artifact_id):
         async with self.session_factory() as session:
-            workspace, _ = await access(session, context, WORKSPACE_READ)
+            workspace, _, permissions = await access(session, context, WORKSPACE_READ)
             exists = await session.scalar(
                 select(Artifact.id).where(
                     Artifact.workspace_id == workspace.id, Artifact.id == artifact_id
@@ -157,16 +198,17 @@ class HandoffService:
             )
             if exists is None:
                 fail("ARTIFACT_NOT_FOUND", "The artifact was not found.", 404)
-            return await session.scalar(
-                select(HandoffCase).where(
+            row = await session.scalar(
+                _read_query(permissions).where(
                     HandoffCase.workspace_id == workspace.id,
                     HandoffCase.source_artifact_id == artifact_id,
                 )
             )
+            return _project(row, permissions)
 
     async def assignees(self, context):
         async with self.session_factory() as session:
-            workspace, _ = await access(session, context, WORKSPACE_ADMIN)
+            workspace, _, _ = await access(session, context, WORKSPACE_ADMIN)
             rows = await session.execute(
                 select(User, OrganizationMembership.role, WorkspaceMembership.role)
                 .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
@@ -219,7 +261,7 @@ class HandoffService:
         if type(expected_version) is not int or expected_version < 1:
             fail("HANDOFF_INVALID", "A positive integer version is required.", 422)
         async with self.session_factory() as session:
-            workspace, actor = await access(
+            workspace, actor, _ = await access(
                 session, context, WORKSPACE_ADMIN if action == "assigned" else HANDOFF_HANDLE
             )
             row = await session.scalar(

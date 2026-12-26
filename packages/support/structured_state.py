@@ -94,6 +94,17 @@ class VerifiedCustomer:
             name=_optional_text(value.get("name")),
         )
 
+    def matches(self, row: Mapping[str, Any]) -> bool:
+        # Scoped tools may omit redundant identifiers. Check supplied values
+        # before normalizing tickets, which do not retain owner fields.
+        return all(
+            row.get(key) is None or str(row[key]) == expected
+            for key, expected in (
+                ("customer_id", self.customer_id),
+                ("customer_ref", self.customer_ref),
+            )
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "customer_id": self.customer_id,
@@ -696,6 +707,10 @@ class StructuredSupportState:
         state._verified_customer = (
             VerifiedCustomer.from_mapping(verified) if isinstance(verified, Mapping) else None
         )
+        for field in ("known_orders", "existing_tickets", "created_tickets"):
+            for row in payload.get(field, ()):
+                if state._verified_customer is None or not state._verified_customer.matches(row):
+                    raise SupportStateIdentityError("stored evidence conflicts with customer")
         for row in payload.get("known_orders", ()):
             order = SupportOrder.from_mapping(row)
             state._known_orders[order.order_id] = order
@@ -863,7 +878,10 @@ class StructuredSupportState:
             order if isinstance(order, SupportOrder) else SupportOrder.from_mapping(order)
             for order in orders
         ]
-        if any(order.customer_id != verified.customer_id for order in normalized_orders):
+        if any(
+            isinstance(row, Mapping) and not verified.matches(row)
+            for row in orders
+        ) or any(order.customer_id != verified.customer_id for order in normalized_orders):
             raise SupportStateIdentityError(
                 "authoritative orders must belong to the verified customer"
             )
@@ -977,15 +995,17 @@ class StructuredSupportState:
         data: Mapping[str, Any],
     ) -> bool:
         del run_id
-        if self._verified_customer is None or not _is_success_status(status):
+        if (
+            self._verified_customer is None
+            or not _is_success_status(status)
+            or not self._verified_customer.matches(arguments)
+            or not self._verified_customer.matches(data)
+        ):
             return False
         verified = self._verified_customer
         changed = False
         if tool_identity == "query_customer":
             if arguments.get("customer_ref") != verified.customer_ref:
-                return False
-            result_ref = data.get("customer_ref")
-            if result_ref is not None and str(result_ref) != verified.customer_ref:
                 return False
             orders = data.get("orders")
             if isinstance(orders, Sequence) and not isinstance(orders, (str, bytes)):
@@ -993,8 +1013,7 @@ class StructuredSupportState:
                 for row in orders:
                     if not isinstance(row, Mapping):
                         continue
-                    row_customer = _optional_text(row.get("customer_id"))
-                    if row_customer is not None and row_customer != verified.customer_id:
+                    if not verified.matches(row):
                         continue
                     try:
                         order = SupportOrder.from_mapping(row)
@@ -1016,9 +1035,6 @@ class StructuredSupportState:
         elif tool_identity == "query_tickets":
             if arguments.get("customer_ref") != verified.customer_ref:
                 return False
-            result_ref = data.get("customer_ref")
-            if result_ref is not None and str(result_ref) != verified.customer_ref:
-                return False
             tickets = data.get("tickets")
             if isinstance(tickets, Sequence) and not isinstance(tickets, (str, bytes)):
                 changed = self._merge_tickets(tickets) or changed
@@ -1034,8 +1050,7 @@ class StructuredSupportState:
         for row in rows:
             if not isinstance(row, Mapping):
                 continue
-            row_customer = _optional_text(row.get("customer_id"))
-            if row_customer is not None and row_customer != self._verified_customer.customer_id:
+            if not self._verified_customer.matches(row):
                 continue
             order_id = _optional_text(row.get("order_id"))
             if order_id is not None and allowed_orders and order_id not in allowed_orders:
@@ -1058,7 +1073,12 @@ class StructuredSupportState:
         status: str,
         data: Mapping[str, Any],
     ) -> bool:
-        if self._verified_customer is None or not _is_success_status(status):
+        if (
+            self._verified_customer is None
+            or not _is_success_status(status)
+            or not self._verified_customer.matches(arguments)
+            or not self._verified_customer.matches(data)
+        ):
             return False
         verified = self._verified_customer
         if tool_identity == "cancel_ticket":
@@ -1101,11 +1121,6 @@ class StructuredSupportState:
             return False
         order_id = _optional_text(arguments.get("order_id"))
         if order_id is None or order_id not in self._known_orders:
-            return False
-        result_customer_id = _optional_text(data.get("customer_id"))
-        if result_customer_id not in {None, verified.customer_id}:
-            return False
-        if _optional_text(data.get("customer_ref")) not in {None, verified.customer_ref}:
             return False
         ticket = SupportTicket.from_mapping(
             {
