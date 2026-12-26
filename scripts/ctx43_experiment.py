@@ -1,4 +1,4 @@
-"""Native paired PostgreSQL publication for ctx43–ctx47. No provider or paper I/O on import.
+"""Native paired PostgreSQL publication for ctx43–ctx48. No provider or paper I/O on import.
 
 The caller owns the outer transaction, private reviewed packet, spend controls
 and explicit driver. Use an isolated worker pool: a generic prefix worker cannot
@@ -64,7 +64,8 @@ _EVIDENCE = "ctx44-evidence-v1"
 _LINKED = "ctx45-evidence-v1"
 _RESOLVED = "ctx46-evidence-v1"
 _ADAPTIVE = "ctx47-evidence-v1"
-_Evidence = bool | Literal["ctx45", "ctx46", "ctx47"]
+_COMPOSED = "ctx48-evidence-v1"
+_Evidence = bool | Literal["ctx45", "ctx46", "ctx47", "ctx48"]
 _SUPPLEMENT = "ctx43-wide-supplement-v1"
 _DOMAINS = ("education", "ledger", "memory", "refund", "research")
 _LABELS = ("baseline", "candidate")
@@ -98,6 +99,10 @@ def _identities(case: dict) -> tuple[str, str]:
 
 
 def _evidence_protocol(evidence=True):
+    if evidence == "ctx48":
+        from scripts import ctx48_protocol
+
+        return ctx48_protocol
     if evidence == "ctx47":
         from scripts import ctx47_protocol
 
@@ -119,8 +124,21 @@ def _evidence_protocol(evidence=True):
 def _resolved_prompts(evidence="ctx46"):
     from scripts.ctx43_trial import PROMPT
 
-    _require(evidence in ("ctx46", "ctx47"), "Unexpected resolved study")
+    _require(evidence in ("ctx46", "ctx47", "ctx48"), "Unexpected resolved study")
     module = _evidence_protocol(evidence)
+    if evidence == "ctx48":
+        from scripts.ctx48_reasoning import PROMPT as proposed
+
+        baseline = _resolved_prompts("ctx47")["candidate"]
+        _require(
+            baseline != proposed
+            and module.PROMPT == baseline
+            and module.CANDIDATE_PROMPT == proposed
+            and module.METHOD.get("prompt") == digest(baseline)
+            and module.METHOD.get("candidate_prompt") == digest(proposed),
+            "Invalid ctx48 method prompt binding",
+        )
+        return dict(baseline=baseline, candidate=proposed)
     if evidence == "ctx47":
         shared = _resolved_prompts()["candidate"]
         _require(
@@ -147,7 +165,7 @@ def _resolved_prompts(evidence="ctx46"):
 def _evidence_prompt(spec, label, evidence=True):
     from scripts.ctx43_trial import PROMPT
 
-    if evidence in ("ctx46", "ctx47"):
+    if evidence in ("ctx46", "ctx47", "ctx48"):
         _require(
             label in _LABELS and spec.system_prompt == _resolved_prompts(evidence)[label],
             "Evidence system prompt differs from the frozen arm",
@@ -179,10 +197,14 @@ def _evidence_prompt(spec, label, evidence=True):
 
 
 def _valid_evidence(value):
-    return type(value) is bool or (type(value) is str and value in ("ctx45", "ctx46", "ctx47"))
+    return type(value) is bool or (
+        type(value) is str and value in ("ctx45", "ctx46", "ctx47", "ctx48")
+    )
 
 
 def _study_name(evidence):
+    if evidence == "ctx48":
+        return _COMPOSED
     if evidence == "ctx47":
         return _ADAPTIVE
     if evidence == "ctx46":
@@ -193,7 +215,7 @@ def _study_name(evidence):
 def _families_per_domain(split, evidence):
     if split == "DEV":
         return 2
-    if evidence == "ctx47":
+    if evidence in ("ctx47", "ctx48"):
         return 16
     if evidence == "ctx46":
         return 22
@@ -214,13 +236,17 @@ def _arms(supplementary, evidence=False):
     if evidence:
         module = _evidence_protocol(evidence)
         arms = module.ARMS
-        if evidence == "ctx47":
-            expected = {"baseline": "resolved", "candidate": "adaptive"}
+        if evidence in ("ctx47", "ctx48"):
+            expected = (
+                {"baseline": "resolved", "candidate": "adaptive"}
+                if evidence == "ctx47"
+                else {"baseline": "matched", "candidate": "composed"}
+            )
             _require(
                 arms == {1536: expected}
                 and type(next(iter(arms))) is int
                 and tuple(arms[1536]) == _LABELS
-                and module.METHOD.get("version") == "ctx47-1"
+                and module.METHOD.get("version") == f"{evidence}-1"
                 and module.METHOD.get("arms") == {"1536": expected}
                 and type(module.METHOD.get("families_per_domain")) is int
                 and module.METHOD["families_per_domain"] == 16
@@ -480,7 +506,7 @@ def _metadata(
             evidence_level in ("CONTROLLED_SIMULATION", "REAL_PROVIDER") and review_hash is None,
             "Invalid DEV evidence",
         )
-    if evidence == "ctx47":
+    if evidence in ("ctx47", "ctx48"):
         _arms(supplementary, evidence)
     method = protocol.SUPPLEMENT_METHOD if supplementary else METHOD
     return dict(
@@ -543,7 +569,16 @@ def _check_variant(run, variant, method_hash, *, supplementary=False, evidence=F
 def _studies(variants, requested, evidence):
     protocols = {v.variant_metadata.get("protocol") for v in variants}
     _require(
-        protocols in ({_SOURCE}, {_SUPPLEMENT}, {_EVIDENCE}, {_LINKED}, {_RESOLVED}, {_ADAPTIVE}),
+        protocols
+        in (
+            {_SOURCE},
+            {_SUPPLEMENT},
+            {_EVIDENCE},
+            {_LINKED},
+            {_RESOLVED},
+            {_ADAPTIVE},
+            {_COMPOSED},
+        ),
         "Mixed or unknown study bindings",
     )
     supplementary = protocols == {_SUPPLEMENT}
@@ -552,6 +587,7 @@ def _studies(variants, requested, evidence):
         _LINKED: "ctx45",
         _RESOLVED: "ctx46",
         _ADAPTIVE: "ctx47",
+        _COMPOSED: "ctx48",
         _EVIDENCE: True,
     }.get(next(iter(protocols)), False)
     _require(
@@ -637,11 +673,11 @@ def trial_kwargs(
 
 def _contracts_hash(contracts, rows, evidence):
     _require(
-        (evidence != "ctx47" or (type(contracts) is list and bool(rows)))
+        (evidence not in ("ctx47", "ctx48") or (type(contracts) is list and bool(rows)))
         and len(contracts) == 2 * len(rows)
         and all(
             (
-                evidence != "ctx47"
+                evidence not in ("ctx47", "ctx48")
                 or (type(c) is dict and {"arm", "prefix", "window", "wire"} <= c.keys())
             )
             and c["arm"] == _LABELS[i % 2]
@@ -649,7 +685,7 @@ def _contracts_hash(contracts, rows, evidence):
             and c["window"] == rows[i // 2]["source_provenance"]["layout"]["window"]
             and _hash(c["wire"])
             and (
-                evidence != "ctx47"
+                evidence not in ("ctx47", "ctx48")
                 or (
                     type(c["window"]) is int
                     and type(c.get("size")) is int
@@ -658,6 +694,15 @@ def _contracts_hash(contracts, rows, evidence):
                 )
             )
             and (not evidence or _hash(c.get("context")))
+            and (
+                evidence != "ctx48"
+                or i % 2 == 0
+                or (
+                    c["context"] == contracts[i - 1]["context"]
+                    and c["wire"] != contracts[i - 1]["wire"]
+                    and c["size"] > contracts[i - 1]["size"]
+                )
+            )
             for i, c in enumerate(contracts)
         ),
         "Unmatched preflight contracts",
@@ -681,9 +726,20 @@ async def create_run(
     max_concurrency: int | None = None,
     supplementary: bool = False,
     evidence: _Evidence = False,
+    qualification: dict | None = None,
 ) -> UUID:
     """Publish and flush one run. Caller commits the outer PG transaction before dispatch."""
     versions = (baseline_version_id, candidate_version_id)
+    if evidence == "ctx48":
+        _require(versions[0] != versions[1], "Distinct instruction versions required")
+    if evidence == "ctx48" and split == "HOLDOUT":
+        from scripts.ctx48_quality import qualify_holdout
+
+        _require(
+            qualify_holdout(cases, qualification) == review_hash, "Review does not match cases"
+        )
+    else:
+        _require(qualification is None, "Unexpected review manifest")
     if evidence == "ctx47":
         _require(versions[0] == versions[1], "ctx47 requires one shared AgentVersion")
     _require(
@@ -705,7 +761,7 @@ async def create_run(
     budget = _budget(split, max_concurrency, supplementary=supplementary)
     cases = deepcopy(cases)
     rows = _items(cases, split, supplementary=supplementary, evidence=evidence)
-    if evidence == "ctx47":
+    if evidence in ("ctx47", "ctx48"):
         _evidence_protocol(evidence).check_write_keys(cases)
     content = dataset_content_hash(rows)
     check = protocol.supplement_preflight if supplementary else preflight
@@ -726,7 +782,7 @@ async def create_run(
             prior = select(arm.id).where(
                 arm.workspace_id == workspace,
                 meta["protocol"].astext.in_(
-                    (_SOURCE, _SUPPLEMENT, _EVIDENCE, _LINKED, _RESOLVED, _ADAPTIVE)
+                    (_SOURCE, _SUPPLEMENT, _EVIDENCE, _LINKED, _RESOLVED, _ADAPTIVE, _COMPOSED)
                 ),
                 meta["review_hash"].astext.is_not(None),
                 or_(
@@ -900,6 +956,12 @@ async def _audit(work, run, split, method_hash, *, supplementary=None, evidence=
     _check_run(run, split, supplementary=supplementary)
     if evidence == "ctx47":
         _shared_version(variants)
+    if evidence == "ctx48":
+        _require(
+            variants[0].agent_version_id != variants[1].agent_version_id
+            and variants[0].resolved_spec_hash != variants[1].resolved_spec_hash,
+            "Expected two distinct instructions",
+        )
     experiment = await work.scalar(
         select(EvaluationExperiment).where(
             EvaluationExperiment.workspace_id == workspace,
@@ -1016,7 +1078,7 @@ async def _audit(work, run, split, method_hash, *, supplementary=None, evidence=
         )
     ).all()
     binding = {}
-    if evidence == "ctx47":
+    if evidence in ("ctx47", "ctx48"):
         binding = dict(
             workspace_id=str(workspace),
             build_sha=run.git_commit,
@@ -1027,6 +1089,8 @@ async def _audit(work, run, split, method_hash, *, supplementary=None, evidence=
             split=split,
             evidence_level=run.evidence_level,
         )
+    if evidence == "ctx48":
+        binding["candidate_version_id"] = str(variants[1].agent_version_id)
     return dict(
         **binding,
         run_id=str(run.id),
@@ -1097,7 +1161,7 @@ async def execute(
         and bool(owner.strip()),
         "An explicit fenced case driver and owner are required",
     )
-    trusted = evidence == "ctx47"
+    trusted = evidence in ("ctx47", "ctx48")
     if trusted:
         _require(
             not supplementary and context is not None and type(approved) is dict,
@@ -1109,15 +1173,17 @@ async def execute(
             expected.get("run_id") == str(run_id)
             and expected.get("workspace_id") == str(workspace)
             and expected.get("status") == "QUEUED"
-            and expected.get("evidence") == "ctx47"
-            and getattr(driver, "evidence", None) == "ctx47"
+            and expected.get("evidence") == evidence
+            and getattr(driver, "evidence", None) == evidence
             and getattr(settings, "evaluation_sandbox_workspace_ids", None)
             == frozenset({workspace}),
             "Invalid ctx47 approved run or dedicated sandbox",
         )
     else:
         _require(
-            context is None and approved is None and getattr(driver, "evidence", None) != "ctx47",
+            context is None
+            and approved is None
+            and getattr(driver, "evidence", None) not in ("ctx47", "ctx48"),
             "Explicit ctx47 evidence required",
         )
     async with factory() as work:
@@ -1130,7 +1196,7 @@ async def execute(
                 method_hash=method_hash,
                 split=split,
                 supplementary=False,
-                evidence="ctx47",
+                evidence=evidence,
             )
             _require(
                 report == expected
@@ -1143,7 +1209,9 @@ async def execute(
             report = await _audit(
                 work, run, split, method_hash, supplementary=supplementary, evidence=evidence
             )
-            _require(report.get("evidence") != "ctx47", "Explicit ctx47 evidence required")
+            _require(
+                report.get("evidence") not in ("ctx47", "ctx48"), "Explicit ctx47 evidence required"
+            )
         contracts = getattr(driver, "contracts", None)
         selected = report.get("evidence", False)
         declared = getattr(driver, "evidence", False)

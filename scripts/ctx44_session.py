@@ -228,6 +228,7 @@ async def session(
     study=None,
     read_revision=None,
     read_contract=None,
+    composition_contract=None,
 ):
     """Require a new world. A crash never implicitly replays an earlier decision."""
     from scripts.ctx44_episode_schema import validate
@@ -245,6 +246,12 @@ async def session(
     controlled = study in ("ctx47", "ctx48")
     previous_control = controlled and (study == "ctx48" or arm == "candidate")
     assisted = study == "ctx48" and arm == "candidate"
+    if composition_contract is not None and (
+        study != "ctx48"
+        or type(composition_contract) is not str
+        or composition_contract != "ordered-literals-v1"
+    ):
+        raise ValueError("Unsupported composition contract")
     if read_contract is not None and (
         not controlled or type(read_contract) is not str or read_contract != "scalar-and-receipt-v1"
     ):
@@ -365,6 +372,25 @@ async def session(
             check_access()
             if proposal is not None:
                 route = "local"
+        combined = False
+        if assisted and composition_contract is not None and proposal is None and turn <= 6:
+            from scripts.ctx48_composition import compose
+
+            proposal = compose(
+                scope=scope,
+                target=target,
+                turn=turn,
+                records=history,
+                visible=visible,
+                revoked=revoked_ids,
+                routes=step["routes"],
+                contract=composition_contract,
+                check_access=check_access,
+            )
+            check_access()
+            if proposal is not None:
+                route = "local"
+                combined = True
         before = elapsed(t0)
         if proposal is None:
             reply, receipt = await transport.request(
@@ -392,7 +418,13 @@ async def session(
         original = parsed = _parse(reply)
         semantic = "bypass"
         if previous_control:
-            from scripts.ctx47_semantics import verify
+            extra = {}
+            if assisted:
+                from scripts.ctx48_entailment import verify
+
+                extra["contract"] = composition_contract
+            else:
+                from scripts.ctx47_semantics import verify
 
             parsed, semantic = verify(
                 parsed,
@@ -404,6 +436,7 @@ async def session(
                 visible=visible,
                 revoked=revoked_ids,
                 check_access=check_access,
+                **extra,
             )
         action = parsed["action"] if parsed else "invalid"
         linked = bool(parsed and set(parsed["refs"]) <= set(visible))
@@ -543,7 +576,7 @@ async def session(
                 proposal_refs=bool(original and set(original["refs"]) == set(step["gold"]["refs"])),
             )
         if study == "ctx48":
-            row.update(operation=readiness, advised=advised)
+            row.update(operation=readiness, advised=advised, combined=combined)
             if turn == total - 1:
                 from scripts.ctx48_proposal import paired_fingerprints
 

@@ -77,11 +77,11 @@ class StudyDriver:
             raise ValueError("invalid study selection")
         self.evidence = evidence
         self.prompts = None
-        if evidence in ("ctx46", "ctx47"):
+        if evidence in ("ctx46", "ctx47", "ctx48"):
             self.arms = _arms(False, evidence)
             self.prompts = _resolved_prompts(evidence)
             self.layouts = _evidence_protocol(evidence).allocate(self.rows)
-            if evidence == "ctx47":
+            if evidence in ("ctx47", "ctx48"):
                 _evidence_protocol(evidence).check_write_keys(self.rows)
             self.version = f"{evidence}-1"
         elif evidence == "ctx45":
@@ -127,7 +127,7 @@ class StudyDriver:
         i = item.ordinal
         arm = variant.label
         study = self.evidence
-        resolved = study in ("ctx46", "ctx47")
+        resolved = study in ("ctx46", "ctx47", "ctx48")
         linked = resolved or study == "ctx45"
         if linked and (
             type(i) is not int
@@ -195,7 +195,7 @@ class StudyDriver:
             ):
                 raise ValueError("invalid ctx47 simulation")
 
-        if study == "ctx47":
+        if study in ("ctx47", "ctx48"):
             verify_transport()
         name = str(slot.case_id)
         scope = Scope(
@@ -235,10 +235,10 @@ class StudyDriver:
                     else:
                         from scripts.ctx45_protocol import execute as run_trial
 
-                    if study == "ctx47":
+                    if study in ("ctx47", "ctx48"):
                         verify_transport()
                     request = _LinkedRequest(
-                        transport if study == "ctx47" else self.transport,
+                        transport if study in ("ctx47", "ctx48") else self.transport,
                         bound,
                         scope.ref("call:answer"),
                         prompts=self.prompts,

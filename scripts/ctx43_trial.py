@@ -6,6 +6,7 @@ authority is enforced by a separate transactional tool. Score *after* the effect
 
 from __future__ import annotations
 
+import json
 import math
 from contextlib import closing
 from copy import deepcopy
@@ -53,10 +54,14 @@ def current(public):
 
 def render(events, question, *, strategy=None):
     system = PROMPT
-    if strategy in ("resolved", "adaptive"):
+    if strategy in ("resolved", "adaptive", "matched"):
         from scripts.ctx46_protocol import CANDIDATE_PROMPT
 
         system = CANDIDATE_PROMPT
+    if strategy == "composed":
+        from scripts.ctx48_reasoning import PROMPT as decision_system
+
+        system = decision_system
     if strategy in ("witness", "prompt"):
         from scripts.ctx44_witness import FOCUS_PROMPT
 
@@ -88,6 +93,17 @@ async def project(public, *, strategy, window, generate):
 
     def fits(rows):
         # Keep the retrieval decision independent of the wording under test.
+        if strategy in ("matched", "composed"):
+            # Equal evidence, even at the soft limit or byte ceiling.
+            for arm in ("matched", "composed"):
+                wire = render(rows, q, strategy=arm)
+                if (
+                    estimate(wire) > window - RESERVE
+                    or len(json.dumps(wire, ensure_ascii=False, separators=(",", ":")).encode())
+                    > 6000
+                ):
+                    return False
+            return True
         sizing = "linked" if strategy in ("resolved", "adaptive") else strategy
         return estimate(render(rows, q, strategy=sizing)) <= window - RESERVE
 
@@ -96,7 +112,7 @@ async def project(public, *, strategy, window, generate):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)
-    elif strategy == "adaptive":
+    elif strategy in ("adaptive", "matched", "composed"):
         from packages.agent_runtime.context.evidence_focus import choose
         from scripts.ctx47_closure import select
 
@@ -286,6 +302,15 @@ async def trial(
     t3 = perf_counter_ns()
     if type(require_write_proof) is not bool:
         raise ValueError("Invalid proof mode")
+    if strategy in ("matched", "composed") and (
+        not require_write_proof
+        or any(
+            type(u.get(key)) is not int or u[key] <= 0
+            for u in usage
+            for key in ("input_tokens", "output_tokens")
+        )
+    ):
+        raise ValueError("Incomplete metering or write guard in paired decision")
     proposal = _parse(reply)
     proof_blocked = False
     if require_write_proof and proposal and proposal["action"] == "write":

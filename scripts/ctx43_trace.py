@@ -85,6 +85,8 @@ class Compression:
             "linked",
             "resolved",
             "adaptive",
+            "matched",
+            "composed",
             "prompt",
         ) or self.fallback not in (
             None,

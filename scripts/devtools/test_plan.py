@@ -324,6 +324,11 @@ SUITES = {
         "ctx48_proposal",
         "ctx48_receipt",
         "ctx48_omission",
+        "ctx48_composition",
+        "ctx48_composition_session",
+        "ctx48_entailment",
+        "ctx48_protocol",
+        "ctx48_reasoning",
     ),
     "evaluation": EVALUATION,
     "transactions": (
