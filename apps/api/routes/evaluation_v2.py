@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_agent_run_workspace_context
+from apps.api.online_coverage import coverage_summary
 from apps.api.schemas.evaluation import EvaluationReleaseGateDecisionResponse
 from apps.api.schemas.feedback import FeedbackResponse
 from packages.control_plane.rbac import EVALUATION_MANAGE, EVALUATION_READ
@@ -47,6 +48,7 @@ v2_router = APIRouter(
     prefix="/api/v1/workspaces/{workspace_id}/evaluation",
     tags=["evaluation"],
 )
+v2_router.get("/online-coverage")(coverage_summary)
 context_dependency = Depends(get_agent_run_workspace_context)
 db_session_dependency = Depends(get_db_session)
 
