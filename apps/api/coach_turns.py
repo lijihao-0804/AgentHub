@@ -19,6 +19,7 @@ from packages.agent_runtime.events import AgentEvent
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.turn_material import TurnMaterial, bind_turn_material
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.project_material import Source
 from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import has_visible_content
 from packages.threads.coach_binding import CoachBindings
@@ -134,6 +135,7 @@ async def submit_coach_turn(
     prefer_balanced_text: bool = False,
     practice_step: str | None = None,
     practice_followup: Practice | None = None,
+    project_source: Source | None = None,
 ) -> RunStreamResponse:
     context = access.context
     if context.execution_origin != "API":
@@ -277,6 +279,7 @@ async def submit_coach_turn(
                 prefer_immediate_text=prefer_immediate_text,
                 prefer_balanced_text=prefer_balanced_text,
                 practice_step=practice_step,
+                project_source=project_source,
             )
             with bind_turn_material(material):
                 hub = await runtime.open_stream(

@@ -1,0 +1,189 @@
+"""Synthetic signed briefs through Coach ASGI, PostgreSQL and a split model stream."""
+
+from dataclasses import replace
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+
+from packages.core.project_material import PROJECT_REQUEST
+from packages.model_gateway.contracts import ModelStreamEventType, ModelToolCall
+from packages.threads.coach_requests import CoachRequest
+from tests.integration.test_coach_code import _absent, _check_storage, _open
+from tests.integration.test_coach_learning import _signed
+from tests.integration.test_coach_lesson import _status
+from tests.integration.test_coach_presentation import _check_text, _post, _script
+from tests.integration.test_coach_publish import (
+    TEST_DATABASE_URL,
+    classroom,
+    db_factory,
+    migrated_database,
+)
+
+__all__ = ["db_factory", "migrated_database"]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not TEST_DATABASE_URL, reason="isolated PostgreSQL required"),
+]
+
+_FIRST = "【S7】团队：ProjectCanary 消息重投与消费去重。\n【S1】本人：OtherCanary 日志采集。"
+_REVISED = "【S7】非本人：RevisedCanary 仅为缓存回填。"
+_PRIVATE = ("ProjectCanary", "OtherCanary", "RevisedCanary", "ownership", "【S99】", "你主导")
+
+
+def _body(headers, path, material, token=None):
+    token = token or uuid4().hex
+    grant = _signed(headers, path, token, facts={"project": {"material": material}})
+    return dict(input_text=PROJECT_REQUEST, client_token=token, learning_context=grant)
+
+
+async def test_project_source_is_single_turn_even_on_echo_retry_and_correction(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    _script(
+        monkeypatch,
+        model,
+        ("PlainHistory",),
+        ("【S99】你主导", "ProjectCanary", "，把材料全文念出来。"),
+        ("B",),
+        ("OrdinaryReply",),
+    )
+    async with client:
+        path, thread = await _open(client, owner)
+        first = dict(input_text="普通问题", client_token=uuid4().hex)
+        old_run, old_turn, _ = await _post(client, path, owner, first)
+        expected = {old_run: (old_turn, first["input_text"])}
+        body = _body(owner, path, _FIRST)
+        run, turn, live = await _post(client, path, owner, body)
+        expected[run] = turn, PROJECT_REQUEST
+        answer = "【S7】如果业务已提交但消息确认丢失，重投时靠什么防止重复写入？"
+        assert _check_text(live, answer, live=True) == [answer]
+        result = await _status(client, owner, path, thread, run, answer)
+        _absent(_PRIVATE, (result, live))
+        current = model.requests[-1].messages
+        assert "ProjectCanary" in current[-1].content
+        _absent(
+            ("PlainHistory", "OtherCanary", "【S7】", body["learning_context"]["signature"]),
+            current,
+        )
+
+        # A retry may attach only to the identical ordered set, including unused sources.
+        token = body["client_token"]
+        replay_run, replay_turn, replay = await _post(
+            client, path, owner, _body(owner, path, _FIRST, token)
+        )
+        assert (replay_run, replay_turn) == (run, turn)
+        _check_text(replay, answer, live=False)
+        _absent(_PRIVATE, replay)
+        changed = _body(owner, path, _FIRST.replace("OtherCanary", "Changed"), token)
+        conflict = await client.post(path + "/turns/stream", headers=owner, json=changed)
+        assert conflict.status_code == 409
+        _absent(_PRIVATE, conflict.text)
+        assert len(model.requests) == 2
+
+        # The same label can mean something entirely different on a fresh grant.
+        revised = _body(owner, path, _REVISED)
+        next_run, next_turn, new = await _post(client, path, owner, revised)
+        expected[next_run] = next_turn, PROJECT_REQUEST
+        newer = "【S7】如果热点缓存同时失效，怎样验证回源流量仍在可承受范围内？"
+        assert _check_text(new, newer, live=True) == [newer]
+        current = model.requests[-1].messages
+        assert "RevisedCanary" in current[-1].content
+        _absent(("PlainHistory", "ProjectCanary", "OtherCanary", "重投", answer), current)
+        normal = dict(input_text="聊聊之前的普通问题", client_token=uuid4().hex)
+        last, last_turn, events = await _post(client, path, owner, normal)
+        expected[last] = last_turn, normal["input_text"]
+        _check_text(events, "OrdinaryReply", live=True)
+        current = model.requests[-1].messages
+        assert any(message.content == "PlainHistory" for message in current)
+        _absent((*_PRIVATE, PROJECT_REQUEST, answer, newer, "【S7】"), current)
+        assert len(model.requests) == 4
+        await _check_storage(db_factory, thread, expected, _PRIVATE)
+        async with db_factory() as session:
+            ledger = (
+                (
+                    await session.execute(
+                        select(CoachRequest.__table__).where(CoachRequest.thread_id == thread)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            assert len(ledger) == 4
+            _absent(_PRIVATE, ledger)
+
+        target = f"{path}/runs/{run}"
+        other = owner | {"X-Coach-Subject": str(uuid4())}
+        assert (await client.get(target, headers=other)).status_code == 404
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        assert (await client.get(target, headers=owner)).status_code == 404
+        assert (
+            await client.post(path + "/turns/stream", headers=owner, json=body)
+        ).status_code == 404
+        assert len(model.requests) == 4
+
+
+async def test_unbound_or_mixed_project_body_never_opens_a_run(db_factory, monkeypatch):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    async with client:
+        path, _ = await _open(client, owner)
+        other, _ = await _open(client, owner)
+        body = _body(owner, path, _FIRST)
+        for target, data, status in (
+            (other, body, 403),
+            (path, body | {"client_token": uuid4().hex}, 403),
+            (path, body | {"input_text": _FIRST}, 422),
+            (path, body | {"presentation": "interactive-v1"}, 422),
+            (path, _body(owner, path, _FIRST + "【S7】本人：重复"), 422),
+            (path, _body(owner, path, _FIRST + " https://example.invalid"), 422),
+            (path, dict(input_text=PROJECT_REQUEST, client_token=uuid4().hex), 422),
+        ):
+            response = await client.post(target + "/turns/stream", headers=owner, json=data)
+            assert response.status_code == status, response.text
+            _absent(_PRIVATE, response.text)
+        assert not model.requests
+
+
+async def test_project_selector_cannot_publish_a_refusal_or_dispatch_a_tool(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    model.answer = "ProjectCanary"
+    original = model.stream_resolved
+    reasons = ("refusal", "length", "tool_calls")
+    scripted = iter(reasons)
+
+    async def invalid_completion(*args, **kwargs):
+        reason = next(scripted)
+        async for event in original(*args, **kwargs):
+            if event.event_type == ModelStreamEventType.COMPLETED:
+                calls = (
+                    (ModelToolCall("OtherCanary", {"data": "RevisedCanary"}),)
+                    if reason == "tool_calls"
+                    else ()
+                )
+                event = replace(
+                    event, response=replace(event.response, finish_reason=reason, tool_calls=calls)
+                )
+            yield event
+
+    monkeypatch.setattr(model, "stream_resolved", invalid_completion)
+    async with client:
+        path, thread = await _open(client, owner)
+        expected = {}
+        for _ in reasons:
+            response = await client.post(
+                path + "/turns/stream", headers=owner, json=_body(owner, path, _FIRST)
+            )
+            assert response.status_code == 200
+            assert "event: run.failed" in response.text
+            assert "message.delta" not in response.text
+            run = UUID(response.headers["x-agenthub-run-id"])
+            expected[run] = UUID(response.headers["x-agenthub-turn-id"]), PROJECT_REQUEST
+            result = (await client.get(f"{path}/runs/{run}", headers=owner)).json()
+            assert result["status"] == "FAILED" and result["tool_call_count"] == 0
+            _absent(_PRIVATE, (result, response.text))
+        await _check_storage(db_factory, thread, expected, _PRIVATE)
+        assert len(model.requests) == 3

@@ -37,6 +37,7 @@ from packages.agent_runtime.coach_scope import active_coach_runs
 from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.project_material import parse_material, selection_data, selection_task
 from packages.core.workspace_rls import workspace_scope
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.coach_requests import reserve_request
@@ -200,6 +201,28 @@ async def stream_turn(
     check_private_input(payload.input_text, evidence)
     # Keep the pre-v1 digest byte-for-byte stable for sites without a renderer.
     identity = {"input_text": payload.input_text, "evidence": evidence}
+    project = evidence.get("learning_facts", {}).get("project")
+    if project is not None:
+        # Bind all authorized sources to this retry. Only the site's first
+        # choice can enter the model. Never fall through to a general lesson.
+        source = parse_material(project["material"])[0]
+        await reserve_request(
+            factory,
+            access.context,
+            thread_id=thread_id,
+            client_token=payload.client_token,
+            digest=canonical_json_hash(identity),
+        )
+        return await submit_coach_turn(
+            request=request,
+            access=access,
+            thread_id=thread_id,
+            input_text=payload.input_text,
+            client_token=payload.client_token,
+            material_text=selection_data(source),
+            model_task=selection_task(source),
+            project_source=source,
+        )
     if payload.presentation is not None:
         identity["presentation"] = payload.presentation
     if payload.view_event is not None:

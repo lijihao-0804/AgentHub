@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from packages.core.project_material import parse_material
+
 _Count = Annotated[int, Field(ge=0, le=100_000_000)]
 ProblemId = Annotated[int, Field(ge=1, le=100_000_000)]
 
@@ -124,12 +126,23 @@ class LearningProfile(_DatedSnapshot):
         return self
 
 
+class ProjectMaterial(_LearningModel):
+    material: str = Field(min_length=1, max_length=800, repr=False)
+
+    @field_validator("material")
+    @classmethod
+    def _check_sources(cls, value: str) -> str:
+        parse_material(value)
+        return value  # The signature covers the exact site string, including whitespace.
+
+
 class LearningFacts(_LearningModel):
     progress: LearningProgress | None = None
     queue: LearningQueue | None = None
     profile: LearningProfile | None = Field(default=None, repr=False)
+    project: ProjectMaterial | None = Field(default=None, repr=False)
 
-    @field_validator("progress", "queue", "profile", mode="before")
+    @field_validator("progress", "queue", "profile", "project", mode="before")
     @classmethod
     def _reject_null(cls, value: object) -> object:
         if value is None:
@@ -138,9 +151,9 @@ class LearningFacts(_LearningModel):
 
     @model_validator(mode="after")
     def _require_facts(self) -> Self:
-        if self.profile is not None:
-            if self.progress is not None or self.queue is not None:
-                raise ValueError("A profile must be sent alone.")
+        if self.profile is not None or self.project is not None:
+            if len(self.model_fields_set) != 1:
+                raise ValueError("A profile or project must be sent alone.")
         elif self.progress is None and self.queue is None:
             raise ValueError("Expected at least one learning fact.")
         return self

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from apps.api.coach_learning import LearningGrant, ProblemId
 from packages.core.interactive import normalize_view, valid_label
+from packages.core.project_material import PROJECT_REQUEST, contains_source
 
 
 def scan_variants(value: str) -> tuple[str, ...]:
@@ -132,6 +133,17 @@ class CoachTurn(_CoachInput):
 
     @model_validator(mode="after")
     def _check_capabilities(self) -> Self:
+        project = self.learning_context and self.learning_context.facts.project
+        if project is not None:
+            if (
+                self.input_text != PROJECT_REQUEST
+                or self.study_mode != "auto"
+                or self.model_fields_set
+                - {"input_text", "client_token", "study_mode", "learning_context"}
+            ):
+                raise ValueError("Project practice requires a standalone public request.")
+        elif self.input_text.strip() == PROJECT_REQUEST or contains_source(self.input_text):
+            raise ValueError("Project practice requires a current site grant.")
         if self.view_event is not None and (
             self.presentation != "interactive-v1"
             or self.study_mode != "auto"

@@ -18,6 +18,7 @@ from packages.core.presentation import (
     is_presentation_kind_v1,
     parse_code_label,
 )
+from packages.core.project_material import PROJECT_REQUEST, Source, selection_data, selection_task
 from packages.model_gateway.contracts import ModelMessage
 
 
@@ -46,6 +47,7 @@ class TurnMaterial:
     prefer_immediate_text: bool = field(default=False, repr=False)
     prefer_balanced_text: bool = field(default=False, repr=False)
     practice_step: str | None = field(default=None, repr=False)
+    project_source: Source | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, UUID) or not self.run_id.int:
@@ -60,6 +62,15 @@ class TurnMaterial:
         if type(self.redact_interactive) is not bool or (self.redact_interactive and choices):
             raise _invalid()
         if type(choices) is not tuple:
+            raise _invalid()
+        if self.project_source is not None and (
+            not isinstance(self.project_source, Source)
+            or self.text != selection_data(self.project_source)
+            or self.model_task != selection_task(self.project_source)
+            or self.practice_step is not None
+            or self.redact_interactive
+            or choices
+        ):
             raise _invalid()
         if self.practice_step is not None and (
             not isinstance(self.practice_step, str)
@@ -144,6 +155,8 @@ def prepare_material(
         or not isinstance(original.content, str)
         or not original.content.strip()
     ):
+        raise _invalid()
+    if material.project_source is not None and original.content != PROJECT_REQUEST:
         raise _invalid()
 
     # Bind the delimiters to this run without exposing its identifier to the model.

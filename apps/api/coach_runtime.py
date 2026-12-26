@@ -1,14 +1,38 @@
 """In-process Coach execution with thread history but no shared actor memory."""
 
+from dataclasses import replace
+
 from fastapi import Request
 
 from apps.agent_run_composition import QuotaRunService, build_agent_run_service
 from apps.api.dependencies import get_db_session_factory
 from packages.agent_runtime.runtime import AgentRunService
+from packages.agent_runtime.turn_material import current_turn_material
+from packages.agent_runtime.work_layer import ThreadConversation
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.http.quota import QuotaError
+from packages.core.project_material import PROJECT_REQUEST
 from packages.model_gateway.gateway import QuotaGatewayFactory
 from packages.model_gateway.quota import WorkspaceModelQuota, WorkspaceQuotas
+from packages.threads.context import SqlAlchemyThreadContextProvider
+
+
+class _CoachHistory(SqlAlchemyThreadContextProvider):
+    """A source label only identifies material in its own signed request."""
+
+    async def conversation(self, *, workspace_id, thread_id, before_run_id, max_turns):
+        material = current_turn_material()
+        if material is not None and material.project_source is not None:
+            return ThreadConversation()
+        history = await super().conversation(
+            workspace_id=workspace_id,
+            thread_id=thread_id,
+            before_run_id=before_run_id,
+            max_turns=max_turns,
+        )
+        return replace(
+            history, turns=tuple(t for t in history.turns if t.user_input != PROJECT_REQUEST)
+        )
 
 
 def get_coach_runtime(request: Request) -> AgentRunService:
@@ -48,6 +72,9 @@ def get_coach_runtime(request: Request) -> AgentRunService:
         or service.terminal_observer is not None
     ):
         raise AgentHubError("COACH_NOT_CONFIGURED", "Coach is unavailable.", 503)
+
+    if type(service.thread_context_provider) is SqlAlchemyThreadContextProvider:
+        service.thread_context_provider = _CoachHistory(factory)
 
     gateway = service.model_gateway_factory
     if isinstance(gateway, QuotaGatewayFactory) and gateway.quota is not quota:

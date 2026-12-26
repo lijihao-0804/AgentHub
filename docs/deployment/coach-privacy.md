@@ -8,7 +8,7 @@ This document describes the AgentHub (AH) contract and required InterviewForge
 IF owns login, learning records, consent, official messages, quota and action
 execution. On each request and retry, check the current login, conversation owner
 and permission for the requested records. Only an explicit request for personal
-review, progress, profile or the due queue permits a server-side projection of that user's
+review, progress, profile, project practice or the due queue permits a server-side projection of that user's
 necessary fields. Text, attachments, model output and browser-supplied IDs cannot
 grant access. A study mode alone is insufficient. Omit unavailable material.
 Keep the legacy public hint flow separate.
@@ -29,7 +29,7 @@ strings. Match header, path and outer turn token respectively. Use integer UTC
 epoch seconds. Require `0 < expires_at - issued_at <= 90`, `issued_at <= now + 5`
 and `now < expires_at`. Synchronize clocks. There is no expiry grace period.
 
-`facts` contains progress, queue, both, or a profile alone. Reject extra fields at every
+`facts` contains progress, queue, both, a profile alone or a project alone. Reject extra fields at every
 level, nulls, empty objects, booleans as integers and fractional numbers. Counts
 range from 0 to 100000000 and problem IDs from 1 to 100000000, inclusive.
 
@@ -38,6 +38,7 @@ range from 0 to 100000000 and problem IDs from 1 to 100000000, inclusive.
 | `progress` | `problem_id`, `rounds`, `submits`, `ac_submits`. Accepted submissions cannot exceed submissions. Match `page_context.problem_id` whenever present. |
 | `queue` | `date` (valid calendar day in `YYYY-MM-DD`), `overdue`, `due_today`, `problem_ids` (array of distinct IDs, at most five and at most the sum of the two counts). |
 | `profile` | Standalone aggregate as defined by [LearningProfile](../../apps/api/coach_learning.py). The only optional field is `problem_id`, omitted exactly when `reason` is `none`. |
+| `project` | One standalone `material` string of up to 800 Unicode characters including labels and separators. See [project practice](#project-practice). |
 
 Keep the local dashboard, review scheduling and corrections on IF. Request an
 interpretation only after the learner sends the explicit draft. Use `auto` with
@@ -82,6 +83,36 @@ Bind verified facts alongside text and other semantic evidence in the
 timestamps so fresh signatures over identical facts can retry. Changing, adding
 or removing facts under the same Thread and token must return 409. Never re-sign
 after permission loss. Expiry limits admission only.
+
+## Project practice
+
+IF confirms an ordered selection of redacted facts and their attribution with
+the learner for each request. Keep original documents, repository coordinates,
+source locations and the mapping to those locations on IF. Use `auto`, omit all
+other attachments and presentation options, and send the exact public
+`input_text` of `请根据本次确认的项目材料追问我一个问题。` with the usual client token.
+Sign the following shape under `learning_context.facts`.
+
+```json
+{"project":{"material":"【S7】团队：消息重投与消费去重。【S1】本人：核对监控告警。"}}
+```
+
+Use one to eight distinct labels from S1 through S99 without leading zeros.
+Start each entry with its label in full-width brackets and one of `本人：`,
+`团队：`, `非本人：` or `待确认：`. Follow it with a nonblank fact without those
+brackets. Adjacent entries may be separated by LF. Preserve the signed value
+exactly. Send a corrected selection with fresh consent and a new token.
+
+Only the first fact and its attribution enter the budgeted model request. The
+model selects a question from a [bounded set](../../packages/core/project_material.py).
+An unrecognized nonempty selection on a normal completion uses the first
+candidate. AH buffers the draft and emits only the local question and its
+source label. Unknown ownership prompts a request for evidence. A technical
+scenario is hypothetical and does not verify project claims. The public prompt
+and cited question remain available in the bound Run and replay, which can
+reveal the topic. They are excluded from later Coach model history. A project
+request omits previous conversation history. The provider can still see the
+selected fact, so IF must minimize and redact it before signing.
 
 ## Visibility and retention
 

@@ -122,6 +122,9 @@ def _learning_facts(facts: object) -> dict:
     """Project verified facts only. Never copy a signed envelope or arbitrary nested values."""
     if not isinstance(facts, dict):
         return {}
+    if "project" in facts:
+        # Project briefs have their own single-source, closed-output projection.
+        return {}
     if "profile" in facts:
         # Validate before projecting. Never salvage part of a mixed snapshot or
         # accept a preconstructed model that could bypass field validation.

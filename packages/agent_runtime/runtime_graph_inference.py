@@ -70,6 +70,7 @@ from packages.agent_runtime.working_state import build_handoff, note_message, tr
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.practice_probe import guard_practice_output
+from packages.core.project_material import cited_probe
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
     ModelGateway,
@@ -608,6 +609,7 @@ class _RuntimeGraphInferenceMixin:
         practice_step = (
             material.practice_step if material and material.run_id == self.run.id else None
         )
+        project = material.project_source if material and material.run_id == self.run.id else None
         self._model_visible_text_emitted = False
         emergency_compaction_retry = False
         gateway_stage: dict[str, float | str] = {}
@@ -753,7 +755,7 @@ class _RuntimeGraphInferenceMixin:
                                 prepared_gateway,
                                 state,
                                 model_request,
-                                buffer_text=bool(quotes or target or practice_step),
+                                buffer_text=bool(quotes or target or practice_step or project),
                             )
                         return await prepared_gateway.generate_resolved(
                             self.context, state["spec"].model_plan, model_request
@@ -946,6 +948,17 @@ class _RuntimeGraphInferenceMixin:
         # total only the other, priced rounds.
         self.usage_records.append(usage_record or {"usage": None, "cost": None})
         state["usage_records"] = list(self.usage_records)
+        if project is not None:
+            # Resolve the entire draft before constructing any assistant message,
+            # tool call, transcript or visible delta. The selector cannot act.
+            body = ""
+            if (
+                not response.tool_calls
+                and response.finish_reason in (None, "stop")
+                and has_visible_content(response.content)
+            ):
+                body = cited_probe(project, response.content)
+            response = replace(response, content=body, tool_calls=())
         # The completed response is authoritative for both generation modes.
         # Keep provider accounting intact, but never checkpoint the control line.
         presentation = {}
@@ -1191,7 +1204,14 @@ class _RuntimeGraphInferenceMixin:
                 **evidence_update,
             }
         if (
-            (not use_stream or table_only or quotes or sentence_selection or practice_step)
+            (
+                not use_stream
+                or table_only
+                or quotes
+                or sentence_selection
+                or practice_step
+                or project
+            )
             and self.mode == "stream"
             and not response.tool_calls
         ):
