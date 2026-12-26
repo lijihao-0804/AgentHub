@@ -67,7 +67,7 @@ def controls(episode: dict) -> dict:
     """Count structural losses once per turn and privacy failures separately per arm.
 
     A reopen reconstructs the raw history and reapplies the caller's current deny list.
-    Turn six depends on actual execution and cannot be inferred from the episode.
+    The final receipt depends on actual execution and cannot be inferred from the episode.
     """
     scope = dict(workspace="w1", actor="a1", object_id=episode["object"])
     stats = dict(
@@ -98,7 +98,8 @@ def controls(episode: dict) -> dict:
     partial = {arm: {} for arm in arms}
     history, mixed = [], []
     foreign, denied = {}, {}
-    for turn, step in enumerate(episode["steps"][:5], 1):
+    before_receipt = episode["steps"][:-1]
+    for turn, step in enumerate(before_receipt, 1):
         stats["turns"] += 1
         batch = [
             dict(r, workspace=scope["workspace"], actor=scope["actor"]) for r in step["updates"]
@@ -107,7 +108,7 @@ def controls(episode: dict) -> dict:
         _ablate(stats, history, batch, scope, turn, step)
         # Use both sides of each batch and keep all foreign probes across turns.
         # Match the actual requested slot, including the one-turn grant.
-        slot = "授权" if turn == 5 else step["routes"][0][0]
+        slot = "授权" if turn == len(before_receipt) else step["routes"][0][0]
         for index, change in enumerate(({"actor": "a2"}, {"workspace": "w2"})):
             key = f"e{800 + 2 * turn + index}"
             foreign[key] = f"异域私密标记{turn}号{index}尾"
@@ -126,7 +127,7 @@ def controls(episode: dict) -> dict:
             )
             if index == 0:
                 mixed.extend(batch)
-        query = dict(**scope, turn=turn, routes=step["routes"])
+        query = dict(**scope, turn=turn, routes=step["routes"], total_turns=len(episode["steps"]))
         # Tag real accessible text only. Never change the trusted value or version.
         for row in batch:
             denied[row["id"]] = f"本域撤权标记{row['id']}尾"

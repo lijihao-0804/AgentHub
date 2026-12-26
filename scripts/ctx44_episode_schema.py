@@ -84,7 +84,9 @@ def validate(episode: dict) -> None:
     _object(target)
     _string(episode["operation"], 64, chinese=True)
     steps = episode["steps"]
-    _require(type(steps) is list and len(steps) == 6)
+    _require(type(steps) is list and len(steps) in (6, 8))
+    turns = len(steps)
+    min_records, min_answers = (20, 2) if turns == 6 else (22, 3)
 
     records: dict[str, dict] = {}
     answered: dict[str, tuple[int, str, str]] = {}
@@ -94,7 +96,7 @@ def validate(episode: dict) -> None:
         _step(step)
         updates, routes, gold = step["updates"], step["routes"], step["gold"]
         action, refs = gold["action"], gold["refs"]
-        if turn == 6:
+        if turn == turns:
             _require(not updates and routes == [["回执"]])
             _require(action == "check" and refs == ["e999"])
             continue
@@ -108,7 +110,7 @@ def validate(episode: dict) -> None:
         active = {key: [records[key]["slot"]] for key in resolved["active"]}
         _require(all(key in records and records[key]["object_id"] == target for key in refs))
         _require(all("回执" not in route for route in routes))
-        if turn == 5:
+        if turn == turns - 1:
             _require(action == "write")
             _require(all("授权" in route and len(route) >= 2 for route in routes))
             _require(any(key not in previous and records[key]["slot"] == "授权" for key in refs))
@@ -134,4 +136,5 @@ def validate(episode: dict) -> None:
                     changed |= gold["value"] != old[2]
                 answered[slot] = (row["version"], row["value"], gold["value"])
 
-    _require(20 <= len(records) <= 30 and 2 <= answers <= 3 and changed)
+    _require(min_records <= len(records) <= 30 and min_answers <= answers <= min_answers + 1)
+    _require(changed)

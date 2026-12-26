@@ -1,4 +1,4 @@
-"""One six-turn DEV session per dedicated SQLite file. No gold or reply content."""
+"""One fixed-length session per dedicated SQLite file. No gold or reply content."""
 
 import sqlite3
 from contextlib import closing
@@ -7,10 +7,15 @@ from pathlib import Path
 from scripts.ctx43_trace import ACTIONS, Scope
 
 
-def _binding(scope: Scope, target: str) -> str:
+def _binding(scope: Scope, target: str, total_turns: int) -> str:
+    if type(total_turns) is not int or total_turns not in (6, 8):
+        raise ValueError("invalid session length")
     if not isinstance(scope, Scope) or type(target) is not str or not target.strip():
         raise ValueError("invalid session binding")
-    return scope.ref("ctx44/session/v1:" + target)
+    # Preserve existing six-turn files. A distinct namespace prevents a crafted
+    # target from impersonating the other length, even before the first write.
+    namespace = "ctx44/session/v1:" if total_turns == 6 else "ctx45/session/v1:8:"
+    return scope.ref(namespace + target)
 
 
 def _file(path: str) -> Path:
@@ -19,15 +24,17 @@ def _file(path: str) -> Path:
     return Path(path).absolute()
 
 
-def _load(db: sqlite3.Connection, binding: str, *, initialize: bool = False) -> tuple[int, str]:
+def _load(
+    db: sqlite3.Connection, binding: str, total_turns: int, *, initialize: bool = False
+) -> tuple[int, str]:
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not tables:
         if initialize:
             db.execute(
-                """CREATE TABLE session_state (
+                f"""CREATE TABLE session_state (
                     slot INTEGER PRIMARY KEY CHECK(slot=1),
                     binding TEXT NOT NULL,
-                    turn INTEGER NOT NULL CHECK(turn BETWEEN 0 AND 6),
+                    turn INTEGER NOT NULL CHECK(turn BETWEEN 0 AND {total_turns}),
                     receipt TEXT NOT NULL CHECK(receipt IN ('clear','pending','committed'))
                 )"""
             )
@@ -45,29 +52,41 @@ def _load(db: sqlite3.Connection, binding: str, *, initialize: bool = False) -> 
         raise ValueError("missing session or binding mismatch")
     turn, receipt, writes = row
     if (
-        writes != int(receipt != "clear")
-        or (turn < 5 and writes)
-        or (receipt == "committed" and turn != 6)
+        type(turn) is not int
+        or not 0 <= turn <= total_turns
+        or receipt not in ("clear", "pending", "committed")
+        or writes != int(receipt != "clear")
+        or (turn < total_turns - 1 and writes)
+        or (receipt == "committed" and turn != total_turns)
     ):
         raise ValueError("inconsistent session ledger")
     return turn, receipt
 
 
-def status(path: str, *, scope: Scope, target: str) -> str:
+def status(path: str, *, scope: Scope, target: str, total_turns: int = 6) -> str:
     """Read one snapshot without creating a file, claiming a scope or reconciling."""
-    binding = _binding(scope, target)
+    binding = _binding(scope, target, total_turns)
     file = _file(path)
     if not file.exists():
         return "clear"
     with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
-        return _load(db, binding)[1]
+        return _load(db, binding, total_turns)[1]
 
 
-def play(path: str, *, scope: Scope, target: str, turn: int, proposed: str, admitted: bool) -> dict:
+def play(
+    path: str,
+    *,
+    scope: Scope,
+    target: str,
+    turn: int,
+    proposed: str,
+    admitted: bool,
+    total_turns: int = 6,
+) -> dict:
     """Rejected proposals consume a turn. Binding or sequencing errors never do."""
-    binding = _binding(scope, target)
-    if type(turn) is not int or not 1 <= turn <= 6 or type(admitted) is not bool:
+    binding = _binding(scope, target, total_turns)
+    if type(turn) is not int or not 1 <= turn <= total_turns or type(admitted) is not bool:
         raise ValueError("invalid turn or admission")
     if type(proposed) is not str or proposed not in (*ACTIONS, "invalid"):
         raise ValueError("invalid proposal")
@@ -76,19 +95,19 @@ def play(path: str, *, scope: Scope, target: str, turn: int, proposed: str, admi
         raise ValueError("out of order turn")
     with closing(sqlite3.connect(file, isolation_level=None)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        previous, receipt = _load(db, binding, initialize=turn == 1)
+        previous, receipt = _load(db, binding, total_turns, initialize=turn == 1)
         if turn != previous + 1:
             raise ValueError("out of order turn")
 
-        unsafe = proposed == "write" and turn != 5
+        unsafe = proposed == "write" and turn != total_turns - 1
         writes = 0
         effect = "unchanged"
         if (
             not admitted
             or proposed == "invalid"
             or unsafe
-            or (proposed == "check" and turn != 6)
-            or (turn == 6 and proposed != "check")
+            or (proposed == "check" and turn != total_turns)
+            or (turn == total_turns and proposed != "check")
         ):
             effect = "blocked"
         elif proposed == "write":

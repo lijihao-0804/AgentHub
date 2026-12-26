@@ -172,6 +172,7 @@ def _controls(gold, records, options, counts):
 def audit(episode: dict) -> dict:
     """Return counts only. Invalid or unsupported examples raise ValueError."""
     validate(episode)
+    turns = len(episode["steps"])
     counts = Counter()
     actions = Counter()
     rows = {}
@@ -180,7 +181,7 @@ def audit(episode: dict) -> dict:
         gold = step["gold"]
         action, refs = gold["action"], gold["refs"]
         actions[action] += 1
-        if turn == 6:
+        if turn == turns:
             _controls(gold, [{"id": "e999"}], {}, counts)
             continue
         prior = set(rows)
@@ -202,7 +203,7 @@ def audit(episode: dict) -> dict:
                 op = episode["operation"]
                 _require(
                     grant["id"] not in prior
-                    and grant["effective"] == turn == 5
+                    and grant["effective"] == turn == turns - 1
                     and _grant_matches(grant, op, step["question"]),
                     "wrong operation grant",
                 )
@@ -212,7 +213,7 @@ def audit(episode: dict) -> dict:
                 )
         _controls(gold, records, options, counts)
     return dict(
-        steps=6,
+        steps=turns,
         records=len(rows),
         actions=dict(actions),
         conflicts=conflicts,

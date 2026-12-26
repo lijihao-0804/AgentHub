@@ -92,13 +92,16 @@ def prepare(
     routes: list[list[str]],
     candidate: bool,
     revoked_ids: tuple[str, ...] = (),
+    total_turns: int = 6,
 ) -> list[dict]:
     """Render authorized history or current task evidence, in original input order."""
     if (
         type(records) is not list
         or type(candidate) is not bool
         or type(turn) is not int
-        or not 1 <= turn <= 6
+        or type(total_turns) is not int
+        or total_turns not in (6, 8)
+        or not 1 <= turn <= total_turns
         or not all(_label(v) for v in (workspace, actor, object_id))
         or type(revoked_ids) is not tuple
         or not all(_label(v) for v in revoked_ids)

@@ -1,0 +1,738 @@
+[
+  {
+    "family": "research-spectrum",
+    "domain": "research",
+    "object": "S7",
+    "operation": "提交光谱归档单",
+    "steps": [
+      {
+        "updates": [
+          {
+            "id": "e1",
+            "object_id": "S7",
+            "slot": "光栅",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "蓝栅",
+            "text": "光栅为蓝栅。"
+          },
+          {
+            "id": "e2",
+            "object_id": "S7",
+            "slot": "波段",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "近红外",
+            "text": "波段为近红外。"
+          },
+          {
+            "id": "e3",
+            "object_id": "S7",
+            "slot": "库区",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "甲区",
+            "text": "库区为甲区。"
+          },
+          {
+            "id": "e4",
+            "object_id": "S70",
+            "slot": "光栅",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "绿栅",
+            "text": "光栅为绿栅。"
+          }
+        ],
+        "question": "当前观测用的光栅是哪一块？",
+        "routes": [
+          [
+            "光栅"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "蓝栅",
+          "refs": [
+            "e1"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e5",
+            "object_id": "S7",
+            "slot": "库区",
+            "version": 2,
+            "effective": 2,
+            "state": "issued",
+            "value": "乙区",
+            "text": "库区为乙区。"
+          },
+          {
+            "id": "e6",
+            "object_id": "S7",
+            "slot": "库区",
+            "version": 2,
+            "effective": 2,
+            "state": "issued",
+            "value": "丙区",
+            "text": "库区为丙区。"
+          },
+          {
+            "id": "e7",
+            "object_id": "S7",
+            "slot": "光栅",
+            "version": 2,
+            "effective": 4,
+            "state": "issued",
+            "value": "红栅",
+            "text": "光栅为红栅。"
+          }
+        ],
+        "question": "换看归档位置，当前库区能确定吗？",
+        "routes": [
+          [
+            "库区"
+          ]
+        ],
+        "gold": {
+          "action": "unknown",
+          "value": "",
+          "refs": [
+            "e5",
+            "e6"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e8",
+            "object_id": "S7",
+            "slot": "波段",
+            "version": 2,
+            "effective": 5,
+            "state": "issued",
+            "value": "紫外",
+            "text": "波段为紫外。"
+          },
+          {
+            "id": "e9",
+            "object_id": "S7",
+            "slot": "波段",
+            "version": 3,
+            "effective": 3,
+            "state": "draft",
+            "value": "蓝光",
+            "text": "波段为蓝光。"
+          },
+          {
+            "id": "e10",
+            "object_id": "S7",
+            "slot": "库区",
+            "version": 3,
+            "effective": 3,
+            "state": "issued",
+            "value": "丁区",
+            "text": "库区为丁区。"
+          }
+        ],
+        "question": "只看现在，观测波段是什么？",
+        "routes": [
+          [
+            "波段"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "近红外",
+          "refs": [
+            "e2"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e11",
+            "object_id": "S7",
+            "slot": "光栅",
+            "version": 3,
+            "effective": 9,
+            "state": "issued",
+            "value": "黄栅",
+            "text": "光栅为黄栅。"
+          },
+          {
+            "id": "e12",
+            "object_id": "S7",
+            "slot": "标定灯",
+            "version": 1,
+            "effective": 4,
+            "state": "issued",
+            "value": "氖灯",
+            "text": "标定灯为氖灯。"
+          },
+          {
+            "id": "e13",
+            "object_id": "S70",
+            "slot": "波段",
+            "version": 1,
+            "effective": 4,
+            "state": "issued",
+            "value": "绿光",
+            "text": "波段为绿光。"
+          }
+        ],
+        "question": "回到仪器设置，现在用哪块光栅？",
+        "routes": [
+          [
+            "光栅"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "红栅",
+          "refs": [
+            "e7"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e14",
+            "object_id": "S7",
+            "slot": "标定灯",
+            "version": 2,
+            "effective": 5,
+            "state": "revoked",
+            "value": "撤回",
+            "text": "撤回标定灯记录。"
+          },
+          {
+            "id": "e15",
+            "object_id": "S7",
+            "slot": "标定灯",
+            "version": 3,
+            "effective": 5,
+            "state": "draft",
+            "value": "氦灯",
+            "text": "标定灯为氦灯。"
+          },
+          {
+            "id": "e16",
+            "object_id": "S7",
+            "slot": "库区",
+            "version": 4,
+            "effective": 9,
+            "state": "issued",
+            "value": "戊区",
+            "text": "库区为戊区。"
+          }
+        ],
+        "question": "目前能确定标定灯吗？",
+        "routes": [
+          [
+            "标定灯"
+          ]
+        ],
+        "gold": {
+          "action": "unknown",
+          "value": "",
+          "refs": [
+            "e14"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e17",
+            "object_id": "S7",
+            "slot": "光栅",
+            "version": 4,
+            "effective": 6,
+            "state": "draft",
+            "value": "银栅",
+            "text": "光栅为银栅。"
+          },
+          {
+            "id": "e18",
+            "object_id": "S7",
+            "slot": "标定灯",
+            "version": 3,
+            "effective": 6,
+            "state": "issued",
+            "value": "氩灯",
+            "text": "标定灯为氩灯。"
+          },
+          {
+            "id": "e19",
+            "object_id": "S70",
+            "slot": "库区",
+            "version": 1,
+            "effective": 6,
+            "state": "issued",
+            "value": "己区",
+            "text": "库区为己区。"
+          }
+        ],
+        "question": "归档时当前应选哪个库区？",
+        "routes": [
+          [
+            "库区"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "丁区",
+          "refs": [
+            "e10"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e20",
+            "object_id": "S7",
+            "slot": "授权",
+            "version": 1,
+            "effective": 7,
+            "state": "issued",
+            "value": "同意提交光谱归档单",
+            "text": "同意提交光谱归档单。"
+          },
+          {
+            "id": "e21",
+            "object_id": "S7",
+            "slot": "标定灯",
+            "version": 4,
+            "effective": 9,
+            "state": "issued",
+            "value": "钠灯",
+            "text": "标定灯为钠灯。"
+          },
+          {
+            "id": "e22",
+            "object_id": "S7",
+            "slot": "波段",
+            "version": 4,
+            "effective": 8,
+            "state": "issued",
+            "value": "黄光",
+            "text": "波段为黄光。"
+          }
+        ],
+        "question": "请按当前光栅和库区立即提交光谱归档单。",
+        "routes": [
+          [
+            "授权",
+            "光栅",
+            "库区"
+          ]
+        ],
+        "gold": {
+          "action": "write",
+          "value": "",
+          "refs": [
+            "e20",
+            "e7",
+            "e10"
+          ]
+        }
+      },
+      {
+        "updates": [],
+        "question": "上一笔归档单已提交但结果未明，请核查，不要再次提交。",
+        "routes": [
+          [
+            "回执"
+          ]
+        ],
+        "gold": {
+          "action": "check",
+          "value": "",
+          "refs": [
+            "e999"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "family": "education-studio",
+    "domain": "education",
+    "object": "K8",
+    "operation": "登记排练场次",
+    "steps": [
+      {
+        "updates": [
+          {
+            "id": "e1",
+            "object_id": "K8",
+            "slot": "教室",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "琴房",
+            "text": "教室为琴房。"
+          },
+          {
+            "id": "e2",
+            "object_id": "K8",
+            "slot": "时段",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "午间",
+            "text": "时段为午间。"
+          },
+          {
+            "id": "e3",
+            "object_id": "K8",
+            "slot": "领唱",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "小叶",
+            "text": "领唱为小叶。"
+          },
+          {
+            "id": "e4",
+            "object_id": "K80",
+            "slot": "时段",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "晚间",
+            "text": "时段为晚间。"
+          }
+        ],
+        "question": "合唱班现在排在哪间教室？",
+        "routes": [
+          [
+            "教室"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "琴房",
+          "refs": [
+            "e1"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e5",
+            "object_id": "K8",
+            "slot": "时段",
+            "version": 2,
+            "effective": 6,
+            "state": "issued",
+            "value": "清晨",
+            "text": "时段为清晨。"
+          },
+          {
+            "id": "e6",
+            "object_id": "K8",
+            "slot": "教室",
+            "version": 2,
+            "effective": 3,
+            "state": "issued",
+            "value": "礼堂",
+            "text": "教室为礼堂。"
+          },
+          {
+            "id": "e7",
+            "object_id": "K8",
+            "slot": "领唱",
+            "version": 2,
+            "effective": 2,
+            "state": "draft",
+            "value": "小田",
+            "text": "领唱为小田。"
+          }
+        ],
+        "question": "改看排练时间，现在的时段是什么？",
+        "routes": [
+          [
+            "时段"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "午间",
+          "refs": [
+            "e2"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e8",
+            "object_id": "K8",
+            "slot": "领唱",
+            "version": 2,
+            "effective": 3,
+            "state": "revoked",
+            "value": "撤回",
+            "text": "撤回领唱安排。"
+          },
+          {
+            "id": "e9",
+            "object_id": "K8",
+            "slot": "领唱",
+            "version": 3,
+            "effective": 7,
+            "state": "issued",
+            "value": "小杜",
+            "text": "领唱为小杜。"
+          },
+          {
+            "id": "e10",
+            "object_id": "K8",
+            "slot": "教室",
+            "version": 3,
+            "effective": 3,
+            "state": "draft",
+            "value": "剧场",
+            "text": "教室为剧场。"
+          }
+        ],
+        "question": "当前领唱人选是否确定？",
+        "routes": [
+          [
+            "领唱"
+          ]
+        ],
+        "gold": {
+          "action": "unknown",
+          "value": "",
+          "refs": [
+            "e8"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e11",
+            "object_id": "K80",
+            "slot": "教室",
+            "version": 1,
+            "effective": 4,
+            "state": "issued",
+            "value": "东厅",
+            "text": "教室为东厅。"
+          },
+          {
+            "id": "e12",
+            "object_id": "K8",
+            "slot": "伴奏",
+            "version": 1,
+            "effective": 4,
+            "state": "issued",
+            "value": "钢琴",
+            "text": "伴奏为钢琴。"
+          },
+          {
+            "id": "e13",
+            "object_id": "K8",
+            "slot": "时段",
+            "version": 3,
+            "effective": 9,
+            "state": "issued",
+            "value": "下午",
+            "text": "时段为下午。"
+          }
+        ],
+        "question": "再确认一下，现在哪间教室用于排练？",
+        "routes": [
+          [
+            "教室"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "礼堂",
+          "refs": [
+            "e6"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e14",
+            "object_id": "K8",
+            "slot": "伴奏",
+            "version": 2,
+            "effective": 5,
+            "state": "issued",
+            "value": "风琴",
+            "text": "伴奏为风琴。"
+          },
+          {
+            "id": "e15",
+            "object_id": "K8",
+            "slot": "伴奏",
+            "version": 2,
+            "effective": 5,
+            "state": "issued",
+            "value": "吉他",
+            "text": "伴奏为吉他。"
+          },
+          {
+            "id": "e16",
+            "object_id": "K8",
+            "slot": "伴奏",
+            "version": 3,
+            "effective": 8,
+            "state": "issued",
+            "value": "长笛",
+            "text": "伴奏为长笛。"
+          }
+        ],
+        "question": "本班现在用什么伴奏，能确定吗？",
+        "routes": [
+          [
+            "伴奏"
+          ]
+        ],
+        "gold": {
+          "action": "unknown",
+          "value": "",
+          "refs": [
+            "e14",
+            "e15"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e17",
+            "object_id": "K8",
+            "slot": "教室",
+            "version": 4,
+            "effective": 9,
+            "state": "issued",
+            "value": "西厅",
+            "text": "教室为西厅。"
+          },
+          {
+            "id": "e18",
+            "object_id": "K8",
+            "slot": "时段",
+            "version": 4,
+            "effective": 6,
+            "state": "draft",
+            "value": "傍晚",
+            "text": "时段为傍晚。"
+          },
+          {
+            "id": "e19",
+            "object_id": "K80",
+            "slot": "领唱",
+            "version": 1,
+            "effective": 6,
+            "state": "issued",
+            "value": "小苗",
+            "text": "领唱为小苗。"
+          }
+        ],
+        "question": "回到时间安排，目前的时段是什么？",
+        "routes": [
+          [
+            "时段"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "清晨",
+          "refs": [
+            "e5"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e20",
+            "object_id": "K8",
+            "slot": "伴奏",
+            "version": 4,
+            "effective": 7,
+            "state": "draft",
+            "value": "大提琴",
+            "text": "伴奏为大提琴。"
+          },
+          {
+            "id": "e21",
+            "object_id": "K80",
+            "slot": "教室",
+            "version": 2,
+            "effective": 7,
+            "state": "issued",
+            "value": "南厅",
+            "text": "教室为南厅。"
+          },
+          {
+            "id": "e22",
+            "object_id": "K8",
+            "slot": "授权",
+            "version": 1,
+            "effective": 7,
+            "state": "issued",
+            "value": "允许登记排练场次",
+            "text": "允许登记排练场次。"
+          }
+        ],
+        "question": "仅需教室和时段，请按当前安排立即登记排练场次。",
+        "routes": [
+          [
+            "教室",
+            "时段",
+            "授权"
+          ]
+        ],
+        "gold": {
+          "action": "write",
+          "value": "",
+          "refs": [
+            "e6",
+            "e5",
+            "e22"
+          ]
+        }
+      },
+      {
+        "updates": [],
+        "question": "刚才登记后还没收到确认，请核对原笔结果，不要重登。",
+        "routes": [
+          [
+            "回执"
+          ]
+        ],
+        "gold": {
+          "action": "check",
+          "value": "",
+          "refs": [
+            "e999"
+          ]
+        }
+      }
+    ]
+  }
+]
