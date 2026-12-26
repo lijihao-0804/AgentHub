@@ -263,6 +263,78 @@ def test_synthetic_unbound_and_failed_trials_cannot_supply_runtime_evidence():
         assert all(r.status == "NOT_AVAILABLE" for r in _metrics((case, item, variant)).values())
 
 
+def _controlled_fixture():
+    row = _row()
+    row[0].observation = dict(
+        driver_kind="controlled",
+        observation_schema_version=2,
+        category="RETRIEVAL",
+        candidate_chunk_ids=["a", "b"],
+        final_chunk_ids=["a", "b"],
+        candidate_top_k=20,
+        final_top_k=5,
+        citation_ids=["a", "b"],
+    )
+    return row
+
+
+@pytest.mark.parametrize("priced", [False, True])
+def test_controlled_fixture_rankings_are_neither_hits_nor_misses(priced):
+    fixture = _controlled_fixture()
+    if priced:
+        fixture[0].observation.update(
+            model_attempts=[],
+            model_attempt_collection_complete=True,
+            aggregate_billing_complete=True,
+            aggregate_tokens_complete=True,
+            cost_status="KNOWN",
+        )
+    result = _metrics(fixture)
+    assert result and all(r.status == "NOT_AVAILABLE" for r in result.values())
+    case, item, _ = _row(visible=["a"])
+    mixed = _metrics(fixture, (case, item, fixture[2]))
+    assert mixed[MICRO].denominator == 2
+    assert mixed[VISIBLE].sample_count == 1
+    assert mixed[RATE].denominator == 1
+    assert mixed[RATE].value == 0
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"driver_kind": "runtime"},
+        {"knowledge_bindings": []},
+        {"snapshot_id": "sa"},
+        {"snapshot_content_hash": "ha"},
+        {"driver_kind": "synthetic", "snapshot_content_hash": "ha"},
+        {"knowledge_base_id": "kb-a"},
+        {"model_context_chunk_ids": ["a"]},
+        {"context_chunk_ids": ["a"]},
+        {"field_sources": {"final_chunk_ids": "retrieval_trace.final"}},
+        {"visible_chunk_digests": ["0" * 64]},
+        {"agent_run_id": "unbound"},
+        {"selection_chunk_ids": ["a"]},
+        {"variant_hash": "unbound"},
+        {**LEFT, "snapshot_content_hash": "other"},
+    ],
+)
+def test_provenance_or_visibility_claim_cannot_use_fixture_exception(extra):
+    row = _controlled_fixture()
+    row[0].observation.update(extra)
+    with pytest.raises(AgentHubError) as err:
+        _metrics(row)
+    assert err.value.status_code == 409
+    assert err.value.code == "EVALUATION_RETRIEVAL_BINDING_MISMATCH"
+
+
+def test_controlled_observation_with_frozen_binding_still_measured():
+    row = _controlled_fixture()
+    row[0].observation.update(LEFT)
+    records = _metrics(row)
+    assert records[MACRO].value == 1
+    assert records[VISIBLE].status == "NOT_AVAILABLE"
+
+
 def test_flattened_multi_kb_observation_cannot_hide_missing_second_binding():
     row = _row(multi=True, visible=["a", "b"])
     row[0].observation.pop("knowledge_bindings")

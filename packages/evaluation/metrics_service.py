@@ -215,11 +215,26 @@ def _retrieval_trial(case, item, variant):
 
     obs = {} if case.observation is None else case.observation
     _require_retrieval(isinstance(obs, Mapping))
-    if obs.get("driver_kind") == "synthetic" and not any(
-        key in obs for key in ("knowledge_base_id", "kb_id", "knowledge_bindings", "snapshot_id")
+    # Historical controlled fixtures copied rankings from labels. Billing data
+    # added by the runner does not turn them into retrieval observations.
+    kind = obs.get("driver_kind")
+    fixture = kind == "synthetic" or (
+        kind == "controlled"
+        and obs.keys().isdisjoint(
+            (
+                "variant_hash",
+                "agent_run_id",
+                "field_sources",
+                "selection_chunk_ids",
+                "model_context_chunk_ids",
+                "context_chunk_ids",
+                "visible_chunk_digests",
+            )
+        )
+    )
+    if fixture and obs.keys().isdisjoint(
+        ("knowledge_base_id", "kb_id", "knowledge_bindings", "snapshot_id", "snapshot_content_hash")
     ):
-        # The deterministic driver copies expected fixtures. It has no snapshot
-        # provenance and cannot testify to what a model saw.
         return {}
     rows, plan = _retrieval_scope(obs, item, variant)
     expected = item.expected or {}
