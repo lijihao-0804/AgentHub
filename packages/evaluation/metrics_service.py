@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal
+from math import isclose
 from statistics import mean, pstdev
 from typing import Any
 from uuid import UUID
@@ -30,6 +31,7 @@ from packages.evaluation.execution_snapshot import (
 from packages.evaluation.foundation_metrics import foundation_metrics
 from packages.evaluation.interactive_layer2 import persisted_observation
 from packages.evaluation.metrics import (
+    MATCHED_RATE_METRICS,
     EvaluatorRegistry,
     MetricAggregationKind,
     MetricDirection,
@@ -53,6 +55,10 @@ from packages.evaluation.models import (
 _TERMINAL_RUNS = {"SUCCEEDED", "FAILED", "CANCELLED"}
 _TERMINAL_CASES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 _COMPLETE_SET = "runtime_complete_evidence_set_rate"
+_COMPARISON_METHODS = {
+    **dict.fromkeys(MATCHED_RATE_METRICS, "complete_repetitions_v1"),
+    "latency_p95_ms": "request_percentile_v1",
+}
 
 
 def _require_retrieval(condition: object) -> None:
@@ -545,18 +551,15 @@ class EvaluationMetricsService:
                 evaluator_mismatch |= mismatch == "evaluator_version_mismatch"
                 metrics[name] = _not_comparable_metric(before, after, mismatch)
                 continue
-            metrics[name] = compare_metric_values(
+            metrics[name] = comparison_service._compare_observations(
+                rows,
+                profile_trials,
+                baseline_variant_id,
+                candidate_variant_id,
                 before,
                 after,
-                direction=comparison_service.registry.direction_for(name),
-                paired=comparison_service._paired_metric_values(
-                    rows,
-                    profile_trials,
-                    baseline_variant_id,
-                    candidate_variant_id,
-                    name,
-                ),
-            ).to_dict()
+                run.repetitions,
+            )
 
         complete_pairs, incomplete_pairs = await self._pair_count(
             session, workspace_id, run, baseline_variant_id, candidate_variant_id
@@ -669,6 +672,7 @@ class EvaluationMetricsService:
         for comparison in comparisons:
             self._verify_comparison_hash(comparison)
             self._verify_comparison_binding(comparison, snapshot, output)
+        await self.verify_comparison_sources(session, workspace_id, run_id, comparisons)
         return comparisons
 
     async def get_comparison(
@@ -706,6 +710,7 @@ class EvaluationMetricsService:
             self._not_found("EVALUATION_COMPARISON_NOT_FOUND")
         self._verify_comparison_hash(comparison)
         self._verify_comparison_binding(comparison, snapshot, output)
+        await self.verify_comparison_sources(session, workspace_id, run_id, [comparison])
         return comparison
 
     async def _read_snapshot(
@@ -1277,6 +1282,94 @@ class EvaluationMetricsService:
         )
         return complete, max(len(by_item) - complete, 0)
 
+    def _compare_observations(
+        self,
+        rows,
+        profile_trials,
+        baseline_id,
+        candidate_id,
+        before: MetricValue,
+        after: MetricValue,
+        repetitions: int,
+    ) -> dict[str, Any]:
+        name = before.name
+        if name == "latency_p95_ms":
+            return _compare_request_latency(
+                rows, baseline_id, candidate_id, before, after, repetitions
+            )
+        pairs = self._paired_metric_values(
+            rows, profile_trials, baseline_id, candidate_id, name, repetitions=repetitions
+        )
+        metric = compare_metric_values(
+            before, after, direction=self.registry.direction_for(name), paired=pairs
+        ).to_dict()
+        if name in MATCHED_RATE_METRICS:
+            # A pre-fix snapshot may still credit a denied execution. Never
+            # attach a newly proven pair to a contradictory frozen point value.
+            if metric["status"] == "COMPLETE" and any(
+                not isclose(
+                    mean(pair[i] for pair in pairs), float(side.value), rel_tol=0, abs_tol=1e-12
+                )
+                for i, side in enumerate((before, after))
+            ):
+                metric = _not_comparable_metric(before, after, "metric_observation_mismatch")
+            metric["threshold_eligible"] = metric["status"] == "COMPLETE"
+            metric["comparison_method"] = _COMPARISON_METHODS[name]
+        return metric
+
+    async def gate_observations(
+        self,
+        session: AsyncSession,
+        run: EvaluationExperimentRun,
+        comparison: EvaluationExperimentComparison,
+        rules: Sequence[Mapping[str, Any]],
+        *,
+        rescored: bool = False,
+    ) -> dict[str, Any]:
+        """Recheck pre-fix comparisons for decisions and activation, without changing history."""
+        names = {
+            rule[key] for rule in rules for key in ("metric", "compensation_metric") if key in rule
+        }
+        legacy = {
+            name
+            for name in names & _COMPARISON_METHODS.keys()
+            if name in comparison.metrics
+            and (not rescored or name == "latency_p95_ms")
+            and comparison.metrics[name].get("comparison_method") != _COMPARISON_METHODS[name]
+            and comparison.metrics[name].get("reason")
+            not in {"currency_mismatch", "evaluator_version_mismatch"}
+        }
+        if not legacy:
+            return {}
+        snapshot = await session.scalar(
+            select(EvaluationMetricSnapshot).where(
+                EvaluationMetricSnapshot.workspace_id == run.workspace_id,
+                EvaluationMetricSnapshot.experiment_run_id == run.id,
+                EvaluationMetricSnapshot.id == comparison.metric_snapshot_id,
+            )
+        )
+        if snapshot is None:
+            self._integrity_error("EVALUATION_COMPARISON_INTEGRITY_ERROR")
+        output = await self._read_snapshot(session, snapshot, run)
+        self._verify_comparison_binding(comparison, snapshot, output)
+        service = EvaluationMetricsService(
+            self._validate_manifest(snapshot), manifest=snapshot.evaluator_manifest
+        )
+        rows = await self._case_rows(session, run.workspace_id, run.id)
+        a, b = comparison.baseline_variant_id, comparison.candidate_variant_id
+        checked = {}
+        for name in legacy:
+            sides = []
+            for key, variant in (("baseline", a), ("candidate", b)):
+                original = output["variants"].get(str(variant), {}).get(name)
+                if not original or original != comparison.metrics[name].get(key):
+                    self._integrity_error("EVALUATION_COMPARISON_INTEGRITY_ERROR")
+                sides.append(MetricValue(**original))
+            checked[name] = service._compare_observations(
+                rows, {}, a, b, sides[0], sides[1], run.repetitions
+            )
+        return checked
+
     def _paired_metric_values(
         self,
         rows,
@@ -1284,9 +1377,16 @@ class EvaluationMetricsService:
         baseline_variant_id: UUID,
         candidate_variant_id: UUID,
         metric_name: str,
+        *,
+        repetitions: int | None = None,
     ) -> list[tuple[float | None, float | None]]:
         by_item: dict[UUID, dict[UUID, list[MetricValue]]] = defaultdict(lambda: defaultdict(list))
         attempts = defaultdict(dict)
+        matched_rate = metric_name in MATCHED_RATE_METRICS
+        match_attempts = (
+            matched_rate or metric_name in EXECUTION_METRICS or metric_name == _COMPLETE_SET
+        )
+        planned = set(range(repetitions)) if repetitions is not None else None
         closed_items = set()
         for case, item, variant in rows:
             if variant.id not in {baseline_variant_id, candidate_variant_id}:
@@ -1315,8 +1415,14 @@ class EvaluationMetricsService:
                 metric = evaluated.get(metric_name)
             if metric is None and self.registry.version_for("RETRIEVAL") == "v2":
                 metric = foundation_metrics([(case, item, variant)]).get(metric_name)
+            if (
+                matched_rate
+                and metric is None
+                and (metric_name == "task_success" or item.category == "APPROVAL")
+            ):
+                metric = MetricValue(metric_name, MetricStatus.NOT_AVAILABLE, None, 0)
             if metric is not None:
-                if metric_name in EXECUTION_METRICS or metric_name == _COMPLETE_SET:
+                if match_attempts:
                     # Retain repetition identity through matching. Two arms with
                     # evidence on disjoint attempts cannot form a paired win.
                     keys = attempts[(item.id, variant.id)]
@@ -1324,15 +1430,28 @@ class EvaluationMetricsService:
                         raise AgentHubError(
                             "EVALUATION_PLAN_INVALID", "Repeated execution trial.", 409
                         )
-                    keys[case.repetition_index] = metric.status
+                    keys[case.repetition_index] = (
+                        MetricStatus.NOT_AVAILABLE
+                        if metric.status == MetricStatus.AVAILABLE and metric.value is None
+                        else metric.status
+                    )
                 by_item[item.id][variant.id].append(metric)
-        if metric_name in EXECUTION_METRICS or metric_name == _COMPLETE_SET:
+        if match_attempts:
             for item_id, values in by_item.items():
                 before = attempts[(item_id, baseline_variant_id)]
                 after = attempts[(item_id, candidate_variant_id)]
-                # Both NOT_APPLICABLE (e.g. no failure) can be excluded together.
-                # Never compare unlike subsets or make a lost observation vanish.
-                if before != after or MetricStatus.NOT_AVAILABLE in before.values():
+                if matched_rate and (
+                    MetricStatus.AVAILABLE not in before.values()
+                    or MetricStatus.AVAILABLE not in after.values()
+                ):
+                    # Keep the known side for diagnostics. The pair will be missing.
+                    continue
+                if (
+                    before != after
+                    or (matched_rate and planned is not None and before.keys() != planned)
+                    or MetricStatus.NOT_AVAILABLE in before.values()
+                    or (matched_rate and MetricStatus.NOT_APPLICABLE in before.values())
+                ):
                     values.clear()
         return [
             (
@@ -2209,6 +2328,53 @@ class EvaluationMetricsService:
             )
 
     @staticmethod
+    async def verify_comparison_sources(
+        session: AsyncSession,
+        workspace_id: UUID,
+        run_id: UUID,
+        comparisons: Sequence[EvaluationExperimentComparison],
+    ) -> None:
+        """Bind ordered IDs to the hashes in the artifact, including on historical reads."""
+        if not comparisons:
+            return
+        variant_ids = {
+            key
+            for row in comparisons
+            for key in (row.baseline_variant_id, row.candidate_variant_id)
+        }
+        run = EvaluationExperimentRun
+        variant = EvaluationExperimentVariant
+        snapshot = EvaluationMetricSnapshot
+        sources = await session.execute(
+            select(variant, snapshot)
+            .select_from(run)
+            .join(variant, variant.experiment_id == run.experiment_id)
+            .join(snapshot, snapshot.experiment_run_id == run.id)
+            .where(
+                run.workspace_id == workspace_id,
+                run.id == run_id,
+                variant.workspace_id == workspace_id,
+                variant.id.in_(variant_ids),
+                snapshot.workspace_id == workspace_id,
+            )
+        )
+        by_id = {v.id: (v, s) for v, s in sources}
+        for row in comparisons:
+            before = by_id.get(row.baseline_variant_id)
+            after = by_id.get(row.candidate_variant_id)
+            if (
+                before is None
+                or after is None
+                or row.baseline_variant_id == row.candidate_variant_id
+                or row.metric_snapshot_id != before[1].id
+                or row.metric_snapshot_hash != before[1].metrics_hash
+            ):
+                EvaluationMetricsService._integrity_error("EVALUATION_COMPARISON_INTEGRITY_ERROR")
+            EvaluationMetricsService._verify_comparison_variants(
+                row, before[0], after[0], before[1]
+            )
+
+    @staticmethod
     def _verify_comparison_binding(
         comparison: EvaluationExperimentComparison,
         snapshot: EvaluationMetricSnapshot,
@@ -2403,6 +2569,53 @@ def _aggregate_repetitions(
             details=details,
         )
     return MetricValue(name, MetricStatus.AVAILABLE, value, 1, value, 1, details=details)
+
+
+def _compare_request_latency(
+    rows,
+    baseline_id: UUID,
+    candidate_id: UUID,
+    before: MetricValue,
+    after: MetricValue,
+    repetitions: int,
+) -> dict[str, Any]:
+    """Compare request distributions on the same plan, without inventing per-case wins."""
+    samples = {baseline_id: {}, candidate_id: {}}
+    for case, item, variant in rows:
+        if variant.id not in samples:
+            continue
+        key = (item.id, case.repetition_index)
+        if key in samples[variant.id]:
+            raise AgentHubError("EVALUATION_PLAN_INVALID", "Repeated latency trial.", 409)
+        samples[variant.id][key] = case.latency_ms
+    items = {key[0] for arm in samples.values() for key in arm}
+    planned = {(item, i) for item in items for i in range(repetitions)}
+    for side, arm in ((before, samples[baseline_id]), (after, samples[candidate_id])):
+        if (
+            not planned
+            or arm.keys() != planned
+            or any(type(value) is not int or value < 0 for value in arm.values())
+            or side.evaluator_version != "latency-v2"
+            or side.status != MetricStatus.AVAILABLE
+            or side.sample_count != len(planned)
+            or side.value is None
+            or not isclose(
+                float(side.value), percentile(list(arm.values()), 0.95), rel_tol=0, abs_tol=1e-12
+            )
+        ):
+            return _not_comparable_metric(before, after, "request_latency_evidence_incomplete")
+    result = compare_metric_values(before, after, direction=MetricDirection.LOWER_IS_BETTER)
+    delta = float(after.value) - float(before.value)
+    return {
+        **result.to_dict(),
+        "comparison_method": _COMPARISON_METHODS[before.name],
+        "status": "COMPLETE",
+        "reason": None,
+        "absolute_delta": delta,
+        "relative_delta": delta / float(before.value) if before.value else None,
+        "threshold_eligible": True,
+        "request_count_per_variant": len(planned),
+    }
 
 
 def _metric_from_row(row: EvaluationMetricResult) -> MetricValue:

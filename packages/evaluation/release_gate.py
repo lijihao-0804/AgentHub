@@ -16,7 +16,7 @@ from packages.control_plane.rbac import EVALUATION_READ, MANAGE_RELEASE
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.evaluation.metrics import EvaluatorRegistry, MetricDirection
+from packages.evaluation.metrics import MATCHED_RATE_METRICS, EvaluatorRegistry, MetricDirection
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import (
     EvaluationDatasetItem,
@@ -512,6 +512,7 @@ class EvaluationReleaseGateService:
                     EvaluationEvidenceAssessment.workspace_id == workspace_id,
                     EvaluationEvidenceAssessment.experiment_run_id == run_id,
                     EvaluationEvidenceAssessment.id == evidence_assessment_id,
+                    EvaluationEvidenceAssessment.case_result_id.is_(None),
                 )
             )
             if selected_assessment is None:
@@ -529,13 +530,8 @@ class EvaluationReleaseGateService:
                     "The selected evidence assessment hash does not match.",
                     409,
                 )
-            assessment_payload = {
-                "dimensions": selected_assessment.dimensions,
-                "verified_level": selected_assessment.verified_level,
-                "coverage": selected_assessment.coverage,
-                "assessment_hash": selected_assessment.assessment_hash,
-                "assessment_id": str(selected_assessment.id),
-            }
+            evidence_assessment_hash = selected_assessment.assessment_hash
+            assessment_payload = self._assessment_payload(selected_assessment)
         elif supersedes_decision_id is None:
             latest_assessment = await session.scalar(
                 select(EvaluationEvidenceAssessment)
@@ -551,13 +547,17 @@ class EvaluationReleaseGateService:
                 .limit(1)
             )
             if latest_assessment is not None:
-                assessment_payload = {
-                    "dimensions": latest_assessment.dimensions,
-                    "verified_level": latest_assessment.verified_level,
-                    "coverage": latest_assessment.coverage,
-                    "assessment_hash": latest_assessment.assessment_hash,
-                    "assessment_id": str(latest_assessment.id),
-                }
+                assessment_payload = self._assessment_payload(latest_assessment)
+        checked = await EvaluationMetricsService(self.registry).gate_observations(
+            session,
+            run,
+            comparison,
+            policy.policy_json["rules"],
+            rescored=scoring_run_id is not None,
+        )
+        if checked:
+            source = comparison.metrics if metrics_override is None else metrics_override
+            metrics_override = {**source, **checked}
         status, rule_results, reasons = self._evaluate(
             comparison,
             policy.policy_json,
@@ -730,6 +730,7 @@ class EvaluationReleaseGateService:
                     EvaluationEvidenceAssessment.workspace_id == workspace_id,
                     EvaluationEvidenceAssessment.id == evidence_assessment_id,
                     EvaluationEvidenceAssessment.experiment_run_id == run_id,
+                    EvaluationEvidenceAssessment.case_result_id.is_(None),
                 )
             )
             if loaded_assessment is None:
@@ -853,6 +854,7 @@ class EvaluationReleaseGateService:
                 "failed_case_count",
                 "case_count",
                 "latency_ms",
+                "latency_p95_ms",
                 "total_cost_amount",
                 "cost_per_case",
             }
@@ -990,7 +992,7 @@ class EvaluationReleaseGateService:
     ) -> EvaluationReleaseGateDecision:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
-        await EvaluationMetricsService._load_native_run(session, workspace_id, run_id)
+        run = await EvaluationMetricsService._load_native_run(session, workspace_id, run_id)
         comparison = await self._load_comparison(
             session,
             workspace_id,
@@ -1011,6 +1013,28 @@ class EvaluationReleaseGateService:
                 "RELEASE_GATE_DECISION_NOT_FOUND", "The gate decision was not found.", 404
             )
         self._verify_decision(decision, comparison, policy)
+        if lock_for_activation and decision.status == "PASS":
+            # Verify coverage for metrics the decision actually used. The original
+            # scores and any compensation from a rescore remain bound to that decision.
+            compensated = {
+                result["metric"]
+                for result in decision.rule_results
+                if (result.get("compensation") or {}).get("status") == "PASS"
+            }
+            rules = [
+                rule if rule["metric"] in compensated else {"metric": rule["metric"]}
+                for rule in policy.policy_json["rules"]
+                if rule.get("required", True) or rule.get("safety")
+            ]
+            checked = await EvaluationMetricsService(self.registry).gate_observations(
+                session, run, comparison, rules, rescored=decision.scoring_run_id is not None
+            )
+            if any(metric["status"] != "COMPLETE" for metric in checked.values()):
+                raise AgentHubError(
+                    "AGENT_RELEASE_GATE_NOT_PASSED",
+                    "The historical comparison cannot prove the release rule. Regate it.",
+                    409,
+                )
         return decision
 
     def _validate_policy(self, policy: Mapping[str, Any]) -> dict[str, Any]:
@@ -1167,6 +1191,32 @@ class EvaluationReleaseGateService:
         return normalized_policy
 
     @staticmethod
+    def _assessment_payload(assessment) -> dict[str, Any]:
+        projection = {
+            "dimensions": assessment.dimensions,
+            "verified_level": assessment.verified_level,
+            "coverage": assessment.coverage,
+        }
+        expected = canonical_json_hash(
+            {
+                **projection,
+                "facts_hash": assessment.facts_hash,
+                "verifier_version": assessment.verifier_version,
+            }
+        )
+        if assessment.case_result_id is not None or assessment.assessment_hash != expected:
+            raise AgentHubError(
+                "EVALUATION_ASSESSMENT_HASH_MISMATCH",
+                "The run-wide evidence assessment is inconsistent.",
+                409,
+            )
+        return {
+            **projection,
+            "assessment_id": str(assessment.id),
+            "assessment_hash": expected,
+        }
+
+    @staticmethod
     def _evaluate_evidence_verification(
         policy: Mapping[str, Any], assessment: Mapping[str, Any] | None
     ) -> dict[str, Any] | None:
@@ -1182,7 +1232,10 @@ class EvaluationReleaseGateService:
                 "reason": "evidence_assessment_missing",
             }
         dimensions = assessment.get("dimensions") or {}
-        if dimensions.get("evidence_integrity") != "VERIFIED":
+        if (
+            not isinstance(dimensions, Mapping)
+            or dimensions.get("evidence_integrity") != "VERIFIED"
+        ):
             return {
                 "metric": metric,
                 "rule": "REQUIRE_VERIFIED",
@@ -1198,11 +1251,17 @@ class EvaluationReleaseGateService:
                     "status": "FAIL",
                     "reason": f"dimension_not_allowed:{dimension}",
                 }
-        coverage = assessment.get("coverage") or {}
-        planned = int(coverage.get("planned_trials", coverage.get("planned") or 0) or 0)
-        verified = int(coverage.get("verified_trials", coverage.get("verified") or 0) or 0)
-        ratio = (verified / planned) if planned else 0.0
-        if ratio < float(policy.get("min_verified_coverage", 1.0)):
+        coverage = assessment.get("coverage")
+        if not isinstance(coverage, Mapping):
+            coverage = {}
+        planned = coverage.get("planned_trials", coverage.get("planned"))
+        verified = coverage.get("verified_trials", coverage.get("verified"))
+        if (
+            type(planned) is not int
+            or type(verified) is not int
+            or not 0 < verified <= planned
+            or verified / planned < float(policy.get("min_verified_coverage", 1.0))
+        ):
             return {
                 "metric": metric,
                 "rule": "REQUIRE_VERIFIED",
@@ -1221,6 +1280,23 @@ class EvaluationReleaseGateService:
         metrics_override: Mapping[str, Any] | None = None,
     ) -> tuple[str, list[dict[str, Any]], list[str]]:
         metrics = metrics_override if metrics_override is not None else comparison.metrics
+        paired = (statistics or {}).get("paired")
+        if (
+            isinstance(paired, Mapping)
+            and (paired.get("invalid_reason") or paired.get("missing_repetitions"))
+            and "task_success" in metrics
+        ):
+            metrics = {
+                **metrics,
+                "task_success": {
+                    **metrics["task_success"],
+                    "status": "INCOMPLETE",
+                    "reason": paired.get("invalid_reason")
+                    or metrics["task_success"].get("reason")
+                    or "incomplete_paired_repetitions",
+                    "threshold_eligible": False,
+                },
+            }
         # A version mismatch can invalidate the whole comparison. Keep its per-rule
         # explanation and still surface independently established safety failures.
         unavailable = comparison.status == "NOT_COMPARABLE"
@@ -1250,9 +1326,20 @@ class EvaluationReleaseGateService:
                 continue
             if rule["rule"] == "REQUIRED_EVIDENCE_LEVEL":
                 actual_level = getattr(run, "evidence_level", None) if run is not None else None
-                verified_level = (
-                    getattr(run, "verified_evidence_level", None) if run is not None else None
-                )
+                # Only the bound run-wide assessment can speak for its revision.
+                # Older in-memory callers may provide the server projection directly.
+                verified_level = getattr(run, "verified_evidence_level", None)
+                if policy.get("require_verified"):
+                    rule = {**rule, "require_verified": True}
+                if assessment is not None:
+                    verification = self._evaluate_evidence_verification(
+                        {**policy, "require_verified": True}, assessment
+                    )
+                    verified_level = (
+                        assessment.get("verified_level")
+                        if verification and verification["status"] == "PASS"
+                        else None
+                    )
                 result = self._evaluate_evidence_level(rule, actual_level, verified_level)
                 rule_results.append(result)
                 if result["status"] == "FAIL" and blocking:
@@ -1600,6 +1687,15 @@ class EvaluationReleaseGateService:
                 "status": "INCONCLUSIVE",
                 "reason": metric["reason"],
             }
+        if rule["metric"] in MATCHED_RATE_METRICS and (
+            metric.get("missing_pairs") or metric.get("status") in {"INCOMPLETE", "NOT_COMPARABLE"}
+        ):
+            return {
+                "metric": rule["metric"],
+                "rule": rule["rule"],
+                "status": "INCONCLUSIVE",
+                "reason": metric.get("reason") or "missing_metric_observations",
+            }
         baseline = metric.get("baseline", {})
         candidate = metric.get("candidate", {})
         value_rule = rule["rule"] in {"MIN_VALUE", "MAX_VALUE"}
@@ -1899,6 +1995,12 @@ class EvaluationReleaseGateService:
                 "EVALUATION_COMPARISON_NOT_FOUND", "The comparison was not found.", 404
             )
         EvaluationReleaseGateService._verify_comparison(comparison)
+        # Snapshot-backed decisions must bind the ordered pair on reads, writes
+        # and activation. No historical score or decision is regenerated here.
+        if getattr(comparison, "metric_snapshot_hash", None):
+            await EvaluationMetricsService.verify_comparison_sources(
+                session, workspace_id, run_id, [comparison]
+            )
         return comparison
 
     @staticmethod
