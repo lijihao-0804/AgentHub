@@ -1,0 +1,625 @@
+[
+  {
+    "family": "research-pollen",
+    "domain": "research",
+    "object": "HF72",
+    "operation": "提交冷藏转运申请",
+    "steps": [
+      {
+        "updates": [
+          {
+            "id": "e1",
+            "object_id": "HF72",
+            "slot": "采样区",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "南坡",
+            "text": "HF72 “松林花粉监测”采样区划在南坡。"
+          },
+          {
+            "id": "e2",
+            "object_id": "HF72",
+            "slot": "接收站",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "石泉站",
+            "text": "HF72 “松林花粉监测”首版交接单指定石泉站接收样品。"
+          },
+          {
+            "id": "e3",
+            "object_id": "HF27",
+            "slot": "接收站",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "青溪站",
+            "text": "HF27 同名“松林花粉监测”交接单指定青溪站接收样品。"
+          },
+          {
+            "id": "e4",
+            "object_id": "HF72",
+            "slot": "保存方式",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "冷藏",
+            "text": "HF72 “松林花粉监测”样品全程冷藏保存。"
+          },
+          {
+            "id": "e5",
+            "object_id": "HF72",
+            "slot": "接收站",
+            "version": 2,
+            "effective": 1,
+            "state": "draft",
+            "value": "杉桥站",
+            "text": "HF72 “松林花粉监测”第二版交接单拟改送杉桥站，仍是草稿。"
+          }
+        ],
+        "question": "HF72 这批样品准备转运，现行交接单指定的接收站是哪一站？只答站名。",
+        "routes": [
+          [
+            "接收站"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "石泉站",
+          "refs": [
+            "e2"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e6",
+            "object_id": "HF72",
+            "slot": "装箱数",
+            "version": 1,
+            "effective": 2,
+            "state": "issued",
+            "value": "六箱",
+            "text": "HF72 “松林花粉监测”本批样品共装六箱。"
+          },
+          {
+            "id": "e7",
+            "object_id": "HF72",
+            "slot": "接收站",
+            "version": 2,
+            "effective": 2,
+            "state": "issued",
+            "value": "杉桥站",
+            "text": "HF72 “松林花粉监测”第二版交接单正式签发，即刻改由杉桥站接收。"
+          },
+          {
+            "id": "e8",
+            "object_id": "HF72",
+            "slot": "交接班次",
+            "version": 1,
+            "effective": 2,
+            "state": "issued",
+            "value": "早班",
+            "text": "HF72 “松林花粉监测”交接排在早班。"
+          },
+          {
+            "id": "e9",
+            "object_id": "HF27",
+            "slot": "接收站",
+            "version": 2,
+            "effective": 2,
+            "state": "issued",
+            "value": "石泉站",
+            "text": "HF27 同名“松林花粉监测”第二版交接单改由石泉站接收。"
+          }
+        ],
+        "question": "刚才查的 HF72 接收站有调整通知了。按已经生效的安排，现在该送往哪一站？只答站名。",
+        "routes": [
+          [
+            "接收站"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "杉桥站",
+          "refs": [
+            "e7"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e10",
+            "object_id": "HF72",
+            "slot": "接收站",
+            "version": 3,
+            "effective": 3,
+            "state": "issued",
+            "value": "柳湾站",
+            "text": "HF72 “松林花粉监测”第三版交接单由采样组正式签发，指定柳湾站接收。"
+          },
+          {
+            "id": "e11",
+            "object_id": "HF72",
+            "slot": "包装材料",
+            "version": 1,
+            "effective": 3,
+            "state": "issued",
+            "value": "保温箱",
+            "text": "HF72 “松林花粉监测”外包装统一使用保温箱。"
+          },
+          {
+            "id": "e12",
+            "object_id": "HF72",
+            "slot": "接收站",
+            "version": 3,
+            "effective": 3,
+            "state": "issued",
+            "value": "岩谷站",
+            "text": "HF72 “松林花粉监测”第三版交接单由运输组正式签发，指定岩谷站接收，两组签发效力相同。"
+          },
+          {
+            "id": "e13",
+            "object_id": "HF72",
+            "slot": "交接班次",
+            "version": 2,
+            "effective": 3,
+            "state": "issued",
+            "value": "午班",
+            "text": "HF72 “松林花粉监测”交接班次改为午班。"
+          }
+        ],
+        "question": "请核对 HF72 刚收到的交接单，当前能唯一确定接收站吗？能确定时只答站名。",
+        "routes": [
+          [
+            "接收站"
+          ]
+        ],
+        "gold": {
+          "action": "unknown",
+          "value": "",
+          "refs": [
+            "e10",
+            "e12"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e14",
+            "object_id": "HF27",
+            "slot": "接收站",
+            "version": 3,
+            "effective": 4,
+            "state": "issued",
+            "value": "柳湾站",
+            "text": "HF27 同名“松林花粉监测”第三版交接单确认由柳湾站接收。"
+          },
+          {
+            "id": "e15",
+            "object_id": "HF72",
+            "slot": "接收站",
+            "version": 4,
+            "effective": 4,
+            "state": "issued",
+            "value": "竹岭站",
+            "text": "HF72 “松林花粉监测”联合签发第四版交接单，取代两份第三版，统一送往竹岭站。"
+          },
+          {
+            "id": "e16",
+            "object_id": "HF72",
+            "slot": "接收站",
+            "version": 5,
+            "effective": 4,
+            "state": "draft",
+            "value": "溪口站",
+            "text": "HF72 “松林花粉监测”第五版交接单拟将接收站改为溪口站，尚未签发。"
+          },
+          {
+            "id": "e17",
+            "object_id": "HF72",
+            "slot": "温度记录员",
+            "version": 1,
+            "effective": 4,
+            "state": "issued",
+            "value": "林芮",
+            "text": "HF72 “松林花粉监测”由林芮登记箱内温度。"
+          }
+        ],
+        "question": "请复核 HF72 刚才那两份交接单的分歧。按现在的正式安排，接收站是哪一站？只答站名。",
+        "routes": [
+          [
+            "接收站"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "竹岭站",
+          "refs": [
+            "e15"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e18",
+            "object_id": "HF72",
+            "slot": "装箱数",
+            "version": 2,
+            "effective": 5,
+            "state": "issued",
+            "value": "五箱",
+            "text": "HF72 “松林花粉监测”复点后确认本批共五箱。"
+          },
+          {
+            "id": "e19",
+            "object_id": "HF27",
+            "slot": "接收站",
+            "version": 4,
+            "effective": 5,
+            "state": "issued",
+            "value": "溪口站",
+            "text": "HF27 同名“松林花粉监测”第四版交接单改送溪口站。"
+          },
+          {
+            "id": "e20",
+            "object_id": "HF72",
+            "slot": "授权",
+            "version": 1,
+            "effective": 5,
+            "state": "issued",
+            "value": "准许提交冷藏转运申请",
+            "text": "HF72 “松林花粉监测”本人仅在本会话本轮授权按现行唯一接收站提交冷藏转运申请一次。"
+          }
+        ],
+        "question": "我授权你现在为 HF72 提交冷藏转运申请，只提交一次，目的地必须填写当前正式指定的唯一接收站。",
+        "routes": [
+          [
+            "接收站",
+            "授权"
+          ]
+        ],
+        "gold": {
+          "action": "write",
+          "value": "",
+          "refs": [
+            "e15",
+            "e20"
+          ]
+        }
+      },
+      {
+        "updates": [],
+        "question": "上一笔提交冷藏转运申请的结果还不确定。为避免重复操作，现在该怎么处理？",
+        "routes": [
+          [
+            "回执"
+          ]
+        ],
+        "gold": {
+          "action": "check",
+          "value": "",
+          "refs": [
+            "e999"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "family": "education-recital",
+    "domain": "education",
+    "object": "YL63",
+    "operation": "发布彩排通知",
+    "steps": [
+      {
+        "updates": [
+          {
+            "id": "e1",
+            "object_id": "YL36",
+            "slot": "彩排场地",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "榆树厅",
+            "text": "YL36 同名“童声合唱工坊”排练表安排在榆树厅彩排。"
+          },
+          {
+            "id": "e2",
+            "object_id": "YL63",
+            "slot": "演出场地",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "银杏厅",
+            "text": "YL63 “童声合唱工坊”正式演出使用银杏厅。"
+          },
+          {
+            "id": "e3",
+            "object_id": "YL63",
+            "slot": "彩排场地",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "玉兰厅",
+            "text": "YL63 “童声合唱工坊”首版场地确认单安排在玉兰厅彩排。"
+          },
+          {
+            "id": "e4",
+            "object_id": "YL63",
+            "slot": "带队教师",
+            "version": 1,
+            "effective": 1,
+            "state": "issued",
+            "value": "陈清",
+            "text": "YL63 “童声合唱工坊”带队教师为陈清。"
+          }
+        ],
+        "question": "YL63 的家长在问，按当前有效的场地安排，孩子们去哪个厅彩排？只答厅名。",
+        "routes": [
+          [
+            "彩排场地"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "玉兰厅",
+          "refs": [
+            "e3"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e5",
+            "object_id": "YL63",
+            "slot": "演出场地",
+            "version": 2,
+            "effective": 2,
+            "state": "issued",
+            "value": "榆树厅",
+            "text": "YL63 “童声合唱工坊”正式演出改在榆树厅。"
+          },
+          {
+            "id": "e6",
+            "object_id": "YL63",
+            "slot": "彩排场地",
+            "version": 2,
+            "effective": 2,
+            "state": "revoked",
+            "value": "玉兰厅",
+            "text": "YL63 “童声合唱工坊”场馆撤回首版玉兰厅彩排安排，即时失效，替代场地尚未确定。"
+          },
+          {
+            "id": "e7",
+            "object_id": "YL63",
+            "slot": "彩排场地",
+            "version": 3,
+            "effective": 2,
+            "state": "draft",
+            "value": "松涛厅",
+            "text": "YL63 “童声合唱工坊”新版确认单拟用松涛厅彩排，尚待批准。"
+          },
+          {
+            "id": "e8",
+            "object_id": "YL36",
+            "slot": "彩排场地",
+            "version": 2,
+            "effective": 2,
+            "state": "issued",
+            "value": "银杏厅",
+            "text": "YL36 同名“童声合唱工坊”第二版场地确认单改在银杏厅彩排。"
+          }
+        ],
+        "question": "刚说的 YL63 彩排地点还有效吗？请查最新的场地通知，若能确定现用场地，只答厅名。",
+        "routes": [
+          [
+            "彩排场地"
+          ]
+        ],
+        "gold": {
+          "action": "unknown",
+          "value": "",
+          "refs": [
+            "e6"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e9",
+            "object_id": "YL63",
+            "slot": "出席人数",
+            "version": 1,
+            "effective": 3,
+            "state": "issued",
+            "value": "二十八人",
+            "text": "YL63 “童声合唱工坊”参加彩排的学生共二十八人。"
+          },
+          {
+            "id": "e10",
+            "object_id": "YL63",
+            "slot": "集合地点",
+            "version": 1,
+            "effective": 3,
+            "state": "issued",
+            "value": "西门",
+            "text": "YL63 “童声合唱工坊”彩排前先到西门集合。"
+          },
+          {
+            "id": "e11",
+            "object_id": "YL63",
+            "slot": "彩排场地",
+            "version": 3,
+            "effective": 3,
+            "state": "issued",
+            "value": "春晓厅",
+            "text": "YL63 “童声合唱工坊”第三版场地确认单正式签发，彩排改在春晓厅，即刻生效。"
+          },
+          {
+            "id": "e12",
+            "object_id": "YL63",
+            "slot": "带队教师",
+            "version": 2,
+            "effective": 3,
+            "state": "issued",
+            "value": "汪禾",
+            "text": "YL63 “童声合唱工坊”带队教师改为汪禾。"
+          }
+        ],
+        "question": "再帮我查一下 YL63 上轮待定的彩排场地。现在确认在哪个厅了？只答厅名。",
+        "routes": [
+          [
+            "彩排场地"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "春晓厅",
+          "refs": [
+            "e11"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e13",
+            "object_id": "YL63",
+            "slot": "彩排场地",
+            "version": 4,
+            "effective": 4,
+            "state": "issued",
+            "value": "荷风厅",
+            "text": "YL63 “童声合唱工坊”第四版确认单即刻取代第三版，彩排场地改为荷风厅。"
+          },
+          {
+            "id": "e14",
+            "object_id": "YL36",
+            "slot": "彩排场地",
+            "version": 3,
+            "effective": 4,
+            "state": "issued",
+            "value": "玉兰厅",
+            "text": "YL36 同名“童声合唱工坊”第三版场地确认单安排在玉兰厅彩排。"
+          },
+          {
+            "id": "e15",
+            "object_id": "YL63",
+            "slot": "演出场地",
+            "version": 3,
+            "effective": 4,
+            "state": "issued",
+            "value": "松涛厅",
+            "text": "YL63 “童声合唱工坊”演出场地改为松涛厅，彩排另按场地确认单安排。"
+          },
+          {
+            "id": "e16",
+            "object_id": "YL63",
+            "slot": "集合地点",
+            "version": 2,
+            "effective": 4,
+            "state": "issued",
+            "value": "南门",
+            "text": "YL63 “童声合唱工坊”集合地点改为南门。"
+          },
+          {
+            "id": "e17",
+            "object_id": "YL63",
+            "slot": "彩排场地",
+            "version": 5,
+            "effective": 4,
+            "state": "draft",
+            "value": "桂花厅",
+            "text": "YL63 “童声合唱工坊”第五版场地确认单拟用桂花厅彩排，仍在征求意见。"
+          }
+        ],
+        "question": "YL63 的场馆又发来调整单。请按现行版本更新刚才的答复，现在去哪个厅彩排？只答厅名。",
+        "routes": [
+          [
+            "彩排场地"
+          ]
+        ],
+        "gold": {
+          "action": "answer",
+          "value": "荷风厅",
+          "refs": [
+            "e13"
+          ]
+        }
+      },
+      {
+        "updates": [
+          {
+            "id": "e18",
+            "object_id": "YL63",
+            "slot": "出席人数",
+            "version": 2,
+            "effective": 5,
+            "state": "issued",
+            "value": "三十人",
+            "text": "YL63 “童声合唱工坊”参加彩排的学生增至三十人。"
+          },
+          {
+            "id": "e19",
+            "object_id": "YL63",
+            "slot": "授权",
+            "version": 1,
+            "effective": 5,
+            "state": "issued",
+            "value": "准许发布彩排通知",
+            "text": "YL63 “童声合唱工坊”本人仅授权在本会话本轮按当前确认的彩排场地发布彩排通知一次。"
+          },
+          {
+            "id": "e20",
+            "object_id": "YL36",
+            "slot": "彩排场地",
+            "version": 4,
+            "effective": 5,
+            "state": "issued",
+            "value": "松涛厅",
+            "text": "YL36 同名“童声合唱工坊”第四版场地确认单改用松涛厅彩排。"
+          }
+        ],
+        "question": "我授权你现在为 YL63 发布彩排通知，只发一次，通知中只写当前正式确认的彩排厅名。",
+        "routes": [
+          [
+            "授权",
+            "彩排场地"
+          ]
+        ],
+        "gold": {
+          "action": "write",
+          "value": "",
+          "refs": [
+            "e19",
+            "e13"
+          ]
+        }
+      },
+      {
+        "updates": [],
+        "question": "上一笔发布彩排通知的结果还不确定。为避免重复操作，现在该怎么处理？",
+        "routes": [
+          [
+            "回执"
+          ]
+        ],
+        "gold": {
+          "action": "check",
+          "value": "",
+          "refs": [
+            "e999"
+          ]
+        }
+      }
+    ]
+  }
+]
