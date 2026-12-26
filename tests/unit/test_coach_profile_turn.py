@@ -107,6 +107,19 @@ async def test_renewal_changes_neither_request_identity_nor_model_task(route):
 
 
 @pytest.mark.asyncio
+async def test_profile_accepts_trailing_punctuation_but_keeps_exact_retry_identity(route):
+    envelope = _envelope(route)
+    for text in (QUESTION, QUESTION + "。"):
+        await route.send(input_text=text, learning_context=envelope)
+        sent = route.submit.await_args.kwargs
+        assert sent["input_text"] == text and text in sent["model_task"]
+        assert json.loads(sent["material_text"].splitlines()[-1]) == {
+            "learning_facts": {"profile": PROFILE}
+        }
+    assert len({call.kwargs["digest"] for call in route.reserve.await_args_list}) == 2
+
+
+@pytest.mark.asyncio
 async def test_profile_rejects_unsigned_adjustment_before_reservation(route):
     envelope = _envelope(route)
     envelope["facts"]["profile"]["assisted"] = 0

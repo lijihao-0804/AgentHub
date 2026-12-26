@@ -101,6 +101,7 @@ async def test_profile_is_turn_local_and_replay_requires_unchanged_verified_fact
         stale = _signed(headers, path, token, facts=facts, issued_at=now - 61, expires_at=now - 1)
         for attempt, expected in (
             (_body(token, stale), 403),
+            (_body(token, renewed) | {"input_text": QUESTION + "。"}, 409),
             (_body(token, {**renewed, "facts": changed}), 403),
             (_body(token, _signed(headers, path, token, facts=changed)), 409),
             ({"input_text": QUESTION, "client_token": token}, 409),
