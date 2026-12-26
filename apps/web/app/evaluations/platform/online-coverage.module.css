@@ -1,0 +1,78 @@
+.coverage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: .75rem;
+  color: var(--text);
+}
+
+* + .coverage {
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.controls h3 {
+  font-size: .95rem;
+  margin: 0 auto 0 0;
+}
+
+.controls :global(.select-root) {
+  min-width: 0;
+  width: min(100%, 16rem);
+}
+
+.controls :global(.select-menu) { width: 100%; }
+.controls :global(.select-option) { white-space: normal; overflow-wrap: anywhere; }
+.controls :global(.select-control), .controls > button { min-height: 2.6rem; }
+
+.coverage p {
+  margin: 0;
+  font-size: .84rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+}
+
+.scroll:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.scroll table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scroll :is(th, td) { padding: .7rem .8rem; text-align: right; }
+.scroll th { font-weight: 600; }
+.scroll tr > :first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.scroll thead tr th { background: var(--surface-inset); color: var(--text-muted); }
+.scroll tbody :is(th, td) { border-top: 1px solid var(--border); }
+.unknown { color: var(--text-muted); font-size: .8rem; }
+
+@media (max-width: 640px) {
+  .controls h3 { width: 100%; }
+  .controls :global(.select-root) { flex: 1; }
+  .scroll :is(th, td) { padding: .75rem .6rem; }
+}

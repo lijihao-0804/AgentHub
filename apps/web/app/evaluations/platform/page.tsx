@@ -35,6 +35,7 @@ import {
 } from "@/lib/api/evaluation";
 
 import OnlineInbox from "./online-inbox";
+import OnlineCoverage from "./online-coverage";
 import { canUseInbox } from "./online-inbox-api";
 
 type Data = {
@@ -55,6 +56,8 @@ function PlatformContent() {
   const { locale, t } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
+  const canReadCoverage = permissions?.includes("workspace_read") &&
+    (permissions.includes("evaluation_read") || canManage);
   const zh = locale === "zh-CN";
 
   const copy = zh
@@ -382,9 +385,9 @@ function PlatformContent() {
             )}
           </Panel>
 
-          {data.online.length > 0 && (
+          {(data.online.length > 0 || canReadCoverage) && (
             <Panel title={copy.online}>
-              <ul className="clean-list">
+              {data.online.length > 0 && <ul className="clean-list">
                 {data.online.map((row) => (
                   <li key={row.id} className="clean-row">
                     <div className="clean-row-main">
@@ -406,7 +409,13 @@ function PlatformContent() {
                     </div>
                   </li>
                 ))}
-              </ul>
+              </ul>}
+              {canReadCoverage && !loading && !error && !actionError && (
+                <OnlineCoverage
+                  key={JSON.stringify(permissions?.slice().sort())}
+                  policies={data.online}
+                />
+              )}
             </Panel>
           )}
 

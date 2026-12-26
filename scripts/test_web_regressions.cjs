@@ -19,6 +19,7 @@ const frontendChecks = [
   ['calibration-import', '../apps/web/calibration-import.test.cjs'],
   ['judge-ui', '../apps/web/judge-ui.test.cjs'],
   ['online-inbox', '../apps/web/app/evaluations/platform/online-inbox.test.cjs'],
+  ['online-coverage', '../apps/web/app/evaluations/platform/online-coverage.test.cjs'],
   ['blind-review', '../apps/web/blind-review.test.cjs'],
   ['dataset-publish', '../apps/web/dataset-publish.test.cjs'],
   ['evaluation-diagnostics', 'test_evaluation_diagnostics.cjs'],
