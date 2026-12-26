@@ -13,7 +13,15 @@ from typing import Literal
 
 from packages.core.definition_intent import definition_term
 from packages.core.redaction import redact_value
-from packages.voice import interview_cards, policy, project_probes, public_cards, rehearsal
+from packages.voice import (
+    clarification,
+    continuation,
+    interview_cards,
+    policy,
+    project_probes,
+    public_cards,
+    rehearsal,
+)
 from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewMode, VoiceError
 
 Focus = Literal["scope", "principle", "decision", "evidence", "risk", "summary"]
@@ -84,6 +92,8 @@ class PracticeState:
     answers: tuple[_Exchange, ...] = field(default=(), repr=False)
     latest_only: bool = False
     retrying: bool = False
+    partial: str | None = field(default=None, repr=False)
+    clarifying: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -107,6 +117,18 @@ class PracticeState:
             )
             or type(self.latest_only) is not bool
             or type(self.retrying) is not bool
+            or type(self.clarifying) is not bool
+            or (
+                self.partial is not None
+                and (
+                    not isinstance(self.partial, str)
+                    or len(self.partial) > continuation.LIMIT
+                    or self.finished
+                    or not self.history
+                    or self.history[-1].number != self.round
+                    or self.history[-1].response
+                )
+            )
             or self.focus not in _FOCUS
             or self.advice not in _ADVICE
             or self.track not in (None, "project", "interview")
@@ -125,6 +147,10 @@ class Step:
     use_material: bool
     track: InterviewMode | None = None
     reopened: PracticeState | None = field(default=None, repr=False)
+    piece: continuation.Piece | None = field(default=None, repr=False)
+
+    def candidate(self, text: str) -> str:
+        return self.piece.reply if self.piece is not None else text
 
 
 _FOCUS = {
@@ -286,6 +312,7 @@ def standalone_definition(text: str, previous: str = "") -> bool:
 
 def _reopen(state: PracticeState, *, current: bool) -> PracticeState:
     """Withdraw one reply and its dependent, unanswered follow-up as one operation."""
+    state = replace(state, partial=None, clarifying=False)
     pending = state.history[-1]
     if current or state.retrying or not state.answers:
         return replace(state, retrying=True)
@@ -312,11 +339,63 @@ def plan(state: PracticeState, text: str) -> Step:
     if state.finished:
         raise VoiceError("interview_finished")
     text = _plain(text, 300)
+    step = _plan_turn(state, text)
+    active = step.reopened or state
+    if (
+        active.history
+        and step.action in {"probe", "repair", "redirect", "summary"}
+        and not policy.resets_topic(text)
+        and not _CHANGE.search(text)
+        and rehearsal.intent(text) not in {"variant", "counterexample"}
+    ):
+        question = clarification.ask(step.candidate(text), active.history[-1].question)
+        if question:
+            return Step(
+                "answer",
+                active.focus,
+                False,
+                active.advice,
+                "verify",
+                False,
+                active.use_material,
+                active.track,
+                step.reopened,
+                continuation.Piece("", question),
+            )
+    return step
+
+
+def _plan_turn(state: PracticeState, text: str) -> Step:
+    if (
+        state.history
+        and not policy.resets_topic(text)
+        and not _CHANGE.search(text.replace("先别换题", ""))
+    ):
+        piece = continuation.parse(text, state.partial)
+        if piece is not None:
+            if piece.prompt:
+                return Step(
+                    "answer",
+                    state.focus,
+                    False,
+                    state.advice,
+                    "pause",
+                    False,
+                    state.use_material,
+                    state.track,
+                    piece=piece,
+                )
+            reply = _plain(piece.reply, continuation.LIMIT)
+            return replace(_plan(state, reply), piece=piece)
     intent = rehearsal.intent(text) if state.history else None
     if intent in {"previous", "current", "replace", "replace_current"} and not policy.resets_topic(
         text
     ):
-        reopened = _reopen(state, current=intent in {"current", "replace_current"})
+        reopened = _reopen(
+            state,
+            current=intent in {"current", "replace_current"}
+            or (state.clarifying and intent == "replace" and "上一题" not in text),
+        )
         if intent in {"previous", "current"}:
             return Step(
                 "answer",
@@ -343,7 +422,7 @@ def _plan(state: PracticeState, text: str) -> Step:
     final = bool(_END.fullmatch(s)) or state.round == _LIMIT
     style = state.brief.style
     track = state.track
-    if style == "mixed" and (not state.retrying or _CHANGE.search(s)):
+    if style == "mixed" and ((not state.retrying and state.partial is None) or _CHANGE.search(s)):
         # Remove only negative topic constraints. A later positive request
         # still selects the track; never rewrite the candidate's model input.
         choice = re.sub(
@@ -476,12 +555,20 @@ def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, .
         or _OFF_TOPIC.search(s)
         or _EXPLAIN.search(s)
         or _NON_ANSWER.search(s)
+        or continuation.control_only(text)
         or _SKIP.fullmatch(s)
         or standalone_definition(text)
         or text.rstrip().endswith(("?", "？"))
     ):
         return state.answers
-    prior = () if _CORRECTION.search(text) and not state.retrying else state.answers
+    prior = (
+        ()
+        if _CORRECTION.search(text)
+        and not state.retrying
+        and not state.clarifying
+        and not step.piece
+        else state.answers
+    )
     return (
         *prior,
         replace(state.history[-1], number=state.round, response=text, concrete=step.concrete),
@@ -499,7 +586,7 @@ def _review_window(pairs: tuple[_Exchange, ...]) -> tuple[_Exchange, ...]:
 
 def review_pairs(state: PracticeState, text: str) -> tuple[_Exchange, ...]:
     step = plan(state, text)
-    return _review_window(_answered(step.reopened or state, text, step))
+    return _review_window(_answered(step.reopened or state, step.candidate(text), step))
 
 
 def advance(state: PracticeState, text: str, answer: str, step: Step) -> PracticeState:
@@ -507,16 +594,22 @@ def advance(state: PracticeState, text: str, answer: str, step: Step) -> Practic
         raise VoiceError("invalid_interview_step")
     spoken = _plain(answer, MAX_SPEECH_CHARS)
     state = step.reopened or state
+    if step.action in {"pause", "verify"}:
+        if not step.piece or spoken != step.piece.prompt:
+            raise VoiceError("invalid_interview_step")
+        partial = step.piece.reply if spoken == continuation.WAIT else None
+        return replace(state, partial=partial, clarifying=step.action == "verify")
     if step.action == "replay":
         if spoken != state.history[-1].question:
             raise VoiceError("invalid_interview_step")
         return state
     if step.action == "clarify":
+        state = replace(state, partial=None, clarifying=False)
         # A short explanation leaves the delivered question open for an answer.
         if (state.use_material and not step.use_material) or policy.resets_topic(text):
             return replace(state, history=(), answers=(), use_material=False, track=step.track)
         return state
-    text = _plain(text, 300)
+    text = step.candidate(text)
     answers = _answered(state, text, step)
     history = state.history
     if step.action == "switch":
@@ -556,6 +649,8 @@ def report(state: PracticeState) -> dict[str, object]:
         "finished": state.finished,
         "advice": state.advice,
     }
+    if state.partial is not None:
+        result["continuing"] = True
     if state.finished:
         pairs = state.answers[-1:] if state.latest_only else _review_window(state.answers)
         result["review"] = {
@@ -627,9 +722,10 @@ def project_sources(state: PracticeState, text: str, step: Step) -> tuple[str, s
 def messages(
     state: PracticeState, text: str, step: Step, cards: list[dict[str, str]]
 ) -> list[dict[str, str]]:
-    if step.action == "replay" or step != plan(state, text):
+    if step.action in {"replay", "pause", "verify"} or step != plan(state, text):
         raise VoiceError("invalid_interview_step")
     state = step.reopened or state
+    text = step.candidate(text)
     variation = step.action in {"variant", "counterexample"}
     reset = step.action == "switch" or (
         step.action != "repair" and state.use_material and not step.use_material
@@ -650,7 +746,7 @@ def messages(
     previous = ""
     if history:
         previous = history[-1].question
-        if not (variation or state.retrying):
+        if not (variation or state.retrying or step.piece):
             previous = _clip(previous, 100)
     packet = {
         "trust": "UNTRUSTED",

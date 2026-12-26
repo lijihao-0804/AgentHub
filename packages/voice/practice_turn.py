@@ -5,7 +5,7 @@ import unicodedata
 from dataclasses import dataclass, replace
 
 from packages.core.practice_probe import guard_practice_output
-from packages.voice import interview_cards, policy, practice, public_cards
+from packages.voice import clarification, interview_cards, policy, practice, public_cards
 from packages.voice.brief import guard_reply
 from packages.voice.contracts import MAX_SPEECH_CHARS, VoiceError
 from packages.voice.project_probes import improve_probe
@@ -172,7 +172,10 @@ class PracticeTurn:
         guard_reply(self.state.brief, answer)
         practice._plain(answer, MAX_SPEECH_CHARS)
         active = step.reopened or self.state
-        answer = self._distinct(answer, step, text)
+        candidate_text = step.candidate(text)
+        if step.mode in {"interview", "project"}:
+            answer = clarification.trim_opening(answer)
+        answer = self._distinct(answer, step, candidate_text)
         if (
             step.mode == "project"
             or (
@@ -182,7 +185,7 @@ class PracticeTurn:
                 and step.action in {"probe", "repair"}
             )
         ) and step.action in {"open", "probe", "repair"}:
-            material, candidate = practice.project_sources(active, text, step)
+            material, candidate = practice.project_sources(active, candidate_text, step)
             answer = improve_probe(
                 answer,
                 material=material,
@@ -195,7 +198,7 @@ class PracticeTurn:
         ):
             mode = {"variant": "transfer", "counterexample": "counter"}.get(step.action, "predict")
             answer = guard_practice_output(mode, active.history[-1].question, answer)
-        answer = self._distinct(answer, step, text)
+        answer = self._distinct(answer, step, candidate_text)
         guard_reply(self.state.brief, answer)
         draft = answer
         if step.finished:

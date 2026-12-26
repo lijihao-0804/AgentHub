@@ -3,7 +3,7 @@
 import asyncio
 import json
 from contextlib import aclosing, suppress
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from time import perf_counter
 from uuid import UUID
 
@@ -391,6 +391,11 @@ async def _serve(ws, grant, provider, ledger, turn_id):
         history = questions(ws.app)
         panel, previous = history.begin(grant)
         media.exercise.prior = getattr(panel, "practice", None)
+        if media.exercise.prior is not None and media.exercise.prior.partial is not None:
+            # A fragment is offered to exactly one subsequent submission.
+            # Cancellation, disconnect or failed consent cannot resurrect it.
+            # An explicitly repeated pause re-arms it only after done.
+            panel.practice = replace(media.exercise.prior, partial=None)
         if previous:
             media.exercise.previous = previous.question
         try:

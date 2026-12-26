@@ -363,14 +363,17 @@ async def run_turn(
         mark("routing_ms")
         if step.reopened is not None:
             turn.previous = step.reopened.history[-1].question
-            if step.action == "replay":
-                # The original, already delivered question is authoritative.
-                # Route it through the same speech guards and delivery gates.
-                answer = turn.complete(text, turn.previous, step)
-                await send(dict(type="answer", text=answer))
-                await enqueue(answer)
-                await segments.put(None)
-                return answer
+        if step.action in {"replay", "pause", "verify"}:
+            # No model, filler, or assessment for a held answer. Deliver
+            # through the same speech guards, synthesis and consent gates.
+            local = step.piece.prompt if step.piece else turn.previous
+            if step.action == "verify":
+                stats.recognition_review = True
+            answer = turn.complete(text, local, step)
+            await send(dict(type="answer", text=answer))
+            await enqueue(answer)
+            await segments.put(None)
+            return answer
         if step.finished:
             # Retrieve against exactly the exchange admitted for review. An
             # earlier or superseded claim must not supply an unrelated fact.
@@ -379,7 +382,7 @@ async def run_turn(
         elif step.action in {"variant", "counterexample"}:
             cards = []
         else:
-            cards = lookup(text)[:2]
+            cards = lookup(step.candidate(text))[:2]
         messages = practice.messages(state, text, step, cards)
         stats.evidence_count = len(cards)
         stats.expert_called = True
