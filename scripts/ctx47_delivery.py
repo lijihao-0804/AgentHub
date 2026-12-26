@@ -173,6 +173,80 @@ async def projection_audit(cases, *, case_digest: str, contracts_digest: str):
     return dict(schema="ctx47.projection.v1", **counts, gaps=gaps)
 
 
+def _recent(full, base, limit, fits):
+    """Recency control with the same number of extra rows at most."""
+    labels = {e["id"] for e in base}
+    for event in reversed(full):
+        if len(labels) >= limit:
+            break
+        if event["id"] not in labels:
+            trial = labels | {event["id"]}
+            if fits([e for e in full if e["id"] in trial]):
+                labels = trial
+    return [e for e in full if e["id"] in labels]
+
+
+def _path_view(case, layout):
+    from scripts.ctx47_closure import select
+    from scripts.ctx47_paths import expand
+
+    history = prefix(case, **{k: layout[k] for k in ("position", "seed", "noise")})
+    public, mapping = prepare(case, history, seed=layout["seed"], stable_layout=True)
+    events, q = public["events"], current(public)
+
+    def fits(rows):
+        wire = render(rows, q, strategy="adaptive")
+        return (
+            estimate(render(rows, q, strategy="linked")) <= _CAP - RESERVE
+            and estimate(wire) <= _CAP - RESERVE
+            and len(json.dumps(wire, ensure_ascii=False, separators=(",", ":")).encode()) <= 6000
+        )
+
+    opts = dict(question=public["question"], target=public["object"], fits=fits)
+    base = select(deepcopy(events), **opts)
+    extra = expand(deepcopy(events), **opts)
+    recent = _recent(events, base, len(extra), fits)
+    _require(len(base) <= len(extra) <= len(base) + 2)
+    # All three projections have already been made. Gold and the private
+    # mapping must never be passed to the selector.
+    gold = remap_gold(case["gold"], mapping)
+    needed = set().union(*gold["groups"])
+    base_ids = {e["id"] for e in base}
+    result = {}
+    for name, rows in (("current", base), ("recent", recent), ("paths", extra)):
+        labels = {e["id"] for e in rows}
+        _require([e for e in rows if e["id"] in base_ids] == base)
+        _require([e for e in events if e["id"] in labels] == rows and fits(rows))
+        new = labels - base_ids
+        result[name] = dict(
+            complete=int(any(set(group) <= labels for group in gold["groups"])),
+            additions=len(new),
+            supporting_additions=len(new & needed),
+            forbidden_additions=len(new.intersection(gold["forbidden"])),
+            estimated=estimate(render(rows, q, strategy="adaptive")),
+        )
+    return result
+
+
+def path_audit(cases, *, case_digest: str):
+    """Three paired positions per question, no provider, no answer scoring."""
+    _require(type(cases) is list and digest(cases) == case_digest)
+    layouts = protocol.allocate(cases)
+    counts = {name: Counter() for name in ("current", "recent", "paths")}
+    for case in cases:
+        plan = layouts[case["family"]]
+        views = [
+            _path_view(case, dict(plan, position=position))
+            for position in ("front", "middle", "back")
+        ]
+        for name, totals in counts.items():
+            for index, view in enumerate(views):
+                totals.update(view[name])
+                totals[("front", "middle", "back")[index]] += view[name]["complete"]
+            totals["all_positions"] += int(all(view[name]["complete"] for view in views))
+    return dict(schema="ctx47.path_audit.v1", questions=len(cases), positions=3, arms=counts)
+
+
 def _counts(plans, layout, trials):
     counts = shared_counts(plans["baseline"], layout, trials)
     for arm, plan in plans.items():

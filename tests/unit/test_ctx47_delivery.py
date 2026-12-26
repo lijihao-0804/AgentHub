@@ -89,6 +89,27 @@ async def test_projection_only_validates_frozen_pairs_and_emits_no_labels():
         await delivery.projection_audit(cases, **options)
 
 
+def test_path_audit_arms_and_independent_scoring(monkeypatch):
+    from scripts import ctx47_paths
+
+    cases = _cases()[:2]
+    f = ctx47_paths.expand
+
+    def capture(events, **opts):
+        assert all(e.keys() == {"id", "kind", "text"} for e in events)
+        assert opts.keys() == {"target", "question", "fits"}
+        return f(events, **opts)
+
+    monkeypatch.setattr(ctx47_paths, "expand", capture)
+    results = delivery.path_audit(cases, case_digest=digest(cases))
+    assert results["questions"] == 2 and results["positions"] == 3
+    for counts in results["arms"].values():
+        assert counts["complete"] == 6 and counts["all_positions"] == 2
+        assert counts["forbidden_additions"] == 0
+    with pytest.raises(ValueError):
+        delivery.path_audit(cases, case_digest=digest(cases[::-1]))
+
+
 async def _fixture(cases, contracts, selector=project):
     layouts = protocol.allocate(cases)
     rows = []
