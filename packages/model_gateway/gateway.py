@@ -403,7 +403,6 @@ class ModelGatewayService(ModelGateway):
                                 attempt_index=attempt,
                                 attempt_kind=attempt_kind,
                             )
-                            attempt_count += 1
                             # A durable caller may fence each physical send, including
                             # a retry/fallback chosen by the gateway after a timeout.
                             # A refused fence must exit the chain without touching an adapter.
@@ -419,6 +418,7 @@ class ModelGatewayService(ModelGateway):
                                 mode,
                             )
                             dispatched = True
+                            attempt_count += 1
                             async with asyncio.timeout(float(profile.timeout_seconds)):
                                 with span.bind():
                                     response = await self.adapter.complete(
@@ -646,6 +646,7 @@ class ModelGatewayService(ModelGateway):
             context_ms=context_ms,
             signature=signature,
         )
+        receipt_recorded = False
         attempt_count = 0
         fallback_used = False
         provider: str | None = None
@@ -737,7 +738,6 @@ class ModelGatewayService(ModelGateway):
                                 attempt_index=attempt,
                                 attempt_kind=attempt_kind,
                             )
-                            attempt_count += 1
                             buffered: list[ModelStreamEvent] = []
                             prefix_length = 0
                             visible = False
@@ -753,6 +753,7 @@ class ModelGatewayService(ModelGateway):
                                 mode,
                             )
                             dispatched = True
+                            attempt_count += 1
                             timeout = float(profile.timeout_seconds)
                             events = self.adapter.stream(profile, credential, request)
                             if slot is not None:
@@ -777,6 +778,11 @@ class ModelGatewayService(ModelGateway):
                                         except EmptyModelResponseError:
                                             rejected_response = final_response
                                             raise
+                                        # COMPLETED is terminal. Release the provider and
+                                        # settle the span before handing it to a consumer
+                                        # that may close without asking for another event.
+                                        completed = event
+                                        break
                                     delta = event.message_delta
                                     if delta == "":
                                         continue
@@ -790,10 +796,7 @@ class ModelGatewayService(ModelGateway):
                                         if prefix_length <= _MAX_INVISIBLE_PREFIX:
                                             buffered.append(event)
                                         continue
-                                    if event.event_type in {
-                                        ModelStreamEventType.USAGE,
-                                        ModelStreamEventType.COMPLETED,
-                                    }:
+                                    if event.event_type is ModelStreamEventType.USAGE:
                                         # Non-empty text fragments already count at least
                                         # one code point each. Allow room for the trailer.
                                         if len(buffered) >= _MAX_INVISIBLE_PREFIX + 2:
@@ -888,10 +891,6 @@ class ModelGatewayService(ModelGateway):
                             ) from None
                         last_error = ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
                         break
-                    for buffered_event in buffered:
-                        # A content-filter refusal can finish without visible text.
-                        if buffered_event.message_delta is None:
-                            yield buffered_event
                     pending_attempt.success()
                     pending_attempt = None
                     await _end_trace_span(
@@ -907,11 +906,19 @@ class ModelGatewayService(ModelGateway):
                             model=model,
                         ),
                     )
+                    receipt_recorded = True
+                    for buffered_event in buffered:
+                        # A content-filter refusal can finish without visible text.
+                        if buffered_event.message_delta is None:
+                            yield buffered_event
+                    yield completed
                     return
             if last_error is not None:
                 raise last_error
             raise ModelGatewayError(ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE)
         except (asyncio.CancelledError, GeneratorExit):
+            if receipt_recorded:
+                raise
             await self._mark_cancelled_unknown_outcome(active_budget_reservation)
             await _end_trace_span(
                 span,
@@ -1289,9 +1296,11 @@ class SqlAlchemyModelGateway(ModelGatewayService):
 
 def _lost_dispatch(span: GatewayTiming, error: ModelGatewayError) -> bool:
     """No transparent retry after an unacknowledged provider send."""
-    if error.code is ModelGatewayErrorCode.MODEL_TIMEOUT:
-        return span.send_started
+    if isinstance(error, EmptyModelResponseError):
+        return False  # A completed, metered response, eligible for explicit fallback.
     return span.send_started and error.code in (
+        ModelGatewayErrorCode.MODEL_TIMEOUT,
+        ModelGatewayErrorCode.MODEL_BAD_RESPONSE,
         ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
         ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED,
     )

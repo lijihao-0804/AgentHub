@@ -315,7 +315,17 @@ class VoiceLedger:
         if safe.get("failure_code") == "setup":
             safe["failure_code"] = "internal"
         estimate = None if estimated_cny is None else _amount(estimated_cny)
-        complete = metrics.get("usage_complete", True) is True and "failure_code" not in metrics
+        # Legacy amount-only settlements supply an empty mapping. Once a caller
+        # supplies telemetry, never infer completeness from partial counters.
+        # Only abort_setup can attest to a zero-cost turn.
+        complete = (
+            estimate is not None
+            and estimate > 0
+            and (not metrics or safe.get("usage_complete") is True)
+            and "failure_code" not in metrics
+        )
+        if not complete and "usage_complete" in safe:
+            safe["usage_complete"] = False
         return await self._settle(turn_id, status, safe, estimate, complete=complete)
 
     async def abort_setup(self, turn_id: UUID) -> str:

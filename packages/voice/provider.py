@@ -566,14 +566,14 @@ class AliyunVoiceProvider:
                 if response.status_code != 200:
                     raise VoiceError("voice_http")
                 length = 0
-                stopped = billed = False
+                stopped = billed = has_text = False
                 lines = _lines(response)
                 async for line in lines:
                     if not line.startswith(b"data:"):
                         continue
                     data = line[5:].strip()
                     if data == b"[DONE]":
-                        if not stopped or not length:
+                        if not stopped or not has_text:
                             raise VoiceError("voice_incomplete")
                         if not billed:
                             usage.complete = False
@@ -610,6 +610,18 @@ class AliyunVoiceProvider:
                         billed = True
                         incoming = _count(event["usage"], "prompt_tokens", usage)
                         outgoing = _count(event["usage"], "completion_tokens", usage)
+                        # A partial stream counter is observable but cannot settle
+                        # the turn. Some providers attach usage to the stop delta.
+                        inline_stop = (
+                            isinstance(choices, list)
+                            and len(choices) == 1
+                            and choices[0].get("finish_reason") == "stop"
+                        )
+                        if not (inline_stop or (stopped and choices == [])):
+                            usage.complete = False
+                        if isinstance(event["usage"], dict) and "total_tokens" in event["usage"]:
+                            if _count(event["usage"], "total_tokens", usage) != incoming + outgoing:
+                                usage.complete = False
                         valid_counts = incoming > 0 and 1 <= outgoing <= max_tokens
                         if not foreground and not valid_counts:
                             raise VoiceError("voice_receipt")
@@ -654,6 +666,7 @@ class AliyunVoiceProvider:
                         length += len(text)
                         if length > MAX_SPEECH_CHARS:
                             raise VoiceError("voice_text")
+                        has_text = has_text or bool(text.strip())
                         yield text
                 raise VoiceError("voice_incomplete")
             finally:
