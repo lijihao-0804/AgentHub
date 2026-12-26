@@ -341,6 +341,8 @@ class AgentPublishService:
         session: AsyncSession,
         context: WorkspaceExecutionContext,
         agent_id: UUID,
+        *,
+        expected_resolved_spec_hash: str | None = None,
     ) -> PublishedAgentVersion:
         self._require_permission(context, "agent_edit")
         workspace_id = _workspace_id(context)
@@ -348,6 +350,17 @@ class AgentPublishService:
         if agent is None:
             raise AgentHubError("AGENT_NOT_FOUND", "The agent was not found.", 404)
         resolved_spec, resolved_spec_hash = await self._resolve_draft_spec(session, context, agent)
+        # Bind confirmation to the exact snapshot we will persist. Dependencies
+        # may change without updating the draft's own timestamp.
+        if (
+            expected_resolved_spec_hash is not None
+            and expected_resolved_spec_hash != resolved_spec_hash
+        ):
+            raise AgentHubError(
+                "AGENT_PREFLIGHT_STALE",
+                "The resolved configuration changed. Review a new preview before publishing.",
+                409,
+            )
         version_number = (
             await session.scalar(
                 select(func.max(AgentVersion.version_number)).where(

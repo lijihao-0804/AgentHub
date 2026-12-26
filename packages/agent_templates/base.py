@@ -15,7 +15,10 @@ costumes, and it is the defect that makes an agent unusable for real work.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from typing import Self
+
+from packages.core.canonical.json_hash import canonical_json_hash
 
 # The context a follow-up turn actually receives, stated once.
 #
@@ -70,6 +73,42 @@ class AgentTemplate:
     thread_kind: str = "general"
     query_rewrite: str | None = None
     analysis_answer_policy: str | None = None
+
+    def snapshot(self) -> dict[str, object]:
+        """Detached draft inputs only. Published runs always use their resolved spec."""
+        fields = asdict(self)
+        fields["tool_hints"] = list(self.tool_hints)
+        return {"schema": "agent_template_v1", "draft": fields}
+
+    @property
+    def revision(self) -> str:
+        return canonical_json_hash(self.snapshot())
+
+    @classmethod
+    def restore(cls, snapshot: object, *, key: str, expected_revision: str) -> Self:
+        """Rebuild a retained draft without consulting the current template registry."""
+        error = "Invalid or mismatched agent template snapshot."
+        if not isinstance(snapshot, dict) or set(snapshot) != {"schema", "draft"}:
+            raise ValueError(error)
+        draft = snapshot["draft"]
+        if snapshot["schema"] != "agent_template_v1" or not isinstance(draft, dict):
+            raise ValueError(error)
+        required = {"key", "name", "description", "system_prompt", "thread_kind"}
+        optional = {"query_rewrite", "analysis_answer_policy"}
+        hints = draft.get("tool_hints")
+        if (
+            set(draft) != required | optional | {"tool_hints"}
+            or draft["key"] != key
+            or any(not isinstance(draft[k], str) for k in required)
+            or any(draft[k] is not None and not isinstance(draft[k], str) for k in optional)
+            or not isinstance(hints, list)
+            or any(not isinstance(hint, str) for hint in hints)
+        ):
+            raise ValueError(error)
+        restored = cls(**{**draft, "tool_hints": tuple(hints)})
+        if restored.revision != expected_revision:
+            raise ValueError(error)
+        return restored
 
 
 __all__ = ["GROUNDING_RULES", "THREAD_CONTEXT_RULES", "AgentTemplate"]

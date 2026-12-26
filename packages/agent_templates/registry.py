@@ -17,16 +17,22 @@ _ORDERED: tuple[AgentTemplate, ...] = (
 )
 
 _TEMPLATES: dict[str, AgentTemplate] = {template.key: template for template in _ORDERED}
+if len(_TEMPLATES) != len(_ORDERED):
+    raise ValueError("Duplicate agent template key.")
 
 
 def list_templates() -> list[AgentTemplate]:
     return list(_ORDERED)
 
 
-def get_template(key: str) -> AgentTemplate:
+def get_template(key: str, *, expected_revision: str | None = None) -> AgentTemplate:
     template = _TEMPLATES.get(key)
     if template is None:
         raise AgentHubError("AGENT_TEMPLATE_NOT_FOUND", "The template was not found.", 404)
+    if expected_revision is not None and template.revision != expected_revision:
+        raise AgentHubError(
+            "AGENT_TEMPLATE_CHANGED", "The template changed since the draft was selected.", 409
+        )
     return template
 
 

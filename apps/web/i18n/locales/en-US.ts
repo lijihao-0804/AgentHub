@@ -2148,8 +2148,8 @@ export const enUS = {
     publishPreview: "Publish preview",
     draftCheckedAt: "Draft checked at",
     preflightNotGuarantee:
-      "This preview reflects the draft as checked. Publishing re-validates and re-resolves on the server.",
-    preflightStale: "The draft changed. Run the readiness check again before publishing.",
+      "This preview uses the saved draft. The server will publish only if the resolved configuration still matches.",
+    preflightStale: "The configuration changed. Run the readiness check again before publishing.",
     knowledgeBindingCount: "{count} bindings",
     toolBindingCount: "{count} tools",
     versionDiff: {

@@ -2131,8 +2131,8 @@ export const zhCN: MessageSchema = {
     readyToPublish: "可以发布",
     publishPreview: "发布预览",
     draftCheckedAt: "草稿检查时间",
-    preflightNotGuarantee: "该预览对应本次检查时的草稿。正式发布时服务端会重新校验并重新解析。",
-    preflightStale: "草稿已变更，请重新执行发布前检查后再发布。",
+    preflightNotGuarantee: "预览基于已保存的草稿。发布时服务端会重新解析，仅在配置与预览一致时发布。",
+    preflightStale: "发布配置已变化，请重新检查并确认预览。",
     knowledgeBindingCount: "绑定 {count} 个知识库",
     toolBindingCount: "绑定 {count} 个工具",
     versionDiff: {

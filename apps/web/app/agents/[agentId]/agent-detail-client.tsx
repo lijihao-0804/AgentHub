@@ -186,6 +186,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
    * It gates the confirmation panel; it is never a publish permit.
    */
   const [preflight, setPreflight] = useState<AgentPreflightResult | null>(null);
+  const previewGeneration = useRef(0);
   /** True once a draft write has dropped a preview the user had open. */
   const [preflightStale, setPreflightStale] = useState(false);
   const [publishResult, setPublishResult] = useState<{
@@ -280,6 +281,13 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
   const toolMutation = useWorkspaceMutation(`agent-tool-bindings:${mutationScope}`);
   const preflightMutation = useWorkspaceMutation(`agent-preflight:${mutationScope}`);
   const publishMutation = useWorkspaceMutation(`agent-publish:${mutationScope}`);
+  const draftSaving = agentMutation.pending || knowledgeMutation.pending || toolMutation.pending;
+
+  useEffect(() => {
+    previewGeneration.current += 1;
+    setPreflight(null);
+    setPreflightStale(false);
+  }, [mutationScope, sessionId]);
 
   // ---- Editable drafts, hydrated from the server projection ----
   const [general, setGeneral] = useState({ name: "", description: "", system_prompt: "" });
@@ -307,8 +315,6 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
   useEffect(() => {
     setTab("general");
     setNotice(null);
-    setPreflight(null);
-    setPreflightStale(false);
     setPublishResult(null);
     setGeneral({ name: "", description: "", system_prompt: "" });
     setModel({ model_profile_id: "", max_attempts: "" });
@@ -454,7 +460,8 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
    * The next publish attempt re-runs the check; nothing re-runs silently.
    */
   function invalidatePreflight() {
-    setPreflightStale((stale) => stale || preflight !== null);
+    previewGeneration.current += 1;
+    setPreflightStale((stale) => stale || preflight !== null || preflightMutation.pending);
     setPreflight(null);
     preflightMutation.clearError();
   }
@@ -560,14 +567,15 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
    * a failed check reports the backend's error code and stops here.
    */
   async function startPreflight() {
-    if (cannotPublish) return;
+    if (cannotPublish || draftSaving) return;
+    const generation = ++previewGeneration.current;
     setNotice(null);
     setPublishResult(null);
     setPreflight(null);
     setPreflightStale(false);
     publishMutation.clearError();
     const result = await preflightMutation.run((auth) => preflightAgent(auth, agentId));
-    if (result) setPreflight(result);
+    if (result && generation === previewGeneration.current) setPreflight(result);
   }
 
   /**
@@ -588,13 +596,20 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
   }
 
   async function runPublish() {
-    if (cannotPublish) return;
+    if (
+      cannotPublish ||
+      draftSaving ||
+      !preflight ||
+      preflight.agent_id !== agentId ||
+      preflight.workspace_id !== workspaceId ||
+      preflight.status !== "READY"
+    ) return;
     setNotice(null);
-    // Publish goes through the publish endpoint, always. The preflight
-    // spec is a preview: it is never turned into a version client-side.
-    const result = await publishMutation.run((auth) => publishAgent(auth, agentId));
+    setPreflight(null);
+    const result = await publishMutation.run((auth) =>
+      publishAgent(auth, agentId, preflight.resolved_spec_hash),
+    );
     if (result) {
-      setPreflight(null);
       setPublishResult({
         version: result.version_number,
         hash: result.resolved_spec_hash,
@@ -636,7 +651,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
           type="button"
           className="button button-primary"
           onClick={() => void startPreflight()}
-          disabled={preflightMutation.pending || publishMutation.pending || !loadedAgent || cannotPublish}
+          disabled={draftSaving || preflightMutation.pending || publishMutation.pending || !loadedAgent || cannotPublish}
           title={permissions !== null && cannotPublish ? t("agents.noPermissionHint") : undefined}
         >
           {preflightMutation.pending ? t("agents.checkingReadiness") : t("agents.publish")}
@@ -663,7 +678,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
       )}
       <InlineError error={publishMutation.error} fallback={t("errors.requestFailed")} />
 
-      {preflightStale && !preflight && !preflightMutation.pending && (
+      {(preflightStale || publishMutation.error?.code === "AGENT_PREFLIGHT_STALE") && !preflight && !preflightMutation.pending && (
         <p className="state-hint">{t("agents.preflightStale")}</p>
       )}
       {preflightMutation.pending && <p className="state-hint">{t("agents.checkingReadiness")}</p>}
@@ -719,7 +734,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
               type="button"
               className="button button-primary"
               onClick={() => void runPublish()}
-              disabled={publishMutation.pending || cannotPublish}
+              disabled={draftSaving || publishMutation.pending || cannotPublish}
             >
               {t("agents.publishNow")}
             </button>

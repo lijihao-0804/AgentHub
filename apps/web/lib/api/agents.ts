@@ -341,11 +341,18 @@ export function deriveAgentDraft(
   );
 }
 
-export function publishAgent(input: AuthInput, agentId: string): Promise<AgentPublishResult> {
+export function publishAgent(
+  input: AuthInput,
+  agentId: string,
+  expectedResolvedSpecHash: string,
+): Promise<AgentPublishResult> {
+  if (!/^[0-9a-f]{64}$/.test(expectedResolvedSpecHash)) {
+    throw new Error("A valid preview hash is required to publish.");
+  }
   return apiRequest<AgentPublishResult>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/publish`,
     input.accessToken,
-    { method: "POST", body: {} },
+    { method: "POST", body: { expected_resolved_spec_hash: expectedResolvedSpecHash } },
   );
 }
 

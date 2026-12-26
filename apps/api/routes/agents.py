@@ -4,6 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies import get_db_session
@@ -154,6 +155,19 @@ async def update_agent(
     return _agent_response(agent)
 
 
+class AgentPublishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_resolved_spec_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator("expected_resolved_spec_hash")
+    @classmethod
+    def require_hash_when_present(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Omit the field for an unconditional publish")
+        return value
+
+
 @router.post("/{agent_id}/publish", response_model=AgentPublishResponse)
 async def publish_agent(
     workspace_id: UUID,
@@ -161,9 +175,18 @@ async def publish_agent(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
     publisher: AgentPublishService = publisher_dependency,
+    payload: AgentPublishRequest | None = None,
 ) -> AgentPublishResponse:
     del workspace_id
-    published = await publisher.publish(session, context, agent_id)
+    if payload is None or payload.expected_resolved_spec_hash is None:
+        published = await publisher.publish(session, context, agent_id)
+    else:
+        published = await publisher.publish(
+            session,
+            context,
+            agent_id,
+            expected_resolved_spec_hash=payload.expected_resolved_spec_hash,
+        )
     return AgentPublishResponse(
         agent_version_id=published.id,
         agent_id=published.agent_id,
