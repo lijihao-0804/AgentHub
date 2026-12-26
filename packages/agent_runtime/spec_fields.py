@@ -65,6 +65,24 @@ def prompt_fields(prompt: Mapping[str, Any]) -> tuple[str, int]:
 
 
 def validate_per_hop(retrieval: Mapping[str, Any]) -> None:
+    # Anchored selection is direct. The historical selector switch belongs
+    # exclusively to per_hop_rerank, including when decoding frozen versions.
+    if retrieval.get("evidence_set_selector") == "anchored_per_hop":
+        budget = retrieval.get("context_budget_bytes")
+        final = retrieval.get("final_top_k")
+        candidates = retrieval.get("candidate_top_k")
+        if (
+            retrieval.get("retrieval_strategy") != "HYBRID_RERANK"
+            or retrieval.get("evidence_projection") is not None
+            or retrieval.get("rerank_method") is not None
+            or type(budget) is not int
+            or not 2 <= budget <= 64_000
+            or type(final) is not int
+            or type(candidates) is not int
+            or not 1 <= final <= min(candidates, 10)
+            or candidates > 20
+        ):
+            raise ValueError("anchored_per_hop")
     if "per_hop_complementary" in retrieval and (
         retrieval.get("evidence_set_selector") != "per_hop_rerank"
         or type(retrieval["per_hop_complementary"]) is not bool

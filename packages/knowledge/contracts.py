@@ -10,7 +10,9 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 CitationOutputMode = Literal["JSON_SCHEMA", "PROMPT_JSON"]
 QueryRewrite = Literal["paper_comparison_v1", "paper_comparison_v2", "contextual_rewrite_v1"]
 QUERY_REWRITES = get_args(QueryRewrite)
-ModelEvidenceSelector = Literal["complementary_v1", "tier3_adaptive", "per_hop_rerank"]
+ModelEvidenceSelector = Literal[
+    "complementary_v1", "tier3_adaptive", "per_hop_rerank", "anchored_per_hop"
+]
 EvidenceSelector = Literal["onyx_v1", ModelEvidenceSelector]
 PRODUCT_MODEL_SELECTORS = get_args(ModelEvidenceSelector)
 EVIDENCE_SELECTORS = get_args(EvidenceSelector)

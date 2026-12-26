@@ -18,7 +18,7 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.knowledge.contracts import RerankCandidate, Reranker, RetrievedEvidence
 
-MULTIHOP_SELECTORS = frozenset({"adaptive_complementary", "per_hop_rerank"})
+MULTIHOP_SELECTORS = frozenset({"adaptive_complementary", "per_hop_rerank", "anchored_per_hop"})
 MODEL_EVIDENCE_SELECTORS = MULTIHOP_SELECTORS | {"complementary_v1", "tier3_adaptive"}
 _WORDS = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
@@ -100,6 +100,35 @@ def interleave_rankings[T](rankings: Sequence[Iterable[T]]) -> Iterator[T]:
         active = remaining
 
 
+def _anchored_order(
+    pool: tuple[RetrievedEvidence, ...], winners: Sequence[int], limit: int
+) -> tuple[RetrievedEvidence, ...]:
+    """Keep the baseline prefix through its last new document or hop winner.
+
+    Only a trailing repeated source can yield a slot. Require agreement on
+    an existing anchor and promote at most one winner per unseen document.
+    Preserve even intervening repeats so a smaller downstream prefix cannot
+    displace a protected item. No comparison across reranker score scales.
+    """
+    documents = set()
+    boundary = 0
+    for index, item in enumerate(pool[:limit]):
+        if item.document_id not in documents or index in winners:
+            boundary = index + 1
+        documents.add(item.document_id)
+    if not any(index < boundary for index in winners):
+        return pool[:limit]
+    promoted = []
+    for index in winners:
+        if boundary + len(promoted) >= limit:
+            break
+        item = pool[index]
+        if item.document_id not in documents:
+            promoted.append(item)
+            documents.add(item.document_id)
+    return pool[:boundary] + tuple(promoted) + pool[boundary : limit - len(promoted)]
+
+
 def round_robin_rerank(
     reranker: Reranker,
     questions: Sequence[str],
@@ -107,12 +136,15 @@ def round_robin_rerank(
     *,
     limit: int,
     max_workers: int | None = None,
+    protect_baseline: bool = False,
 ) -> tuple[RetrievedEvidence, ...]:
     """Per-hop reranking with bounded concurrency and deterministic round-robin merge.
 
     Subquestions are scored concurrently (up to ``min(4, len(questions))`` workers)
     and collected strictly in the original ``questions`` order so output is 100%
     identical to serial execution, including exact tie-breaking by pool index.
+    With protect_baseline, use only strict hop winners to supplement the
+    original ranking instead of interleaving the top three from each hop.
     """
     if not questions or not pool or limit <= 0:
         return ()
@@ -132,10 +164,17 @@ def round_robin_rerank(
             raw_scores = [future.result() for future in futures]
 
     rankings = []
+    winners = []
     for scores in raw_scores:
         if len(scores) != len(pool) or any(not math.isfinite(score) for score in scores):
             raise ValueError("reranker returned invalid scores")
         rankings.append(sorted(range(len(pool)), key=lambda i: (-scores[i], i))[:3])
+        if protect_baseline and len(pool) > 1:
+            first, second = rankings[-1][:2]
+            if scores[first] > scores[second]:
+                winners.append(first)
+    if protect_baseline:
+        return _anchored_order(pool, winners, limit)
     seen: set[int] = set()
 
     def distinct(ranking):

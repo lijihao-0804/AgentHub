@@ -416,7 +416,7 @@ async def search_knowledge(
             result = await retriever.retrieve_with_trace(_retrieval_context(context), query)
         return snapshot_rows(query, result)
 
-    if selector in ("tier3_adaptive", "per_hop_rerank"):
+    if selector in ("tier3_adaptive", "per_hop_rerank", "anchored_per_hop"):
         results = await retriever.retrieve_adaptive(
             _retrieval_context(context),
             queries,
@@ -439,7 +439,7 @@ async def search_knowledge(
             for rows, _, _ in retrieved
         ],
         question=text,
-        per_hop=selector == "per_hop_rerank"
+        per_hop=selector in ("per_hop_rerank", "anchored_per_hop")
         or any(receipt.get("order") == "per_hop_rerank" for receipt in selection_status),
         reranked=all(query.strategy == RetrievalStrategy.HYBRID_RERANK for query in queries),
     )

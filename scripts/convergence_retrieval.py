@@ -2,6 +2,7 @@
 
 One synthetic snapshot, deterministic local encoders/reranker and in-memory storage.
 Production hybrid retrieval, per-hop round robin and compact evidence admission.
+Use --anchored for the opt-in protected ordering. Default retains the original loss.
 Semicolons supply local subquestions, not a learned router. Model counts are read
 at a recording model boundary after ContextBudgetPolicy, never provider receipts.
 Shared encoding/recall latency is recorded once per question, arm times are extra.
@@ -246,7 +247,7 @@ def _deliver(question, ranked, *, budget, cap, receiver):
     )
 
 
-def _arm(question, result, *, use_hops, budget, cap, receiver, reranker):
+def _arm(question, result, *, use_hops, budget, cap, receiver, reranker, anchored=False):
     start = perf_counter_ns()
     ranked = result.evidence
     fallback = pairs = pair_bytes = 0
@@ -261,7 +262,9 @@ def _arm(question, result, *, use_hops, budget, cap, receiver, reranker):
     if use_hops and ";" in question:
         try:
             hops = parse_subquestions(_json(question.split(";")))
-            ranked = round_robin_rerank(Meter(), hops, ranked, limit=3, max_workers=1)
+            ranked = round_robin_rerank(
+                Meter(), hops, ranked, limit=3, max_workers=1, protect_baseline=anchored
+            )
         except (KnowledgeProviderError, ValueError, TimeoutError):
             fallback = 1
     ranked = ranked[:3]
@@ -335,7 +338,7 @@ def _totals(rows):
     return totals
 
 
-async def evaluate(*, budget=840, cap=135, receiver=_record_request, reranker=None):
+async def evaluate(*, budget=840, cap=135, receiver=_record_request, reranker=None, anchored=False):
     index = _FixtureIndex()
     engine = _FixtureRetriever(
         session=object(),
@@ -380,6 +383,7 @@ async def evaluate(*, budget=840, cap=135, receiver=_record_request, reranker=No
                 question,
                 result,
                 use_hops=flag,
+                anchored=anchored,
                 budget=budget,
                 cap=cap,
                 receiver=receiver,
@@ -389,6 +393,7 @@ async def evaluate(*, budget=840, cap=135, receiver=_record_request, reranker=No
         ]
         rows.append((metrics, *arms))
     report = {
+        **({"strategy": "anchored_per_hop"} if anchored else {}),
         "budget_bytes": budget,
         "retrieval_cap": cap,
         "documents": len({n for n, _ in CHUNKS.values()}),
@@ -447,10 +452,10 @@ def _observations(report):
     )
 
 
-async def review(*, receiver=_record_request):
+async def review(*, receiver=_record_request, anchored=False):
     """Reproduce a development gap. No grant, formal data or paid model here."""
-    first = await evaluate(receiver=receiver)
-    repeat = await evaluate(receiver=receiver)
+    first = await evaluate(receiver=receiver, anchored=anchored)
+    repeat = await evaluate(receiver=receiver, anchored=anchored)
     observations = _observations(first)
     reasons = ["synthetic_only", "no_independent_business_validation"]
     initial_gaps = Counter()
@@ -473,6 +478,20 @@ async def review(*, receiver=_record_request):
     if lost:
         reasons.append("previously_complete_context_lost")
     return {
+        **(
+            {
+                "strategy": first["strategy"],
+                "multi_by_stage": {
+                    stage: {
+                        key: first["totals"]["multi"][stage][key]
+                        for key in ("added", "lost", "net")
+                    }
+                    for stage in STAGES
+                },
+            }
+            if anchored
+            else {}
+        ),
         "decision": "engineering_only",
         "reasons": reasons,
         "fixture_count": len(observations),
@@ -491,4 +510,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--review", action="store_true", help="Check development readiness only")
-    print(_json(asyncio.run(review() if parser.parse_args().review else evaluate())))
+    parser.add_argument("--anchored", action="store_true", help="Protect baseline source anchors")
+    args = parser.parse_args()
+    run = review if args.review else evaluate
+    print(_json(asyncio.run(run(anchored=args.anchored))))

@@ -76,7 +76,7 @@ export type RetrievalConfig = {
   evidence_projection?: "compact_v1" | null;
   paper_answer_policy?: "verified_quotes_v1" | "sentence_ids_v1" | "sentence_ids_v2" | null;
   query_rewrite?: "paper_comparison_v1" | "paper_comparison_v2" | "contextual_rewrite_v1" | null;
-  evidence_set_selector?: "onyx_v1" | "complementary_v1" | "tier3_adaptive" | "per_hop_rerank" | null;
+  evidence_set_selector?: "onyx_v1" | "complementary_v1" | "tier3_adaptive" | "per_hop_rerank" | "anchored_per_hop" | null;
   context_budget_bytes?: number | null;
   embedding_model?: string | null;
   reranker_model?: string | null;

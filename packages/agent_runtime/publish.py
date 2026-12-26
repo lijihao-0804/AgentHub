@@ -1336,7 +1336,7 @@ def _validate_retrieval_config(
     if selector is not None and (
         selector not in EVIDENCE_SELECTORS
         or (
-            selector in ("tier3_adaptive", "per_hop_rerank")
+            selector in ("tier3_adaptive", "per_hop_rerank", "anchored_per_hop")
             and result["retrieval_strategy"] != RetrievalStrategy.HYBRID_RERANK.value
         )
         or result.get("context_budget_bytes") is None

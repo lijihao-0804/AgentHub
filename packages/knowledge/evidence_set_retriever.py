@@ -193,7 +193,7 @@ class EvidenceSetKnowledgeRetriever:
     async def retrieve_with_trace(
         self, context: WorkspaceExecutionContext, query: RetrievalQuery
     ) -> RetrievalResult:
-        if self.strategy in ("per_hop_rerank", "tier3_adaptive"):
+        if self.strategy in ("per_hop_rerank", "tier3_adaptive", "anchored_per_hop"):
             results = await self.retrieve_adaptive(
                 context, [query], asyncio.Semaphore(1), selector=self.strategy
             )
@@ -268,7 +268,7 @@ class EvidenceSetKnowledgeRetriever:
                 return None, "unconfigured"
             if not unpriced_auxiliary_calls_allowed():
                 return None, "cost_budget_unpriced_selector"
-            if selector == "per_hop_rerank":
+            if selector in ("per_hop_rerank", "anchored_per_hop"):
                 return Tier3RouteDecision(3, "R6b", "3", 0.0), None
             try:
                 async with _timeout():
@@ -360,11 +360,22 @@ class EvidenceSetKnowledgeRetriever:
             stage = "hop_rerank" if hops and candidates else "selector"
             try:
                 async with _timeout() if self.product_fallback else asyncio.timeout(None):
-                    if hops and candidates:
+                    if hops and candidates and selector_name == "anchored_per_hop":
+                        candidates = await asyncio.to_thread(
+                            round_robin_rerank,
+                            reranker,
+                            hops,
+                            candidates,
+                            limit=query.final_top_k,
+                            protect_baseline=True,
+                        )
+                    elif hops and candidates:
                         candidates = await asyncio.to_thread(
                             round_robin_rerank, reranker, hops, candidates, limit=12
                         )
-                    if selector_name == "per_hop_rerank" and not per_hop_complementary:
+                    if selector_name == "anchored_per_hop" or (
+                        selector_name == "per_hop_rerank" and not per_hop_complementary
+                    ):
                         ranked = candidates
                         direct = True
                     else:
@@ -394,11 +405,25 @@ class EvidenceSetKnowledgeRetriever:
             chosen_ids = {item.chunk_id for item in plan.rank_order}
             # In Tier 3 the candidate order already encodes the per-hop quotas.
             ranked = tuple(item for item in candidates if item.chunk_id in chosen_ids)
-        records = select_budgeted_records(
-            [asdict(item) for item in ranked],
-            max_bytes=query.context_budget_bytes,
-            max_items=query.final_top_k,
-        )
+
+        def budgeted(items):
+            return select_budgeted_records(
+                [asdict(item) for item in items],
+                max_bytes=query.context_budget_bytes,
+                max_items=query.final_top_k,
+            )
+
+        records = budgeted(ranked)
+        if selector_name == "anchored_per_hop" and hop_order:
+            # A byte skip can make a later original the first usable source.
+            # Keep the exact baseline (including backfill) in that case.
+            baseline = budgeted(pool.evidence)
+            if len(records) < len(ranked) or [r["chunk_id"] for r in baseline] != [
+                item.chunk_id for item in pool.evidence[: query.final_top_k]
+            ]:
+                ranked, records = pool.evidence, baseline
+                hop_order = False
+                fallback_stage = "budget"
         kept_ids = {r["chunk_id"] for r in records}
         evidence = tuple(item for item in ranked if item.chunk_id in kept_ids)
         # No overlap pass here: the underlying scoped pool was already admitted.
