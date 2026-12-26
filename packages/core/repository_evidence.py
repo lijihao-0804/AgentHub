@@ -131,6 +131,8 @@ class RepositoryProbe(Verification):
 
     @property
     def premise(self) -> str:
+        if self.basis == "项目摘要":
+            return f"分工尚未核实。只看{self.topic}，如果{self.change}，"
         return f"核对{self.topic}的{self.basis}时，如果{self.change}，"
 
     def fallback(self, variant: int = 0) -> str:
@@ -158,6 +160,22 @@ _OBSERVE = (
 )
 
 _COMPARISON = re.compile(r"(?:大于|小于)等于|大于|小于|不等于|等于|>=|<=|==|!=|(?<!-)>|<")
+
+
+def summary_probe(source: "Source") -> RepositoryProbe:
+    """A confirmed observation can have unknown provenance and authorship."""
+    claim = _claim(source)
+    if denies_role(claim) or _UNRESOLVED.search(claim):
+        return RepositoryProbe("这项工作", "分工还不明确", "交付与复核记录", "项目摘要")
+    if re.search(
+        r"状态码|status[ _-]?code|http(?:/\d(?:\.\d)?)?\s*[:：]?\s*[1-5]\d\d(?!\d)", claim, re.I
+    ):
+        return RepositoryProbe("接口响应", "状态码相同但业务处理结果不同", "响应内容", "项目摘要")
+    topic = max(_topics(claim), key=lambda word: (len(word), word), default="这项工作")
+    observation = project_checks._match(claim, _OBSERVE + project_checks._OBSERVATIONS)
+    if observation:
+        return RepositoryProbe(topic, "只改变一个输入条件", observation, "项目摘要")
+    return RepositoryProbe(topic, "分工还不明确", "交付与复核记录", "项目摘要")
 
 
 def _comparison(text: str) -> str:

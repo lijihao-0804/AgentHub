@@ -31,6 +31,27 @@ def _select(brief):
     return select_evidence(parse_material(brief))
 
 
+@pytest.mark.parametrize("status", ["HTTP 201", "HTTP/2 502", "状态码为成功", "status_code"])
+def test_unlabelled_status_summary_never_infers_an_author_or_transmits_a_literal(status):
+    scope = _select(f"【S9】待确认：SyntheticCanary 返回 {status}。")
+    data = json.loads(selection_data(scope))
+    assert data["kinds"] == ["项目摘要"]
+    assert data["observation"] == "响应内容"
+    answer = cited_probe(scope, "如何通过响应内容区分两种行为？")
+    assert answer.startswith("【S9】") and "状态码" in answer and "响应内容" in answer
+    assert "分工尚未核实" in answer
+    for value in ("SyntheticCanary", status, "你负责", "提交人是"):
+        assert value not in selection_task(scope) + selection_data(scope) + answer
+
+
+def test_an_untagged_summary_does_not_invent_a_repository_change_or_supersede_denial():
+    denied = _select("【S1】待确认：未参与接口实现，返回 HTTP 503。")
+    assert "分工" in denied.question() and "响应内容" not in denied.question()
+    other = _select("【S1】待确认：Canary 重复写入时核对幂等处理。")
+    assert "写入次数" in other.question()
+    assert "Canary" not in selection_data(other) and "评审" not in other.question()
+
+
 @pytest.mark.parametrize(
     ("brief", "labels", "concepts"),
     [

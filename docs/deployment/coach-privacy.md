@@ -175,8 +175,12 @@ If only a subset is available, sign it again with its original sparse labels.
 Only the selected labels appear in the textual question. For this typed
 repository path, the model receives public concepts and a proposed check.
 The original code, commit and PR summaries are excluded from the model task.
-Unmarked briefs retain the existing project policy. The output still reveals
-the general topic and is available through the bound conversation.
+A single untyped `待确认` summary can describe an observation without identifying
+who did the work. AH maps it to public terms and labels it as a summary.
+For example, an HTTP status can prompt a question about distinguishing
+different outcomes with the same status. No literal status, source kind or
+author is inferred. Other unmarked briefs retain the existing project policy.
+The output still reveals the general topic through the bound conversation.
 
 The local `scripts/voice_local.py --collab-github` lab uses synthetic
 providers, one loopback Coach listener, a disposable database and synthetic

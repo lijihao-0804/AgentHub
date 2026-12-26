@@ -13,6 +13,7 @@ from packages.core.repository_evidence import (
     repository_probe,
     select_records,
     source_kind,
+    summary_probe,
 )
 
 PROJECT_REQUEST = "请根据本次确认的项目材料追问我一个问题。"
@@ -199,9 +200,18 @@ class ProjectEvidence:
     related: Source | None = None
     test: Source | None = None
     fourth: Source | None = None
+    summary_only: bool = False
 
     @property
     def check(self) -> Verification | None:
+        if self.summary_only:
+            if (
+                len(self.sources) != 1
+                or self.primary.ownership != "待确认"
+                or source_kind(self.primary)
+            ):
+                raise ValueError("Expected one unattributed summary.")
+            return summary_probe(self.primary)
         if any(source_kind(s) for s in self.sources):
             if select_records(self.sources) != self.sources:
                 raise ValueError("Unrelated repository records.")
@@ -236,6 +246,8 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
     primary, *others = sources
     if records := select_records(sources):
         return ProjectEvidence(*records)
+    if not others and primary.ownership == "待确认":
+        return ProjectEvidence(primary, summary_only=True)
     # A rejected repository match must not be reintroduced by a looser
     # two-fact match or the original code/test selector.
     others = [s for s in others if not source_kind(s)]
@@ -271,7 +283,9 @@ def selection_data(source: ProjectEvidence) -> str:
         # enter a provider request. Only closed, public concepts cross it.
         return json.dumps(
             {
-                "kinds": [source_kind(s) or "职责" for s in source.sources],
+                "kinds": ["项目摘要"]
+                if source.summary_only
+                else [source_kind(s) or "职责" for s in source.sources],
                 "topic": check.topic,
                 "hypothesis": check.change,
                 "observation": check.observation,
