@@ -48,6 +48,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[评测 V4.4 · 证据齐了为什么仍会答错？](docs/reviews/context-evaluation-v44.md) 主卷 100 题、双策略各三次。候选把无据作答从 11/81 降至 4/81，估算成本下降 42.9%，但三次全过从 68/100 降至 62/100。另用六轮会话核验版本冲突、撤回、提交与核账。保留现行策略。
+
 [评测 V4.3 · 哪些历史值得留下？](docs/reviews/context-evaluation-v43.md) 在五个领域的短窗口试验里，按任务选取证据将严格通过率从 36.7% 提至 68.3%，但不适用的引用也从 8 次增至 20 次，暂时保留现行策略。运行 `python -m scripts.dev evaluate --suite context` 可离线检查压缩、隔离与恢复，无需模型密钥。
 
 [评测 V4.2 · 一笔退款为什么连续五轮失败？](docs/reviews/evaluation-v42-decisions.md) 在同一批新题上，收窄模型负责的字段后，五轮任务通过从 16/63 提到 44/63。科研和教育仍有分项退步，默认方案保持不变。[RAG 实验](docs/reviews/evaluation-v42-retrieval.md)把找回材料、模型实际看见和引用正确分开计量。[48 条 AI 评审金标](docs/reviews/evaluation-v42-gold.md)可在本机检查裁判误放与误拒。
