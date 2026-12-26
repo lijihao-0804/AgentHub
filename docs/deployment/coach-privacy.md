@@ -178,8 +178,13 @@ The original code, commit and PR summaries are excluded from the model task.
 A single untyped `待确认` summary can describe an observation without identifying
 who did the work. AH maps it to public terms and labels it as a summary.
 For example, an HTTP status can prompt a question about distinguishing
-different outcomes with the same status. No literal status, source kind or
-author is inferred. Other unmarked briefs retain the existing project policy.
+different outcomes with the same status. When a record describes a completion
+step and a subsequent independent check, both the draft and the safe fallback
+must use that later observation. An accepted export can still be incomplete.
+After export finishes, the row count in the output file can test that claim.
+The projection excludes the literal status and leaves authorship open.
+The recognizer uses a fixed vocabulary and may miss unfamiliar phrasing.
+Other unmarked briefs retain the existing project policy.
 The output still reveals the general topic through the bound conversation.
 
 The local `scripts/voice_local.py --collab-github` lab uses synthetic

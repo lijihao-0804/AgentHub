@@ -160,6 +160,122 @@ _OBSERVE = (
 )
 
 _COMPARISON = re.compile(r"(?:大于|小于)等于|大于|小于|不等于|等于|>=|<=|==|!=|(?<!-)>|<")
+_STATUS = re.compile(
+    r"状态码|status[ _-]?code|http(?:/\d(?:\.\d)?)?\s*[:：]?\s*[1-5]\d\d(?!\d)", re.I
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CompletionProbe(RepositoryProbe):
+    """Both an intermediate signal and an independent check must survive rendering."""
+
+    unassigned: bool
+
+    @property
+    def premise(self) -> str:
+        role = "分工尚未核实。" if self.unassigned else ""
+        return f"{role}假设{self.change}，等{self.topic}后，"
+
+    @property
+    def context(self) -> str:
+        return "按先后顺序核验。受理信号不能代替后续结果，不推定实现者或执行成功。"
+
+    def fallback(self, variant: int = 0) -> str:
+        if variant:
+            return f"{self.premise}哪种异常会让{self.observation}与预期不符？"
+        return f"{self.premise}怎样核对{self.observation}来判断处理是否完整？"
+
+
+# Work in one claim. A count in the initial response is not a count of the
+# final artifact. No captured text, dates or quantities enter a question.
+_COMPLETION = re.compile(
+    r"(?:异步(?:作业|任务|处理|流程)?|后台(?:作业|任务|处理)?|任务|作业|批处理|"
+    r"消息消费|消费端|消费者|导出|导入|同步|回调|下游处理|落库|写入|处理|job|worker)"
+    r"[^,;。！？\n]{0,12}?(?:完成|结束|完毕|成功|终态|处理完|执行完|落库|生效|finished|completed)"
+    r"|(?:收到回调|消费完毕|落库后|写入后|达到终态|进入终态|处理完后|执行完后)",
+    re.I,
+)
+_MILESTONES = (
+    (r"消费|消息", "消息消费结束"),
+    (r"回调", "收到回调"),
+    (r"异步|后台|worker", "后台任务结束"),
+    (r"作业|任务|job", "任务结束"),
+    (r"导出", "导出结束"),
+    (r"导入", "导入结束"),
+    (r"同步", "同步结束"),
+    (r"批处理", "批次处理结束"),
+    (r"写入|落库", "写入完成"),
+)
+_FINAL_ARTIFACTS = (
+    (r"校验和|校验值|checksum|哈希|摘要值", "校验值"),
+    (r"流水|对账单|账本", "对账流水"),
+    (r"余额", "余额变化"),
+    (r"库存", "库存变化"),
+    (r"文件|报表|清单|csv", "输出文件"),
+    (r"消息|事件", "下游消息"),
+    (r"结果|记录|明细|写入|入库|落库|数据表|数据库|行数|条数", "结果记录"),
+)
+_VERIFY_FINAL = (
+    r"核对|核验|核查|核实|检查|校验|查验|查询|验证|比对|对比|对照|断言|统计|读取|对账|复核|确认"
+)
+_NEGATED_CHECK = re.compile(
+    rf"(?:不(?:再|用|必|要|需要)?|无需|无须|未曾?|没有|取消|跳过|禁止|避免|不允许)"
+    rf"(?:单独|独立|再次)?(?:{_VERIFY_FINAL})"
+)
+
+
+def _completion_probe(claim: str, basis: str, *, unassigned: bool) -> CompletionProbe | None:
+    if denies_role(claim) or _UNRESOLVED.search(claim):
+        return None
+    steps = list(_COMPLETION.finditer(claim))
+    if not steps:
+        return None
+    step = steps[-1]
+    before, after = claim[: step.start()], claim[step.end() :]
+    if re.search(r"(?:无需|不必|不用|未|没有|不再|跳过|不)(?:等待|等到|等|轮询)\s*$", before):
+        return None
+    if re.search(r"未|没有|不会|取消|之前|以前", step[0]) or re.match("之?前", after):
+        return None
+    # Ignore negated checks, including a disclaimed source of evidence.
+    checks = re.split(r"[,;。！？\n]", after)
+    tail = ""
+    for index, clause in enumerate(checks):
+        if _NEGATED_CHECK.search(clause) or not re.search(_VERIFY_FINAL, clause):
+            continue
+        if not project_checks._match(clause, _FINAL_ARTIFACTS):
+            continue
+        tail = clause
+        following = checks[index + 1 : index + 2]
+        if (
+            following
+            and not _NEGATED_CHECK.search(following[0])
+            and re.match(
+                r"\s*(?:并|还|再)?(?:确认|检查|核对|比对|统计)?(?:其|总)?(?:条数|笔数|数量|行数|记录数)",
+                following[0],
+            )
+        ):
+            tail += following[0]
+        break
+    if not tail:
+        return None
+    artifact = project_checks._match(tail, _FINAL_ARTIFACTS)
+    if not artifact:
+        return None
+    if _STATUS.search(before):
+        signal = "两次请求的状态码相同"
+    elif re.search(r"受理|接收|提交|投递|发送|入队|回执|应答|响应|返回|ack\b", before, re.I):
+        signal = "两次提交收到相同的回执"
+    else:
+        signal = "两次处理的输入相同"
+    stage = project_checks._match(step[0], _MILESTONES) or "处理结束"
+    if re.search(r"行数|条数|数量|总数|计数|笔数|记录数|数目|count\b", tail, re.I):
+        artifact = {
+            "输出文件": "输出文件的行数" if "行数" in tail else "输出文件及其数量",
+            "结果记录": "结果记录及其条数",
+            "对账流水": "流水明细及其笔数",
+            "下游消息": "下游消息及其数量",
+        }.get(artifact, artifact)
+    return CompletionProbe(stage, signal, artifact, basis, unassigned)
 
 
 def summary_probe(source: "Source") -> RepositoryProbe:
@@ -167,9 +283,9 @@ def summary_probe(source: "Source") -> RepositoryProbe:
     claim = _claim(source)
     if denies_role(claim) or _UNRESOLVED.search(claim):
         return RepositoryProbe("这项工作", "分工还不明确", "交付与复核记录", "项目摘要")
-    if re.search(
-        r"状态码|status[ _-]?code|http(?:/\d(?:\.\d)?)?\s*[:：]?\s*[1-5]\d\d(?!\d)", claim, re.I
-    ):
+    if ordered := _completion_probe(claim, "项目摘要", unassigned=True):
+        return ordered
+    if _STATUS.search(claim):
         return RepositoryProbe("接口响应", "状态码相同但业务处理结果不同", "响应内容", "项目摘要")
     topic = max(_topics(claim), key=lambda word: (len(word), word), default="这项工作")
     observation = project_checks._match(claim, _OBSERVE + project_checks._OBSERVATIONS)
@@ -188,8 +304,13 @@ def repository_probe(sources: tuple["Source", ...]) -> RepositoryProbe:
     records = {source_kind(s): _claim(s) for s in sources}
     code, commit, review = (records.get(name, "") for name in _NAMES)
     basis = "、".join(name for name in _NAMES[:2] if name in records) or "评审建议"
+    if review and (code or commit):
+        basis += "与评审意见"
     shared = set.intersection(*(_topics(value) for value in records.values()))
     topic = max(shared, key=lambda word: (len(word), word), default="这项变更")
+    for claim in (review, code, commit):
+        if ordered := _completion_probe(claim, basis, unassigned=sources[0].ownership == "待确认"):
+            return ordered
     if _disputed(sources[0]) and source_kind(sources[0]):
         return RepositoryProbe(topic, "分工还不明确", "交付与复核记录", basis)
     # A change summary may include both the old and new operator. Compare
@@ -210,6 +331,4 @@ def repository_probe(sources: tuple["Source", ...]) -> RepositoryProbe:
         )
     if not observation:
         observation = "同一输入的前后结果" if commit else "边界用例的实际结果"
-    if review and (code or commit):
-        basis += "与评审意见"
     return RepositoryProbe(topic, change, observation, basis)

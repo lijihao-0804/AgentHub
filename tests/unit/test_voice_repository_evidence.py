@@ -39,6 +39,18 @@ def test_voice_uses_abstract_conditions_then_drops_rejected_work(panel, material
     assert all(term not in exposed for term in ("Canary", "【", "S8", "S7", "S4", "你主导"))
 
 
+def test_spoken_check_uses_later_observation_even_when_the_draft_only_checks_the_reply(panel):
+    material = "【S7】待确认：SyntheticCanary 投递消息后等消费者处理完，独立核对库存。"
+    frame = dict(EVENT, style="project", material=material)
+    first = _done(panel, frame, answer="怎样通过响应内容判断结果？")
+    answer = first["text"]
+    assert "分工尚未核实" in answer and "库存变化" in answer
+    assert answer.index("消息消费结束") < answer.index("库存变化")
+    assert "响应内容" not in answer and answer.count("？") == 1
+    for term in ("SyntheticCanary", "【", "S7"):
+        assert term not in str(panel.spoken) + str(panel.prompts)
+
+
 def test_changing_the_review_requires_new_consent_before_any_generation():
     state = practice.PracticeState(validate_brief(dict(EVENT, style="project", material=ALL)))
     with pytest.raises(VoiceError, match="protocol"):

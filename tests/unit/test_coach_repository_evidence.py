@@ -44,12 +44,66 @@ def test_unlabelled_status_summary_never_infers_an_author_or_transmits_a_literal
         assert value not in selection_task(scope) + selection_data(scope) + answer
 
 
+def test_rejected_drafts_are_distinguishable_even_when_the_output_is_identical():
+    check = _select(ALL).check
+    same = check.fallback()
+    assert check.accepted_tail(same) == same.removeprefix(check.premise)
+    assert check.accepted_tail("Canary") is None
+    assert check.question("Canary") == check.question(same)
+    assert check.accepted_tail(TAIL[:-1] + "?") == TAIL
+
+
 def test_an_untagged_summary_does_not_invent_a_repository_change_or_supersede_denial():
     denied = _select("【S1】待确认：未参与接口实现，返回 HTTP 503。")
     assert "分工" in denied.question() and "响应内容" not in denied.question()
     other = _select("【S1】待确认：Canary 重复写入时核对幂等处理。")
     assert "写入次数" in other.question()
     assert "Canary" not in selection_data(other) and "评审" not in other.question()
+
+
+@pytest.mark.parametrize(
+    ("claim", "phase", "outcome"),
+    [
+        ("HTTP 202 后等导出完成，再检查报表行数。", "导出结束", "输出文件的行数"),
+        ("消息投递已受理，消费者处理完后比对库存。", "消息消费结束", "库存变化"),
+        ("先拿回执，收到回调后核对账本，确认笔数一致。", "收到回调", "流水明细及其笔数"),
+        (
+            "请求返回 HTTP 201。后台作业结束后统计数据库的记录数。",
+            "后台任务结束",
+            "结果记录及其条数",
+        ),
+        ("响应后等待同步完成，核验文件校验和。", "同步结束", "校验值"),
+    ],
+)
+def test_late_independent_checks_survive_both_draft_validation_and_fallback(claim, phase, outcome):
+    scope = _select("【S8】待确认：SyntheticCanary " + claim)
+    assert scope.check.observation == outcome
+    accepted = f"如何通过{outcome}区分两种行为？"
+    assert cited_probe(scope, accepted).endswith(accepted)
+    for draft in (accepted, "怎样通过响应内容判断结果？", "你设计了什么？谁写的？"):
+        answer = cited_probe(scope, draft)
+        assert answer.startswith("【S8】分工尚未核实。")
+        assert answer.index(phase) < answer.index(outcome)
+        assert answer.count("？") == 1 and "响应内容" not in answer
+        if "HTTP" in claim:
+            assert answer.index("状态码") < answer.index(phase)
+        for term in ("SyntheticCanary", "HTTP", "你设计", "谁写", "201", "202"):
+            assert term not in answer + selection_task(scope) + selection_data(scope)
+
+
+def test_order_is_not_inferred_from_unrelated_or_withdrawn_checks():
+    for claim in (
+        "HTTP 202 前核对报表行数，随后任务完成。",
+        "HTTP 202，无需等待任务完成，核对报表行数。",
+        "HTTP 202，任务尚未完成，核对报表行数。",
+        "HTTP 202，任务完成前核对报表行数。",
+        "HTTP 202，任务完成后不要核对报表行数。",
+        "HTTP 202，任务完成后核对报表行数。更正：只记录返回状态码。",
+    ):
+        answer = _select("【S7】待确认：" + claim).question()
+        assert "输出文件" not in answer and "任务结束" not in answer
+    typed = _select("【S6】团队：代码：发出消息后等消费者执行完，独立核对库存。")
+    assert "库存变化" in typed.question() and "分工尚未核实" not in typed.question()
 
 
 @pytest.mark.parametrize(
