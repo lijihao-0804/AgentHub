@@ -38,7 +38,7 @@ range from 0 to 100000000 and problem IDs from 1 to 100000000, inclusive.
 | `progress` | `problem_id`, `rounds`, `submits`, `ac_submits`. Accepted submissions cannot exceed submissions. Match `page_context.problem_id` whenever present. |
 | `queue` | `date` (valid calendar day in `YYYY-MM-DD`), `overdue`, `due_today`, `problem_ids` (array of distinct IDs, at most five and at most the sum of the two counts). |
 | `profile` | Standalone aggregate as defined by [LearningProfile](../../apps/api/coach_learning.py). The only optional field is `problem_id`, omitted exactly when `reason` is `none`. |
-| `project` | One standalone `material` string of up to 800 Unicode characters including labels and separators. See [project practice](#project-practice). |
+| `project` | One standalone `material` string of up to 3,200 Unicode code points including labels and separators. See [project practice](#project-practice). |
 
 Keep the local dashboard, review scheduling and corrections on IF. Request an
 interpretation only after the learner sends the explicit draft. Use `auto` with
@@ -98,6 +98,10 @@ Sign the following shape under `learning_context.facts`.
 ```
 
 Use one to eight distinct labels from S1 through S99 without leading zeros.
+Count the complete signed string before any normalization. Send literal UTF-8.
+If the selection exceeds 3,200 code points, ask the learner to narrow it and
+confirm again. Never truncate a signed fact. Earlier 800-character selections
+use the same signature, lifetime and request binding.
 Start each entry with its label in full-width brackets and one of `本人：`,
 `团队：`, `非本人：` or `待确认：`. Follow it with a nonblank fact without those
 brackets. Adjacent entries may be separated by LF. Preserve the signed value

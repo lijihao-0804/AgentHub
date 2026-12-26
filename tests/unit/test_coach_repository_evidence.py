@@ -53,6 +53,26 @@ def test_rejected_drafts_are_distinguishable_even_when_the_output_is_identical()
     assert check.accepted_tail(TAIL[:-1] + "?") == TAIL
 
 
+def test_a_single_long_question_can_keep_the_independent_check_without_inventing_a_change():
+    scope = _select("【S6】待确认：重复发出入场请求，登记完成后检查名册是否仅有一条。")
+    tail = (
+        "如何设置一组正常输入和一组重复输入来对照，"
+        "通过独立核验清单中是否恰好有一条对应记录来排除重复处理的误判？"
+    )
+    assert 50 < len(tail) - 1 <= 80
+    assert scope.check.accepted_tail(tail) == tail
+    question = cited_probe(scope, tail)
+    assert question.startswith("【S6】分工尚未核实。") and question.endswith(tail)
+    assert "同一请求重复到达" in question and question.count("？") == 1
+    for bad in (
+        tail.replace("独立", "改动前后"),
+        tail.replace("独立", "你本人"),
+        tail.replace("排除", "如何排除"),
+        tail.replace("独立", "独立" * 20),
+    ):
+        assert scope.check.accepted_tail(bad) is None
+
+
 def test_an_untagged_summary_does_not_invent_a_repository_change_or_supersede_denial():
     denied = _select("【S1】待确认：未参与接口实现，返回 HTTP 503。")
     assert "分工" in denied.question() and "响应内容" not in denied.question()

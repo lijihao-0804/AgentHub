@@ -17,6 +17,7 @@ from packages.core.repository_evidence import (
 )
 
 PROJECT_REQUEST = "请根据本次确认的项目材料追问我一个问题。"
+MAX_PROJECT_CHARS = 3_200
 _SOURCE = re.compile(r"【(S[1-9][0-9]?)】(本人|团队|非本人|待确认)：([^【】]+)")
 _PRIVATE = re.compile(
     r"(?:姓名|学号|工号|电话|手机号|联系地址|住址|身份证号?|邮箱|微信号)\s*(?:[:=]|是|为)\s*\S"
@@ -41,7 +42,7 @@ def parse_material(value: str) -> tuple[Source, ...]:
     """Consume the entire signed value, preserving site ordering and sparse labels."""
     if (
         not isinstance(value, str)
-        or not 1 <= len(value) <= 800
+        or not 1 <= len(value) <= MAX_PROJECT_CHARS
         or any(
             ch != "\n" and unicodedata.category(ch) in {"Cc", "Cf", "Cs", "Zl", "Zp"}
             for ch in value

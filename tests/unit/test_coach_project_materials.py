@@ -47,7 +47,8 @@ _FACTS = {"project": {"material": _BRIEF}}
         _BRIEF + " 电话：１３８００００００００",
         _BRIEF + " D:\\work\\source",
         _BRIEF + " /home/user/source",
-        _BRIEF.ljust(801, "字"),
+        _BRIEF.ljust(3201, "字"),
+        _BRIEF.ljust(3000, "字") + "，邮箱：MaterialCanary",
         "".join(f"【S{i}】本人：缓存" for i in range(1, 10)),
     ],
 )
@@ -57,11 +58,12 @@ def test_reject_ambiguous_or_oversize_sources(value):
     assert "MaterialCanary" not in str(error.value)
 
 
-def test_exact_limit_and_no_implicit_projection():
+@pytest.mark.parametrize("length", [800, 801, 3200])
+def test_exact_limit_and_no_implicit_projection(length):
     with pytest.raises(ValidationError):
         CoachTurn.model_validate(BASE | {"input_text": "普通对话夹带" + _BRIEF})
     text = ("【S99】待确认：未知" + "".join(f"【S{i}】团队：缓存" for i in range(1, 8))).ljust(
-        800, "字"
+        length, "𠮷"
     )
     facts = LearningFacts(project={"material": text})
     assert facts.project.material == text
@@ -105,6 +107,26 @@ def test_reject_mixed_or_persistent_user_payload(route, changes):
         )
     with pytest.raises(AgentHubError):
         verify_learning(grant, **route.scope, problem_id=1)
+
+
+@pytest.mark.asyncio
+async def test_signed_long_project_binds_last_codepoint_and_entire_scope(route):
+    start = "【S9】待确认："
+    end = "消息重投，消费者执行完后核对账本中是否出现两笔。"
+    value = start.ljust(3200 - len(end), "𠮷") + end
+    grant = _signed(route.scope, facts={"project": {"material": value}})
+    signed = grant.model_dump(exclude_none=True)
+    signed["facts"]["project"]["material"] = value[:-1] + "！"
+    with pytest.raises(AgentHubError) as invalid:
+        await route.send(input_text=PROJECT_REQUEST, learning_context=signed)
+    assert invalid.value.status_code == 403
+    route.reserve.assert_not_awaited()
+    await route.send(
+        input_text=PROJECT_REQUEST, learning_context=grant.model_dump(exclude_none=True)
+    )
+    call = route.submit.await_args.kwargs
+    assert "流水明细及其笔数" in call["model_task"]
+    assert "𠮷" not in call["model_task"] + call["material_text"]
 
 
 @pytest.mark.asyncio

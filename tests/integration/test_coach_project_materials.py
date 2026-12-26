@@ -60,8 +60,9 @@ async def test_late_check_is_in_the_prompt_and_final_read_without_the_summary(
         assert (await client.delete(path, headers=owner)).status_code == 204
 
 
+@pytest.mark.parametrize("long_brief", [False, True])
 async def test_confirmed_repository_summaries_are_scoped_to_one_grant_and_binding(
-    db_factory, monkeypatch
+    db_factory, monkeypatch, long_brief
 ):
     client, owner, model = await classroom(db_factory, monkeypatch)
     code = "【S4】团队：代码：缓存过期检查 now >= deadline 时移除条目。CodeCanary"
@@ -69,6 +70,12 @@ async def test_confirmed_repository_summaries_are_scoped_to_one_grant_and_bindin
     review = "【S2】团队：PR：缓存过期评审建议补测恰好到期时的读取。ReviewCanary"
     brief = "【S1】本人：只验证缓存过期，未参与底层实现。" + code + commit + review
     private = (*_PRIVATE, "CodeCanary", "CommitCanary", "ReviewCanary", "deadline", "未参与底层")
+    if long_brief:
+        # Leave the independent review at the end of the signed 8-source envelope.
+        other = "".join(f"【S{i}】团队：UnrelatedCanary 运输记录。" for i in (3, 5, 6, 7))
+        brief = brief.removesuffix(review) + other.ljust(3200 - len(brief), "𠮷") + review
+        assert len(brief) == 3200
+        private += ("UnrelatedCanary", "𠮷")
     _script(
         monkeypatch,
         model,

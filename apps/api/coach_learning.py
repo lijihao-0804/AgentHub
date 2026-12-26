@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from packages.core.project_material import parse_material
+from packages.core.project_material import MAX_PROJECT_CHARS, parse_material
 
 _Count = Annotated[int, Field(ge=0, le=100_000_000)]
 ProblemId = Annotated[int, Field(ge=1, le=100_000_000)]
@@ -127,7 +127,7 @@ class LearningProfile(_DatedSnapshot):
 
 
 class ProjectMaterial(_LearningModel):
-    material: str = Field(min_length=1, max_length=800, repr=False)
+    material: str = Field(min_length=1, max_length=MAX_PROJECT_CHARS, repr=False)
 
     @field_validator("material")
     @classmethod

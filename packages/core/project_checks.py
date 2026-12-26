@@ -269,7 +269,7 @@ class Verification:
         question = draft.strip().removeprefix(self.premise)
         tail = question[:-1]
         if (
-            not 9 <= len(tail) <= 50
+            not 9 <= len(tail) <= 80
             or not question.endswith(("？", "?"))
             or not tail.startswith(("怎样", "如何", "哪", "什么"))
             or tail.count(self.observation) != 1
