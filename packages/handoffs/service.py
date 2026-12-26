@@ -46,8 +46,18 @@ _METADATA = (
 )
 
 
+def _case_query():
+    # The two workspace FKs alone do not prove the artifact belongs to this thread.
+    source = select(Artifact.id).where(
+        Artifact.workspace_id == HandoffCase.workspace_id,
+        Artifact.id == HandoffCase.source_artifact_id,
+        Artifact.thread_id == HandoffCase.thread_id,
+    )
+    return select(HandoffCase).where(thread_scope(HandoffCase.thread_id), source.exists())
+
+
 def _read_query(permissions):
-    query = select(HandoffCase)
+    query = _case_query()
     if HANDOFF_HANDLE not in permissions:
         query = query.options(load_only(*_METADATA, raiseload=True))
     return query
@@ -101,6 +111,8 @@ async def access(session, context, permission, *, user_id=None):
         .with_for_update(read=True)
     )
     permissions = resolve_permissions(org_role, member_role) if org_role else frozenset()
+    if user_id is None:
+        permissions = permissions.intersection(context.permissions)
     if permission not in permissions:
         fail("FORBIDDEN", "Current membership does not permit this action.", 403)
     return workspace, actor_id, permissions
@@ -126,25 +138,32 @@ class HandoffService:
         async with self.session_factory() as session:
             workspace, actor, _ = await access(session, context, HANDOFF_HANDLE)
             # Thread deletion locks the thread too; then both sides lock the source.
-            source = await session.scalar(
-                select(Artifact).where(
+            thread_id = await session.scalar(
+                select(Artifact.thread_id).where(
                     Artifact.workspace_id == workspace.id, Artifact.id == artifact_id
                 )
             )
-            if source is None:
+            if thread_id is None:
                 fail("ARTIFACT_NOT_FOUND", "The artifact was not found.", 404)
-            await session.scalar(
-                select(AgentThread)
+            locked = await session.scalar(
+                select(AgentThread.id)
                 .where(
                     thread_scope(AgentThread.id),
                     AgentThread.workspace_id == workspace.id,
-                    AgentThread.id == source.thread_id,
+                    AgentThread.id == thread_id,
                 )
                 .with_for_update()
             )
+            if locked is None:
+                fail("ARTIFACT_NOT_FOUND", "The artifact was not found.", 404)
             source = await session.scalar(
                 select(Artifact)
-                .where(Artifact.workspace_id == workspace.id, Artifact.id == artifact_id)
+                .where(
+                    Artifact.workspace_id == workspace.id,
+                    Artifact.id == artifact_id,
+                    Artifact.thread_id == thread_id,
+                    thread_scope(Artifact.thread_id),
+                )
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
@@ -159,6 +178,8 @@ class HandoffService:
                 )
             )
             if existing is not None:
+                if existing.thread_id != thread_id:
+                    fail("ARTIFACT_NOT_FOUND", "The artifact was not found.", 404)
                 return existing
             row = HandoffCase(
                 workspace_id=workspace.id,
@@ -200,7 +221,9 @@ class HandoffService:
             workspace, _, permissions = await access(session, context, WORKSPACE_READ)
             exists = await session.scalar(
                 select(Artifact.id).where(
-                    Artifact.workspace_id == workspace.id, Artifact.id == artifact_id
+                    Artifact.workspace_id == workspace.id,
+                    Artifact.id == artifact_id,
+                    thread_scope(Artifact.thread_id),
                 )
             )
             if exists is None:
@@ -272,9 +295,10 @@ class HandoffService:
                 session, context, WORKSPACE_ADMIN if action == "assigned" else HANDOFF_HANDLE
             )
             row = await session.scalar(
-                select(HandoffCase)
+                _case_query()
                 .where(HandoffCase.workspace_id == workspace.id, HandoffCase.id == case_id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             if row is None:
                 fail("HANDOFF_NOT_FOUND", "The handoff was not found.", 404)

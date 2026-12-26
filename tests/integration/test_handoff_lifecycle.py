@@ -17,6 +17,8 @@ from packages.control_plane.models import (
     User,
     WorkspaceMembership,
 )
+from packages.control_plane.rbac import HANDOFF_HANDLE
+from packages.control_plane.services import TenantService
 from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
@@ -34,6 +36,16 @@ pytestmark = [
         not os.environ.get("AGENTHUB_TEST_DATABASE_URL"), reason="isolated DB required"
     ),
 ]
+
+
+async def _handoff_context(session, base, user):
+    # The runtime seed grants only agent_run and tool_run. Resolve the same
+    # workspace permissions as the handoff routes at the time of admission.
+    principal = base["context"].organization.principal.model_copy(update={"user_id": str(user.id)})
+    access = await TenantService().get_workspace_access(
+        session, principal=principal, workspace_id=base["workspace_id"]
+    )
+    return access.context
 
 
 async def seed(factory):
@@ -65,6 +77,7 @@ async def seed(factory):
         )
         s.add(source)
         await s.commit()
+        base["context"] = await _handoff_context(s, base, base["user"])
         return base, thread, source
 
 
@@ -84,18 +97,27 @@ async def member(factory, base, role="DEVELOPER"):
         )
         s.add(WorkspaceMembership(workspace_id=base["workspace_id"], user_id=user.id, role=role))
         await s.commit()
-        org = base["context"].organization.model_copy(
-            update={
-                "org_role": "MEMBER",
-                "principal": base["context"].organization.principal.model_copy(
-                    update={"user_id": str(user.id)}
-                ),
-            }
-        )
-        # Deliberately stale permissions: the service must resolve real membership.
-        return user, base["context"].model_copy(
-            update={"organization": org, "workspace_role": role}
-        )
+        return user, await _handoff_context(s, base, user)
+
+
+@pytest.mark.asyncio
+async def test_narrowed_request_cannot_open_or_replay_even_for_owner(db_factory):
+    base, _, source = await seed(db_factory)
+    service = HandoffService(db_factory)
+    ctx = base["context"]
+    assert HANDOFF_HANDLE in ctx.permissions
+    limited = ctx.model_copy(update={"permissions": ctx.permissions - {HANDOFF_HANDLE}})
+    with pytest.raises(AgentHubError) as denied:
+        await service.open(limited, source.id)
+    assert denied.value.status_code == 403
+    assert await service.get_for_artifact(ctx, source.id) is None
+
+    opened = await service.open(ctx, source.id)
+    with pytest.raises(AgentHubError) as replay:
+        await service.open(limited, source.id)
+    assert replay.value.status_code == 403
+    retained = await service.get_for_artifact(ctx, source.id)
+    assert retained.id == opened.id and retained.version == 1
 
 
 @pytest.mark.asyncio

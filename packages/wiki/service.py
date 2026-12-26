@@ -167,6 +167,17 @@ def organize(claims: list[dict]) -> list[dict]:
     return pages
 
 
+def _compilation_identity(spec, snapshot_id, snapshot_hash):
+    return canonical_json_hash(
+        {
+            "schema_version": 1,
+            "spec": spec,
+            "source_snapshot_id": str(snapshot_id),
+            "source_hash": snapshot_hash,
+        }
+    )
+
+
 def publication_hash(row, pages):
     return canonical_json_hash(
         {"schema_version": 1, "identity_hash": row.identity_hash, "pages": pages}
@@ -449,14 +460,7 @@ class WikiService:
                         "Conflict evidence is outside the snapshot.",
                         422,
                     )
-        identity = canonical_json_hash(
-            {
-                "schema_version": 1,
-                "spec": spec,
-                "source_snapshot_id": str(snapshot.snapshot_id),
-                "source_hash": snapshot.content_hash,
-            }
-        )
+        identity = _compilation_identity(spec, snapshot.snapshot_id, snapshot.content_hash)
         new_id = uuid4()
         await session.execute(
             insert(WikiCompilation)
@@ -507,6 +511,14 @@ class WikiService:
         return row
 
     async def sources(self, session, context, row, require_current=False, share_lock=False):
+        # Reuse the retained compiler plan, never today's manifest or model defaults.
+        if getattr(row, "status", None) in {"PROCESSING", "READY", "PUBLISHED"} and (
+            _compilation_identity(
+                row.compiler_spec, row.source_snapshot_id, row.source_snapshot_hash
+            )
+            != row.identity_hash
+        ):
+            fail("WIKI_SPEC_MISMATCH", "The frozen Wiki compilation specification has changed.")
         snapshot = await KnowledgeSnapshotService().resolve_snapshot(
             session, context, row.knowledge_base_id, row.source_snapshot_id
         )
@@ -525,6 +537,20 @@ class WikiService:
         exclusions = {UUID(value) for value in row.compiler_spec.get("excluded_revision_ids", [])}
         if not exclusions.issubset(all_members):
             fail("WIKI_SOURCE_SCOPE_INVALID", "The frozen Wiki source scope is invalid.")
+        items = [value for value in items if value not in exclusions]
+        rev_query = select(DocumentRevision).where(
+            DocumentRevision.workspace_id == row.workspace_id,
+            DocumentRevision.knowledge_base_id == row.knowledge_base_id,
+            DocumentRevision.id.in_(items),
+        )
+        # revoke_source takes FOR UPDATE on the revision before inserting the
+        # tombstone. Read tombstones only after any competing writer commits.
+        if share_lock:
+            revisions = list(
+                await session.scalars(
+                    rev_query.with_for_update(read=True).execution_options(populate_existing=True)
+                )
+            )
         revoked = set(
             await session.scalars(
                 select(WikiSourceRevocation.document_revision_id).where(
@@ -535,15 +561,8 @@ class WikiService:
         )
         if (revoked & all_members) - exclusions:
             fail("WIKI_SOURCE_REVOKED", "A Wiki source has been permanently revoked.")
-        items = [value for value in items if value not in exclusions]
-        rev_query = select(DocumentRevision).where(
-            DocumentRevision.workspace_id == row.workspace_id,
-            DocumentRevision.knowledge_base_id == row.knowledge_base_id,
-            DocumentRevision.id.in_(items),
-        )
-        if share_lock:
-            rev_query = rev_query.with_for_update(read=True)
-        revisions = list(await session.scalars(rev_query))
+        if not share_lock:
+            revisions = list(await session.scalars(rev_query))
         if len(items) != len(revisions) or any(
             r.lifecycle_status == "DELETED" or r.ingestion_status != "READY" for r in revisions
         ):
@@ -699,6 +718,10 @@ class WikiService:
             .execution_options(populate_existing=True)
         )
         if row.status == "PUBLISHED":
+            # A retry keeps the original publication and timestamp. Newer
+            # documents are allowed, revoked evidence and altered pages are not.
+            await self.sources(session, context, row, share_lock=True)
+            await self.pages(session, context, kb_id, compilation_id)
             return row
         if row.status != "READY":
             fail("WIKI_NOT_READY", "The compilation is not ready for publication.")

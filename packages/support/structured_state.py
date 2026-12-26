@@ -175,6 +175,15 @@ class SupportTicket:
             raise ValueError("ticket requires ticket_id or ticket_ref")
         return value
 
+    def same_ticket(self, other: SupportTicket) -> bool:
+        return self.key == other.key or (
+            self.ticket_ref is not None and self.ticket_ref == other.ticket_ref
+        )
+
+    @property
+    def terminal(self) -> bool:
+        return (self.status or "").strip().upper() in {"CLOSED", "CANCELLED"}
+
     @property
     def issue_key(self) -> str | None:
         return _normalize_issue_key(self.subject)
@@ -1058,9 +1067,39 @@ class StructuredSupportState:
             ticket = SupportTicket.from_mapping(row)
             if ticket is None:
                 continue
+            # A query may predate closure. Match either stable identifier, even
+            # when one of the receipts omits the internal id or public ref.
+            previous = next(
+                (item for item in self._existing_tickets.values() if item.same_ticket(ticket)),
+                None,
+            )
+            if previous is not None:
+                if previous.terminal or any(
+                    old and new and old != new
+                    for old, new in (
+                        (previous.ticket_ref, ticket.ticket_ref),
+                        (previous.ticket_id, ticket.ticket_id),
+                        (previous.order_id, ticket.order_id),
+                    )
+                ):
+                    continue
+                ticket = SupportTicket(
+                    ticket.ticket_id or previous.ticket_id,
+                    ticket.ticket_ref or previous.ticket_ref,
+                    ticket.order_id or previous.order_id,
+                    ticket.subject or previous.subject,
+                    ticket.status or previous.status,
+                )
+            if any(item.terminal and item.same_ticket(ticket) for item in self._created_tickets):
+                continue
             key = ticket.key
             if self._existing_tickets.get(key) != ticket:
+                if previous is not None and previous.key != key:
+                    del self._existing_tickets[previous.key]
                 self._existing_tickets[key] = ticket
+                self._created_tickets = [
+                    ticket if item.same_ticket(ticket) else item for item in self._created_tickets
+                ]
                 changed = True
         return changed
 
@@ -1089,7 +1128,17 @@ class StructuredSupportState:
             ticket = next(
                 (item for item in self._created_tickets if item.ticket_ref == ticket_ref), None
             )
-            if ticket is None:
+            if ticket is None or ticket.terminal:
+                return False
+            if any(
+                data.get(field) is not None and _optional_text(data[field]) != expected
+                for field, expected in (
+                    ("ticket_ref", ticket_ref),
+                    ("ticket_id", ticket.ticket_id),
+                    ("order_id", ticket.order_id),
+                )
+                if expected is not None
+            ):
                 return False
             cancelled = SupportTicket(
                 ticket_id=ticket.ticket_id,
@@ -1122,6 +1171,8 @@ class StructuredSupportState:
         order_id = _optional_text(arguments.get("order_id"))
         if order_id is None or order_id not in self._known_orders:
             return False
+        if data.get("order_id") is not None and _optional_text(data["order_id"]) != order_id:
+            return False
         ticket = SupportTicket.from_mapping(
             {
                 **data,
@@ -1132,15 +1183,19 @@ class StructuredSupportState:
         )
         if ticket is None:
             return False
-        changed = False
-        if all(item.key != ticket.key for item in self._created_tickets):
-            self._created_tickets.append(ticket)
-            changed = True
+        # A late create receipt must not replace a later cancellation or
+        # create a second entry when the replay also supplies an internal id.
+        if any(item.same_ticket(ticket) for item in self._created_tickets):
+            return False
+        if any(
+            item.terminal and item.same_ticket(ticket) for item in self._existing_tickets.values()
+        ):
+            return False
+        self._created_tickets.append(ticket)
         self._existing_tickets[ticket.key] = ticket
-        if changed:
-            self._state_version += 1
-            self._persist()
-        return changed
+        self._state_version += 1
+        self._persist()
+        return True
 
     def record_guard_decision(
         self,

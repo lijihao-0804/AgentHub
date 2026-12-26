@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from math import isfinite, pow
@@ -132,8 +133,13 @@ def _snapshot_hash(row: WorkspaceMemory, *, mixed: bool, legacy: bool = False) -
 
 
 def _projects(tags: tuple[str, ...]) -> set[str]:
+    # Recognize spaced/full-width markers without merging distinct project names.
     normalized = {tag.strip().lower() for tag in tags}
-    return {tag for tag in normalized if tag.startswith(("project:", "project-", "project_"))}
+    return {
+        tag
+        for tag in normalized
+        if re.match(r"project\s*[:_-]", unicodedata.normalize("NFKC", tag))
+    }
 
 
 def _safe_for_projection(row: WorkspaceMemory) -> bool:
@@ -1031,20 +1037,23 @@ class SqlAlchemyMemoryStore:
 
     async def reactivate(self, *, workspace_id: UUID, memory_id: UUID) -> bool:
         async with self.session_factory() as session:
-            result = await session.execute(
-                update(WorkspaceMemory)
+            row = await session.scalar(
+                select(WorkspaceMemory)
                 .where(
                     WorkspaceMemory.workspace_id == workspace_id,
                     WorkspaceMemory.id == memory_id,
                     WorkspaceMemory.status == INVALIDATED,
                     WorkspaceMemory.superseded_by_id.is_(None),
-                    WorkspaceMemory.provenance["archived_at"].as_string().is_(None),
-                    WorkspaceMemory.provenance["archived_reason"].as_string().is_(None),
                 )
-                .values(status=ACTIVE, superseded_by_id=None)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
+            # JSON null is still an archive marker, just as in select() and admin.
+            if row is None or {"archived_at", "archived_reason"}.intersection(row.provenance or {}):
+                return False
+            row.status = ACTIVE
             await session.commit()
-        return bool(result.rowcount)
+        return True
 
 
 def _detect_conflicting_ids(
