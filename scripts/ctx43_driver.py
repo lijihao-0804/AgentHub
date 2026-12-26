@@ -138,7 +138,7 @@ class StudyDriver:
             or canonical_json_hash(self.contracts) != variant.variant_metadata["contracts_hash"]
         ):
             raise ValueError(f"unbound {self.evidence} contracts")
-        row = self.rows[i]
+        row = deepcopy(self.rows[i])
         layout = self.layouts[row["family"]]
         kw = trial_kwargs(
             row,
@@ -211,6 +211,40 @@ class StudyDriver:
         )
         path = self.directory / (digest(name) + ".sqlite")
         rep = slot.repetition_index
+        if study == "ctx49":
+            variant_digest = variant.variant_hash
+            frozen_identity = (
+                slot.variant_id,
+                slot.item_id,
+                slot.run_id,
+                slot.owner,
+                slot.generation,
+            )
+
+        def recheck():
+            if (
+                variant.variant_hash != variant_digest
+                or self.rows[i] != row
+                or digest(self.rows[i]) != digest(row)
+                or name != str(slot.case_id)
+                or rep != slot.repetition_index
+                or item.ordinal != i
+                or arm != variant.label
+                or frozen_identity
+                != (slot.variant_id, slot.item_id, slot.run_id, slot.owner, slot.generation)
+                or kw
+                != trial_kwargs(
+                    row,
+                    run=run,
+                    variant=variant,
+                    item=item,
+                    case_identity=slot,
+                    method_hash=self.method_hash,
+                    supplementary=self.supplementary,
+                    evidence=study,
+                )
+            ):
+                raise ValueError("Case changed after preparation")
 
         async def go():
             key = (arm, i, rep)
@@ -219,6 +253,8 @@ class StudyDriver:
             self.started.add(key)
             seq = len(self.started)
             try:
+                if study == "ctx49":
+                    recheck()
                 run_trial = execute
                 if linked:
                     if resolved:

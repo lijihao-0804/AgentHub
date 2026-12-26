@@ -120,3 +120,26 @@ def test_version_shaped_target_and_selected_endpoint():
 def test_cross_reference_from_intermediate_row():
     data = rows("R42 使用青溪桥", "青溪桥对应工牌 T8", "T8 取件窗口为东侧")
     assert run(data) == data
+
+
+def test_reverse_independently_numbered_chain_with_intermediate_query_match():
+    data = rows(
+        "仓单G1的栗树收件站为东楼",
+        "单据F2显示青鱼转交栗树",
+        "R42走薄荷",
+        "事务K9：薄荷对接青鱼",
+        "昨晚盘点薄荷物资",
+    )
+    ask = "依转交链，最终收件站是什么？"
+    assert run(data, (2,), question=ask) == data[:4]
+    assert run(data, (2,), limit=3, question=ask) == [data[2]]
+    assert run(data, (2, 4), question=ask) == data
+
+
+def test_weak_overlap_needs_independent_continuation_and_unique_destination():
+    data = rows("R42走薄荷", "事务K2：薄荷收件站为西楼")
+    assert run(data, question="收件站是什么？") == data[:1]
+    data = rows(
+        "R42走薄荷", "事务K2：薄荷对接青鱼", "单据D1的青鱼收件站为北楼", "单据D2的青鱼收件站为东楼"
+    )
+    assert run(data, question="收件站是什么？") == data[:1]

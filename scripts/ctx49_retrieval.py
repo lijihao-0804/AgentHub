@@ -96,24 +96,35 @@ def expand(events, selected, *, target, question, fits):
         if not 2 <= len(rows) <= 3:
             continue
         named = any(key in parts[i][1] for i in rows)
-        if len(key) == 2 and not named and not codes(key):
-            if not any(texts[i].startswith(key) for i in rows):
-                continue
+        interior = (
+            len(key) == 2
+            and not named
+            and not codes(key)
+            and not any(texts[i].startswith(key) for i in rows)
+        )
         weight = (4 if codes(key) else 3 if named else min(len(key), 3)) + (len(rows) == 2)
         for i in rows:
             for j in rows:
-                if i != j:
-                    edges[i][j] = max(edges[i].get(j, (0, "")), (weight, key))
+                if i == j:
+                    continue
+                # An internal bigram can bridge independently numbered records,
+                # but is too weak by itself to identify a destination.
+                if interior and not (
+                    identifiers[i] and identifiers[j] and identifiers[i].isdisjoint(identifiers[j])
+                ):
+                    continue
+                edges[i][j] = max(edges[i].get(j, (0, "")), (1 if interior else weight, key))
 
-    # Endpoints already reachable without adding rows need no alternative.
+    # A question can name a relation on the way to the requested attribute.
+    # Compare all endpoints, preferring no expansion for equal specificity.
     paths = {}
 
     def visit(i, path, added, labels, revision, strength):
         if ends[i]:
             match = max(map(len, ends[i]))
-            score = (min(match, 6), -len(added), strength, -len(path))
-            paths[added] = max(score, paths.get(added, ()))
-            return
+            if strength > 1 or (len(labels) >= 2 and match >= 3):
+                score = (min(match, 6), -len(added), strength, -len(path))
+                paths[added] = max(score, paths.get(added, ()))
         if len(path) >= 4:
             return
         for j, (weight, label) in edges[i].items():
@@ -132,11 +143,11 @@ def expand(events, selected, *, target, question, fits):
         rev = requested | versions[i]
         if len(rev) <= 1:
             visit(i, (i,), frozenset(), (), rev, 6)
-    if not paths or frozenset() in paths:
+    if not paths:
         return selected
     counts = Counter(paths.values())
     for added, score in sorted(paths.items(), key=lambda pair: pair[1], reverse=True):
-        if counts[score] > 1:
+        if not added or counts[score] > 1:
             return selected
         proposal = [e for i, e in enumerate(events) if i in base or i in added]
         if fits(proposal):
