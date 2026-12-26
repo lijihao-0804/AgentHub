@@ -123,7 +123,7 @@ def _learning_facts(facts: object) -> dict:
     if not isinstance(facts, dict):
         return {}
     if "project" in facts:
-        # Project briefs have their own single-source, closed-output projection.
+        # Project briefs use a separate, bounded, closed-output projection.
         return {}
     if "profile" in facts:
         # Validate before projecting. Never salvage part of a mixed snapshot or

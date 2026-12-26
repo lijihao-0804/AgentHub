@@ -103,16 +103,22 @@ Start each entry with its label in full-width brackets and one of `本人：`,
 brackets. Adjacent entries may be separated by LF. Preserve the signed value
 exactly. Send a corrected selection with fresh consent and a new token.
 
-Only the first fact and its attribution enter the budgeted model request. The
-model selects a question from a [bounded set](../../packages/core/project_material.py).
+IF filters each selection by current owner, authorization, project and version.
+AH receives no document coordinates and cannot verify these filters. Keep a
+common technical subject in the confirmed wording when asking about two records.
+AH keeps the first fact as the focus and may select one [related fact](../../packages/core/project_evidence.py)
+to check responsibility, a denial, measurement conditions or a verification method.
+When the link is unclear it uses the first fact alone. Only the selected facts
+and their attribution enter the budgeted model request. The model selects a
+question from a [bounded set](../../packages/core/project_material.py).
 An unrecognized nonempty selection on a normal completion uses the first
 candidate. AH buffers the draft and emits only the local question and its
-source label. Unknown ownership prompts a request for evidence. A technical
+ordered labels, for example \`【S7】【S2】\` or just \`【S7】\`. Unknown ownership prompts a request for evidence. A technical
 scenario is hypothetical and does not verify project claims. The public prompt
 and cited question remain available in the bound Run and replay, which can
 reveal the topic. They are excluded from later Coach model history. A project
 request omits previous conversation history. The provider can still see the
-selected fact, so IF must minimize and redact it before signing.
+selected facts, so IF must minimize and redact them before signing.
 
 ## Visibility and retention
 

@@ -37,7 +37,12 @@ from packages.agent_runtime.coach_scope import active_coach_runs
 from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.project_material import parse_material, selection_data, selection_task
+from packages.core.project_material import (
+    parse_material,
+    select_evidence,
+    selection_data,
+    selection_task,
+)
 from packages.core.workspace_rls import workspace_scope
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.coach_requests import reserve_request
@@ -203,9 +208,9 @@ async def stream_turn(
     identity = {"input_text": payload.input_text, "evidence": evidence}
     project = evidence.get("learning_facts", {}).get("project")
     if project is not None:
-        # Bind all authorized sources to this retry. Only the site's first
-        # choice can enter the model. Never fall through to a general lesson.
-        source = parse_material(project["material"])[0]
+        # Bind every signed source to the retry. Admit the site's focus and
+        # at most one related fact, never the full bundle or a past reply.
+        source = select_evidence(parse_material(project["material"]))
         await reserve_request(
             factory,
             access.context,

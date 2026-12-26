@@ -1,5 +1,6 @@
 """Synthetic signed briefs through Coach ASGI, PostgreSQL and a split model stream."""
 
+import json
 from dataclasses import replace
 from uuid import UUID, uuid4
 
@@ -187,3 +188,55 @@ async def test_project_selector_cannot_publish_a_refusal_or_dispatch_a_tool(
             _absent(_PRIVATE, (result, response.text))
         await _check_storage(db_factory, thread, expected, _PRIVATE)
         assert len(model.requests) == 3
+
+
+async def test_two_linked_documents_only_for_this_run_even_when_the_model_echoes_both(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    material = (
+        "【S7】团队：ProjectCanary 消息重投采用业务编号去重。"
+        "【S3】本人：OtherCanary 负责缓存预热。"
+        "【S2】本人：RevisedCanary 负责消息重投的去重回归测试。"
+    )
+    _script(
+        monkeypatch,
+        model,
+        ("【S99】你主导", "ProjectCanary", "RevisedCanary"),
+        ("A",),
+        ("普通回复",),
+    )
+    async with client:
+        path, thread = await _open(client, owner)
+        body = _body(owner, path, material)
+        run, turn, events = await _post(client, path, owner, body)
+        expected = {run: (turn, PROJECT_REQUEST)}
+        answer = "【S7】【S2】怎样用同一业务请求的重投测试，验证业务写入只生效一次？"
+        assert _check_text(events, answer, live=True) == [answer]
+        result = await _status(client, owner, path, thread, run, answer)
+        current = model.requests[-1].messages
+        assert all(marker in current[-1].content for marker in ("ProjectCanary", "RevisedCanary"))
+        _absent(("OtherCanary", "【S3】", "【S7】", "【S2】"), current)
+        replay_run, replay_turn, replay = await _post(client, path, owner, body)
+        assert (replay_run, replay_turn) == (run, turn)
+        _check_text(replay, answer, live=False)
+        _absent(_PRIVATE, (events, result, replay))
+        # The next request must not recover an absent source from history.
+        fresh = _body(owner, path, "【S7】团队：消息重投采用业务编号去重。")
+        next_run, next_turn, single = await _post(client, path, owner, fresh)
+        expected[next_run] = next_turn, PROJECT_REQUEST
+        assert single[-1]["payload"]["output"].startswith("【S7】如果")
+        current = model.requests[-1].messages
+        _absent(("ProjectCanary", "OtherCanary", "RevisedCanary", "【S2】", answer), current)
+        assert [
+            json.loads(line) for line in current[-1].content.splitlines() if line.startswith("{")
+        ] == [{"ownership": "团队", "fact": "消息重投采用业务编号去重。"}]
+        ordinary = dict(input_text="没有材料的普通问题", client_token=uuid4().hex)
+        last_run, last_turn, normal = await _post(client, path, owner, ordinary)
+        expected[last_run] = last_turn, ordinary["input_text"]
+        _check_text(normal, "普通回复", live=True)
+        _absent(
+            (*_PRIVATE, PROJECT_REQUEST, "【S2】", "【S7】", answer), model.requests[-1].messages
+        )
+        assert len(model.requests) == 3
+        await _check_storage(db_factory, thread, expected, _PRIVATE)
