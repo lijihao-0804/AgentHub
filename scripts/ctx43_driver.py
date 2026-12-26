@@ -37,6 +37,7 @@ class _LinkedRequest(BoundRequest):
     def __init__(self, transport, contract, answer_id, *, prompts=None, study=None):
         super().__init__(transport, contract)
         self.answer_id = answer_id
+        self.context_digest = contract.get("context")
         self.study = study or ("ctx45" if prompts is None else "ctx46")
         self.prompt = PROMPT if prompts is None else prompts[contract["arm"]]
 
@@ -45,6 +46,7 @@ class _LinkedRequest(BoundRequest):
             key != self.answer_id
             or not messages
             or messages[0] != {"role": "system", "content": self.prompt}
+            or (self.study == "ctx48" and digest(messages[1:]) != self.context_digest)
             or any(m.get("role") != "user" for m in messages[1:])
         ):
             raise ValueError(f"unbound {self.study} answer")

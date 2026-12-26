@@ -731,19 +731,25 @@ async def create_run(
     supplementary: bool = False,
     evidence: _Evidence = False,
     qualification: dict | None = None,
+    ballots: list[dict] | None = None,
 ) -> UUID:
     """Publish and flush one run. Caller commits the outer PG transaction before dispatch."""
     versions = (baseline_version_id, candidate_version_id)
     if evidence == "ctx48":
         _require(versions[0] != versions[1], "Distinct instruction versions required")
     if evidence == "ctx48" and split == "HOLDOUT":
+        from scripts.ctx48_attestation import attest
         from scripts.ctx48_quality import qualify_holdout
 
         _require(
             qualify_holdout(cases, qualification) == review_hash, "Review does not match cases"
         )
+        _require(
+            attest(cases, ballots) == qualification.get("primary_material"),
+            "Missing verified ballots",
+        )
     else:
-        _require(qualification is None, "Unexpected review manifest")
+        _require(qualification is None and ballots is None, "Unexpected review manifest")
     if evidence == "ctx47":
         _require(versions[0] == versions[1], "ctx47 requires one shared AgentVersion")
     _require(

@@ -80,6 +80,13 @@ _blocked_ledgers = WeakValueDictionary()
 class ContextTransport(EvaluationGateway):
     """No hidden retries. A partial/invalid stream keeps the whole reservation."""
 
+    def accept_metered_limits(self):
+        """Opt in before dispatch. Incomplete text is never a tool proposal."""
+        if not getattr(self, "_short_context", False) or getattr(self, "_started", False):
+            raise ValueError("Expected an unused short evaluation transport")
+        self._ledger.require_clean_start()
+        self._zero_limits = True
+
     def bind_trial(self, workspace_id, organization_id, base_url):
         """Pin the operator's authorized, non-secret destination before dispatch."""
         if (
@@ -186,6 +193,7 @@ class ContextTransport(EvaluationGateway):
                 raise PermissionError("context authorization denied") from None
             if decision is not True:
                 raise PermissionError("context authorization denied")
+        self._started = True
         try:
             return await self._metered(
                 request_id, size, reserve, window, gateway, ctx, profile, request, report
@@ -231,6 +239,8 @@ class ContextTransport(EvaluationGateway):
                         if first is None and _ACTION.search(text):
                             first = elapsed(start)
                     if event.response:
+                        if response is not None:
+                            raise MeteringFailure("multiple terminal records", ShortStop.MISMATCH)
                         response = event.response
         except EmptyModelResponseError as exc:
             reason = ShortStop.OUTPUT_LIMIT if exc.output_limit_reached else ShortStop.EMPTY
@@ -245,9 +255,33 @@ class ContextTransport(EvaluationGateway):
             raise MeteringFailure("context stream interrupted", ShortStop.STREAM) from None
         duration = elapsed(start)
         reason = _incomplete(response, text)
-        if reason is not None:
+        limited = (
+            reason is ShortStop.OUTPUT_LIMIT
+            and getattr(self, "_zero_limits", False) is True
+            and getattr(self, "_short_context", False) is True
+            and response is not None
+            and response.usage is not None
+            and not response.tool_calls
+            and bool(text.strip())
+            and text == response.content
+        )
+        if reason is not None and not limited:
             raise MeteringFailure("no complete metered response", reason)
         usage = response.usage
+        if getattr(self, "_zero_limits", False) and (
+            type(usage.input_tokens) is not int
+            or not 0 < usage.input_tokens <= window - reserve
+            or type(usage.output_tokens) is not int
+            or not 0 < usage.output_tokens <= reserve
+            or (
+                usage.cached_tokens is not None
+                and (
+                    type(usage.cached_tokens) is not int
+                    or not 0 <= usage.cached_tokens <= usage.input_tokens
+                )
+            )
+        ):
+            raise MeteringFailure("invalid bounded model usage", ShortStop.USAGE_LIMIT)
         if usage.output_tokens > reserve or usage.input_tokens + usage.output_tokens > window:
             raise MeteringFailure("context usage exceeds limit", ShortStop.USAGE_LIMIT)
         try:
@@ -258,7 +292,7 @@ class ContextTransport(EvaluationGateway):
             raise MeteringFailure("context settlement denied", ShortStop.SETTLEMENT) from None
         if settled is False:
             raise MeteringFailure("context settlement denied", ShortStop.SETTLEMENT)
-        return text, dict(
+        return ("" if limited else text), dict(
             **usage_row(
                 estimated=report["estimated"],
                 input_tokens=usage.input_tokens,
@@ -268,4 +302,5 @@ class ContextTransport(EvaluationGateway):
                 elapsed_ms=duration,
             ),
             first_text_ms=token,
+            **({"limited": True} if limited else {}),
         )

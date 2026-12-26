@@ -162,6 +162,15 @@ class EvaluationLedger:
         """Number of permanently reserved calls, including outcomes still unknown."""
         return self._connection().execute("SELECT count(*) FROM attempts").fetchone()[0]
 
+    def require_clean_start(self):
+        """Never start a new short run behind an unconfirmed reservation."""
+        db = self._connection()
+        self._check_policy(db)
+        if db.execute(
+            "SELECT 1 FROM attempts WHERE status <> 'SETTLED_ESTIMATE' LIMIT 1"
+        ).fetchone():
+            raise ValueError("Unconfirmed model reservation requires reconciliation")
+
     def _check_policy(self, db):
         if db.execute("SELECT ceiling,stopped FROM short_policy").fetchall() != [
             (self._reservation_fen, 0)

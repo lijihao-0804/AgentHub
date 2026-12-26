@@ -329,6 +329,11 @@ SUITES = {
         "ctx48_entailment",
         "ctx48_protocol",
         "ctx48_reasoning",
+        "ctx48_attestation",
+        "ctx48_paired",
+        "ctx48_metering",
+        "ctx48_recovery",
+        "ctx48_native_driver",
     ),
     "evaluation": EVALUATION,
     "transactions": (

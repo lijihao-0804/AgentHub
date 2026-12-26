@@ -261,6 +261,10 @@ async def trial(
         usage.append({"stage": name})
         text, receipt = await transport.request(request_id, messages, window=cap, reserve=reserve)
         usage[-1].update(measured_receipt(receipt))
+        if receipt.get("limited") is True:
+            if text or strategy not in ("matched", "composed"):
+                raise ValueError("Unexpected truncated answer")
+            usage[-1]["limited"] = True
         return text
 
     async def generate(messages):
@@ -406,6 +410,8 @@ async def trial(
         from scripts.ctx45_shape import explain
 
         result_audit["invalid_reason"] = explain(reply)
+        if strategy in ("matched", "composed"):
+            result_audit["limited"] = usage[-1].get("limited") is True
         if require_write_proof:
             from scripts.ctx45_shape import conflicting_action
 

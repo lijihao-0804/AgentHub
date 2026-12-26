@@ -406,6 +406,9 @@ async def session(
             reply, receipt = json.dumps(proposal, ensure_ascii=False), local_usage()
         check_access()
         measured = measured_receipt(receipt)
+        limited = receipt.get("limited") is True
+        if limited and (study != "ctx48" or reply or route != "model"):
+            raise ValueError("Unexpected truncated answer")
         if controlled and (
             wire != scope.ref("request:" + digest(messages))
             or pin
@@ -576,7 +579,7 @@ async def session(
                 proposal_refs=bool(original and set(original["refs"]) == set(step["gold"]["refs"])),
             )
         if study == "ctx48":
-            row.update(operation=readiness, advised=advised, combined=combined)
+            row.update(operation=readiness, advised=advised, combined=combined, limited=limited)
             if turn == total - 1:
                 from scripts.ctx48_proposal import paired_fingerprints
 
