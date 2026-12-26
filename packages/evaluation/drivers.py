@@ -346,38 +346,30 @@ class AgentRuntimeEvaluationDriver:
             if self.retriever is None or not variant.effective_knowledge_snapshots:
                 raise RuntimeError("EVALUATION_RETRIEVAL_NOT_CONFIGURED")
             bindings = _retrieval_bindings(variant.effective_knowledge_snapshots, item.input)
+            # Snapshot membership and the question must not drift while queued,
+            # including between two asynchronous knowledge-base calls.
+            queries = tuple(_evaluation_query(item.input["query"], b) for b in bindings)
+            variant_hash = variant.variant_hash
 
             async def execute_retrieval() -> CaseExecutionObservation:
-                if len(bindings) == 1:
-                    binding = bindings[0]
-                    query = RetrievalQuery(
-                        text=str(item.input["query"]),
-                        knowledge_base_id=str(binding["knowledge_base_id"]),
-                        knowledge_snapshot_id=str(binding["snapshot_id"]),
-                    )
+                if len(queries) == 1:
+                    query = queries[0]
                     await check_dispatch()
                     result = await self.retriever.retrieve_with_trace(context, query)
                     return CaseExecutionObservation(
-                        observation=retrieval_observation(
-                            result, query, variant_hash=variant.variant_hash
-                        ),
+                        observation=retrieval_observation(result, query, variant_hash=variant_hash),
                         latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
                     )
                 # Multiple knowledge bindings: rank across bindings by retrieval score
                 # (order-invariant) instead of concatenating or sorting by chunk id.
                 entries: list[dict[str, Any]] = []
-                for binding in bindings:
-                    query = RetrievalQuery(
-                        text=str(item.input["query"]),
-                        knowledge_base_id=str(binding["knowledge_base_id"]),
-                        knowledge_snapshot_id=str(binding["snapshot_id"]),
-                    )
+                for query in queries:
                     await check_dispatch()
                     result = await self.retriever.retrieve_with_trace(context, query)
                     entries.append(
                         {
                             "observation": retrieval_observation(
-                                result, query, variant_hash=variant.variant_hash
+                                result, query, variant_hash=variant_hash
                             ),
                             "candidate_scores": {
                                 entry.chunk_id: float(entry.score)
@@ -925,6 +917,7 @@ def _merge_retrieval_observations(entries: list[dict[str, Any]]) -> dict[str, An
             {
                 "knowledge_base_id": observation.get("knowledge_base_id"),
                 "snapshot_id": observation.get("snapshot_id"),
+                "snapshot_content_hash": observation.get("snapshot_content_hash"),
                 "candidate_top_k": observation.get("candidate_top_k"),
                 "final_top_k": observation.get("final_top_k"),
                 "candidate_chunk_ids": list(observation.get("candidate_chunk_ids", [])),
@@ -950,6 +943,18 @@ def _merge_retrieval_observations(entries: list[dict[str, Any]]) -> dict[str, An
             "final_chunk_ids": "union(evidence,score_desc)",
         },
     }
+
+
+def _evaluation_query(question: str, binding: dict[str, Any]) -> RetrievalQuery:
+    digest = binding.get("snapshot_content_hash")
+    if not isinstance(digest, str) or not digest.strip():
+        raise ValueError("EVALUATION_RETRIEVAL_SNAPSHOT_HASH_REQUIRED")
+    return RetrievalQuery(
+        text=str(question),
+        knowledge_base_id=str(binding["knowledge_base_id"]),
+        knowledge_snapshot_id=str(binding["snapshot_id"]),
+        expected_snapshot_hash=digest,
+    )
 
 
 def _retrieval_bindings(bindings: Any, item_input: Any) -> list[dict[str, Any]]:

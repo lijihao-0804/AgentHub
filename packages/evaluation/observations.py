@@ -51,6 +51,11 @@ def retrieval_observation(
         "variant_hash": variant_hash,
         "knowledge_base_id": str(query.knowledge_base_id),
         "snapshot_id": result.trace.snapshot_id,
+        **(
+            {"snapshot_content_hash": query.expected_snapshot_hash}
+            if query.expected_snapshot_hash is not None
+            else {}
+        ),
         "retrieval_strategy": str(query.strategy),
         "candidate_top_k": query.candidate_top_k,
         "final_top_k": query.final_top_k,
