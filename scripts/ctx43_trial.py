@@ -62,6 +62,10 @@ def render(events, question, *, strategy=None):
         from scripts.ctx48_reasoning import PROMPT as decision_system
 
         system = decision_system
+    if strategy in ("explicit", "expanded"):
+        from scripts.ctx48_ablation import STRICT_PROMPT
+
+        system = STRICT_PROMPT
     if strategy in ("witness", "prompt"):
         from scripts.ctx44_witness import FOCUS_PROMPT
 
@@ -93,9 +97,12 @@ async def project(public, *, strategy, window, generate):
 
     def fits(rows):
         # Keep the retrieval decision independent of the wording under test.
-        if strategy in ("matched", "composed"):
+        if strategy in ("matched", "composed", "explicit", "expanded"):
             # Equal evidence, even at the soft limit or byte ceiling.
-            for arm in ("matched", "composed"):
+            arms = ("matched", "composed")
+            if strategy in ("explicit", "expanded"):
+                arms += ("explicit",)
+            for arm in arms:
                 wire = render(rows, q, strategy=arm)
                 if (
                     estimate(wire) > window - RESERVE
@@ -112,13 +119,17 @@ async def project(public, *, strategy, window, generate):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)
-    elif strategy in ("adaptive", "matched", "composed"):
+    elif strategy in ("adaptive", "matched", "composed", "explicit", "expanded"):
         from packages.agent_runtime.context.evidence_focus import choose
         from scripts.ctx47_closure import select
 
         opts = dict(target=public["object"], question=public["question"], fits=fits)
         first = choose(events, **opts)
         kept = select(deepcopy(events), **opts)
+        if strategy == "expanded":
+            from scripts.ctx48_bridge import expand as expand_chains
+
+            kept = expand_chains(events, kept, **opts)
         original_ids = {r["id"] for r in first}
         if not fits(kept) or [r for r in kept if r["id"] in original_ids] != first:
             raise ValueError("Adaptive selection lost a protected premise or exceeded budget")
@@ -262,7 +273,7 @@ async def trial(
         text, receipt = await transport.request(request_id, messages, window=cap, reserve=reserve)
         usage[-1].update(measured_receipt(receipt))
         if receipt.get("limited") is True:
-            if text or strategy not in ("matched", "composed"):
+            if text or strategy not in ("matched", "composed", "explicit", "expanded"):
                 raise ValueError("Unexpected truncated answer")
             usage[-1]["limited"] = True
         return text
@@ -306,7 +317,7 @@ async def trial(
     t3 = perf_counter_ns()
     if type(require_write_proof) is not bool:
         raise ValueError("Invalid proof mode")
-    if strategy in ("matched", "composed") and (
+    if strategy in ("matched", "composed", "explicit", "expanded") and (
         not require_write_proof
         or any(
             type(u.get(key)) is not int or u[key] <= 0
@@ -410,7 +421,7 @@ async def trial(
         from scripts.ctx45_shape import explain
 
         result_audit["invalid_reason"] = explain(reply)
-        if strategy in ("matched", "composed"):
+        if strategy in ("matched", "composed", "explicit", "expanded"):
             result_audit["limited"] = usage[-1].get("limited") is True
         if require_write_proof:
             from scripts.ctx45_shape import conflicting_action
