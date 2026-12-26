@@ -324,3 +324,183 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     if check := evidence.check:
         return labels + check.question(selection)
     return labels + evidence.question(variant=1 if selection.strip() == "B" else 0)
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProjectTarget:
+    """Literal subject and ordered field names confirmed for this inspection only."""
+
+    subject: str
+    fields: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProjectClaim:
+    """An optional candidate statement, never used to find or rank sources."""
+
+    citation: str
+    ownership: str
+    value: str
+
+
+def _target_term(value: str) -> bool:
+    return (
+        type(value) is str
+        and 1 <= len(value) <= 48
+        and value == value.strip()
+        and value.isprintable()
+        and not re.search(r"[【】，,。；;！？!?]", value)
+    )
+
+
+def _field_mentions(source: Source, target: ProjectTarget, field: str) -> list[tuple[str, bool]]:
+    # A mention is only a retrieval candidate. Preserve a comma-separated list
+    # of fields, but never join distinct sentences or carry a subject to a file.
+    subject = target.subject
+    mentions = []
+    for sentence in re.split(r"[。；;！？!?\n]", effective_fact(source.fact)):
+        clauses = re.split("[，,]", sentence)
+        for index, clause in enumerate(clauses):
+            if field not in clause:
+                continue
+            continuation = (
+                index > 0 and subject in clauses[index - 1] and clause.strip().startswith(field)
+            )
+            writes_subject = (
+                index + 1 < len(clauses)
+                and subject in clauses[index + 1]
+                and clauses[index + 1].strip().startswith(("写入", "存入", "输出"))
+            )
+            if subject in clause or writes_subject:
+                mentions.append((clause.strip(), False))
+            elif continuation:
+                # Only inherit the literal subject for an adjacent, explicitly
+                # requested assignment. Otherwise retain a mention, not a value.
+                previous = clauses[index - 1].strip().removeprefix("代码：")
+                qualified = any(
+                    re.fullmatch(
+                        rf"{re.escape(subject)}的?{re.escape(name)}(?:设为|为|是|=|：)\w+",
+                        previous,
+                    )
+                    for name in target.fields if name != field
+                )
+                mentions.append((clause.strip(), qualified))
+    return mentions
+
+
+def _evidence_status(source: Source) -> str:
+    fact = source.fact
+    if source.ownership == "待确认" or re.search(r"待确认|未知|未记录|未核实", fact):
+        return "unknown"
+    if denies_role(fact) or re.search(r"没有|并非|不是|未|不再|不为|否认|更正|取消|撤回", fact):
+        return "negative_or_corrected"
+    if re.search(r"计划|提议|拟于|建议|方案|准备|将要|预计|预期|假设|如果|合并请求", fact):
+        return "proposed"
+    if re.search(r"测试|断言|用例", fact):
+        return "assertion"
+    return "recorded"
+
+
+def _check_field(
+    subject: str,
+    field: str,
+    matches: list[tuple[Source, str, bool]],
+    claim: ProjectClaim | None,
+) -> dict:
+    row = {
+        "sources": list(dict.fromkeys(source.label for source, _, _ in matches)),
+        "status": "missing" if not matches else "ambiguous",
+        "citation": None,
+        "ownership": None,
+        "value": None,
+    }
+    if len(matches) == 1:
+        row["status"] = _evidence_status(matches[0][0])
+    if claim is None:
+        return row
+    row["citation"] = claim.citation in row["sources"]
+    if not row["citation"] or len(matches) != 1:
+        return row
+    source, clause, inherited = matches[0]
+    row["ownership"] = source.ownership == claim.ownership
+    if row["status"] != "recorded":
+        return row
+    # Only attest literal assignments. A numeral elsewhere in the same row,
+    # a range, a conditional or an old/new pair cannot supply a missing value.
+    prefix = "" if inherited else rf"(?:代码：)?(?:我把)?{re.escape(subject)}的?"
+    assignment = re.fullmatch(
+        rf"{prefix}{re.escape(field)}(?:设为|为|是|=|：)([^，,。；;]+)", clause
+    )
+    if assignment and clause.count(field) == 1:
+        row["value"] = assignment[1] == claim.value
+    return row
+
+
+def audit_project_target(
+    sources: tuple[Source, ...],
+    target: ProjectTarget,
+    *,
+    budget_bytes: int,
+    claims: tuple[ProjectClaim, ...] = (),
+) -> dict:
+    """Offline, label-only diagnostics on already authorized, parsed sources.
+
+    Field positions are one-based. The budget counts full UTF-8 source records,
+    not provider tokens. A match concerns a literal record, never actual execution.
+    """
+    if (
+        type(target) is not ProjectTarget
+        or not _target_term(target.subject)
+        or type(target.fields) is not tuple
+        or not 1 <= len(target.fields) <= 8
+        or not all(_target_term(field) for field in target.fields)
+        or len(set(target.fields)) != len(target.fields)
+        or type(budget_bytes) is not int
+        or not 0 <= budget_bytes <= 4 * MAX_PROJECT_CHARS
+        or type(claims) is not tuple
+        or (claims and len(claims) != len(target.fields))
+        or any(
+            type(c) is not ProjectClaim
+            or not _target_term(c.value)
+            or type(c.citation) is not str
+            or not re.fullmatch(r"S[1-9][0-9]?", c.citation)
+            or c.ownership not in ("本人", "团队", "非本人", "待确认")
+            for c in claims
+        )
+    ):
+        raise ValueError("Invalid inspection target.")
+    hits = {
+        s.label: [_field_mentions(s, target, field) for field in target.fields]
+        for s in sources
+    }
+    recalled = [s for s in sources if any(hits[s.label])]
+    ranked = sorted(recalled, key=lambda s: -sum(map(bool, hits[s.label])))
+    selected = []
+    for source in ranked:
+        record = f"【{source.label}】{source.ownership}：{source.fact}"
+        size = len(record.encode("utf-8"))
+        if size <= budget_bytes:
+            selected.append(source.label)
+            budget_bytes -= size
+
+    checks = []
+    for i, field in enumerate(target.fields):
+        matches = [(s, text, inherited) for s in ranked for text, inherited in hits[s.label][i]]
+        # Truncation must never turn conflicting records into a unique answer.
+        row = _check_field(target.subject, field, matches, claims[i] if claims else None)
+        row["budget_complete"] = bool(matches) and all(
+            label in selected for label in row["sources"]
+        )
+        checks.append(row)
+    return {
+        "recalled": [s.label for s in recalled],
+        "ranked": [s.label for s in ranked],
+        "selected": selected,
+        "model_input": None,
+        "fields": checks,
+        "missing": [i for i, row in enumerate(checks, 1) if not row["sources"]],
+        "abstain": not all(
+            row["budget_complete"] and row["citation"] and row["ownership"] and row["value"]
+            for row in checks
+        ),
+    }

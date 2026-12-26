@@ -12,7 +12,7 @@ from sqlalchemy import select
 from apps.run_policies import run_policies
 from packages.agent_runtime.history_evidence import validate_history_evidence
 from packages.agent_runtime.history_transcript import transcript_from_payload
-from packages.agent_runtime.models import AgentRun, AgentVersion, ToolRevision
+from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep, ToolRevision
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.agent_runtime.spec_fields import pinned_snapshot_fields
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -97,7 +97,7 @@ async def _html_evidence(session, kb):
     )
 
 
-async def _rag_case(factory, mode="compact_v1", *, mixed=False):
+async def _rag_case(factory, mode="compact_v1", *, mixed=False, literal=None):
     base = await _seed(factory, private_memory=mixed)
     context = base["context"].model_copy(
         update={"permissions": base["context"].permissions | frozenset({"knowledge_run"})}
@@ -121,7 +121,7 @@ async def _rag_case(factory, mode="compact_v1", *, mixed=False):
                 document_revision_id=revision.id,
                 ordinal=0,
                 normalized_content_hash="0" * 64,
-                text="source evidence",
+                text=literal or "source evidence",
                 locator={},
             )
         )
@@ -183,7 +183,7 @@ async def _rag_case(factory, mode="compact_v1", *, mixed=False):
             chunk_id=chunk_id,
             source="synthetic",
             locator={},
-            text="source evidence",
+            text=literal or "source evidence",
             retrieval_score=1.0,
             rerank_score=1.0,
             metadata={"ordinal": 0, "document_name": document.name},
@@ -224,6 +224,8 @@ async def _rag_case(factory, mode="compact_v1", *, mixed=False):
                 self.deliveries.append(tools[-1])
                 citation = tools[0].get("results", [{}])[0].get("id")
                 answer = f"Answer [{citation}]" if citation else "Answer from source"
+                if literal and citation:
+                    answer = f"航库.载重=81kg [{citation}]"
                 return ModelResponse(content=answer, provider="fake", model="fake")
             return ModelResponse(content="continued", provider="fake", model="fake")
 
@@ -422,3 +424,30 @@ async def test_two_turn_mixed_sources_with_private_memory(factory):
         assert json.loads(message.content)["trust"] == "UNTRUSTED"
     previous = next(m for m in case.gateway.requests[2].messages if m.role == "tool")
     assert json.loads(previous.content)["results"] == case.gateway.deliveries[0]["results"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["default", "compact_v1", "onyx_v1"])
+async def test_delivery_shadow_observes_actual_run_without_rewriting_it(factory, mode):
+    case = await _rag_case(factory, mode, literal="航库.载重=18kg")
+    run = await _submit(case, "航库.载重?")
+    assert run.status == "SUCCEEDED"
+    assert len(case.gateway.requests) == 2
+    async with factory() as session:
+        projections = (
+            await session.scalars(
+                select(RunStep.safe_metadata).where(
+                    RunStep.agent_run_id == run.id, RunStep.kind == "MODEL"
+                )
+            )
+        ).all()
+    rows = [meta["rag_delivery"] for meta in projections if "rag_delivery" in meta]
+    assert len(rows) == 1
+    observation = rows[0]
+    assert observation["delivered"] == observation["before_budget"] == 1
+    if mode == "compact_v1":
+        assert "81kg" in run.final_output
+        assert observation["citations"] == 1 and observation["fields"] == 1, observation
+        assert observation["wrong_value"] == 1 and observation["supported"] == 0, observation
+    for marker in ("航库", "18kg", "81kg", str(case.snapshot.snapshot_id)):
+        assert marker not in json.dumps(observation, ensure_ascii=False)

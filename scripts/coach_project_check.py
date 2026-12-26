@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 if __name__ == "__main__" and not __package__:
@@ -14,7 +15,11 @@ from apps.api.coach_learning import LearningFacts
 from apps.api.coach_privacy import check_private_input
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.project_material import (
+    MAX_PROJECT_CHARS,
     PROJECT_REQUEST,
+    ProjectClaim,
+    ProjectTarget,
+    audit_project_target,
     parse_material,
     select_evidence,
     selection_data,
@@ -52,6 +57,46 @@ def inspect_material(material: str) -> dict:
         "sources": [s.label for s in evidence.sources],
         "fallback": category,
     }
+
+
+def inspect_target(
+    material: str,
+    target: ProjectTarget,
+    *,
+    authorize: Callable[[str], bool],
+    budget_bytes: int = 4 * MAX_PROJECT_CHARS,
+    claims: tuple[ProjectClaim, ...] = (),
+) -> dict:
+    """Synthetic comparison only. The caller binds its current principal and scope
+    in authorize, which must approve the exact ordered snapshot on both checks.
+    No authorizer, claim or target can be supplied over the legacy CLI.
+    """
+    denied = {"admitted": False}
+    try:
+        if type(material) is not str or authorize(material) is not True:
+            return denied
+        baseline = inspect_material(material)
+        if not baseline["admitted"]:
+            return denied
+        sources = parse_material(material)
+        candidate = audit_project_target(
+            sources, target, budget_bytes=budget_bytes, claims=claims
+        )
+        check_private_input(
+            PROJECT_REQUEST,
+            {"project": [target.subject, *target.fields, *(c.value for c in claims)]},
+        )
+        candidate["absent_from_baseline"] = [
+            i
+            for i, field in enumerate(candidate["fields"], 1)
+            if field["sources"] and not set(field["sources"]).intersection(baseline["sources"])
+        ]
+        if authorize(material) is not True:
+            return denied
+        return {"admitted": True, "baseline": baseline, "candidate": candidate}
+    except Exception:
+        # Even a failed authorization callback may carry private material.
+        return denied
 
 
 def main() -> int:

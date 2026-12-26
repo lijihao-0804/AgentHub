@@ -13,6 +13,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from packages.agent_runtime.analysis_table import grounded_answer, table_only_turn
+from packages.agent_runtime.context.rag_delivery import delivery_observation
 from packages.agent_runtime.context_allocation import allocation_telemetry
 from packages.agent_runtime.context_budget import (
     MEMORY_PROJECTION_VERSION,
@@ -1231,6 +1232,11 @@ class _RuntimeGraphInferenceMixin:
         ):
             visibility = _evaluation_evidence(
                 self.context, self.run, completed_request, state.get("rag_evidence_registry")
+            )
+            visibility.update(
+                delivery_observation(
+                    self.context, self.run, source_state, completed_request, response.content
+                )
             )
         await model_step(
             "MODEL",

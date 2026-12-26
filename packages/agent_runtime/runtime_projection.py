@@ -738,6 +738,13 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     }
     result: dict[str, Any] = {}
     for key, value in metadata.items():
+        if key == "rag_delivery":
+            from packages.agent_runtime.context.rag_delivery import aggregate
+
+            observation = aggregate(value)
+            if observation is not None:
+                result[key] = observation
+            continue
         if key == "evaluation_visible_evidence":
             receipt = validated_receipt(value)
             if receipt is not None:
