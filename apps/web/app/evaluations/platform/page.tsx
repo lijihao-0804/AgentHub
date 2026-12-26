@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import ProfileBuilder from "@/components/evaluation/profile-builder";
 import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
 import CalibrationImport from "@/components/evaluation/calibration-import";
 import CalibrationDiagnostics from "@/components/evaluation/calibration-diagnostics";
@@ -301,6 +302,7 @@ function PlatformContent() {
           </Panel>
 
           <Panel title={copy.profiles}>
+            <ProfileBuilder {...input} zh={zh} canManage={canManage} onSaved={reload} />
             {data.profiles.length === 0 ? (
               <EmptyState title={copy.empty} />
             ) : (

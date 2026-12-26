@@ -314,6 +314,44 @@ export type EvaluationProfileVersionOption = {
   status?: string;
 };
 
+export type EvaluationProfilePreview = {
+  compatible: boolean;
+  reasons: string[];
+  categories: string[];
+  recommended: string[];
+  split: string;
+  mode: "native" | "profile";
+};
+
+export type EvaluationProfileRecipe = {
+  key: string;
+  revision: string;
+  categories: string[];
+  channel: "native" | "collector";
+  evidence: string[];
+  scorers: { type: string; role: string; version: string }[];
+};
+
+export function previewEvaluationProfile(
+  input: AuthInput,
+  body: { dataset_version_id: string; split: string; profile_version_id: string | null; interactive_version?: string | null },
+  signal?: AbortSignal,
+): Promise<EvaluationProfilePreview> {
+  return apiRequest(`${evalBase(input.workspaceId)}/profile-preflight`, input.accessToken, {
+    method: "POST", body, ...(signal ? { signal } : {}),
+  });
+}
+
+export function listProfileRecipes(input: AuthInput, signal: AbortSignal): Promise<EvaluationProfileRecipe[]> {
+  return apiRequest(`${evalBase(input.workspaceId)}/profile-catalog`, input.accessToken, { signal });
+}
+
+export function createProfileFromTemplate(
+  input: AuthInput, body: { name: string; key: string; revision: string },
+): Promise<EvaluationProfileVersionOption> {
+  return post(input, "/profiles/from-template", body);
+}
+
 export function listExecutionPolicyVersions(
   input: AuthInput,
 ): Promise<ExecutionPolicyVersionOption[]> {
@@ -364,7 +402,43 @@ export type ExternalCheck =
 
 export type ExternalMilestone = "first_text_ms" | "render_ms" | "first_sound_ms";
 
+type CheckCoverage = {
+  passed: number;
+  failed: number;
+  inconclusive: number;
+  missing: number;
+  coverage_rate: number;
+  final_coverage_rate: number | null;
+};
+type Coverage = {
+  planned_trials: number;
+  reported_trials: number;
+  missing_trials: number;
+  nonfinal_trials: number;
+  final_trials: number;
+  incomplete_finals: number;
+  fully_assessed_trials: number;
+  assessment_coverage_rate: number;
+  planned_cases: number;
+  complete_cases: number;
+  incomplete_cases: number;
+  all_passed_cases: number;
+  always_failed_cases: number;
+  unstable_cases: number;
+  complete_case_rate: number;
+  pass_hat_k_all_cases: number;
+  pass_hat_k: number | null;
+  checks: Record<string, CheckCoverage>;
+};
+export type Reliability = {
+  schema_version: "plan-coverage-v1";
+  repetitions: number;
+  overall: Coverage;
+  variants: Array<Coverage & { variant_id: string }>;
+};
+
 export type ExternalResults = {
+  reliability?: Reliability;
   run_id: string;
   status: string;
   plan_hash: string;

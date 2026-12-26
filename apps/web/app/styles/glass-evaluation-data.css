@@ -1,4 +1,41 @@
 /* Keep the reflection at the summary layer and use solid reading surfaces. */
+.profile-builder {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  font-size: var(--text-sm);
+  background: var(--surface-inset);
+  border-radius: var(--radius-sm);
+  border-inline-start: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.profile-builder-head, .profile-builder form, .profile-check-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.profile-builder-head { justify-content: space-between; }
+.profile-builder-head > * { max-width: 100%; min-width: 0; }
+.profile-builder input { min-width: 0; flex: 1 1 13rem; }
+.profile-builder form button { flex: 1 0 auto; }
+.profile-builder p, .profile-checks { margin: 0; line-height: 1.65; }
+.profile-checks { padding-inline-start: 1.1rem; }
+.profile-checks li::marker { color: var(--accent); }
+.profile-check-summary span {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  padding: .25rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.profile-builder [role="status"]:empty { display: none; }
+
 .evaluation-overview {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);

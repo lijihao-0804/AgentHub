@@ -46,6 +46,11 @@ async function form(locale = "en-US", report, labeling = false, platformRows, on
     "@/components/providers/session-provider": { useFrontendSession: () => session },
     "@/i18n/provider": { useI18n: () => ({ locale, t: String, purposeLabel: String, formatDateTime: String }) },
     "@/lib/api/client": { toApiError: e => e, async apiRequest(url, _, opts) {
+      if (opts?.method === "POST" && url.endsWith("/evaluation/profile-preflight")) {
+        requests.push(url);
+        return { compatible: true, reasons: [], categories: [], recommended: [], split: opts.body.split,
+          mode: opts.body.profile_version_id ? "profile" : "native" };
+      }
       if (opts?.method === "POST") {
         assert.ok(url.endsWith("/evaluation/experiments"));
         posts.push(opts.body);

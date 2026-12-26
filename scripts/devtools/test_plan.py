@@ -158,8 +158,24 @@ EVALUATION_MODULES = {
     "packages/evaluation/interview_sequence.py",
     "packages/evaluation/judge_comparison.py",
 }
+PLATFORM_EVALUATION = (
+    "eval_profile_catalog",
+    "eval_plan_coverage",
+    "eval_gate_integrity",
+    "eval_scenario_execution_contract",
+    "eval_team_receipts",
+    "eval_case_profile_d03",
+    "eval08_scorer_boundaries",
+    "eval_scoring_profile_v23ij",
+    "eval_reducer_profile_required_v2",
+    "eval08_judge_v2",
+    "eval_metrics_wiring_v2",
+    "m2_run_read_budget",
+    "e4_manifest",
+)
 SCOPES = {
     "evaluation": EVALUATION,
+    "platform": PLATFORM_EVALUATION,
     "provider": (
         "native_request_g4",
         "native_stream_g2",
@@ -383,6 +399,7 @@ SUITES = {
         "ctx50_tool_pairs",
     ),
     "evaluation": EVALUATION,
+    "platform": PLATFORM_EVALUATION,
     "transactions": (
         "e41_controls",
         "e41_studentbench",

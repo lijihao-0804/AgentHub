@@ -15,8 +15,7 @@ import {
   EvaluationDataset,
   EvaluationDatasetVersion,
   EvaluationExperiment,
-  ExecutionPolicyVersionOption,
-  EvaluationProfileVersionOption,
+  type EvaluationProfilePreview,
   type ExperimentJudge,
   type JudgeRubric,
   createExperiment,
@@ -26,10 +25,12 @@ import {
   listExecutionPolicyVersions,
   listExperiments,
   listPricingSnapshots,
+  previewEvaluationProfile,
 } from "@/lib/api/evaluation";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import Select from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
+import ProfilePreflight from "./profile-preflight";
 
 const PURPOSES = ["DEVELOPMENT", "HOLDOUT_VALIDATION", "RELEASE_GATE"] as const;
 
@@ -53,6 +54,64 @@ function splitForPurpose(purpose: string): string {
   return purpose === "DEVELOPMENT" ? "DEV" : "HOLDOUT";
 }
 
+function publishedIn(workspaceId: string) {
+  return (row: { id: string; status?: string; workspace_id?: string }) =>
+    row.status === "PUBLISHED" && typeof row.id === "string" && !!row.id.trim() &&
+    (row.workspace_id === undefined || row.workspace_id === workspaceId);
+}
+
+function useProfilePreview(
+  { workspaceId, accessToken }: AuthInput,
+  scope: string,
+  versionId: string,
+  split: string,
+  profileId: string,
+  checkTurns: boolean,
+) {
+  const [attempt, setAttempt] = useState(0);
+  const key = versionId ? JSON.stringify([scope, versionId, split, profileId, checkTurns, attempt]) : "";
+  const [result, setResult] = useState<{ key: string; preview: EvaluationProfilePreview | null } | null>(null);
+
+  useEffect(() => {
+    setResult(null);
+    if (!key) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function check() {
+      try {
+        const preview = await previewEvaluationProfile({ workspaceId, accessToken }, {
+          dataset_version_id: versionId,
+          split,
+          profile_version_id: profileId || null,
+          ...(checkTurns ? { interactive_version: "interactive-v2.2" } : {}),
+        }, signal);
+        if (signal.aborted) return;
+        if (preview.split !== split || preview.mode !== (profileId ? "profile" : "native") ||
+            typeof preview.compatible !== "boolean" ||
+            ![preview.reasons, preview.categories, preview.recommended].every(
+              list => Array.isArray(list) && list.every(item => typeof item === "string"),
+            )) {
+          setResult({ key, preview: null });
+          return;
+        }
+        setResult({ key, preview });
+      } catch {
+        if (!signal.aborted) setResult({ key, preview: null });
+      }
+    }
+    void check();
+    return () => controller.abort();
+  }, [key, workspaceId, accessToken, versionId, split, profileId, checkTurns]);
+
+  // Gate synchronously, including the render before the previous effect is cleaned up.
+  const current = result?.key === key ? result.preview : undefined;
+  return {
+    preview: current ?? undefined,
+    failed: current === null,
+    onRetry: () => setAttempt(n => n + 1),
+  };
+}
+
 export default function EvaluationExperimentsPage() {
   const { t, locale, purposeLabel, formatDateTime } = useI18n();
   const zh = locale === "zh-CN";
@@ -61,7 +120,10 @@ export default function EvaluationExperimentsPage() {
         executionPolicy: "执行策略",
         defaultPolicy: "系统只读（默认）",
         scoringProfile: "评分配置",
-        noProfile: "使用默认评分",
+        noProfile: "原生评分（默认）",
+        policyError: "执行策略加载失败",
+        profileError: "评分配置加载失败",
+        unavailable: "此前选择的版本已不可用，请重新选择。",
         interactive: "交互任务评分版本",
         legacyInteractive: "默认评分（v2）",
         traceInteractive: "多轮澄清与工具约束（interactive-v2.2）",
@@ -91,7 +153,10 @@ export default function EvaluationExperimentsPage() {
         executionPolicy: "Execution policy",
         defaultPolicy: "System read-only (default)",
         scoringProfile: "Scoring profile",
-        noProfile: "Use default scoring",
+        noProfile: "Native scoring (default)",
+        policyError: "Could not load execution policies",
+        profileError: "Could not load scoring profiles",
+        unavailable: "The previous version is unavailable. Choose another option.",
         interactive: "Interactive task evaluator",
         legacyInteractive: "Default scoring (v2)",
         traceInteractive: "Multi-turn clarification and tool checks (interactive-v2.2)",
@@ -124,7 +189,7 @@ export default function EvaluationExperimentsPage() {
         ? t("evaluation.experiments.splitLabels.HOLDOUT")
         : split;
   const router = useRouter();
-  const { workspaceId, accessToken, connected, sessionId, permissions } =
+  const { workspaceId, accessToken, connected, sessionId, userId, permissions } =
     useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
   const [experiments, setExperiments] = useState<EvaluationExperiment[]>([]);
@@ -136,9 +201,12 @@ export default function EvaluationExperimentsPage() {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  const formKey = `${sessionId}:${workspaceId}`;
+  const formKey = JSON.stringify([sessionId, workspaceId, userId, connected, canManage]);
+  const accessKey = JSON.stringify([formKey, permissions?.slice().sort()]);
+  const [selectionScope, setSelectionScope] = useState(accessKey);
+  const currentAccess = selectionScope === accessKey;
   const [openFormKey, setOpenFormKey] = useState<string | null>(null);
-  const showForm = openFormKey === formKey;
+  const showForm = connected && canManage && openFormKey === formKey;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [datasets, setDatasets] = useState<EvaluationDataset[]>([]);
@@ -155,10 +223,22 @@ export default function EvaluationExperimentsPage() {
   const [policyVersionId, setPolicyVersionId] = useState("");
   const [profileVersionId, setProfileVersionId] = useState("");
   const [checkTurns, setCheckTurns] = useState(false);
-  const [policyOptions, setPolicyOptions] = useState<ExecutionPolicyVersionOption[]>([]);
-  const [profileOptions, setProfileOptions] = useState<EvaluationProfileVersionOption[]>([]);
+  const policies = useWorkspaceData(listExecutionPolicyVersions, showForm ? `policy:${accessKey}` : "");
+  const profiles = useWorkspaceData(listEvaluationProfiles, showForm ? `profile:${accessKey}` : "");
+  const policyOptions = currentAccess ? policies.data?.filter(publishedIn(workspaceId)) ?? [] : [];
+  const profileOptions = currentAccess ? profiles.data?.filter(publishedIn(workspaceId)) ?? [] : [];
+  const validPolicy = !policyVersionId || (policies.loaded && !policies.loading &&
+    policyOptions.some(item => item.id === policyVersionId));
+  const validProfile = !profileVersionId || (profiles.loaded && !profiles.loading &&
+    profileOptions.some(item => item.id === profileVersionId));
   const [holdoutBudget, setHoldoutBudget] = useState("");
   const split = splitForPurpose(purpose);
+  const publishedVersion = showForm && !!datasetId && !versionsLoading && !versionsError &&
+    versions.some(item => item.id === versionId);
+  const preflight = useProfilePreview(
+    { workspaceId, accessToken }, accessKey, publishedVersion && validProfile ? versionId : "",
+    split, currentAccess ? profileVersionId : "", currentAccess && checkTurns,
+  );
   const maxHoldoutExposures = Number(holdoutBudget);
   const validHoldoutBudget = Number.isInteger(maxHoldoutExposures)
     && maxHoldoutExposures >= 1 && maxHoldoutExposures <= 2_147_483_647;
@@ -178,6 +258,9 @@ export default function EvaluationExperimentsPage() {
     item.provider === model?.provider && item.model === model?.model) ?? [];
   const judgeReady = !rubric || (judgeEnabled && catalog.loaded && !catalog.loading && !!model
     && (!priceId || prices.some((item) => item.id === priceId)));
+  const canSubmit = currentAccess && !creating && !!name.trim() && publishedVersion && validPolicy &&
+    validProfile && judgeReady && preflight.preview?.compatible === true &&
+    (split !== "HOLDOUT" || validHoldoutBudget);
 
   const rubricOptions: { value: JudgeRubric | ""; label: string }[] = [
     { value: "", label: ui.off },
@@ -196,12 +279,25 @@ export default function EvaluationExperimentsPage() {
   useEffect(() => {
     if (!showForm || !connected || !canChooseJudge) changeRubric("");
   }, [showForm, connected, canChooseJudge]);
-  const activeSessionRef = useRef(sessionId);
+  const activeScope = useRef(formKey);
+  const datasetsRequestGenerationRef = useRef(0);
   const versionsRequestGenerationRef = useRef(0);
-  activeSessionRef.current = sessionId;
+  activeScope.current = formKey;
   const listGenerationRef = useRef(0);
 
   useEffect(() => {
+    setSelectionScope(accessKey);
+    changeRubric("");
+    setProfileVersionId("");
+    setPolicyVersionId("");
+    setCheckTurns(false);
+    setHoldoutBudget("");
+    setCreateError(null);
+  }, [accessKey]);
+
+  useEffect(() => {
+    datasetsRequestGenerationRef.current += 1;
+    versionsRequestGenerationRef.current += 1;
     listGenerationRef.current += 1;
     setLoadingMore(false);
     setExperiments([]);
@@ -212,7 +308,6 @@ export default function EvaluationExperimentsPage() {
     setLoading(false);
     setLoaded(false);
     setOpenFormKey(null);
-    changeRubric("");
     setName("");
     setDescription("");
     setDatasets([]);
@@ -226,56 +321,50 @@ export default function EvaluationExperimentsPage() {
     setVersionId("");
     setPurpose("DEVELOPMENT");
     setRepetitions("1");
-    setCheckTurns(false);
-    setProfileVersionId("");
-    setPolicyVersionId("");
     setCreating(false);
-    setCreateError(null);
     setCreatedNotice(false);
-  }, [sessionId, workspaceId]);
+  }, [formKey]);
 
   const input = { workspaceId, accessToken };
 
   const loadMore = useCallback(async () => {
     if (!connected || loading || loadingMore) return;
-    const requestSessionId = sessionId;
     const generation = ++listGenerationRef.current;
     setLoadingMore(true);
     try {
       const offset = experiments.length + extraPages.flat().length;
       const page = await listExperiments(input, { limit: 50, offset });
-      if (activeSessionRef.current !== requestSessionId || listGenerationRef.current !== generation) return;
+      if (activeScope.current !== formKey || listGenerationRef.current !== generation) return;
       setExtraPages((current) => [...current, page.items]);
       setExperimentTotal(page.total);
       setHasMore(page.items.length === 50 && offset + page.items.length < page.total);
     } catch (caught) {
-      if (activeSessionRef.current === requestSessionId && listGenerationRef.current === generation) setError(toApiError(caught, ""));
+      if (activeScope.current === formKey && listGenerationRef.current === generation) setError(toApiError(caught, ""));
     } finally {
-      if (activeSessionRef.current === requestSessionId && listGenerationRef.current === generation) setLoadingMore(false);
+      if (activeScope.current === formKey && listGenerationRef.current === generation) setLoadingMore(false);
     }
-  }, [connected, experiments.length, extraPages, loading, loadingMore, workspaceId, accessToken, sessionId]);
+  }, [connected, experiments.length, extraPages, loading, loadingMore, workspaceId, accessToken, formKey]);
 
   const refresh = useCallback(async () => {
     setError(null);
     if (!connected) return;
-    const requestSessionId = sessionId;
     const generation = ++listGenerationRef.current;
     setLoadingMore(false);
     setLoading(true);
     try {
       const page = await listExperiments(input, { limit: 50 });
-      if (activeSessionRef.current !== requestSessionId || listGenerationRef.current !== generation) return;
+      if (activeScope.current !== formKey || listGenerationRef.current !== generation) return;
       setExperiments(page.items);
       setExperimentTotal(page.total);
       setExtraPages([]);
       setHasMore(page.items.length < page.total);
       setLoaded(true);
     } catch (caught) {
-      if (activeSessionRef.current === requestSessionId && listGenerationRef.current === generation) setError(toApiError(caught, ""));
+      if (activeScope.current === formKey && listGenerationRef.current === generation) setError(toApiError(caught, ""));
     } finally {
-      if (activeSessionRef.current === requestSessionId && listGenerationRef.current === generation) setLoading(false);
+      if (activeScope.current === formKey && listGenerationRef.current === generation) setLoading(false);
     }
-  }, [connected, workspaceId, accessToken, sessionId]);
+  }, [connected, workspaceId, accessToken, formKey]);
 
   useEffect(() => {
     if (connected && !loaded) void refresh();
@@ -283,20 +372,21 @@ export default function EvaluationExperimentsPage() {
 
   const loadDatasets = useCallback(async () => {
     if (!connected) return;
-    const requestSessionId = sessionId;
+    const generation = ++datasetsRequestGenerationRef.current;
+    const current = () => activeScope.current === formKey && datasetsRequestGenerationRef.current === generation;
     setDatasetsLoading(true);
     setDatasetsError(null);
     try {
       const page = await listDatasets(input, { limit: 200 });
-      if (activeSessionRef.current !== requestSessionId) return;
-      setDatasets(page.items);
+      if (!current()) return;
+      setDatasets(page.items.filter(item => !item.workspace_id || item.workspace_id === workspaceId));
       setDatasetsLoaded(true);
     } catch (caught) {
-      if (activeSessionRef.current === requestSessionId) setDatasetsError(toApiError(caught, ""));
+      if (current()) setDatasetsError(toApiError(caught, ""));
     } finally {
-      if (activeSessionRef.current === requestSessionId) setDatasetsLoading(false);
+      if (current()) setDatasetsLoading(false);
     }
-  }, [connected, workspaceId, accessToken, sessionId]);
+  }, [connected, workspaceId, accessToken, formKey]);
 
   useEffect(() => {
     if (connected && showForm && !datasetsLoaded) void loadDatasets();
@@ -305,61 +395,37 @@ export default function EvaluationExperimentsPage() {
   const loadVersions = useCallback(async () => {
     const requestGeneration = versionsRequestGenerationRef.current + 1;
     versionsRequestGenerationRef.current = requestGeneration;
-    if (!datasetId) {
+    if (!datasetId || !showForm) {
       setVersions([]);
-      setVersionId("");
+      setVersionsLoading(false);
       return;
     }
-    const requestSessionId = sessionId;
     const isCurrentRequest = () =>
-      activeSessionRef.current === requestSessionId && versionsRequestGenerationRef.current === requestGeneration;
+      activeScope.current === formKey && versionsRequestGenerationRef.current === requestGeneration;
     setVersionsLoading(true);
     setVersionsError(null);
-    setVersionId("");
     try {
       const all = await listDatasetVersions(input, datasetId);
       if (!isCurrentRequest()) return;
-      setVersions(all.filter((v) => v.status === "PUBLISHED"));
+      const published = all.filter(publishedIn(workspaceId))
+        .filter(item => !item.dataset_id || item.dataset_id === datasetId);
+      setVersions(published);
+      setVersionId(id => published.some(item => item.id === id) ? id : "");
     } catch (caught) {
       if (isCurrentRequest()) setVersionsError(toApiError(caught, ""));
     } finally {
       if (isCurrentRequest()) setVersionsLoading(false);
     }
-  }, [connected, workspaceId, accessToken, datasetId, sessionId]);
+  }, [showForm, workspaceId, accessToken, datasetId, formKey]);
 
   useEffect(() => {
     void loadVersions();
   }, [loadVersions]);
 
-  useEffect(() => {
-    if (!showForm || !connected) return;
-    let cancelled = false;
-    void Promise.all([
-      listExecutionPolicyVersions(input).catch(() => []),
-      listEvaluationProfiles(input).catch(() => []),
-    ]).then(([policies, profiles]) => {
-      if (cancelled) return;
-      setPolicyOptions(policies);
-      setProfileOptions(profiles);
-      if (!policyVersionId) {
-        const published = policies.find((item) => item.status === "PUBLISHED") ?? policies[0];
-        if (published) setPolicyVersionId(published.id);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showForm, connected, workspaceId, accessToken, sessionId]);
-
   async function submitCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage) return;
-    if (!judgeReady || creating) return;
+    if (!canSubmit || activeScope.current !== formKey) return;
     setCreateError(null);
-    if (!name.trim() || !versionId) return;
-    if (split === "HOLDOUT" && !validHoldoutBudget) return;
-    const requestSessionId = sessionId;
     setCreating(true);
     try {
       const judge: ExperimentJudge = rubric ? {
@@ -381,20 +447,21 @@ export default function EvaluationExperimentsPage() {
         budget_policy:
           split === "HOLDOUT" ? { holdout_max_exposures: maxHoldoutExposures } : null,
       });
-      if (activeSessionRef.current !== requestSessionId) return;
+      if (activeScope.current !== formKey) return;
       setName("");
       setDescription("");
       setOpenFormKey(null);
       setCreatedNotice(true);
       await refresh();
+      if (activeScope.current !== formKey) return;
       // Client-side navigation keeps the session (and its in-memory access
       // token) alive; a full page load would discard both.
       router.push(`/evaluations/experiments/${encodeURIComponent(experiment.id)}`);
     } catch (caught) {
       const apiError = toApiError(caught, "");
-      if (activeSessionRef.current === requestSessionId) setCreateError(apiError);
+      if (activeScope.current === formKey) setCreateError(apiError);
     } finally {
-      if (activeSessionRef.current === requestSessionId) setCreating(false);
+      if (activeScope.current === formKey) setCreating(false);
     }
   }
 
@@ -456,7 +523,13 @@ export default function EvaluationExperimentsPage() {
                 {t("evaluation.experiments.datasetSelector.dataset")}
                 <Select
                   value={datasetId}
-                  onChange={setDatasetId}
+                  onChange={id => {
+                    if (id === datasetId) return;
+                    setVersionId("");
+                    setVersions([]);
+                    setVersionsError(null);
+                    setDatasetId(id);
+                  }}
                   options={[{ value: "", label: "—" }, ...datasets.map((dataset) => ({ value: dataset.id, label: dataset.name }))]}
                 />
               </label>
@@ -517,31 +590,47 @@ export default function EvaluationExperimentsPage() {
               <label>
                 {ui.executionPolicy}
                 <Select
+                  ariaLabel={ui.executionPolicy}
                   value={policyVersionId}
                   onChange={setPolicyVersionId}
+                  disabled={creating || policies.loading}
                   options={[
                     { value: "", label: ui.defaultPolicy },
                     ...policyOptions.map((item) => ({
                       value: item.id,
-                      label: `${item.mode ?? "READ_ONLY"} · v${item.revision ?? 1}`,
+                      label: `${item.mode ?? ui.executionPolicy} · v${item.revision ?? 1} · ${item.id.slice(0, 8)}`,
                     })),
                   ]}
                 />
+                {policies.loading && <span className="state-hint">{t("common.loading")}</span>}
+                {policies.loaded && !policies.loading && !validPolicy &&
+                  <span className="inline-error" role="alert">{ui.unavailable}</span>}
               </label>
               <label>
                 {ui.scoringProfile}
                 <Select
+                  ariaLabel={ui.scoringProfile}
                   value={profileVersionId}
                   onChange={setProfileVersionId}
+                  disabled={creating || profiles.loading}
                   options={[
                     { value: "", label: ui.noProfile },
                     ...profileOptions.map((item) => ({
                       value: item.id,
-                      label: `${item.name ?? item.id.slice(0, 8)} · v${item.revision ?? 1}`,
+                      label: `${item.name || ui.scoringProfile} · v${item.revision ?? 1} · ${item.id.slice(0, 8)}`,
                     })),
                   ]}
                 />
+                {profiles.loading && <span className="state-hint">{t("common.loading")}</span>}
+                {profiles.loaded && !profiles.loading && !validProfile &&
+                  <span className="inline-error" role="alert">{ui.unavailable}</span>}
               </label>
+              {policies.error && (
+                <ErrorState code={policies.error.code} message={ui.policyError} hint={ui.executionPolicy} onRetry={policies.reload} />
+              )}
+              {profiles.error && (
+                <ErrorState code={profiles.error.code} message={ui.profileError} hint={ui.scoringProfile} onRetry={profiles.reload} />
+              )}
               <label>
                 {ui.interactive}
                 <Select
@@ -626,12 +715,15 @@ export default function EvaluationExperimentsPage() {
                 <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
               </label>
             </div>
+            {publishedVersion && validProfile && (
+              <ProfilePreflight {...preflight} split={split} zh={zh} />
+            )}
             <InlineError error={createError} fallback={t("errors.requestFailed")} />
             <div className="form-actions">
               <button
                 type="submit"
                 className="button button-primary"
-                disabled={creating || !judgeReady || !name.trim() || !versionId || (split === "HOLDOUT" && !validHoldoutBudget)}
+                disabled={!canSubmit}
               >
                 {creating ? t("evaluation.experiments.creating") : t("evaluation.experiments.create")}
               </button>
