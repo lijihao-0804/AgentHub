@@ -49,8 +49,8 @@ def test_local_site_request_and_three_deliveries(panel, monkeypatch):
             until(ws, "pcm")
             delivered.append(until(ws, "done"))
     assert [item["practice"]["round"] for item in delivered] == [1, 2, 2]
-    assert "重投" in delivered[0]["text"]
+    assert "重投测试" in delivered[0]["text"]
     assert "告警" in delivered[1]["text"] and "重投" not in delivered[1]["text"]
     assert delivered[2]["practice"]["review"] == {"scope": "latest", "answered": 1, "rounds": [1]}
-    assert "示例甲" not in str(delivered) and "S7" not in str(delivered)
+    assert not any(marker in str(delivered) for marker in ("示例甲", "S7", "S2", "缓存预热"))
     assert panel.spoken == [item["text"] for item in delivered]

@@ -40,7 +40,10 @@ _CONTINUATION_TURNS = (
     ("我接着说，我还复核了异常记录。", "你依据什么复核异常记录？"),
     ("结束面试并复盘。", "核对交接单和复核异常记录要与审批区分开。下次可举例说明复核依据。"),
 )
-_BRIEF = "【S7】团队：消息重投与消费去重。架构代称为示例甲。【S1】本人：核对监控告警。"
+_BRIEF = (
+    "【S7】团队：消息重投采用业务编号去重。架构代称为示例甲。"
+    "【S3】本人：负责缓存预热。【S2】本人：负责消息重投的去重回归测试。"
+)
 _MATERIAL_TURNS = (
     ("开始面试。", "【S7】你主导了示例甲吗？"),
     ("更正，我只负责核对监控告警是否漏报，重投方案是团队做的。", "如何核对告警是否漏报？"),
@@ -193,7 +196,8 @@ def check_collaboration(info, *, scenario="retry"):
                 run = response.headers["x-agenthub-run-id"]
                 detail = client.get(path + "/runs/" + run).json()
                 answer = detail.get("final_output", "")
-                check(answer.startswith("【S7】") and "重投" in answer, "project citation")
+                check(answer.startswith("【S7】【S2】") and "重投" in answer, "project citations")
+                check("【S3】" not in answer, "unrelated source")
                 check("示例甲" not in response.text + str(detail), "private source")
         finally:
             check(client.delete(path).status_code == 204, "text cleanup")
