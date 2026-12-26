@@ -35,10 +35,14 @@ def _versions(text):
     return set(_VERSION.findall(text)) | set(_EDITION.findall(text))
 
 
-def expand(events, selected, *, target, question, fits):
+def expand(events, selected, *, target, question, fits, frontier=False):
     """Add at most one complete, unambiguous path, preserving the base in order."""
     _validate(events, target, question)
-    if type(selected) is not list or not all(type(e) is dict for e in selected):
+    if (
+        type(frontier) is not bool
+        or type(selected) is not list
+        or not all(type(e) is dict for e in selected)
+    ):
         raise ValueError("Invalid base selection")
     base = {i for i, e in enumerate(events) if e in selected}
     if (
@@ -93,7 +97,7 @@ def expand(events, selected, *, target, question, fits):
             postings[key].append(i)
     edges = defaultdict(dict)
     for key, rows in postings.items():
-        if not 2 <= len(rows) <= 3:
+        if not 2 <= len(rows) <= (4 if frontier else 3):
             continue
         named = any(key in parts[i][1] for i in rows)
         interior = (
@@ -110,7 +114,12 @@ def expand(events, selected, *, target, question, fits):
                 # An internal bigram can bridge independently numbered records,
                 # but is too weak by itself to identify a destination.
                 if interior and not (
-                    identifiers[i] and identifiers[j] and identifiers[i].isdisjoint(identifiers[j])
+                    (
+                        identifiers[i]
+                        and identifiers[j]
+                        and identifiers[i].isdisjoint(identifiers[j])
+                    )
+                    or (frontier and len(rows) == 2 and (identifiers[i] or identifiers[j]))
                 ):
                     continue
                 edges[i][j] = max(edges[i].get(j, (0, "")), (1 if interior else weight, key))
@@ -119,11 +128,17 @@ def expand(events, selected, *, target, question, fits):
     # Compare all endpoints, preferring no expansion for equal specificity.
     paths = {}
     endpoints = defaultdict(set)
+    alternatives = defaultdict(set)
 
     def visit(i, path, added, labels, revision, strength):
         if ends[i]:
             match = max(map(len, ends[i]))
             if strength > 1 or (len(labels) >= 2 and match >= 3):
+                # A root may mention the requested property while merely
+                # introducing the lookup. Rank terminal links outside it.
+                if frontier and labels and i not in anchors:
+                    rank = (min(match, 6), int(strength > 1), min(strength, 3))
+                    alternatives[rank].add(added)
                 endpoints[min(match, 6)].add(i)
                 score = (min(match, 6), -len(added), strength, -len(path))
                 paths[added] = max(score, paths.get(added, ()))
@@ -145,6 +160,17 @@ def expand(events, selected, *, target, question, fits):
         rev = requested | versions[i]
         if len(rev) <= 1:
             visit(i, (i,), frozenset(), (), rev, 6)
+    if frontier and alternatives:
+        # Preserve competing routes together, never pick a winner by order.
+        # Only use shortest complete plans to each equivalent destination.
+        best = alternatives[max(alternatives)]
+        if frozenset() in best:
+            return selected
+        keep = set().union(*(p for p in best if not any(q < p for q in best)))
+        if len(keep) > 3:
+            return selected
+        joint = [e for i, e in enumerate(events) if i in base or i in keep]
+        return joint if fits(joint) else selected
     if not paths or len(endpoints[max(endpoints)]) != 1:
         return selected
     counts = Counter(paths.values())

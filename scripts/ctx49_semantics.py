@@ -87,10 +87,14 @@ def compose(*, contract, **context):
 
 def verify(parsed, *, contract, check_access, **context):
     """Apply the same proof to local and provider answers, after citation pruning."""
-    from scripts.ctx48_entailment import _verify
 
     if type(contract) is not str or contract != CONTRACT:
         raise ValueError("Invalid field proof contract")
+    return _verify_scoped(parsed, check_access=check_access, accept=supports, **context)
+
+
+def _verify_scoped(parsed, *, check_access, accept, **context):
+    from scripts.ctx48_entailment import _verify
 
     def live():
         if check_access() is not True:
@@ -102,7 +106,7 @@ def verify(parsed, *, contract, check_access, **context):
         parsed,
         contract="ordered-literals-v1",
         check_access=live,
-        supports=supports,
+        supports=accept,
         **context,
     )
     live()
@@ -110,7 +114,7 @@ def verify(parsed, *, contract, check_access, **context):
         if outcome not in ("verified", "pruned"):
             return parsed, "contradiction"
         shown, _ = snapshot(**context)
-        if not checked["refs"] or not all(supports(shown.get(k)) for k in checked["refs"]):
+        if not checked["refs"] or not all(accept(shown.get(k)) for k in checked["refs"]):
             return parsed, "contradiction"
         live()
     return checked, outcome

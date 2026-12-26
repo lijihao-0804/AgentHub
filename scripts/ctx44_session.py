@@ -243,13 +243,21 @@ async def session(
     frozen = deepcopy(episode)
     validate(frozen)
     total = len(frozen["steps"])
-    from scripts.ctx49_semantics import CONTRACT
+    from scripts import ctx49_semantics as verifier
 
     extended = study == "ctx49"
     controlled = study in ("ctx47", "ctx48", "ctx49")
     previous_control = controlled and (study in ("ctx48", "ctx49") or arm == "candidate")
     assisted = extended or (study == "ctx48" and arm == "candidate")
     scoped_read = extended and arm == "candidate"
+    if (
+        extended
+        and type(composition_contract) is str
+        and composition_contract == "settled-fields-v3"
+    ):
+        from scripts import ctx49_clauses as verifier
+
+        composition_contract = "ordered-literals-v1"
     if composition_contract is not None and (
         study not in ("ctx48", "ctx49")
         or type(composition_contract) is not str
@@ -258,7 +266,7 @@ async def session(
         raise ValueError("Unsupported composition contract")
     if extended and composition_contract is None:
         raise ValueError("Paired semantic evaluation requires a bound contract")
-    proof = CONTRACT if scoped_read else composition_contract
+    proof = verifier.CONTRACT if scoped_read else composition_contract
     if read_contract is not None and (
         not controlled or type(read_contract) is not str or read_contract != "scalar-and-receipt-v1"
     ):
@@ -382,7 +390,7 @@ async def session(
         combined = False
         if assisted and composition_contract is not None and proposal is None and turn <= 6:
             if scoped_read:
-                from scripts.ctx49_semantics import compose
+                compose = verifier.compose
             else:
                 from scripts.ctx48_composition import compose
 
@@ -433,7 +441,7 @@ async def session(
         if previous_control:
             extra = {}
             if scoped_read:
-                from scripts.ctx49_semantics import verify
+                verify = verifier.verify
 
                 extra["contract"] = proof
             elif assisted:

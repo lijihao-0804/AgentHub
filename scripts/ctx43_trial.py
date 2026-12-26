@@ -62,7 +62,7 @@ def render(events, question, *, strategy=None):
         from scripts.ctx48_reasoning import PROMPT as decision_system
 
         system = decision_system
-    if strategy in ("explicit", "expanded", "pathwise"):
+    if strategy in ("explicit", "expanded", "pathwise", "frontier"):
         from scripts.ctx48_ablation import STRICT_PROMPT
 
         system = STRICT_PROMPT
@@ -97,10 +97,10 @@ async def project(public, *, strategy, window, generate):
 
     def fits(rows):
         # Keep the retrieval decision independent of the wording under test.
-        if strategy in ("matched", "composed", "explicit", "expanded", "pathwise"):
+        if strategy in ("matched", "composed", "explicit", "expanded", "pathwise", "frontier"):
             # Equal evidence, even at the soft limit or byte ceiling.
             arms = ("matched", "composed")
-            if strategy in ("explicit", "expanded", "pathwise"):
+            if strategy in ("explicit", "expanded", "pathwise", "frontier"):
                 arms += ("explicit",)
             for arm in arms:
                 wire = render(rows, q, strategy=arm)
@@ -119,7 +119,15 @@ async def project(public, *, strategy, window, generate):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)
-    elif strategy in ("adaptive", "matched", "composed", "explicit", "expanded", "pathwise"):
+    elif strategy in (
+        "adaptive",
+        "matched",
+        "composed",
+        "explicit",
+        "expanded",
+        "pathwise",
+        "frontier",
+    ):
         from packages.agent_runtime.context.evidence_focus import choose
         from scripts.ctx47_closure import select
 
@@ -130,11 +138,13 @@ async def project(public, *, strategy, window, generate):
             from scripts.ctx48_bridge import expand as expand_chains
 
             kept = expand_chains(events, kept, **opts)
-        if strategy == "pathwise":
+        if strategy in ("pathwise", "frontier"):
             from scripts.ctx49_retrieval import expand as complete_path
 
             prior = deepcopy(kept)
             original = deepcopy(events)
+            if strategy == "frontier":
+                opts["frontier"] = True
             kept = complete_path(deepcopy(events), deepcopy(kept), **opts)
             chosen = {e["id"] for e in kept}
             protected = {e["id"] for e in prior}
