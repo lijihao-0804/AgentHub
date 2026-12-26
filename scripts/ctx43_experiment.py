@@ -705,6 +705,8 @@ async def create_run(
     budget = _budget(split, max_concurrency, supplementary=supplementary)
     cases = deepcopy(cases)
     rows = _items(cases, split, supplementary=supplementary, evidence=evidence)
+    if evidence == "ctx47":
+        _evidence_protocol(evidence).check_write_keys(cases)
     content = dataset_content_hash(rows)
     check = protocol.supplement_preflight if supplementary else preflight
     if evidence:

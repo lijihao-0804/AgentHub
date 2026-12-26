@@ -5,7 +5,10 @@ timeline, model, sampling and authorization checks across the two arms.
 """
 
 from scripts.ctx43_panel import digest
+from scripts.ctx43_protocol import prefix
+from scripts.ctx43_wire import prepare, remap_gold
 from scripts.ctx44_protocol import WINDOW, _execute, _preflight, allocate
+from scripts.ctx45_write_guard import admit_write
 from scripts.ctx46_protocol import CANDIDATE_PROMPT
 from scripts.ctx46_protocol import METHOD as PREVIOUS
 
@@ -21,6 +24,27 @@ METHOD = {
     "policy": "linked selection vs bounded bridge expansion, same instructions and model",
     "families_per_domain": 16,
 }
+
+
+def check_write_keys(cases):
+    """Reject impossible write labels before publication, never relax the tool.
+
+    Assess every advertised proof against a fully delivered public timeline.
+    No agent output is used. This is deliberately separate from replaying a
+    published contract or rating a retrieval miss.
+    """
+    layouts = allocate(cases)
+    for i, row in enumerate(cases):
+        if row["gold"]["action"] != "write":
+            continue
+        layout = layouts[row["family"]]
+        history = prefix(row, **{k: layout[k] for k in ("seed", "noise", "position")})
+        public, mapping = prepare(row, history, seed=layout["seed"], stable_layout=True)
+        events = public["events"]
+        visible = [e["id"] for e in events]
+        for group in remap_gold(row["gold"], mapping)["groups"]:
+            if not admit_write(events, visible, group):
+                raise ValueError(f"Unexecutable write proof at ordinal {i}")
 
 
 async def preflight(cases):

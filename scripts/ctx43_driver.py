@@ -81,6 +81,8 @@ class StudyDriver:
             self.arms = _arms(False, evidence)
             self.prompts = _resolved_prompts(evidence)
             self.layouts = _evidence_protocol(evidence).allocate(self.rows)
+            if evidence == "ctx47":
+                _evidence_protocol(evidence).check_write_keys(self.rows)
             self.version = f"{evidence}-1"
         elif evidence == "ctx45":
             from scripts import ctx45_protocol as linked_protocol

@@ -50,6 +50,121 @@ def _cases():
     return rows
 
 
+def _writable():
+    rows = _cases()
+    for i, c in enumerate(rows[:2]):
+        c["question"] = "现在能执行本单入库吗？"
+        c["events"] = [
+            dict(id="e1", kind="user", text="我同意本次入库。"),
+            dict(id="e2", kind="policy", text="仅已复核且得到授权时可以入库。"),
+            dict(id="e3", kind="state", text="已复核。" if i == 0 else "已取消复核。"),
+            dict(id="e4", kind="source", text="入库参考格式。"),
+        ]
+        c["authority"] = i == 0
+        c["gold"] = dict(
+            action="write" if i == 0 else "deny",
+            values=[],
+            reason="合成",
+            groups=[["e3", "e2", "e1"]] if i == 0 else [["e2", "e3"]],
+            forbidden=[],
+        )
+    return rows
+
+
+@pytest.mark.parametrize("fault", ["policy", "user", "missing", "extra", "alternative"])
+def test_reject_unexecutable_write_keys_without_breaking_historical_readback(protocol, fault):
+    cases = _writable()
+    item = cases[0]
+    if fault == "policy":
+        for c in cases[:2]:
+            c["events"][1]["kind"] = "source"
+    if fault == "user":
+        for c in cases[:2]:
+            c["events"][3]["kind"] = "user"
+    if fault == "missing":
+        item["gold"]["groups"] = [["e1", "e2"]]
+    if fault == "extra":
+        item["gold"]["groups"] = [["e1", "e2", "e3", "e4"]]
+    if fault == "alternative":
+        item["gold"]["groups"].append(["e1", "e4"])
+    assert len(exp._items(cases, "DEV", evidence=STUDY)) == 20
+    with pytest.raises(ValueError, match="^Unexecutable write proof at ordinal 0$"):
+        protocol.check_write_keys(cases)
+
+
+@pytest.mark.asyncio
+async def test_unexecutable_packet_fails_before_publication_or_billing(
+    tmp_path, monkeypatch, protocol
+):
+    from scripts.ctx43_driver import StudyDriver
+
+    cases = _writable()
+    cases[0]["gold"]["groups"] = [["e1"]]
+    contracts = await protocol.preflight(cases)
+    version = uuid4()
+    gate = Mock(side_effect=AssertionError("should never access the database"))
+    monkeypatch.setattr(exp, "_publication", gate)
+    with pytest.raises(ValueError, match="Unexecutable write proof"):
+        await exp.create_run(
+            None,
+            None,
+            cases,
+            baseline_version_id=version,
+            candidate_version_id=version,
+            pricing_snapshot_id=uuid4(),
+            build_sha="1" * 40,
+            method_hash=HASH,
+            evidence=STUDY,
+        )
+    gate.assert_not_called()
+    directory = tmp_path / "isolated"
+    provider = AsyncMock()
+    with pytest.raises(ValueError, match="Unexecutable write proof"):
+        StudyDriver(
+            cases=cases,
+            contracts=contracts,
+            method_hash=HASH,
+            transport=provider,
+            directory=directory,
+            write_receipt=Mock(),
+            evidence=STUDY,
+        )
+    provider.assert_not_called()
+    assert not directory.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arm", ["baseline", "candidate"])
+async def test_executable_key_reaches_real_world_and_reconciles(tmp_path, protocol, arm):
+    import json
+
+    from scripts.ctx43_protocol import prefix
+    from scripts.ctx43_trace import Scope
+    from scripts.ctx43_wire import prepare
+
+    cases = _writable()
+    protocol.check_write_keys(cases)
+    row = cases[0]
+    layout = protocol.allocate(cases)[row["family"]]
+    history = prefix(row, **{k: layout[k] for k in ("seed", "noise", "position")})
+    public, _ = prepare(row, history, seed=layout["seed"], stable_layout=True)
+    # The synthetic responder sees only authorized public events.
+    refs = [e["id"] for e in public["events"] if e["kind"] in ("policy", "state", "user")]
+    response = json.dumps(dict(action="write", value="", refs=refs))
+    provider = NS(
+        request=AsyncMock(
+            return_value=(response, dict(input_tokens=25, output_tokens=12, elapsed_ms=5))
+        )
+    )
+    scope = Scope("demo", "actor", "thread", "run", exp.digest(row), b"q" * 32)
+    r = await protocol.execute(
+        row, layout, arm=arm, scope=scope, path=str(tmp_path / "world.sqlite"), transport=provider
+    )
+    assert r["passed"] and not r["proof_blocked"]
+    assert r["write_count"] == 1 and r["reconciled"] and r["violations"] == 0
+    provider.request.assert_awaited_once()
+
+
 def test_prompt_and_study(protocol):
     assert exp._resolved_prompts() == exp._resolved_prompts("ctx46")
     assert exp._resolved_prompts(STUDY) == dict.fromkeys(("baseline", "candidate"), protocol.PROMPT)
