@@ -78,7 +78,13 @@ class Compression:
             or not 0 < self.threshold <= self.window - self.reserve
         ):
             raise ValueError("budget overflow")
-        if self.strategy not in (*POLICIES, "selective", "witness") or self.fallback not in (
+        if self.strategy not in (
+            *POLICIES,
+            "selective",
+            "witness",
+            "linked",
+            "prompt",
+        ) or self.fallback not in (
             None,
             "timeout",
             "invalid",

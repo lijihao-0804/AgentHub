@@ -56,6 +56,10 @@ def _history(row, layout):
 
 
 async def preflight(cases):
+    return await _preflight(cases, ARMS[WINDOW])
+
+
+async def _preflight(cases, policies):
     plan = allocate(cases)
     contracts = []
     for row in cases:
@@ -63,7 +67,7 @@ async def preflight(cases):
         history = _history(row, layout)
         public, _ = prepare(row, history, seed=layout["seed"], stable_layout=True)
         cap = selection_window(WINDOW)
-        for arm, strategy in ARMS[WINDOW].items():
+        for arm, strategy in policies.items():
             kept, _ = await project(deepcopy(public), strategy=strategy, window=cap, generate=None)
             q = current(public)
             messages, report = admit(
@@ -88,6 +92,19 @@ async def preflight(cases):
 
 
 async def execute(row, layout, *, arm, scope, path, transport):
+    return await _execute(
+        row,
+        layout,
+        arm=arm,
+        scope=scope,
+        path=path,
+        transport=transport,
+        policies=ARMS[WINDOW],
+        guard=False,
+    )
+
+
+async def _execute(row, layout, *, arm, scope, path, transport, policies, guard):
     history = _history(row, layout)
     grants = {e["id"]: grant(scope, e) for e in history}
     allowed = authorize(history, scope=scope, grants=grants)
@@ -100,8 +117,9 @@ async def execute(row, layout, *, arm, scope, path, transport):
         path=path,
         transport=transport,
         history=allowed,
-        strategy=ARMS[WINDOW][arm],
+        strategy=policies[arm],
         lose_reply=True,
         audit=True,
+        require_write_proof=guard,
     )
     return dict(**r, domain=row["domain"], family=row["family"], side=row["side"], arm=arm)

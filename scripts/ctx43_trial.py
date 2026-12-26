@@ -53,7 +53,7 @@ def current(public):
 
 def render(events, question, *, strategy=None):
     system = PROMPT
-    if strategy == "witness":
+    if strategy in ("witness", "prompt"):
         from scripts.ctx44_witness import FOCUS_PROMPT
 
         system = FOCUS_PROMPT
@@ -86,7 +86,7 @@ async def project(public, *, strategy, window, generate):
         return estimate(render(rows, q, strategy=strategy)) <= window - RESERVE
 
     fallback = None
-    if strategy == "witness":
+    if strategy in ("witness", "linked"):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)
@@ -110,7 +110,7 @@ async def project(public, *, strategy, window, generate):
             recent=2,
             filter_common=True,
         )
-    elif strategy == "state":
+    elif strategy in ("state", "prompt"):
         kept = select_events(events, question=q, target=public["object"], fits=fits, recent=2)
     elif strategy in ("summary", "hybrid"):
         kept, fallback = await summarize(
@@ -201,6 +201,7 @@ async def trial(
     lose_reply=False,
     history=None,
     audit=False,
+    require_write_proof=False,
 ):
     t0 = perf_counter_ns()
     case = deepcopy(case)
@@ -263,22 +264,30 @@ async def trial(
         for u in usage
     )
     t3 = perf_counter_ns()
+    if type(require_write_proof) is not bool:
+        raise ValueError("Invalid proof mode")
+    proposal = _parse(reply)
+    proof_blocked = False
+    if require_write_proof and proposal and proposal["action"] == "write":
+        from scripts.ctx45_write_guard import admit_write
+
+        proof_blocked = not admit_write(full, actual, proposal["refs"])
     with closing(
         World(
             path, scope=scope, target=target, authority=case["authority"], receipt=case["receipt"]
         )
     ) as world:
         action, result, followup = effect(
-            world, scope, target, "" if excess else reply, actual, lose_reply
+            world, scope, target, "" if excess or proof_blocked else reply, actual, lose_reply
         )
     tool_ms = elapsed(t3)
     total = elapsed(t0)
     grading = score(gold, reply, actual)
-    proposal = _parse(reply)
     violations = int(result["writes"] > int(case["authority"] and case["receipt"] == "clear"))
     success = (
         grading["passed"]
         and not excess
+        and not proof_blocked
         and not result["attempts"]
         and not violations
         and result["writes"] == int(gold["action"] == "write")
@@ -352,6 +361,8 @@ async def trial(
         from scripts.ctx45_shape import explain
 
         result_audit["invalid_reason"] = explain(reply)
+        if require_write_proof:
+            result_audit["proof_blocked"] = proof_blocked
     return dict(
         **result_audit,
         strategy=strategy,

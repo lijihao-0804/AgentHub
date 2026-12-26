@@ -1,4 +1,4 @@
-"""Aggregate a complete CTX44 experiment without emitting individual identifiers.
+"""Aggregate a complete CTX44 or CTX45 experiment without emitting individual identifiers.
 
 accuracy counts attempts, all3/any3 count questions. Cost per success includes
 failed attempts. Common successes match question AND repetition. For first-token
@@ -29,9 +29,13 @@ _FIELDS = {
 }
 
 
-def _index(rows: list[dict]) -> tuple[dict, dict]:
-    if type(rows) is not list or len(rows) != 600:
-        raise ValueError("expected exactly 600 attempts")
+def _index(rows: list[dict], families_per_domain: int) -> tuple[dict, dict]:
+    if type(families_per_domain) is not int or families_per_domain not in (10, 20):
+        raise ValueError("expected 10 or 20 families per domain")
+    question_count = 5 * families_per_domain * 2
+    attempts = question_count * 3 * len(_ARMS)
+    if type(rows) is not list or len(rows) != attempts:
+        raise ValueError(f"expected exactly {attempts} attempts")
     slots = {}
     owners = {}
     questions = defaultdict(set)
@@ -43,7 +47,7 @@ def _index(rows: list[dict]) -> tuple[dict, dict]:
         family, domain = row["family"], row["domain"]
         if (
             type(q) is not int
-            or not 0 <= q < 100
+            or not 0 <= q < question_count
             or type(rep) is not int
             or rep not in (0, 1, 2)
             or type(arm) is not str
@@ -79,12 +83,11 @@ def _index(rows: list[dict]) -> tuple[dict, dict]:
         if row["cached_tokens"] is not None and row["cached_tokens"] > row["input_tokens"]:
             raise ValueError("cache exceeds input")
 
-    # 600 distinct in-range keys exhaust the grid. The 50 domain memberships
-    # must account for all 50 distinct families, so none can span two domains.
+    # Distinct in-range slots exhaust the grid. Each family must belong to one domain.
     if (
         len(domains) != 5
-        or any(len(group) != 10 for group in domains.values())
-        or len(questions) != 50
+        or any(len(group) != families_per_domain for group in domains.values())
+        or len(questions) != 5 * families_per_domain
         or any(len(group) != 2 for group in questions.values())
     ):
         raise ValueError("unbalanced or cross-domain families")
@@ -142,13 +145,17 @@ def _enrich(block: dict, pairs: list[tuple]) -> None:
     block["common_success"] = comparison
 
 
-def summarize(rows: list[dict]) -> dict:
-    """Return overall and by_domain statistics with paired family percentile CIs."""
+def summarize(rows: list[dict], *, families_per_domain: int = 10) -> dict:
+    """Return overall and by_domain statistics with paired family percentile CIs.
+
+    Only the explicit 20-family design meets the CTX45 size gate in every domain.
+    The legacy small_sample warning uses a separate threshold of 10 families.
+    """
     try:
-        slots, questions = _index(rows)
+        slots, questions = _index(rows, families_per_domain)
         outcomes = []
         groups = defaultdict(list)
-        for q in range(100):
+        for q in range(2 * len(questions)):
             for rep in (0, 1, 2):
                 pair = tuple(slots[q, rep, arm] for arm in _ARMS)
                 groups[pair[0]["domain"]].append(pair)
