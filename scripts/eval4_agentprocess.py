@@ -7,13 +7,17 @@ second expert ballot. Five traces per task are different generators.
 """
 
 import argparse
-import hashlib
 import json
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+if __name__ == "__main__" and not __package__:
+    # Direct script invocation starts with scripts/ rather than the repository root.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from packages.core.canonical.json_parse import load_unique_json
+from scripts.eval4_public_bytes import read_public_bytes
 
 REVISION = "cd81f326aece8b0a3f6359e20df370690d3a98bf"
 FILES = {
@@ -28,12 +32,9 @@ _COLUMNS = {1: "positive", 0: "undetermined", -1: "negative"}
 
 def _read(root, name):
     # Store each downloaded <source>/test.jsonl as <source>.jsonl.
-    path = root / (name + ".jsonl")
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 40_000_000:
-        raise ValueError("Invalid public input")
-    raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != FILES[name]:
-        raise ValueError("Edition mismatch")
+    raw = read_public_bytes(
+        root, name + ".jsonl", limit=40_000_000, sha256=FILES[name], mismatch="Edition mismatch"
+    )
     return [load_unique_json(line.decode("utf8")) for line in raw.splitlines()]
 
 

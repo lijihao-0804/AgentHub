@@ -8,6 +8,7 @@ from scripts.ctx46_protocol import CANDIDATE_PROMPT as PROMPT
 from scripts.ctx47_protocol import METHOD as PREVIOUS
 from scripts.ctx48_quality import validate_packet
 from scripts.ctx48_reasoning import PROMPT as CANDIDATE_PROMPT
+from scripts.ctx_protocol_shared import execute_guarded
 
 __all__ = ["ARMS", "METHOD", "PROMPT", "CANDIDATE_PROMPT", "allocate", "preflight", "execute"]
 
@@ -48,13 +49,6 @@ async def preflight(cases):
 
 
 async def execute(row, layout, *, arm, scope, path, transport):
-    return await _execute(
-        row,
-        layout,
-        arm=arm,
-        scope=scope,
-        path=path,
-        transport=transport,
-        policies=ARMS[WINDOW],
-        guard=True,
+    return await execute_guarded(
+        _execute, ARMS[WINDOW], row, layout, arm=arm, scope=scope, path=path, transport=transport
     )

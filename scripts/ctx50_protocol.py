@@ -5,6 +5,7 @@ from scripts.ctx44_protocol import WINDOW, _execute, _preflight, allocate
 from scripts.ctx48_ablation import STRICT_PROMPT
 from scripts.ctx48_protocol import METHOD as PREVIOUS
 from scripts.ctx48_quality import validate_packet
+from scripts.ctx_protocol_shared import check_expansion, execute_guarded
 
 __all__ = ["ARMS", "METHOD", "PROMPT", "CANDIDATE_PROMPT", "allocate", "preflight", "execute"]
 DOMAINS = (
@@ -45,26 +46,10 @@ def check_write_keys(cases):
 
 
 async def preflight(cases):
-    contracts = await _preflight(cases, ARMS[WINDOW])
-    for before, after in zip(contracts[::2], contracts[1::2], strict=True):
-        if (
-            before["prefix"] != after["prefix"]
-            or before["size"] > after["size"]
-            or (before["context"] == after["context"]) != (before["wire"] == after["wire"])
-            or (before["wire"] == after["wire"]) != (before["size"] == after["size"])
-        ):
-            raise ValueError("Inconsistent context expansion")
-    return contracts
+    return check_expansion(await _preflight(cases, ARMS[WINDOW]))
 
 
 async def execute(row, layout, *, arm, scope, path, transport):
-    return await _execute(
-        row,
-        layout,
-        arm=arm,
-        scope=scope,
-        path=path,
-        transport=transport,
-        policies=ARMS[WINDOW],
-        guard=True,
+    return await execute_guarded(
+        _execute, ARMS[WINDOW], row, layout, arm=arm, scope=scope, path=path, transport=transport
     )

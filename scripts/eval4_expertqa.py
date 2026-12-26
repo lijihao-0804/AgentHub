@@ -7,11 +7,15 @@ Nothing in this comparison certifies an AgentHub judge or a deployed answer.
 """
 
 import argparse
-import hashlib
 import json
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+
+if __package__:
+    from .eval4_public_bytes import read_public_bytes
+else:
+    from eval4_public_bytes import read_public_bytes
 
 REVISION = "1aa7ba81bd4c083c12ef1aa2fee338f6cb60fa87"
 FILES = {
@@ -41,12 +45,13 @@ def _unique(items):
 
 
 def _read(root: Path, filename: str):
-    path = root / filename
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 60_000_000:
-        raise ValueError("Invalid public input")
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest() != FILES[filename]:
-        raise ValueError("Unexpected public revision")
+    data = read_public_bytes(
+        root,
+        filename,
+        limit=60_000_000,
+        sha256=FILES[filename],
+        mismatch="Unexpected public revision",
+    )
     return [json.loads(line, object_pairs_hook=_unique) for line in data.splitlines()]
 
 
