@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from packages.core.definition_intent import definition_term
+from packages.core.project_checks import Verification
 from packages.core.project_evidence import DISOWNED, OTHER_PROJECT
 from packages.core.project_material import Source, parse_material, select_evidence
 from packages.core.redaction import redact_value
@@ -164,6 +165,7 @@ class Step:
     reopened: PracticeState | None = field(default=None, repr=False)
     piece: continuation.Piece | None = field(default=None, repr=False)
     local_question: str = field(default="", repr=False)
+    verification: Verification | None = field(default=None, repr=False)
 
     def candidate(self, text: str) -> str:
         return self.piece.reply if self.piece is not None else text
@@ -373,7 +375,11 @@ def plan(state: PracticeState, text: str) -> Step:
         ):
             step = replace(step, use_material=False)
         elif step.action == "open":
-            step = replace(step, local_question=select_evidence(active.brief.sources).question())
+            evidence = select_evidence(active.brief.sources)
+            if check := evidence.check:
+                step = replace(step, verification=check)
+            else:
+                step = replace(step, local_question=evidence.question())
     if (
         active.history
         and step.action in {"probe", "repair", "redirect", "summary"}
@@ -775,6 +781,10 @@ def messages(
 ) -> list[dict[str, str]]:
     if step.action in {"replay", "pause", "verify"} or step != plan(state, text):
         raise VoiceError("invalid_interview_step")
+    if step.verification:
+        # An abstract counterfactual and a public observation are sufficient.
+        # No labels, identifiers, raw claims or unrelated lookup results.
+        return policy._messages(_BOUNDARY, step.verification.task(), [])
     state = step.reopened or state
     text = step.candidate(text)
     variation = step.action in {"variant", "counterexample"}

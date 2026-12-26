@@ -146,6 +146,8 @@ def _sourced_answer(
 ) -> str:
     if step.local_question:
         return step.local_question
+    if step.verification:
+        return step.verification.question(draft)
     if step.action in {"pause", "verify", "replay"}:
         return draft
     # Discard any unsafe draft in full, before splitting, captions or TTS.

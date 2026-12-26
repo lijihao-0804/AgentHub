@@ -379,7 +379,7 @@ async def run_turn(
             # earlier or superseded claim must not supply an unrelated fact.
             pairs = practice.review_pairs(state, text)
             cards = lookup(pairs[-1].question + " " + pairs[-1].response)[:2] if pairs else []
-        elif step.action in {"variant", "counterexample"}:
+        elif step.verification or step.action in {"variant", "counterexample"}:
             cards = []
         else:
             cards = lookup(step.candidate(text))[:2]
@@ -414,7 +414,11 @@ async def run_turn(
                 content += part
                 if len(content) > MAX_SPEECH_CHARS:
                     raise VoiceError("speech_limit")
-                if not step.finished and step.mode in ("interview", "project"):
+                if (
+                    not step.finished
+                    and not step.verification
+                    and step.mode in ("interview", "project")
+                ):
                     answer = _first_question(content, imperative=True)
                     if answer:
                         answer = await deliver(answer)
