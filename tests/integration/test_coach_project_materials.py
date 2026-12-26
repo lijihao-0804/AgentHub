@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select
 
-from packages.core.project_material import PROJECT_REQUEST
+from packages.core.project_material import PROJECT_REQUEST, parse_material, select_evidence
 from packages.model_gateway.contracts import ModelStreamEventType, ModelToolCall
 from packages.threads.coach_requests import CoachRequest
 from tests.integration.test_coach_code import _absent, _check_storage, _open
@@ -105,6 +105,70 @@ async def test_partial_batch_import_checks_only_eligible_items_after_completion(
         await _check_storage(db_factory, thread, {run: (turn, PROJECT_REQUEST)}, private)
         assert (await client.delete(path, headers=owner)).status_code == 204
         assert (await client.get(f"{path}/runs/{run}", headers=owner)).status_code == 404
+
+
+@pytest.mark.parametrize("accept_draft", [False, True], ids=["fallback", "accepted"])
+async def test_repeated_cancellation_checks_remaining_places_after_both_tasks(
+    db_factory, monkeypatch, accept_draft
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    brief = (
+        "【S1】待确认：测试：同一张预约单退订两次，接口都返回受理成功。"
+        "等两个退订任务执行完，再查场次的剩余名额，断言余量从四个变为五个。"
+    )
+    check = select_evidence(parse_material(brief)).check
+    assert check is not None
+    if accept_draft:
+        draft = check.premise + f"如何独立验证{check.observation}？"
+        assert draft != check.fallback()
+    else:
+        draft = "怎样只看响应内容判断退订是否成功？"
+    _script(monkeypatch, model, (draft[:6], draft[6:]), ("普通回复",))
+
+    async with client:
+        path, thread = await _open(client, owner)
+        body = _body(owner, path, brief)
+        run, turn, live = await _post(client, path, owner, body)
+        output = live[-1]["payload"]["output"]
+        assert _check_text(live, output, live=True) == [output]
+        assert output == "【S1】" + (draft if accept_draft else check.fallback())
+        assert "分工尚未核实" in output or "待确认" in output
+        assert output.endswith("？") and output.count("？") == 1 and "?" not in output
+        _absent(("你", "您", "本人负责", "只看响应", "只看返回", "怎样用返回结果"), output)
+        for term in ("退订", "两次", "任务", "剩余名额", "四个", "五个"):
+            assert term in output and term in model.requests[0].messages[-1].content
+        assert output.index("任务") < output.index("剩余名额")
+        assert output.index("四个") < output.index("五个")
+
+        status = await _status(client, owner, path, thread, run, output)
+        replay_run, replay_turn, replay = await _post(client, path, owner, body)
+        assert (replay_run, replay_turn) == (run, turn)
+        _check_text(replay, output, live=False)
+        assert len(model.requests) == 1
+        private = (
+            "待确认：测试：",
+            "接口都返回受理成功。等两个退订任务执行完",
+            "再查场次的剩余名额，断言余量从四个变为五个",
+            body["learning_context"]["signature"],
+            "只看响应内容",
+        )
+        _absent(private, (live, status, replay, model.requests[0].messages))
+        ordinary = dict(input_text="普通问题", client_token=uuid4().hex)
+        last, last_turn, _ = await _post(client, path, owner, ordinary)
+        current = model.requests[-1].messages
+        _absent((*private, PROJECT_REQUEST, output, "退订", "剩余名额"), current)
+        await _check_storage(
+            db_factory,
+            thread,
+            {run: (turn, PROJECT_REQUEST), last: (last_turn, ordinary["input_text"])},
+            private,
+        )
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        assert (await client.get(f"{path}/runs/{run}", headers=owner)).status_code == 404
+        assert (
+            await client.post(path + "/turns/stream", headers=owner, json=body)
+        ).status_code == 404
+        assert len(model.requests) == 2
 
 
 @pytest.mark.parametrize("long_brief", [False, True])

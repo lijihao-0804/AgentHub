@@ -6,10 +6,10 @@ what to check, never proof of authorship, approval, merging or deployment.
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from packages.core import project_checks
+from packages.core import project_assertions, project_checks
 from packages.core.project_checks import Verification
 from packages.core.project_evidence import denies_role, effective_fact, separate_scopes, subjects
 
@@ -106,7 +106,11 @@ def select_records(sources: tuple["Source", ...]) -> tuple["Source", ...]:
             continue
         candidate = _claim(source)
         shared = common & _anchors(candidate)
-        if not shared or any(_conflict(_claim(s), candidate) for s in selected):
+        if any(_conflict(_claim(s), candidate) for s in selected):
+            continue
+        if not shared and not project_assertions.joint_subject(
+            [claim, *(_claim(s) for s in selected[1:]), candidate]
+        ):
             continue
         selected.append(source)
         used.add(other)
@@ -211,12 +215,33 @@ class CompletionProbe(RepositoryProbe):
     """Both an intermediate signal and an independent check must survive rendering."""
 
     unassigned: bool
+    verification_only: bool = False
+    condition: str = ""
 
     @property
     def premise(self) -> str:
         role = "分工尚未核实。" if self.unassigned else ""
+        if self.verification_only:
+            role = "只讨论验证范围，不推定实现归属。"
         context = "按测试预期，" if "测试" in self.basis else ""
-        return f"{role}{context}假设{self.change}，等{self.topic}后，"
+        stage = f"等{self.topic}后，" if self.topic else ""
+        condition = f"在{self.condition}的条件下，" if self.condition else ""
+        trigger = f"假设{self.change}，" if self.change else ""
+        return f"{role}{context}{condition}{trigger}{stage}"
+
+    def task(self) -> str:
+        return (
+            "请出一道简洁的项目面试题，只问一个独立验证方法。测试断言是预期，不能当成实测结果。"
+            "不能新增事实、工具、责任、变动或判断结果。只输出完整的一道问题。"
+            f"原样保留题干「{self.premise}」，接着以如何、怎样、哪或什么开头提问。"
+            f"验证对象与判据「{self.observation}」必须原样出现一次，保持操作、先后、方向、单位和否定。"
+            "自行设计验证方法的追问，例如用独立证据、逐项比对、对照用例或排除误判的方式。"
+            "只写中文问题，以问号结尾。不要解释、编号或作答。"
+        )
+
+    @property
+    def vocabulary(self) -> list[str]:
+        return _METHOD_WORDS
 
     @property
     def observation_only(self) -> bool:
@@ -241,6 +266,17 @@ _COMPLETION = re.compile(
     r"|(?:收到回调|消费完毕|落库后|写入后|达到终态|进入终态|处理完后|执行完后)"
     r"|(?<!未)(?:完成|结束|完毕|执行完|处理完|办结|生效|终态)(?=之?后)",
     re.I,
+)
+_METHOD_WORDS = sorted(
+    set(_OBSERVATION_WORDS)
+    | set(
+        "逐项 分别 最终 核实 确认 证据 证明 查验 复核 可靠 证明 严格 同时 "
+        "途径 方法 采用 支持 说明 记录 核验 对应 具体 充分 完整 性 "
+        "才能 确切 确定 恰好 正确 准确 充分 选用 得出 结论 仅凭 "
+        "核查 观测 检测 才能 有效 判断 明确 验证 排除 误判 误差 偶然 巧合 "
+        "现象 标准 对照组 最小 需要 方案 机制 可信 证实 步骤 手段 依据 哪些".split()
+    ),
+    key=lambda word: (-len(word), word),
 )
 _MILESTONES = (
     (r"消费|消息", "消息消费结束"),
@@ -455,21 +491,43 @@ def _completion_probe(claim: str, basis: str, *, unassigned: bool) -> Completion
     if denies_role(claim) or _UNRESOLVED.search(claim):
         return None
     steps = list(_COMPLETION.finditer(claim))
-    if not steps:
+    if steps:
+        step = steps[-1]
+        before, after = claim[: step.start()], claim[step.end() :]
+        milestone = step[0]
+    elif "测试" in basis or basis == "项目摘要":
+        # A synchronous assertion has no completion event to invent.
+        check = re.search(
+            rf"(?:^|[,;。\n])\s*(?:单独|独立|再)?(?:{_VERIFY_FINAL}|预期|期望)", claim
+        )
+        if not check:
+            return None
+        before, after = claim[: check.start()], claim[check.start() :]
+        milestone = ""
+    else:
         return None
-    step = steps[-1]
-    before, after = claim[: step.start()], claim[step.end() :]
     if separate_scopes(before, after):
         return None
     if re.search(r"(?:无需|不必|不用|未|没有|不再|跳过|不)(?:等待|等到|等|轮询)\s*$", before):
         return None
-    if re.search(r"未|没有|不会|取消|之前|以前", step[0]) or re.match("之?前", after):
+    if re.search(r"未|没有|不会|取消|之前|以前", milestone) or re.match("之?前", after):
         return None
+    measured = (
+        project_assertions.measurement(after) if "测试" in basis or basis == "项目摘要" else None
+    )
     artifact = _final_observation(after, before)
-    if not artifact:
+    if measured and ("是否恰好" not in artifact or measured.predicate.startswith("从")):
+        artifact = measured.observation()
+    else:
+        measured = None
+    if not artifact or (not milestone and not measured and "是否" not in artifact):
         return None
-    trigger = before + step[0]
-    if defect := _batch_defect(before):
+    trigger = before + milestone
+    if measured and (action := project_assertions.repeated_action(before)):
+        signal = action
+        if re.search("均(?:返回)?受理|都(?:返回)?受理", before):
+            signal += "且均已受理"
+    elif defect := _batch_defect(before):
         signal = f"同一批中有条目{defect}"
         if "受理" in before and not re.search(r"(?:未|没有|不|拒绝|无法)受理", before):
             signal += "且请求已受理"
@@ -490,12 +548,14 @@ def _completion_probe(claim: str, basis: str, *, unassigned: bool) -> Completion
             )
             signal += f"共{times}次"
     elif _STATUS.search(before):
-        signal = "两次请求的状态码相同"
-    elif re.search(r"受理|接收|提交|投递|发送|入队|回执|应答|响应|返回|ack\b", before, re.I):
-        signal = "两次提交收到相同的回执"
+        signal = "已收到响应状态码"
+    elif re.search(r"受理|接收|回执|应答|响应|返回|ack\b", before, re.I):
+        signal = "已收到回执"
     else:
-        signal = "两次处理的输入相同"
-    stage = project_checks._match(step[0], _MILESTONES) or "处理结束"
+        signal = ""
+    stage = (project_checks._match(milestone, _MILESTONES) or "处理结束") if milestone else ""
+    if measured and milestone and re.search("两个.{0,6}任务|所有任务|全部任务", trigger):
+        stage = "各项任务都结束"
     return CompletionProbe(stage, signal, artifact, basis, unassigned)
 
 
@@ -535,7 +595,13 @@ def repository_probe(sources: tuple["Source", ...]) -> RepositoryProbe:
     )
     for claim in (test, review, code, commit):
         if ordered := _completion_probe(claim, basis, unassigned=sources[0].ownership == "待确认"):
-            return ordered
+            return replace(
+                ordered,
+                verification_only=bool(
+                    test and "" in records and project_checks._remit(records[""])
+                ),
+                condition=project_assertions.condition(code) if test and code else "",
+            )
     if test and sources[0].ownership == "待确认":
         return summary_probe(sources[0])
     if _disputed(sources[0]) and source_kind(sources[0]):

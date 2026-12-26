@@ -186,8 +186,13 @@ matching is heuristic. A PR suggestion does not establish implementation,
 test results, merging or release. A code change does not identify its author.
 If only a subset is available, sign it again with its original sparse labels.
 Only the selected labels appear in the textual question. For this typed
-repository path, the model receives public concepts and a proposed check.
-The original code, commit and PR summaries are excluded from the model task.
+repository path, the model receives a proposed check and selected concepts.
+For explicitly approved tests and single untyped summaries, the check may
+include short measurement names, an action with a repetition count, expected
+values and units, and a qualifying implementation condition. These fragments
+can also appear in the final question. Check that they are safe to share before
+authorizing the selection. Do not include private names, identifiers or paths.
+The full code, commit and PR summaries are excluded from the model task.
 A single untyped `待确认` summary can describe an observation without identifying
 who did the work. AH maps it to public terms and labels it as a summary.
 For example, an HTTP status can prompt a question about distinguishing
@@ -206,6 +211,12 @@ establish that the expected set excludes the sole defective item. Otherwise
 the question asks about the specified set without inferring which item failed.
 Input repetitions and final effect counts are separate. The same checks apply
 to a test summary and a single untyped summary with unresolved ownership.
+For a measured transition, preserve the checked object and the direction of
+the expected change. The model may supply a complete question with the
+required premise or just its verification question. A draft that drops the
+condition, reverses the change, or invents a new premise cannot replace the
+approved check. This is structural validation of explicit anchors and a
+limited question vocabulary. It cannot establish arbitrary semantic entailment.
 The projection excludes the literal status and leaves authorship open.
 The recognizer uses a fixed vocabulary and may miss unfamiliar phrasing.
 Other unmarked briefs retain the existing project policy.
