@@ -139,7 +139,9 @@ async def test_sealed_reference_only_history_uses_full_snapshot_proof(monkeypatc
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sealed_only", [True, False])
-@pytest.mark.parametrize("fault", ["revoked", "deleted", "drift", "valid"])
+@pytest.mark.parametrize(
+    "fault", ["revoked", "deleted", "drift", "retired", "retired_revoked", "valid"]
+)
 async def test_dispatch_checks_current_turn_even_after_tool_eviction(
     monkeypatch, fault, sealed_only
 ):
@@ -165,10 +167,17 @@ async def test_dispatch_checks_current_turn_even_after_tool_eviction(
     key = tuple(UUID(ref[k]) for k in ("knowledge_base_id", "snapshot_id", "document_revision_id"))
     session.scalar.return_value = None if fault == "drift" else graph.run.id
     status = "DELETED" if fault == "deleted" else "ACTIVE"
+    if fault.startswith("retired"):
+        status = "RETIRED"
     session.execute.return_value = [
         (
-            *key, ref["chunk_id"], record["document_id"], record["snippet"],
-            status, fault == "revoked", {},
+            *key,
+            ref["chunk_id"],
+            record["document_id"],
+            record["snippet"],
+            status,
+            fault in {"revoked", "retired_revoked"},
+            {},
         )
     ]
     monkeypatch.setattr(
@@ -176,7 +185,7 @@ async def test_dispatch_checks_current_turn_even_after_tool_eviction(
         "resolve_snapshot",
         AsyncMock(return_value=SimpleNamespace(content_hash=binding["snapshot_hash"])),
     )
-    if fault == "valid":
+    if fault in {"valid", "retired"}:
         await graph._recheck_model_context(state)
         session.execute.assert_awaited_once()
         sql = str(session.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
@@ -209,7 +218,13 @@ async def test_same_revision_metadata_must_match_the_authoritative_document(monk
     session.scalar.return_value = graph.run.id
     session.execute.return_value = [
         (
-            *key, ref["chunk_id"], record["document_id"], record["snippet"], "ACTIVE", False, {},
+            *key,
+            ref["chunk_id"],
+            record["document_id"],
+            record["snippet"],
+            "ACTIVE",
+            False,
+            {},
             "renamed" if fault == "name" else "source",
             date(2026, 1, 1) if fault == "date" else None,
             uuid4() if fault == "superseded" else None,
