@@ -176,7 +176,9 @@ def test_long_panel_discards_stale_transcripts_but_preserves_the_latest_exchange
     current = "更正一下，我只复核记录，没有负责选材。"
     data = user_data(prompt(state, current))
     assert "甲01" not in str(data) and "乙00" not in str(data)
-    assert "乙10" in data[0]["previous_question"]
+    # The explicit correction belongs to question 10, not the pending follow-up.
+    assert "乙09" in data[0]["previous_question"]
+    assert "乙10" not in str(data) and "甲10" not in str(data)
     assert data[-1]["question"] == current
     assert len(data[-1]["history"]) == 2
 

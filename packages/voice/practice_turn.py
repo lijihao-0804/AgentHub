@@ -4,6 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
+from packages.core.practice_probe import guard_practice_output
 from packages.voice import interview_cards, policy, practice, public_cards
 from packages.voice.brief import guard_reply
 from packages.voice.contracts import MAX_SPEECH_CHARS, VoiceError
@@ -138,7 +139,8 @@ class PracticeTurn:
         def normalized(value):
             return "".join(c for c in value.casefold() if c.isalnum())
 
-        asked = {normalized(item.question) for item in self.state.history}
+        active = step.reopened or self.state
+        asked = {normalized(item.question) for item in active.history}
         if normalized(answer) not in asked:
             return answer
         alternatives = {
@@ -169,6 +171,7 @@ class PracticeTurn:
         # failure must not be hidden by shortening or substituting a question.
         guard_reply(self.state.brief, answer)
         practice._plain(answer, MAX_SPEECH_CHARS)
+        active = step.reopened or self.state
         answer = self._distinct(answer, step, text)
         if (
             step.mode == "project"
@@ -179,14 +182,19 @@ class PracticeTurn:
                 and step.action in {"probe", "repair"}
             )
         ) and step.action in {"open", "probe", "repair"}:
-            material, candidate = practice.project_sources(self.state, text, step)
+            material, candidate = practice.project_sources(active, text, step)
             answer = improve_probe(
                 answer,
                 material=material,
                 candidate=candidate,
-                asked=tuple(item.question for item in self.state.history),
+                asked=tuple(item.question for item in active.history),
                 opening=step.action == "open",
             )
+        if step.action in {"variant", "counterexample"} or (
+            active.retrying and step.action in {"probe", "repair"}
+        ):
+            mode = {"variant": "transfer", "counterexample": "counter"}.get(step.action, "predict")
+            answer = guard_practice_output(mode, active.history[-1].question, answer)
         answer = self._distinct(answer, step, text)
         guard_reply(self.state.brief, answer)
         draft = answer

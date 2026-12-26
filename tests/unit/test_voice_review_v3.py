@@ -63,13 +63,15 @@ def test_team_claim_not_promoted_to_personal_result(bad):
 
 
 def test_correction_replaces_old_pair_and_drops_unanswered_prompt():
-    state, _ = deliver(start(), "我核对了全部底稿。", "核对方法是什么？")
+    original = start()
+    state, _ = deliver(original, "我核对了全部底稿。", "核对方法是什么？")
     state, _ = deliver(state, "更正，是同事核对，我只做交接。", "你如何处理缺页？")
     messages = prompt(state)
-    assert "全部底稿" not in str(messages) and "缺页" not in str(messages)
+    assert all(term not in str(messages) for term in ("全部底稿", "缺页", "核对方法"))
     assert json.loads(messages[-1]["content"])["history"] == [
-        {"asked": "核对方法是什么？", "reply": "更正，是同事核对，我只做交接。"}
+        {"asked": original.history[-1].question, "reply": "更正，是同事核对，我只做交接。"}
     ]
+    assert state.round == 2 and state.answers[0].number == 1 and state.evidence == 0
     _, spoken = deliver(state, END, "“我核对了全部底稿”说明经验丰富。")
     assert "全部底稿" not in spoken and "交接" in spoken
 

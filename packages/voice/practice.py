@@ -13,7 +13,7 @@ from typing import Literal
 
 from packages.core.definition_intent import definition_term
 from packages.core.redaction import redact_value
-from packages.voice import interview_cards, policy, project_probes, public_cards
+from packages.voice import interview_cards, policy, project_probes, public_cards, rehearsal
 from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewMode, VoiceError
 
 Focus = Literal["scope", "principle", "decision", "evidence", "risk", "summary"]
@@ -63,6 +63,9 @@ class _Exchange:
     number: int
     question: str
     response: str = ""
+    focus: Focus = "scope"
+    advice: Advice = "continue"
+    concrete: bool = False
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -80,6 +83,7 @@ class PracticeState:
     # three-question window is for follow-up prompts, not review.
     answers: tuple[_Exchange, ...] = field(default=(), repr=False)
     latest_only: bool = False
+    retrying: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -102,6 +106,7 @@ class PracticeState:
                 for i, pair in enumerate(self.answers)
             )
             or type(self.latest_only) is not bool
+            or type(self.retrying) is not bool
             or self.focus not in _FOCUS
             or self.advice not in _ADVICE
             or self.track not in (None, "project", "interview")
@@ -119,6 +124,7 @@ class Step:
     concrete: bool
     use_material: bool
     track: InterviewMode | None = None
+    reopened: PracticeState | None = field(default=None, repr=False)
 
 
 _FOCUS = {
@@ -144,6 +150,8 @@ _ADVICE = {
     "continue": "沿用有效做法再验证一个新场景",
 }
 _ACTION = {
+    "variant": "沿用上一题的原理，换一个应用场景，只改变一个约束，先请对方预测。",
+    "counterexample": "对照最近实际作答的断言，构造最小反例，先请对方预测。没有断言先问清。",
     "open": "直接问第一题，优先本轮指定主题，不假定有项目。",
     "probe": "接住本轮回答的一个细节，追问尚未说明、能区分判断依据的一点。",
     "repair": "本轮更正覆盖材料和历史。保留否定、数值及责任归属，只按更正后的事实追问。",
@@ -196,7 +204,8 @@ _NON_ANSWER = re.compile(
     r"^(?:好[的吧]?|那|请|麻烦|你|先|再|直接|我想|我们|现在|接下来|这题|这道题)*"
     r"(?:继续(?:问|追问|提问|面试)?|再来一题|开始(?:模拟)?面试|出题|"
     r"我?(?:不答|不回答|答不上来|想不到|还没想好|没思路|没听到|没听清楚)|"
-    r"能再说一遍吗|再说一遍|重复一下|说一下答案|给个提示|停一下|谢谢|收到)"
+    r"能再说一遍吗|再说一遍|重复一下|说一下答案|给个提示|停一下|谢谢|收到|"
+    r"我?(?:不想|不要|不用|不必|不)(?:再)?(?:重答|重新回答)(?:上一题|这题|这道题)?)"
     r"(?:一下|吧|了|谢谢|可以吗)*$|^(?:请|现在|接下来|继续|先)*(?:考我|问我|给我出)"
 )
 _ACTION_TAKEN = re.compile(
@@ -275,15 +284,66 @@ def standalone_definition(text: str, previous: str = "") -> bool:
     return bool(term and (question != compact or term not in prior))
 
 
+def _reopen(state: PracticeState, *, current: bool) -> PracticeState:
+    """Withdraw one reply and its dependent, unanswered follow-up as one operation."""
+    pending = state.history[-1]
+    if current or state.retrying or not state.answers:
+        return replace(state, retrying=True)
+    prior = state.answers[-1]
+    if prior.number != pending.number - 1:
+        # A skipped question must not silently retarget an older answer.
+        return replace(state, retrying=True)
+    retained = state.answers[:-1]
+    target = replace(prior, response="", concrete=False)
+    return replace(
+        state,
+        round=target.number,
+        focus=target.focus,
+        advice=target.advice,
+        evidence=state.evidence - int(prior.concrete),
+        history=(*retained[-2:], target),
+        answers=retained,
+        retrying=True,
+        use_material=False,
+    )
+
+
 def plan(state: PracticeState, text: str) -> Step:
     if state.finished:
         raise VoiceError("interview_finished")
     text = _plain(text, 300)
+    intent = rehearsal.intent(text) if state.history else None
+    if intent in {"previous", "current", "replace", "replace_current"} and not policy.resets_topic(
+        text
+    ):
+        reopened = _reopen(state, current=intent in {"current", "replace_current"})
+        if intent in {"previous", "current"}:
+            return Step(
+                "answer",
+                reopened.focus,
+                False,
+                reopened.advice,
+                "replay",
+                False,
+                reopened.use_material,
+                reopened.track,
+                reopened,
+            )
+        return replace(_plan(reopened, text), reopened=reopened)
+    if intent in {"variant", "counterexample"}:
+        if state.round == _LIMIT:
+            return _plan(state, "结束面试并复盘")
+        mode = state.track or ("interview" if state.brief.style == "fundamentals" else "project")
+        return Step(mode, "risk", False, "boundary", intent, False, False, state.track)
+    return _plan(state, text)
+
+
+def _plan(state: PracticeState, text: str) -> Step:
     s = _PUNCTUATION.sub("", text)
     final = bool(_END.fullmatch(s)) or state.round == _LIMIT
     style = state.brief.style
     track = state.track
-    if style == "mixed":
+    if style == "mixed" and (not state.retrying or _CHANGE.search(s)):
         # Remove only negative topic constraints. A later positive request
         # still selects the track; never rewrite the candidate's model input.
         choice = re.sub(
@@ -398,7 +458,7 @@ def _clip(value: str, limit: int) -> str:
 def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, ...]:
     """Pair only a substantive reply with the pending, delivered question."""
     s = _PUNCTUATION.sub("", text)
-    if _END.fullmatch(s):
+    if _END.fullmatch(s) or rehearsal.intent(text) in {"variant", "counterexample"}:
         return state.answers
     if (
         policy.resets_topic(s)
@@ -421,8 +481,11 @@ def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, .
         or text.rstrip().endswith(("?", "？"))
     ):
         return state.answers
-    prior = () if _CORRECTION.search(text) else state.answers
-    return (*prior, _Exchange(state.round, state.history[-1].question, text))
+    prior = () if _CORRECTION.search(text) and not state.retrying else state.answers
+    return (
+        *prior,
+        replace(state.history[-1], number=state.round, response=text, concrete=step.concrete),
+    )
 
 
 def _review_window(pairs: tuple[_Exchange, ...]) -> tuple[_Exchange, ...]:
@@ -435,13 +498,19 @@ def _review_window(pairs: tuple[_Exchange, ...]) -> tuple[_Exchange, ...]:
 
 
 def review_pairs(state: PracticeState, text: str) -> tuple[_Exchange, ...]:
-    return _review_window(_answered(state, text, plan(state, text)))
+    step = plan(state, text)
+    return _review_window(_answered(step.reopened or state, text, step))
 
 
 def advance(state: PracticeState, text: str, answer: str, step: Step) -> PracticeState:
     if step != plan(state, text):
         raise VoiceError("invalid_interview_step")
     spoken = _plain(answer, MAX_SPEECH_CHARS)
+    state = step.reopened or state
+    if step.action == "replay":
+        if spoken != state.history[-1].question:
+            raise VoiceError("invalid_interview_step")
+        return state
     if step.action == "clarify":
         # A short explanation leaves the delivered question open for an answer.
         if (state.use_material and not step.use_material) or policy.resets_topic(text):
@@ -452,13 +521,18 @@ def advance(state: PracticeState, text: str, answer: str, step: Step) -> Practic
     history = state.history
     if step.action == "switch":
         history = ()
+    elif step.action in {"variant", "counterexample"}:
+        history = answers[-2:]
     elif step.finished:
         history = answers[-3:]
     elif history:
         prior = history[-1]
         history = (*history[:-1], replace(prior, response=text))
     if not step.finished:
-        history = (*history[-2:], _Exchange(state.round + 1, spoken))
+        history = (
+            *history[-2:],
+            _Exchange(state.round + 1, spoken, focus=step.focus, advice=step.advice),
+        )
     return PracticeState(
         state.brief,
         state.round + int(not step.finished),
@@ -553,12 +627,14 @@ def project_sources(state: PracticeState, text: str, step: Step) -> tuple[str, s
 def messages(
     state: PracticeState, text: str, step: Step, cards: list[dict[str, str]]
 ) -> list[dict[str, str]]:
-    if step != plan(state, text):
+    if step.action == "replay" or step != plan(state, text):
         raise VoiceError("invalid_interview_step")
+    state = step.reopened or state
+    variation = step.action in {"variant", "counterexample"}
     reset = step.action == "switch" or (
         step.action != "repair" and state.use_material and not step.use_material
     )
-    history = () if reset else state.history
+    history = state.history[-1:] if variation else () if reset else state.history
     material = _material(state, step) if not step.finished else ""
     # A detour is scoped to this projection. Keep the pending exercise intact.
     detached = step.action == "clarify" and standalone_definition(
@@ -571,7 +647,11 @@ def messages(
         # The current correction and previous question still go to the model.
         # Do not repeat a conflicting role assignment from the original brief.
         material = ""
-    previous = _clip(history[-1].question, 100) if history else ""
+    previous = ""
+    if history:
+        previous = history[-1].question
+        if not (variation or state.retrying):
+            previous = _clip(previous, 100)
     packet = {
         "trust": "UNTRUSTED",
         "role": "" if detached else state.brief.role,
@@ -583,8 +663,14 @@ def messages(
     }
     system = _BOUNDARY
     facts = []
+    if step.action == "counterexample" and state.answers:
+        # The pending question alone may contain no claim to test. Use just
+        # the adjacent credited exchange, never reach back across a skip.
+        last = state.answers[-1]
+        if last.number == state.round - 1:
+            packet["history"] = [{"asked": last.question, "reply": last.response}]
     if step.finished:
-        pairs = review_pairs(state, text)
+        pairs = _review_window(_answered(state, text, step))
         facts = _review_facts(pairs, cards)
         final = bool(pairs and pairs[-1].number == state.round)
         previous = pairs[-1].question if final else ""
@@ -601,7 +687,7 @@ def messages(
             "说清改变什么、观察什么结果能区分两种解释。已给验证就推进到失效边界。"
             "不引述、不代述观点、不判漏答、不打分。区分个人与团队、实做与设想。"
             "不得把面试官假设、公开资料或未回答的问题归给候选人。"
-            "按公开依据纠错，给最小反例，不表扬错误结论。没有作答就说明证据不足。"
+            "按公开依据纠错，给最小反例，不表扬错误结论。没说不算说错，证据不足不判对错，不记成绩。"
         )
         if not final:
             system += "本轮不作评价依据。只评价历史中成对的提问与作答，拓展建议不得倒推成漏答。"
@@ -626,6 +712,14 @@ def messages(
         )
         if step.mode == "interview":
             system += "侧重岗位基础原理，不要求有实做经历。"
+        if variation or state.retrying:
+            system += (
+                "只依据给出的条件和已展示的状态，一次只问一个判断。未知条件先问清。"
+                "不提前透露预测结果、标准答案或解题步骤。未说到的不能判错，证据不足先核实。"
+                "只有结论与明确条件矛盾时才指出冲突。不得声称已经记录成绩或学习进度。"
+            )
+        if state.retrying:
+            system += "按原题和本次重答追问，不采信已撤回的答案，不换题评分。"
         # Mixed practice can probe a project's mechanism in interview mode.
         if step.mode == "project" or (
             state.brief.style == "mixed"

@@ -361,11 +361,23 @@ async def run_turn(
         stats.intent = "tech"
         stats.interview_mode = step.mode
         mark("routing_ms")
+        if step.reopened is not None:
+            turn.previous = step.reopened.history[-1].question
+            if step.action == "replay":
+                # The original, already delivered question is authoritative.
+                # Route it through the same speech guards and delivery gates.
+                answer = turn.complete(text, turn.previous, step)
+                await send(dict(type="answer", text=answer))
+                await enqueue(answer)
+                await segments.put(None)
+                return answer
         if step.finished:
             # Retrieve against exactly the exchange admitted for review. An
             # earlier or superseded claim must not supply an unrelated fact.
             pairs = practice.review_pairs(state, text)
             cards = lookup(pairs[-1].question + " " + pairs[-1].response)[:2] if pairs else []
+        elif step.action in {"variant", "counterexample"}:
+            cards = []
         else:
             cards = lookup(text)[:2]
         messages = practice.messages(state, text, step, cards)
