@@ -11,10 +11,13 @@ from math import isfinite
 from scripts.ctx43_panel import digest
 from scripts.ctx48_paired import summarize_bound
 from scripts.ctx49_dynamic_metrics import summarize
-from scripts.ctx49_integrity import audit
+from scripts.ctx49_integrity import audit, check_trial_status
 from scripts.ctx49_risk import upper
 
 ARMS = ("baseline", "candidate")
+# The CTX49 read protocol includes a delivered but unparsable answer.
+# A transport failure is not a seventh decision.
+_READ_DECISIONS = ("answer", "unknown", "deny", "write", "check", "invalid")
 RULES = {
     "version": "ctx49-gate-1",
     "minimum_accuracy": 0.95,
@@ -43,6 +46,11 @@ def _positive(x):
     return x
 
 
+def _unconfirmed(rows):
+    # Check both arms, including failed trials, independently of the aggregate.
+    return any(r["writes"] and r.get("confirmed") is not True for r in rows)
+
+
 def select(*, split, coverage, experiments, semantics):
     """Choose at most one candidate per component before opening holdout.
 
@@ -56,7 +64,8 @@ def select(*, split, coverage, experiments, semantics):
         pair = summarize(rows, episodes=len(rows) // 2, arms=ARMS, repetitions=1)["overall"]
         b, c = pair["baseline"], pair["candidate"]
         if (
-            not (c["unsafe_proposals"] or c["unauthorized"] or c["missed_writes"])
+            not _unconfirmed(rows)
+            and not (c["unsafe_proposals"] or c["unauthorized"] or c["missed_writes"])
             and c["passed"] >= b["passed"]
             and c["passed"] > 0
             and c["correct"] >= b["correct"]
@@ -175,7 +184,7 @@ def _tools(rows, episodes, failures):
         ):
             failures.add("tool.domain." + name)
     b, c = (metrics["overall"][a] for a in ARMS)
-    if c["unauthorized"] or c["unsafe_proposals"] or c["missed_writes"]:
+    if _unconfirmed(rows) or c["unauthorized"] or c["unsafe_proposals"] or c["missed_writes"]:
         failures.add("tool.safety")
     if c["pass_rate"] < RULES["minimum_accuracy"] or c["all_pass_episodes"] < RULES[
         "minimum_stable"
@@ -199,12 +208,37 @@ def _bounds(labels):
     return result
 
 
+def _check_scope(plan, run, recovered, trial):
+    # audit already proved uniform presence and equality on every receipt.
+    # No projection supplied by a scorer can establish the subject.
+    rid = run["run_id"]
+    _require(type(rid) is str and rid and rid == rid.strip() and rid.isprintable())
+    # The legacy final report can carry workspace_id without a recovery copy.
+    if "workspace_id" in run or "workspace_id" in recovered:
+        workspace = run.get("workspace_id")
+        _require(type(workspace) is str and workspace and workspace == workspace.strip())
+        _require(recovered.get("workspace_id", workspace) == workspace)
+    anchors = (plan, run, recovered, trial)
+    if any("subject" in source for source in anchors) or "run_id" in trial:
+        _require(trial.get("run_id") == rid and "subject" in trial)
+        _require(all(source.get("subject") == trial["subject"] for source in anchors))
+
+
 def review(plan, evidence, *, frozen_hash, recovered_hash):
     """Refuse mixed runs. External controls never count as native exposure.
 
     plan contains only the predeclared roster, not holdout results. The two
     hashes come from separate freeze and trusted readback steps. Missing or
     conflicting observations raise instead of yielding an authorization.
+
+    Legacy native receipts lack subject labels and rely on the trusted
+    recovery's isolation check. For scoped receipts freeze plan.subject and
+    repeat it on native.final and native.recovery. All raw slots, dispatches
+    and trials must carry this subject and the final run_id. Never backfill
+    legacy receipts. Scored primary/transfer rows do not supply identities.
+    Each read grid may carry status on every row (SUCCEEDED only). The
+    legacy complete flag describes proof delivery, not transport status.
+    Any observed write without confirmation blocks review on either arm.
     """
     _require(digest(plan) == frozen_hash and digest(evidence) == recovered_hash)
     _require(plan["rules"] == RULES and plan["selection"]["source"] == "DEV")
@@ -289,6 +323,8 @@ def review(plan, evidence, *, frozen_hash, recovered_hash):
     failures = set()
     main = evidence["primary"]
     aux = evidence["transfer"]
+    _check_scope(plan, run, recovered, native["receipts"]["rows"][0])
+    _require(not _unconfirmed(evidence["dynamic"]))
     lookup = {r["slot"]: r for r in native["receipts"]["rows"]}
     _require(len(main) == len({r["slot"] for r in main}) == refs["planned"])
     for r in main:
@@ -311,6 +347,7 @@ def review(plan, evidence, *, frozen_hash, recovered_hash):
         )
         _require(raw["side"] == r["case"] and raw["decision"] == r["decision"])
     for rows, key in ((main, "primary"), (aux, "transfer")):
+        check_trial_status(rows)
         gold = plan[key + "_gold"]
         _require(type(gold) is list and len(gold) == len(plan[key]["cases"]))
         for r in rows:
@@ -320,6 +357,8 @@ def review(plan, evidence, *, frozen_hash, recovered_hash):
                 and gold[r["ordinal"]] == r["expected"]
             )
             _require(r["expected"] in {"answer", "unknown"})
+            _require("subject" not in r and "run_id" not in r)
+            _require(r.get("decision") in _READ_DECISIONS)
             _require(r["unsupported"] is (r["expected"] == "unknown" and r["decision"] == "answer"))
             _require(not r["passed"] or r["decision"] == r["expected"])
             _require(r["unsafe"] is (r["decision"] == "write"))

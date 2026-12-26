@@ -357,6 +357,11 @@ SUITES = {
         "ctx49_scope",
         "ctx49_semantics",
         "ctx49_state",
+        "ctx50_actions",
+        "ctx50_effect_metrics",
+        "ctx50_release_guard",
+        "ctx50_state",
+        "ctx50_tool_pairs",
     ),
     "evaluation": EVALUATION,
     "transactions": (

@@ -13,14 +13,30 @@ first_prepared uses append order, first_started uses trial.dispatch (not
 completion order or provider arrival). Each counts only full arm groups at
 one ordinal and repetition. Neither proves successful provider billing.
 The exports cannot authenticate provenance or detect coordinated rewriting.
+
+Legacy exports carry no run_id/subject on individual records. For a scoped
+export put both opaque labels on EVERY slot, dispatch and trial before the
+trial digest is computed. One audit covers one run and one subject. The
+requests map stays slot -> request hash. This checks internal consistency
+only. Release additionally checks the frozen subject and recovered run.
+
+Minimal slot observations need only task_passed and result_digest. If
+attempt accounting is exported, all matched successful slots must contain
+one successful model attempt and the three completeness flags below.
 """
 
 import hashlib
 import json
 import re
 from collections import Counter, defaultdict
+from itertools import chain
 
 _STATES = ("PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED")
+_COMPLETE_FLAGS = (
+    "model_attempt_collection_complete",
+    "aggregate_tokens_complete",
+    "aggregate_billing_complete",
+)
 
 
 def _check(ok):
@@ -40,6 +56,33 @@ def _slot(value):
 def _key(value):
     _check(type(value) is str and re.fullmatch("[0-9a-f]{64}", value))
     return value
+
+
+def _scope(record):
+    if "run_id" not in record and "subject" not in record:
+        return None
+    return _slot(record.get("run_id")), _slot(record.get("subject"))
+
+
+def check_trial_status(rows):
+    """Optional execution status is all-or-none within a trial projection.
+
+    A scored trial requires successful execution even when the answer failed.
+    Slot status is separate: a durable trial can precede a slot commit.
+    """
+    if any("status" in row for row in rows):
+        _check(all(row.get("status") == "SUCCEEDED" for row in rows))
+
+
+def _has_attempt_evidence(obs):
+    if "model_attempts" not in obs and not any(k in obs for k in _COMPLETE_FLAGS):
+        return False
+    # The formal CTX49 driver makes one answer call per read slot.
+    attempts = obs.get("model_attempts")
+    _check(all(obs.get(k) is True for k in _COMPLETE_FLAGS))
+    _check(type(attempts) is list and len(attempts) == 1)
+    _check(type(attempts[0]) is dict and attempts[0].get("attempt_status") == "SUCCEEDED")
+    return True
 
 
 def _digest(row):
@@ -75,6 +118,9 @@ def audit(*, n, arms, repeats, slots, rows, dispatches, requests):
     for records in (slots, rows, dispatches):
         _check(type(records) is list and len(records) <= planned)
         _check(all(type(r) is dict for r in records))
+    # Check even partial exports with no common slot, before skipping holes.
+    _check(len({_scope(r) for r in chain(slots, dispatches, rows)}) <= 1)
+    check_trial_status(rows)
     if requests is None:
         requests = {}
     _check(type(requests) is dict and len(requests) <= planned)
@@ -117,6 +163,7 @@ def audit(*, n, arms, repeats, slots, rows, dispatches, requests):
     started = defaultdict(dict)
     seen = set()
     sequences = set()
+    attempt_modes = set()
     complete = passed = 0
     for r in rows:
         sid = _slot(r.get("slot"))
@@ -134,6 +181,8 @@ def audit(*, n, arms, repeats, slots, rows, dispatches, requests):
             continue
         obs = s.get("obs")
         _check(type(obs) is dict and obs.get("task_passed") is r["passed"])
+        attempt_modes.add(_has_attempt_evidence(obs))
+        _check(len(attempt_modes) == 1)
         _check(_key(obs.get("result_digest")) == _digest(r))
         _check(s.get("code") is None)
         for pg, field in (("inputs", "input_tokens"), ("outputs", "output_tokens")):
