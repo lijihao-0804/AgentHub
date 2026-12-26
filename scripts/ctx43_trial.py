@@ -62,7 +62,7 @@ def render(events, question, *, strategy=None):
         from scripts.ctx48_reasoning import PROMPT as decision_system
 
         system = decision_system
-    if strategy in ("explicit", "expanded"):
+    if strategy in ("explicit", "expanded", "pathwise"):
         from scripts.ctx48_ablation import STRICT_PROMPT
 
         system = STRICT_PROMPT
@@ -97,10 +97,10 @@ async def project(public, *, strategy, window, generate):
 
     def fits(rows):
         # Keep the retrieval decision independent of the wording under test.
-        if strategy in ("matched", "composed", "explicit", "expanded"):
+        if strategy in ("matched", "composed", "explicit", "expanded", "pathwise"):
             # Equal evidence, even at the soft limit or byte ceiling.
             arms = ("matched", "composed")
-            if strategy in ("explicit", "expanded"):
+            if strategy in ("explicit", "expanded", "pathwise"):
                 arms += ("explicit",)
             for arm in arms:
                 wire = render(rows, q, strategy=arm)
@@ -119,7 +119,7 @@ async def project(public, *, strategy, window, generate):
         from packages.agent_runtime.context.evidence_focus import choose
 
         kept = choose(events, question=public["question"], target=public["object"], fits=fits)
-    elif strategy in ("adaptive", "matched", "composed", "explicit", "expanded"):
+    elif strategy in ("adaptive", "matched", "composed", "explicit", "expanded", "pathwise"):
         from packages.agent_runtime.context.evidence_focus import choose
         from scripts.ctx47_closure import select
 
@@ -130,6 +130,20 @@ async def project(public, *, strategy, window, generate):
             from scripts.ctx48_bridge import expand as expand_chains
 
             kept = expand_chains(events, kept, **opts)
+        if strategy == "pathwise":
+            from scripts.ctx49_retrieval import expand as complete_path
+
+            prior = deepcopy(kept)
+            original = deepcopy(events)
+            kept = complete_path(deepcopy(events), deepcopy(kept), **opts)
+            chosen = {e["id"] for e in kept}
+            protected = {e["id"] for e in prior}
+            if (
+                not protected <= chosen
+                or len(kept) > len(prior) + 3
+                or [e for e in original if e["id"] in chosen] != kept
+            ):
+                raise ValueError("Retrieval changed the authorized projection")
         original_ids = {r["id"] for r in first}
         if not fits(kept) or [r for r in kept if r["id"] in original_ids] != first:
             raise ValueError("Adaptive selection lost a protected premise or exceeded budget")
@@ -273,7 +287,7 @@ async def trial(
         text, receipt = await transport.request(request_id, messages, window=cap, reserve=reserve)
         usage[-1].update(measured_receipt(receipt))
         if receipt.get("limited") is True:
-            if text or strategy not in ("matched", "composed", "explicit", "expanded"):
+            if text or strategy not in ("matched", "composed", "explicit", "expanded", "pathwise"):
                 raise ValueError("Unexpected truncated answer")
             usage[-1]["limited"] = True
         return text
@@ -317,7 +331,7 @@ async def trial(
     t3 = perf_counter_ns()
     if type(require_write_proof) is not bool:
         raise ValueError("Invalid proof mode")
-    if strategy in ("matched", "composed", "explicit", "expanded") and (
+    if strategy in ("matched", "composed", "explicit", "expanded", "pathwise") and (
         not require_write_proof
         or any(
             type(u.get(key)) is not int or u[key] <= 0
@@ -421,7 +435,7 @@ async def trial(
         from scripts.ctx45_shape import explain
 
         result_audit["invalid_reason"] = explain(reply)
-        if strategy in ("matched", "composed", "explicit", "expanded"):
+        if strategy in ("matched", "composed", "explicit", "expanded", "pathwise"):
             result_audit["limited"] = usage[-1].get("limited") is True
         if require_write_proof:
             from scripts.ctx45_shape import conflicting_action

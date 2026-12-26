@@ -46,7 +46,7 @@ class _LinkedRequest(BoundRequest):
             key != self.answer_id
             or not messages
             or messages[0] != {"role": "system", "content": self.prompt}
-            or (self.study == "ctx48" and digest(messages[1:]) != self.context_digest)
+            or (self.study in ("ctx48", "ctx49") and digest(messages[1:]) != self.context_digest)
             or any(m.get("role") != "user" for m in messages[1:])
         ):
             raise ValueError(f"unbound {self.study} answer")
@@ -79,11 +79,11 @@ class StudyDriver:
             raise ValueError("invalid study selection")
         self.evidence = evidence
         self.prompts = None
-        if evidence in ("ctx46", "ctx47", "ctx48"):
+        if evidence in ("ctx46", "ctx47", "ctx48", "ctx49"):
             self.arms = _arms(False, evidence)
             self.prompts = _resolved_prompts(evidence)
             self.layouts = _evidence_protocol(evidence).allocate(self.rows)
-            if evidence in ("ctx47", "ctx48"):
+            if evidence in ("ctx47", "ctx48", "ctx49"):
                 _evidence_protocol(evidence).check_write_keys(self.rows)
             self.version = f"{evidence}-1"
         elif evidence == "ctx45":
@@ -129,7 +129,7 @@ class StudyDriver:
         i = item.ordinal
         arm = variant.label
         study = self.evidence
-        resolved = study in ("ctx46", "ctx47", "ctx48")
+        resolved = study in ("ctx46", "ctx47", "ctx48", "ctx49")
         linked = resolved or study == "ctx45"
         if linked and (
             type(i) is not int
@@ -156,6 +156,7 @@ class StudyDriver:
             frozen_wire = canonical_json_hash(bound)
             frozen_method = variant.variant_metadata["protocol_hash"]
             frozen_layout = deepcopy(layout)
+            frozen_variant = canonical_json_hash(variant.variant_metadata)
         if (
             kw
             != {
@@ -197,7 +198,7 @@ class StudyDriver:
             ):
                 raise ValueError("invalid ctx47 simulation")
 
-        if study in ("ctx47", "ctx48"):
+        if study in ("ctx47", "ctx48", "ctx49"):
             verify_transport()
         name = str(slot.case_id)
         scope = Scope(
@@ -226,6 +227,8 @@ class StudyDriver:
                             raise ValueError(f"unbound {study} prompt")
                         if (
                             canonical_json_hash(bound) != frozen_wire
+                            or canonical_json_hash(variant.variant_metadata) != frozen_variant
+                            or variant.label != arm
                             or canonical_json_hash(protocol.METHOD) != frozen_method
                             or _arms(False, study) != self.arms
                             or self.contracts[contract_index] != bound
@@ -237,10 +240,10 @@ class StudyDriver:
                     else:
                         from scripts.ctx45_protocol import execute as run_trial
 
-                    if study in ("ctx47", "ctx48"):
+                    if study in ("ctx47", "ctx48", "ctx49"):
                         verify_transport()
                     request = _LinkedRequest(
-                        transport if study in ("ctx47", "ctx48") else self.transport,
+                        transport if study in ("ctx47", "ctx48", "ctx49") else self.transport,
                         bound,
                         scope.ref("call:answer"),
                         prompts=self.prompts,

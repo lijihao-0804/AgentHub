@@ -336,6 +336,11 @@ SUITES = {
         "ctx48_native_driver",
         "ctx48_literals",
         "ctx48_followup",
+        "ctx49_coverage",
+        "ctx49_integrity",
+        "ctx49_protocol",
+        "ctx49_retrieval",
+        "ctx49_scope",
     ),
     "evaluation": EVALUATION,
     "transactions": (

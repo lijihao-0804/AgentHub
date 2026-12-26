@@ -89,6 +89,7 @@ class Compression:
             "composed",
             "explicit",
             "expanded",
+            "pathwise",
             "prompt",
         ) or self.fallback not in (
             None,
