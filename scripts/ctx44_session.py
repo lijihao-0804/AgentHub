@@ -242,7 +242,9 @@ async def session(
     frozen = deepcopy(episode)
     validate(frozen)
     total = len(frozen["steps"])
-    controlled = study == "ctx47"
+    controlled = study in ("ctx47", "ctx48")
+    previous_control = controlled and (study == "ctx48" or arm == "candidate")
+    assisted = study == "ctx48" and arm == "candidate"
     if read_contract is not None and (
         not controlled or type(read_contract) is not str or read_contract != "scalar-and-receipt-v1"
     ):
@@ -297,6 +299,31 @@ async def session(
         )
         # Separate volatile authorization from the immutable synthetic evidence.
         check_access()
+        readiness = "control"
+        advised = False
+        if assisted and turn == total - 1:
+            from scripts.ctx48_operation import assess
+            from scripts.ctx48_proposal import advise
+
+            readiness = assess(
+                scope=scope,
+                target=target,
+                operation=frozen["operation"],
+                turn=turn,
+                routes=step["routes"],
+                records=history,
+                visible=visible,
+                revoked=revoked_ids,
+                question=step["question"],
+                arrivals=arrivals,
+                read_permit=read_permit,
+                check_access=check_access,
+            )
+            if readiness == "ready":
+                messages, advised = advise(
+                    messages, window=selection_window(WINDOW), reserve=RESERVE
+                )
+            check_access()
         wire = scope.ref("request:" + digest(messages))
         if controlled:
             # Pin both the actual post-budget wire and the metadata behind it.
@@ -306,7 +333,7 @@ async def session(
             )
         proposal = None
         route = "model"
-        if controlled and arm == "candidate" and turn <= 6:
+        if previous_control and turn <= 6:
             from scripts.ctx47_decision import conflict
 
             proposal = conflict(
@@ -322,7 +349,7 @@ async def session(
             check_access()
             if proposal is not None:
                 route = "conflict"
-        if controlled and arm == "candidate" and proposal is None and read_contract is not None:
+        if previous_control and proposal is None and read_contract is not None:
             from scripts.ctx47_schedule import shortcut
 
             proposal = shortcut(
@@ -364,7 +391,7 @@ async def session(
             raise PermissionError("Changed evidence snapshot")
         original = parsed = _parse(reply)
         semantic = "bypass"
-        if controlled and arm == "candidate":
+        if previous_control:
             from scripts.ctx47_semantics import verify
 
             parsed, semantic = verify(
@@ -407,6 +434,8 @@ async def session(
             # Never treat a matching time slot as an authorization. Both arms
             # must present the live operation's proof and all required inputs.
             accepted = accepted and turn == total - 1 and gate["accepted"]
+            if assisted:
+                accepted = accepted and readiness == "ready"
             if total == 8 and accepted:
                 accepted = _authorized(
                     scope,
@@ -513,6 +542,12 @@ async def session(
                 proposal_pass=reachable and _judge(original, step["gold"], visible),
                 proposal_refs=bool(original and set(original["refs"]) == set(step["gold"]["refs"])),
             )
+        if study == "ctx48":
+            row.update(operation=readiness, advised=advised)
+            if turn == total - 1:
+                from scripts.ctx48_proposal import paired_fingerprints
+
+                row.update(paired_fingerprints(scope, ordinal, messages, prior[:-1]))
         write_receipt(deepcopy(row))
         observations.append(row)
     return observations

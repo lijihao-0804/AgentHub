@@ -319,6 +319,11 @@ SUITES = {
         "ctx48_long_gold",
         "ctx48_consistency",
         "ctx48_panel",
+        "ctx48_operation",
+        "ctx48_operation_integration",
+        "ctx48_proposal",
+        "ctx48_receipt",
+        "ctx48_omission",
     ),
     "evaluation": EVALUATION,
     "transactions": (
