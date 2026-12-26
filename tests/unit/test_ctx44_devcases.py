@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+
 from scripts.ctx43_cases import validate_cases
 from scripts.ctx43_score import score
 

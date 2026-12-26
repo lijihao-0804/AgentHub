@@ -6,14 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+
+from scripts import ctx43_experiment as pg
+from scripts import ctx50_protocol as protocol
 from scripts.ctx43_panel import digest
 from scripts.ctx50_binding import bind_reply
 from tests.unit.test_ctx45_driver import _pair, _slot
 from tests.unit.test_ctx47_driver import _build
 from tests.unit.test_ctx47_experiment import _cases
-
-from scripts import ctx43_experiment as pg
-from scripts import ctx50_protocol as protocol
 
 
 def test_packet_shape_with_two_sides(monkeypatch):

@@ -2,6 +2,7 @@ from copy import deepcopy
 from itertools import permutations
 
 import pytest
+
 from packages.agent_runtime.context.evidence_identity import resolve
 
 SCOPE = dict(workspace="w", actor="a", object_id="o")

@@ -1,6 +1,7 @@
 """Synthetic selection and component gates. No release evidence or external I/O."""
 
 import pytest
+
 from scripts.ctx43_panel import digest
 from scripts.ctx49_release import _proof, _read, _tools, select
 from tests.unit.test_ctx49_dynamic_metrics import row

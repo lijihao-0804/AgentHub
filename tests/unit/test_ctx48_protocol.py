@@ -5,12 +5,12 @@ from copy import deepcopy
 from uuid import uuid4
 
 import pytest
-from scripts.ctx43_budget import estimate
-from scripts.ctx43_trace import Scope
-from scripts.ctx43_trial import RESERVE, project, render
 
 from scripts import ctx43_experiment as exp
 from scripts import ctx48_protocol as protocol
+from scripts.ctx43_budget import estimate
+from scripts.ctx43_trace import Scope
+from scripts.ctx43_trial import RESERVE, project, render
 
 
 def cases():

@@ -9,6 +9,7 @@ import json
 from collections import Counter
 from copy import deepcopy
 
+from scripts import ctx47_protocol as protocol
 from scripts.ctx43_baselines import line
 from scripts.ctx43_budget import admit, estimate
 from scripts.ctx43_cases import validate_cases
@@ -21,8 +22,6 @@ from scripts.ctx45_breakdown import summarize as validate
 from scripts.ctx46_delivery import _counts as shared_counts
 from scripts.ctx46_delivery import _receipt
 from scripts.ctx46_protocol import CANDIDATE_PROMPT as FROZEN
-
-from scripts import ctx47_protocol as protocol
 
 _ARMS = {"baseline": "resolved", "candidate": "adaptive"}
 _CAP = selection_window(WINDOW)

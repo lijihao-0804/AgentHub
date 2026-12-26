@@ -5,13 +5,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
-from scripts.ctx43_panel import digest
-from scripts.ctx43_trial import PROMPT, RESERVE
-from tests.unit.test_ctx45_driver import _pair, _slot
 
 from scripts import ctx43_driver as driver
 from scripts import ctx46_protocol as previous
 from scripts import ctx47_protocol as protocol
+from scripts.ctx43_panel import digest
+from scripts.ctx43_trial import PROMPT, RESERVE
+from tests.unit.test_ctx45_driver import _pair, _slot
 
 
 def _build(tmp_path, contracts, evidence="ctx47", factory=SimpleNamespace):

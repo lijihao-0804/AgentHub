@@ -3,9 +3,8 @@
 from collections import Counter
 from math import fsum
 
-from scripts.ctx43_cost import _latency
-
 from scripts import ctx46_long_metrics as prior
+from scripts.ctx43_cost import _latency
 
 _ROUTES = ("model", "conflict", "local")
 

@@ -4,11 +4,11 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
+
+from scripts import ctx49_protocol as protocol
 from scripts.ctx43_panel import digest
 from tests.unit.test_ctx45_driver import _slot
 from tests.unit.test_ctx49_protocol import dev  # noqa: F401
-
-from scripts import ctx49_protocol as protocol
 
 
 @pytest.mark.parametrize("arm", ["baseline", "candidate"])

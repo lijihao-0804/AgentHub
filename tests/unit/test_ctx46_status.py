@@ -1,6 +1,7 @@
 """Synthetic metadata only, including full-history and pruned projections."""
 
 import pytest
+
 from scripts.ctx44_session_context import prepare
 from scripts.ctx46_status import describe
 

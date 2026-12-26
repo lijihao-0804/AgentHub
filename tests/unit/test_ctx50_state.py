@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx49_state import issue, move, revoke, status
 

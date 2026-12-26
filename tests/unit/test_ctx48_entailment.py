@@ -3,11 +3,11 @@
 from copy import deepcopy
 
 import pytest
+
+from scripts import ctx47_semantics
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_session_context import prepare
 from scripts.ctx48_entailment import verify
-
-from scripts import ctx47_semantics
 
 SCOPE = Scope("studio", "operator", "desk", "run", "snapshot", b"synthetic")
 CONTRACT = "ordered-literals-v1"

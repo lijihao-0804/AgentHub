@@ -16,12 +16,6 @@ from re import fullmatch
 from typing import Literal
 from uuid import UUID
 
-from scripts.ctx43_cases import validate_cases
-from scripts.ctx43_gateway import MODEL
-from scripts.ctx43_panel import development
-from scripts.ctx43_protocol import ARMS, METHOD, allocate, prefix, preflight
-from scripts.ctx43_trial import RESERVE
-from scripts.ctx43_wire import prepare
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,6 +51,12 @@ from packages.model_gateway.errors import ModelGatewayError
 from packages.model_gateway.provider_policy import resolve_options, sampling_options
 from packages.model_gateway.repositories import ProviderRoute
 from scripts import ctx43_protocol as protocol
+from scripts.ctx43_cases import validate_cases
+from scripts.ctx43_gateway import MODEL
+from scripts.ctx43_panel import development
+from scripts.ctx43_protocol import ARMS, METHOD, allocate, prefix, preflight
+from scripts.ctx43_trial import RESERVE
+from scripts.ctx43_wire import prepare
 from scripts.eval41_experiment import _publication, _verify_exposure
 
 _SOURCE = "ctx43"

@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx43_blind import blind, compare
 from scripts.ctx43_panel import answer, development
 from scripts.ctx44_split import (

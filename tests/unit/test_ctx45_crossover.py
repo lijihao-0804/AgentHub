@@ -1,6 +1,7 @@
 import json
 
 import pytest
+
 from scripts.ctx45_crossover import summarize
 
 

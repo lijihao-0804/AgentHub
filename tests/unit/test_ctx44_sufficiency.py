@@ -1,6 +1,7 @@
 from itertools import combinations
 
 import pytest
+
 from scripts.ctx44_sufficiency import assess
 
 

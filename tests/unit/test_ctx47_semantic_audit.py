@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx47_semantic_audit import summarize, validate_row
 
 

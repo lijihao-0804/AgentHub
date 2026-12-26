@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx43_panel import digest
 from scripts.ctx46_conflict_design import design
 from tests.unit.test_ctx46_long_audit import panel as panel  # noqa: F401

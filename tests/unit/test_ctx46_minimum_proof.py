@@ -5,6 +5,7 @@ from itertools import combinations, product
 from unittest.mock import Mock
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx46_minimum_proof import bind, prune
 

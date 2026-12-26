@@ -3,9 +3,9 @@
 from copy import deepcopy
 
 import pytest
-from scripts.ctx49_retrieval import expand
 
 from scripts import ctx49_clauses as clauses
+from scripts.ctx49_retrieval import expand
 from tests.unit import test_ctx48_composition as simple
 from tests.unit import test_ctx48_composition_session as shared
 

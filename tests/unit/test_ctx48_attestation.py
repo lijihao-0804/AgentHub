@@ -1,9 +1,9 @@
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx43_panel import digest
 from scripts.ctx48_attestation import attest
-
 from scripts.eval4_gateway import EvaluationLedger
 
 

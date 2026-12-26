@@ -10,11 +10,11 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from scripts.ctx43_trial import PROMPT
-from scripts.ctx44_witness import FOCUS_PROMPT
 
 from scripts import ctx43_experiment as native
 from scripts import ctx44_protocol as protocol
+from scripts.ctx43_trial import PROMPT
+from scripts.ctx44_witness import FOCUS_PROMPT
 
 METHOD = "b" * 64
 

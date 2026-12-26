@@ -4,9 +4,9 @@ from copy import deepcopy
 from unittest.mock import Mock
 
 import pytest
-from scripts.ctx43_panel import digest
 
 from scripts import ctx49_release as gate
+from scripts.ctx43_panel import digest
 
 ARMS = ("baseline", "candidate")
 NATIVE = 192 * 2 * 3

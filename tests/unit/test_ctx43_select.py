@@ -1,6 +1,7 @@
 import copy
 
 import pytest
+
 from packages.agent_runtime.context.evidence_compaction import select_events
 
 

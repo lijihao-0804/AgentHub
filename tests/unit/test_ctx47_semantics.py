@@ -1,6 +1,7 @@
 """Typed evidence cannot be obtained from a hidden ID, old value or partial match."""
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx47_semantics import verify
 

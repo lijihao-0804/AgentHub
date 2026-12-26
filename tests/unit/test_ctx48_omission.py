@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx48_omission import diagnose
 
 

@@ -8,10 +8,9 @@ answer text. Blocking overlaps proposals and never earns a pass.
 """
 
 from packages.agent_runtime.context.evidence_identity import resolve
+from scripts import ctx45_long_metrics as legacy
 from scripts.ctx46_long_admission import validate
 from scripts.ctx46_long_metrics import _ARMS
-
-from scripts import ctx45_long_metrics as legacy
 
 _BUCKETS = ("conflict", "withdrawn", "joint", "single", "write", "check", "missing")
 

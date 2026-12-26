@@ -6,6 +6,7 @@ from dataclasses import replace
 from hashlib import sha256
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_session_state import play
 from scripts.ctx45_long_reconcile import ReconciliationError, verify_episode

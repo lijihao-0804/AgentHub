@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_session import _project
 from scripts.ctx48_composition import compose

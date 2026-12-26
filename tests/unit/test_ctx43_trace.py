@@ -2,6 +2,7 @@ import json
 from dataclasses import replace
 
 import pytest
+
 from scripts.ctx43_trace import Attempt, Compression, Scope, trace
 
 

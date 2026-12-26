@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 import pytest
+
 from scripts.ctx43_access import authorize, grant, revoke
 from scripts.ctx43_trace import Scope
 

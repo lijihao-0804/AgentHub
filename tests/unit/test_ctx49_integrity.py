@@ -4,6 +4,7 @@ import hashlib
 import json
 
 import pytest
+
 from scripts.ctx49_integrity import audit
 
 

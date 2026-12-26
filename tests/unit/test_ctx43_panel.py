@@ -1,4 +1,5 @@
 import pytest
+
 from scripts.ctx43_cases import validate_cases
 from scripts.ctx43_panel import audit, development, digest, exercise
 

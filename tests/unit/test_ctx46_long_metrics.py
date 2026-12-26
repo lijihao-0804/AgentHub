@@ -3,10 +3,10 @@
 import json
 
 import pytest
-from scripts.ctx46_long_metrics import summarize
-from tests.unit.test_ctx45_long_metrics import _grid as old_grid
 
 from scripts import ctx45_long_metrics as legacy
+from scripts.ctx46_long_metrics import summarize
+from tests.unit.test_ctx45_long_metrics import _grid as old_grid
 
 
 def _grid():

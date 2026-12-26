@@ -5,6 +5,7 @@ from copy import deepcopy
 from uuid import UUID
 
 import pytest
+
 from scripts.ctx43_audit import audit_slots
 from scripts.ctx43_gateway import MODEL
 from scripts.ctx43_panel import digest

@@ -3,6 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+
 from packages.agent_runtime.context.evidence_focus import codes, focused_history
 from scripts.ctx43_protocol import BoundRequest
 from scripts.ctx43_trace import Scope

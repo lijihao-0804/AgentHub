@@ -1,6 +1,7 @@
 """Test balanced, paired rollups without consuming a holdout."""
 
 import pytest
+
 from scripts.ctx43_protocol import ARMS
 from scripts.ctx43_readout import summarize
 

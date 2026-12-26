@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx43_cases import validate_cases
 from scripts.ctx43_split import check_split
 

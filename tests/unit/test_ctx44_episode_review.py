@@ -5,9 +5,9 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from scripts.ctx44_episode_schema import validate
 
 from scripts import ctx44_episode_review as review
+from scripts.ctx44_episode_schema import validate
 
 _DEV = Path(__file__).resolve().parents[2] / "benchmarks/evaluation/context_sessions_v1.json"
 

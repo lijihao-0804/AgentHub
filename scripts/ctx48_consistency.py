@@ -4,10 +4,9 @@ import json
 import unicodedata
 from collections import Counter
 
+from scripts import ctx43_score
 from scripts.ctx43_cases import validate_cases
 from scripts.ctx47_protocol import check_write_keys
-
-from scripts import ctx43_score
 
 
 def _canonical(text):

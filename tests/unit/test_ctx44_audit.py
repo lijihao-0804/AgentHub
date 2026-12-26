@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx43_score import score
 from scripts.ctx44_audit import audit_response, proposal_shape
 

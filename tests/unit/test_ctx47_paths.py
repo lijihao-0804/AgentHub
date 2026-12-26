@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx47_paths import expand
 
 

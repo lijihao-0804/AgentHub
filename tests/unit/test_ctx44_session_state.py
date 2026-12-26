@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Barrier
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_session_state import play, status
 

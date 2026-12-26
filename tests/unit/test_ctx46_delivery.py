@@ -5,15 +5,15 @@ from copy import deepcopy
 from itertools import product
 
 import pytest
+
+from scripts import ctx46_delivery as delivery
+from scripts import ctx46_protocol as protocol
 from scripts.ctx43_panel import digest
 from scripts.ctx43_protocol import prefix
 from scripts.ctx43_trial import RESERVE, project, ranges, selection_window
 from scripts.ctx43_wire import prepare
 from scripts.ctx44_audit import audit_response
 from scripts.ctx44_protocol import WINDOW
-
-from scripts import ctx46_delivery as delivery
-from scripts import ctx46_protocol as protocol
 
 
 def _cases():

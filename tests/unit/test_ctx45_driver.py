@@ -6,15 +6,15 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
 import pytest
-from scripts.ctx43_cost import usage_row
-from scripts.ctx43_panel import digest
-from scripts.ctx43_trial import PROMPT, RESERVE
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from scripts import ctx43_driver as driver
 from scripts import ctx43_experiment as native
 from scripts import ctx43_protocol, ctx44_protocol
 from scripts import ctx45_protocol as protocol
+from scripts.ctx43_cost import usage_row
+from scripts.ctx43_panel import digest
+from scripts.ctx43_trial import PROMPT, RESERVE
 
 
 def _pair():

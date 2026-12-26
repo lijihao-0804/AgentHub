@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx47_time_panel import validate_panel
 
 

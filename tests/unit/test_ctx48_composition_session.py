@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_session import permit_ref, session
 from tests.unit.test_ctx47_time_panel import _episode

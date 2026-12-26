@@ -1,6 +1,7 @@
 import json
 
 import pytest
+
 from scripts.ctx43_panel import digest
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_protocol import allocate

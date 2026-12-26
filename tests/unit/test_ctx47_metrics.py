@@ -4,6 +4,7 @@ import json
 from itertools import product
 
 import pytest
+
 from scripts.ctx47_metrics import summarize
 
 DOMAINS = ("refund", "research", "education", "memory", "ledger")

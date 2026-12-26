@@ -4,6 +4,7 @@ import json
 from random import Random
 
 import pytest
+
 from scripts.ctx44_pairing import summarize
 
 

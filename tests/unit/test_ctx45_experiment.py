@@ -9,10 +9,10 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from scripts.ctx43_trial import PROMPT
 
 from scripts import ctx43_experiment as native
 from scripts import ctx45_protocol as protocol
+from scripts.ctx43_trial import PROMPT
 
 FLAG = "ctx45"
 METHOD = "b" * 64

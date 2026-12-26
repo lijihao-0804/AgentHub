@@ -1,4 +1,5 @@
 import pytest
+
 from scripts.ctx43_lineage import diagnose, scoped_ref
 
 STAGES = ("authorized", "retrieved", "selected", "compressed", "delivered")

@@ -1,6 +1,7 @@
 import json
 
 import pytest
+
 from scripts.ctx49_refusals import audit
 
 

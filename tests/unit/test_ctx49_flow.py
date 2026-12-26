@@ -8,10 +8,10 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from scripts.ctx43_trace import Scope
-from scripts.ctx49_authority import bind
 
 from scripts import ctx49_flow as flow
+from scripts.ctx43_trace import Scope
+from scripts.ctx49_authority import bind
 
 
 def example(turn=3, grant="live", confirm=True):

@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_session import permit_ref, session
 from scripts.ctx47_session_audit import audit_session, receipt_digest

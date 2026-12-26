@@ -1,9 +1,8 @@
 """Post-hoc CTX46 main-panel counts. Never used for projection or generation."""
 
+from scripts import ctx45_breakdown
 from scripts.ctx43_cases import validate_cases
 from scripts.ctx46_metrics import STRATEGIES, _events
-
-from scripts import ctx45_breakdown
 
 _LENGTHS = ("1", "2", "3+")
 _DECISIONS = ("answer", "unknown", "other")

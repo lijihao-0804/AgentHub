@@ -1,6 +1,7 @@
 """Synthetic public events only."""
 
 import pytest
+
 from scripts.ctx45_write_guard import admit_write
 
 

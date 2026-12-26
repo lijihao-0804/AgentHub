@@ -3,9 +3,9 @@
 from copy import deepcopy
 
 import pytest
-from scripts.ctx43_panel import digest
 
 from scripts import ctx48_quality as qa
+from scripts.ctx43_panel import digest
 
 
 def rows():

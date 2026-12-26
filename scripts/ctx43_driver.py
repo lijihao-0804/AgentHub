@@ -6,6 +6,9 @@ import secrets
 from copy import deepcopy
 from pathlib import Path
 
+from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.execution.contracts import CaseExecutionObservation, PreparedCaseExecution
+from packages.evaluation.observations import observation_identity
 from scripts.ctx43_experiment import (
     _arms,
     _evidence_protocol,
@@ -25,10 +28,6 @@ from scripts.ctx43_protocol import (
 )
 from scripts.ctx43_trace import Scope
 from scripts.ctx43_trial import PROMPT
-
-from packages.core.canonical.json_hash import canonical_json_hash
-from packages.evaluation.execution.contracts import CaseExecutionObservation, PreparedCaseExecution
-from packages.evaluation.observations import observation_identity
 
 
 class _LinkedRequest(BoundRequest):

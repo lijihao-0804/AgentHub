@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx45_long_metrics import summarize
 
 _DOMAINS = ("refund", "research", "education", "memory", "ledger")

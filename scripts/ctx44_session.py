@@ -27,7 +27,6 @@ from scripts.ctx44_session_state import play, status
 from scripts.ctx44_witness import FOCUS_PROMPT
 from scripts.ctx45_grant import grant_matches
 from scripts.ctx45_shape import conflicting_action, explain
-
 from scripts.eval4_gateway import _request_hash
 
 WINDOW = 4096

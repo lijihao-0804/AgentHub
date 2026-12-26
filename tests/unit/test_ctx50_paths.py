@@ -4,6 +4,7 @@ from copy import deepcopy
 from itertools import permutations
 
 import pytest
+
 from scripts.ctx47_closure import select
 from scripts.ctx50_paths import expand
 

@@ -2,10 +2,9 @@
 
 import json
 
+from packages.model_gateway.contracts import StructuredOutputSchema
 from scripts.ctx43_score import _ACTIONS, score
 from scripts.ctx45_shape import explain
-
-from packages.model_gateway.contracts import StructuredOutputSchema
 
 
 def decision_schema() -> StructuredOutputSchema:

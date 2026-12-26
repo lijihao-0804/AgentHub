@@ -6,16 +6,16 @@ from unittest.mock import AsyncMock, Mock, call
 from uuid import UUID
 
 import pytest
-from scripts.ctx43_panel import digest
-from tests.unit.test_ctx45_driver import _pair, _slot
-from tests.unit.test_ctx47_driver import _BoundStub, _build
-from tests.unit.test_ctx47_experiment import dispatch  # noqa: F401
 
 from scripts import ctx43_driver as driver
 from scripts import ctx43_experiment as native
 from scripts import ctx47_protocol as old
 from scripts import ctx48_protocol as protocol
 from scripts import ctx48_reasoning
+from scripts.ctx43_panel import digest
+from tests.unit.test_ctx45_driver import _pair, _slot
+from tests.unit.test_ctx47_driver import _BoundStub, _build
+from tests.unit.test_ctx47_experiment import dispatch  # noqa: F401
 
 STUDY = "ctx48"
 

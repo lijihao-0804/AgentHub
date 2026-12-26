@@ -1,6 +1,7 @@
 """Offline checks of the prompt contract, without simulated model scores."""
 
 import pytest
+
 from scripts.ctx48_ablation import STRICT_PROMPT
 from scripts.ctx49_intent import compact, instructions
 

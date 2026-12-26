@@ -3,6 +3,7 @@ from copy import deepcopy
 from random import getstate
 
 import pytest
+
 from scripts.ctx43_matrix import expand
 from scripts.ctx43_score import score
 from scripts.ctx43_wire import prepare, remap_gold

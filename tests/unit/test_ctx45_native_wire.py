@@ -5,11 +5,11 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from scripts.ctx43_gateway import ContextTransport, MeteringFailure
-from scripts.ctx45_format import decision_schema, schema_bytes
 
 from packages.model_gateway.adapters.openai_compatible.adapter import NativeProviderAdapter
 from packages.model_gateway.egress import ProviderEgressPolicy
+from scripts.ctx43_gateway import ContextTransport, MeteringFailure
+from scripts.ctx45_format import decision_schema, schema_bytes
 
 BASE = "https://synthetic-wire.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
 MESSAGES = [{"role": "user", "content": "Return JSON for 合成输入"}]

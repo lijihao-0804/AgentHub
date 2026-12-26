@@ -2,9 +2,9 @@ import json
 from pathlib import Path
 
 import pytest
+
 from scripts.ctx43_gateway import ContextTransport
 from scripts.ctx45_format import decision_schema, grade, schema_bytes
-
 from scripts.eval4_gateway import EvaluationGateway, EvaluationLedger
 
 

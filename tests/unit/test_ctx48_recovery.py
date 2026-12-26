@@ -4,8 +4,8 @@ import sqlite3
 from copy import deepcopy
 
 import pytest
-from scripts.ctx48_recovery import analyze
 
+from scripts.ctx48_recovery import analyze
 from scripts.eval4_gateway import EvaluationLedger, _request_hash
 
 KEYS = [_request_hash(f"synthetic-{n}") for n in range(6)]

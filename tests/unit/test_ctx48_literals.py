@@ -1,6 +1,7 @@
 """Adversarial public contrasts for the closed, multi-field read contract."""
 
 import pytest
+
 from scripts.ctx48_composition import compose, supports_record
 from scripts.ctx48_entailment import verify
 from tests.unit.test_ctx48_entailment import CONTRACT, answer, delivery, scene

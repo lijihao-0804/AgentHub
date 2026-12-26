@@ -4,6 +4,7 @@ import json
 from decimal import Decimal, localcontext
 
 import pytest
+
 from scripts.ctx47_fidelity import reconcile
 
 

@@ -1,6 +1,7 @@
 import json
 
 import pytest
+
 from scripts.ctx43_blind import blind, compare
 
 

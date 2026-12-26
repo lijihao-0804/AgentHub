@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx44_audit import audit_response
 from scripts.ctx44_report import describe
 

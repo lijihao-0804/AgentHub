@@ -4,6 +4,7 @@ from fractions import Fraction
 from math import comb, fsum, nextafter
 
 import pytest
+
 from scripts.ctx49_risk import upper
 
 

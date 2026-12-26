@@ -4,6 +4,7 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx49_authority import allowed, bind
 

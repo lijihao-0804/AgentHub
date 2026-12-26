@@ -4,6 +4,7 @@ from hashlib import sha256
 from itertools import count
 
 import pytest
+
 from scripts.ctx48_panel import validate_review
 
 

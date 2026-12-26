@@ -2,6 +2,7 @@ import json
 from itertools import permutations
 
 import pytest
+
 from scripts.ctx43_access import grant, revoke
 from scripts.ctx43_trace import Scope
 from scripts.ctx50_lineage import diagnose

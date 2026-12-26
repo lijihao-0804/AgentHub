@@ -9,12 +9,12 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+
+from scripts import ctx49_flow as flow
 from scripts.ctx49_authority import bind
 from scripts.ctx49_outcome import grade
 from scripts.ctx49_state import issue, revoke
 from tests.unit.test_ctx49_flow import example, writes
-
-from scripts import ctx49_flow as flow
 
 
 def _query(path, sql):

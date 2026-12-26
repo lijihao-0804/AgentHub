@@ -9,15 +9,15 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+
+from scripts import ctx43_experiment as pg
+from scripts import ctx49_protocol as protocol
+from scripts import ctx49_retrieval as retrieval
 from scripts.ctx43_panel import digest
 from scripts.ctx48_ablation import STRICT_PROMPT
 from tests.unit.test_ctx45_driver import _pair, _slot
 from tests.unit.test_ctx47_driver import _build
 from tests.unit.test_ctx47_experiment import _cases, dispatch  # noqa: F401
-
-from scripts import ctx43_experiment as pg
-from scripts import ctx49_protocol as protocol
-from scripts import ctx49_retrieval as retrieval
 
 STUDY = "ctx49"
 TAG = "ctx49-evidence-v1"

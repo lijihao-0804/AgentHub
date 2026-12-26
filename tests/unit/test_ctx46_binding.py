@@ -5,14 +5,14 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
 import pytest
-from scripts.ctx43_panel import digest
-from scripts.ctx43_trial import PROMPT, RESERVE
-from tests.unit.test_ctx45_driver import _pair, _slot
-from tests.unit.test_ctx45_experiment import _dev
 
 from scripts import ctx43_driver as driver
 from scripts import ctx43_experiment as native
 from scripts import ctx46_protocol as protocol
+from scripts.ctx43_panel import digest
+from scripts.ctx43_trial import PROMPT, RESERVE
+from tests.unit.test_ctx45_driver import _pair, _slot
+from tests.unit.test_ctx45_experiment import _dev
 
 FLAG = "ctx46"
 TAG = "ctx46-evidence-v1"

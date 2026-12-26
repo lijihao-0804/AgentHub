@@ -1,6 +1,7 @@
 """Synthetic development contrasts, no benchmark fixtures."""
 
 import pytest
+
 from scripts.ctx49_retrieval import expand
 
 

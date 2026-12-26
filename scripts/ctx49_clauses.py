@@ -7,10 +7,9 @@ a longer, unparsed sentence cannot confer authority to read or to write.
 
 import re
 
+from scripts import ctx49_semantics as fixed
 from scripts.ctx47_semantics import _CONTROL
 from scripts.ctx48_composition import _attempt, _field, _literal
-
-from scripts import ctx49_semantics as fixed
 
 CONTRACT = "settled-fields-v3"
 _REPORT = (

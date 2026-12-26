@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from scripts.ctx43_protocol import ARMS, allocate, prefix
 
 from packages.evaluation.datasets import dataset_content_hash
 from packages.evaluation.datasets.families import validate_family_splits
@@ -25,6 +24,7 @@ from packages.model_gateway.contracts import (
     RetryPolicy,
 )
 from scripts import ctx43_experiment as native
+from scripts.ctx43_protocol import ARMS, allocate, prefix
 
 _METHOD = "d" * 64
 

@@ -4,9 +4,9 @@ import json
 from itertools import product
 
 import pytest
-from scripts.ctx47_comparison import _index, summarize
 
 from scripts import ctx45_long_metrics as legacy
+from scripts.ctx47_comparison import _index, summarize
 
 DOMAINS = ("refund", "research", "education", "memory", "ledger")
 

@@ -1,6 +1,7 @@
 """Observed effects belong to their own trajectory, regardless of missing slots."""
 
 import pytest
+
 from tests.unit.test_ctx49_dynamic_metrics import report, row
 
 

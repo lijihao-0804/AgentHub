@@ -1,6 +1,7 @@
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx43_matrix import expand
 
 

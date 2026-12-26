@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx43_score import score, self_check
 
 GOLD = {

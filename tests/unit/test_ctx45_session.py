@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx44_session import permit_ref, session
 from scripts.ctx44_session_state import status

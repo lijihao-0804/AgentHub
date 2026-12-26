@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 import pytest
+
 from scripts.ctx43_gateway import ContextTransport
 
 BASE = "https://example.invalid/compatible-mode/v1"
@@ -38,9 +39,8 @@ def test_requires_explicit_binding_and_freezes_organization_and_target():
 
 @pytest.mark.asyncio
 async def test_adaptive_selector_cannot_swap_accepted_facts(monkeypatch):
-    from scripts.ctx43_trial import project
-
     from scripts import ctx47_closure
+    from scripts.ctx43_trial import project
 
     event = {"id": "e1", "kind": "source", "text": "Q7 区域为甲。"}
     public = {"object": "Q7", "question": "区域？", "events": [event]}

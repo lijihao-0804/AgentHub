@@ -2,9 +2,8 @@
 
 import json
 
-from scripts.ctx48_composition import supports_record
-
 from scripts import ctx47_semantics
+from scripts.ctx48_composition import supports_record
 
 
 def _array(value):

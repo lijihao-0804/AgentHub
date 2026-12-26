@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx44_pairing import summarize
 
 

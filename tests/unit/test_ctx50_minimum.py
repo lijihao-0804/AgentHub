@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 
 import pytest
+
 from scripts.ctx43_score import _parse
 from scripts.ctx50_minimum import bind
 

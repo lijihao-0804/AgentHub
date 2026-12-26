@@ -3,13 +3,13 @@
 from copy import deepcopy
 
 import pytest
+
+from scripts import ctx49_release as gate
 from scripts.ctx43_panel import digest
 from scripts.ctx49_integrity import audit
 from tests.unit.test_ctx49_release_binding import _freeze, _review
 from tests.unit.test_ctx49_release_binding import template as template
 from tests.unit.test_ctx49_release_selection import _dynamic
-
-from scripts import ctx49_release as gate
 
 
 def _receipts(rows, scope):

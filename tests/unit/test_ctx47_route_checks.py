@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from scripts.ctx47_route_checks import summarize
 
 

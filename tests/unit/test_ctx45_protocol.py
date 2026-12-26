@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
+
 from scripts.ctx43_trace import Scope
 from scripts.ctx43_trial import PROMPT
 from scripts.ctx45_protocol import ARMS, METHOD, allocate, execute, preflight

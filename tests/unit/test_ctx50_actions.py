@@ -5,13 +5,13 @@ import json
 from types import SimpleNamespace
 
 import pytest
+
+from scripts import ctx49_flow as f
 from scripts.ctx43_trace import Scope
 from scripts.ctx49_authority import bind
 from scripts.ctx49_outcome import grade
 from scripts.ctx49_state import issue
 from scripts.ctx50_actions import menu
-
-from scripts import ctx49_flow as f
 
 
 @pytest.mark.parametrize("grant", ["live", "foreign", "revoked"])

@@ -4,9 +4,9 @@ import json
 from copy import deepcopy
 
 import pytest
-from scripts.ctx48_consistency import check_packet
 
 from scripts import ctx43_score
+from scripts.ctx48_consistency import check_packet
 
 
 def _pair(domain="lab"):

@@ -11,6 +11,7 @@ import json
 from collections import Counter
 from copy import deepcopy
 
+from scripts import ctx46_protocol as protocol
 from scripts.ctx43_baselines import line
 from scripts.ctx43_budget import admit, estimate
 from scripts.ctx43_lineage import diagnose
@@ -20,8 +21,6 @@ from scripts.ctx43_trial import RESERVE, current, project, ranges, render, selec
 from scripts.ctx43_wire import prepare, remap_gold
 from scripts.ctx44_protocol import WINDOW
 from scripts.ctx45_breakdown import summarize as validate
-
-from scripts import ctx46_protocol as protocol
 
 _ARMS = {"baseline": "linked", "candidate": "resolved"}
 _CAP = selection_window(WINDOW)
