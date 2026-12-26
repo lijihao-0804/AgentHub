@@ -187,6 +187,11 @@ different outcomes with the same status. When a record describes a completion
 step and a subsequent independent check, both the draft and the safe fallback
 must use that later observation. An accepted export can still be incomplete.
 After export finishes, the row count in the output file can test that claim.
+For a replayed event, the check can preserve an explicit requirement for
+one matching entry in an independent register. A lower bound, upper bound
+or unknown count does not establish uniqueness. A single execution has its
+own question vocabulary. The renderer rejects drafts that introduce
+unsupported comparisons between software versions.
 The projection excludes the literal status and leaves authorship open.
 The recognizer uses a fixed vocabulary and may miss unfamiliar phrasing.
 Other unmarked briefs retain the existing project policy.

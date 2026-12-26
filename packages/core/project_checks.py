@@ -260,6 +260,10 @@ class Verification:
         tail = self.accepted_tail(draft)
         return self.premise + tail if tail else self.fallback()
 
+    @property
+    def vocabulary(self) -> list[str]:
+        return _CACHE_WORDS + _WORDS if "缓存" in self.topic else _WORDS
+
     def accepted_tail(self, draft: str) -> str | None:
         """Accept only a complete question composed of public testing vocabulary."""
         question = draft.strip().removeprefix(self.premise)
@@ -278,9 +282,7 @@ class Verification:
         ):
             return None
         words = []
-        vocabulary = _WORDS
-        if "缓存" in self.topic:
-            vocabulary = _CACHE_WORDS + _WORDS
+        vocabulary = self.vocabulary
         while tail:
             atom = (
                 self.observation

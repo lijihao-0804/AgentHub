@@ -57,3 +57,13 @@ def test_changing_the_review_requires_new_consent_before_any_generation():
         PracticeTurn(prior=state).consent(
             validate_brief(dict(EVENT, style="project", material=CODE))
         )
+
+
+def test_spoken_duplicate_check_never_invents_an_upgrade(panel):
+    material = "【S6】待确认：两次提交相同的预约请求，等后台处理结束，核对名册是否仅有一条。"
+    frame = dict(EVENT, style="project", material=material)
+    answer = _done(panel, frame, answer="怎样用清单中是否恰好有一条对应记录区分新旧版本？")
+    assert "重复到达" in answer["text"] and "分工尚未核实" in answer["text"]
+    assert "清单中是否恰好有一条对应记录" in answer["text"]
+    assert answer["text"].count("？") == 1
+    assert all(t not in str(panel.spoken) for t in ("新旧", "版本", "S6", "预约"))

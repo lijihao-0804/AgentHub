@@ -91,6 +91,64 @@ def test_late_independent_checks_survive_both_draft_validation_and_fallback(clai
             assert term not in answer + selection_task(scope) + selection_data(scope)
 
 
+@pytest.mark.parametrize(
+    ("claim", "topic", "observable"),
+    [
+        (
+            "重复发出入场请求，登记完成后检查名册是否仅有一条。",
+            "请求",
+            "清单中是否恰好有一条对应记录",
+        ),
+        ("消息重投，消费者执行完后核对账本中是否出现两笔。", "消息", "流水明细及其笔数"),
+        ("同一告警重复发出，处理结束后查看列表中对应记录的数量。", "告警", "清单中对应的条目数"),
+    ],
+)
+def test_replayed_events_are_checked_against_independent_counts(claim, topic, observable):
+    scope = _select("【S6】待确认：" + claim)
+    question = cited_probe(scope, "怎样看响应内容？")
+    assert f"同一{topic}重复到达" in question and observable in question
+    assert "输出文件" not in question and "分工尚未核实" in question
+    assert question.count("？") == 1
+
+
+@pytest.mark.parametrize(
+    ("claim", "expected"),
+    [
+        (
+            "连续两次提交相同的报名请求，等异步作业完成后查看结果记录，再确认名册只有一条登记。",
+            "清单中是否恰好有一条对应记录",
+        ),
+        (
+            "向消费者投递同一消息两次，待消息消费结束，查验账本中仅有1笔流水。",
+            "账本中是否恰好有一笔对应流水",
+        ),
+        (
+            "同一个计费事件再次发送，后台处理完成后查询数据库，确认条数为1。",
+            "是否恰好写入一条对应记录",
+        ),
+    ],
+)
+def test_single_result_uses_late_artifact_and_never_proposes_a_code_revision(claim, expected):
+    scope = _select("【S9】待确认：" + claim)
+    assert scope.check.observation == expected
+    assert "重复到达" in scope.check.premise
+    assert "改动" not in selection_task(scope)
+    accepted = f"如何独立验证{expected}？"
+    assert scope.check.accepted_tail(accepted) == accepted
+    for invalid in ("改动前后", "原有版本", "新旧实现", "修改前后", "变更"):
+        draft = f"如何通过{expected}区分{invalid}的行为？"
+        assert scope.check.accepted_tail(draft) is None
+        final = cited_probe(scope, draft)
+        assert invalid not in final and expected in final and final.count("？") == 1
+        assert final.startswith("【S9】分工尚未核实。")
+
+
+@pytest.mark.parametrize("amount", ["一百条", "十一条", "至少一条", "至多一条", "两条", "每一条"])
+def test_unconfirmed_exact_cardinality_is_not_promoted_to_exactly_one(amount):
+    scope = _select(f"【S7】待确认：重发请求，任务结束后复核名单列表中{amount}记录。")
+    assert "恰好" not in scope.question()
+
+
 def test_order_is_not_inferred_from_unrelated_or_withdrawn_checks():
     for claim in (
         "HTTP 202 前核对报表行数，随后任务完成。",

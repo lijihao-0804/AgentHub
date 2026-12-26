@@ -45,16 +45,16 @@ async def test_late_check_is_in_the_prompt_and_final_read_without_the_summary(
 ):
     client, owner, model = await classroom(db_factory, monkeypatch)
     brief = "【S5】待确认：ExportCanary 返回 HTTP 202，等导出完成后，核对报表行数。"
-    _script(monkeypatch, model, ("怎样通过响应内容", "区分两种行为？"))
+    _script(monkeypatch, model, ("怎样通过输出文件的行数", "区分改动前后的行为？"))
     async with client:
         path, thread = await _open(client, owner)
         run, turn, events = await _post(client, path, owner, _body(owner, path, brief))
         output = events[-1]["payload"]["output"]
         assert output.startswith("【S5】分工尚未核实。") and output.count("？") == 1
         assert output.index("状态码") < output.index("导出结束") < output.index("输出文件的行数")
-        assert "响应内容" not in output and "输出文件的行数" in str(model.requests[0].messages)
+        assert "输出文件的行数" in str(model.requests[0].messages)
         status = await _status(client, owner, path, thread, run, output)
-        markers = ("ExportCanary", "HTTP 202", "核对报表行数")
+        markers = ("ExportCanary", "HTTP 202", "核对报表行数", "改动前后")
         _absent(markers, (events, status, model.requests[0].messages))
         await _check_storage(db_factory, thread, {run: (turn, PROJECT_REQUEST)}, markers)
         assert (await client.delete(path, headers=owner)).status_code == 204
