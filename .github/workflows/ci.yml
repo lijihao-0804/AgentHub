@@ -24,7 +24,6 @@ jobs:
       AGENTHUB_TEST_QDRANT_URL: http://localhost:6333
       AGENTHUB_QDRANT_URL: http://localhost:6333
       AGENTHUB_TESTING: "true"
-      AGENTHUB_BLOB_ROOT: data/blobs
     services:
       postgres:
         image: postgres:16
@@ -60,6 +59,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Isolate hosted integration resources
+        run: |
+          python - <<'PY'
+          import os
+          import secrets
+          from pathlib import Path
+
+          if not (
+              os.environ.get("GITHUB_ACTIONS") == "true"
+              and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+              and os.environ.get("CI") == "true"
+          ):
+              raise SystemExit("Default service ports require a GitHub-hosted CI runner")
+
+          isolation_id = secrets.token_hex(16)
+          name = f"ah_test_{isolation_id}"
+          temp = Path(os.environ["RUNNER_TEMP"])
+          if not temp.is_absolute():
+              raise SystemExit("Expected an absolute runner temp directory")
+          root = temp.resolve(strict=True) / name
+          root.mkdir(mode=0o700)
+          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
+              print(f"AGENTHUB_TEST_ISOLATION_ID={isolation_id}", file=stream)
+              print(f"AGENTHUB_TEST_QUEUE={name}", file=stream)
+              print(f"AGENTHUB_KNOWLEDGE_QDRANT_COLLECTION={name}", file=stream)
+              print(f"AGENTHUB_BLOB_ROOT={root}", file=stream)
+          PY
       # Legacy transport and warmup tests import both SDKs. Production omits this extra.
       - run: uv sync --locked --extra legacy-gateway
       - name: Generate ephemeral test credential key
@@ -147,7 +173,7 @@ jobs:
           echo $! > celery-worker.pid
           for attempt in {1..15}; do
             kill -0 "$(cat celery-worker.pid)" || break
-            if timeout 8 .venv/bin/python -m scripts.local_dev --ping "celery@$(hostname)"; then
+            if timeout 8 .venv/bin/python -m scripts.local_dev --ping "${AGENTHUB_TEST_QUEUE}@$(hostname)"; then
               exit 0
             fi
             sleep 1

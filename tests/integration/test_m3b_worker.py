@@ -72,6 +72,12 @@ class FailingQueue:
 
 @pytest.fixture(scope="session")
 def migrated_database() -> None:
+    from tests.support.worker_guard import require_worker, validate
+
+    validate(os.environ)
+    get_settings.cache_clear()
+    settings = get_settings()
+    require_worker(create_celery_app(settings), settings)
     previous = os.environ.get("AGENTHUB_DATABASE_URL")
     os.environ["AGENTHUB_DATABASE_URL"] = TEST_DATABASE_URL
     get_settings.cache_clear()

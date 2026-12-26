@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     prometheus_enabled: bool = False
     prometheus_bearer_token: SecretStr | None = None
     testing: bool = False
+    test_queue: str | None = None
     process_role: Literal["api", "worker", "beat"] = "api"
     credential_master_key: str | None = None
     credential_allow_legacy_plaintext: bool = False

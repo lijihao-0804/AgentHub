@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+import re
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -47,7 +49,7 @@ from packages.knowledge.point_ids import deterministic_point_id
 from tests.support.knowledge import fake_indexing_components
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
-TEST_QDRANT_URL = os.environ.get("AGENTHUB_TEST_QDRANT_URL", "http://127.0.0.1:6333").strip()
+TEST_QDRANT_URL = os.environ.get("AGENTHUB_TEST_QDRANT_URL", "").strip()
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(
@@ -106,6 +108,27 @@ class FailingTraceSink:
                 raise RuntimeError("trace backend unavailable")
 
         return Span()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_blob_root() -> Path:
+    root = Path(os.environ.get("AGENTHUB_BLOB_ROOT", ""))
+    isolation_id = os.environ.get("AGENTHUB_TEST_ISOLATION_ID", "")
+    if not (
+        re.fullmatch(r"[0-9a-f]{32}", isolation_id)
+        and root.is_absolute()
+        and root.name == f"ah_test_{isolation_id}"
+        and root.is_dir()
+        and root.resolve() == root
+    ):
+        pytest.fail("M3-C requires an existing isolated blob directory")
+    return root
+
+
+@pytest.fixture
+def blob_root(isolated_blob_root: Path) -> Iterator[Path]:
+    with TemporaryDirectory(dir=isolated_blob_root, prefix="m3c-") as directory:
+        yield Path(directory)
 
 
 @pytest.fixture(scope="session")
@@ -236,13 +259,13 @@ def _settings(collection: str, blob_root: Path) -> Settings:
 @pytest.mark.asyncio
 async def test_large_revision_replays_partial_index_writes_before_ready(
     db_factory: async_sessionmaker[AsyncSession],
+    blob_root: Path,
 ) -> None:
     # Ten bound columns per chunk put this input just over asyncpg's
     # 32,767-argument limit when written as a single multi-VALUES statement.
     count = 3_277
     content = "".join(f"{index:015d}\n" for index in range(count))
     collection = f"agenthub_m3c_large_{uuid4().hex}"
-    blob_root = Path("data/blobs/m3c-integration") / uuid4().hex
     settings = _settings(collection, blob_root)
     settings.knowledge_chunk_overlap_chars = 0
     settings.knowledge_chunk_size_chars = 16
@@ -310,8 +333,8 @@ async def test_large_revision_replays_partial_index_writes_before_ready(
 @pytest.mark.asyncio
 async def test_real_postgres_qdrant_indexing_is_ready_and_retryable(
     db_factory: async_sessionmaker[AsyncSession],
+    blob_root: Path,
 ) -> None:
-    blob_root = Path("data/blobs/m3c-integration") / uuid4().hex
     collection = f"agenthub_m3c_{uuid4().hex}"
     settings = _settings(collection, blob_root)
     job_id, revision_id, _ = await _seed_revision(db_factory, blob_root=blob_root)
@@ -362,8 +385,8 @@ async def test_real_postgres_qdrant_indexing_is_ready_and_retryable(
 @pytest.mark.asyncio
 async def test_qdrant_unavailable_keeps_indexing_retryable_then_recovers(
     db_factory: async_sessionmaker[AsyncSession],
+    blob_root: Path,
 ) -> None:
-    blob_root = Path("data/blobs/m3c-integration") / uuid4().hex
     collection = f"agenthub_m3c_recovery_{uuid4().hex}"
     settings = _settings(collection, blob_root)
     settings.qdrant_url = "http://127.0.0.1:65530"
@@ -426,8 +449,8 @@ async def test_qdrant_unavailable_keeps_indexing_retryable_then_recovers(
 @pytest.mark.asyncio
 async def test_ingestion_trace_failure_does_not_affect_ready_transition(
     db_factory: async_sessionmaker[AsyncSession],
+    blob_root: Path,
 ) -> None:
-    blob_root = Path("data/blobs/m3c-integration") / uuid4().hex
     settings = _settings(f"agenthub_m3c_trace_failure_{uuid4().hex}", blob_root)
     job_id, revision_id, _ = await _seed_revision(
         db_factory,
@@ -451,8 +474,8 @@ async def test_ingestion_trace_failure_does_not_affect_ready_transition(
 @pytest.mark.asyncio
 async def test_taken_over_worker_cannot_finalize_ready(
     db_factory: async_sessionmaker[AsyncSession],
+    blob_root: Path,
 ) -> None:
-    blob_root = Path("data/blobs/m3c-integration") / uuid4().hex
     job_id, revision_id, _ = await _seed_revision(
         db_factory,
         blob_root=blob_root,
@@ -529,8 +552,8 @@ async def test_real_qdrant_repeated_upsert_keeps_one_deterministic_point() -> No
 @pytest.mark.asyncio
 async def test_ready_revision_replacement_is_ordered_by_revision_number(
     db_factory: async_sessionmaker[AsyncSession],
+    blob_root: Path,
 ) -> None:
-    blob_root = Path("data/blobs/m3c-integration") / uuid4().hex
     first_job, first_revision, document_id = await _seed_revision(
         db_factory,
         blob_root=blob_root,
@@ -594,7 +617,7 @@ async def test_ready_revision_replacement_is_ordered_by_revision_number(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pause_at", ["dense", "cached_dense", "upsert"])
 async def test_takeover_during_inflight_batch_stops_stale_worker(
-    db_factory, tmp_path, monkeypatch, pause_at
+    db_factory, blob_root, monkeypatch, pause_at
 ):
     import asyncio
     import threading
@@ -603,7 +626,7 @@ async def test_takeover_during_inflight_batch_stops_stale_worker(
 
     job_id, revision_id, document_id = await _seed_revision(
         db_factory,
-        blob_root=tmp_path,
+        blob_root=blob_root,
         stage=IngestionStage.INDEXING,
         with_chunk=True,
     )

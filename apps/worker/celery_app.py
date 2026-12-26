@@ -43,6 +43,8 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "apps.worker.tasks.wiki",
         ],
     )
+    if app_settings.testing and app_settings.test_queue:
+        app.conf.task_default_queue = app_settings.test_queue
     if app.IS_WINDOWS:
         # Kombu Redis maps this to the BRPOP timeout. Let Celery's synchronous
         # drain (2 s) time out first so an idle poll reaches restore_visible.
