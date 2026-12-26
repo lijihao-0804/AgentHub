@@ -1,4 +1,4 @@
-"""Loopback-only fixtures for scripts/voice_local.py --collab.
+"""Loopback-only fixtures for voice_local.py --collab and --collab-continuation.
 
 Use the last delivered panel state so browser resampling and silence do not
 change the script. A cancelled question does not advance the sequence.
@@ -22,7 +22,7 @@ from packages.model_gateway.contracts import (
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from tests.voice_fake import FakeProvider
 
-_INDEX = ContextVar[int]("synthetic_panel_step")
+_TURN = ContextVar[tuple[str, str]]("synthetic_panel_turn")
 _TURNS = (
     ("开始面试。", "这次验收中你负责哪一步？"),
     ("我只核对了十二份交接单，主管负责审批。", "如何复核异常记录？"),
@@ -30,27 +30,44 @@ _TURNS = (
     ("更正，我只复核了三份交接单，审批由主管完成。", "如何确认交接时间？"),
     ("结束面试并复盘。", "把复核与审批分开说明。下次可用异常样本验证交接流程。"),
 )
+_CONTINUATION_TURNS = (
+    _TURNS[0],
+    ("审批由主管负责，我只核对了十二份交接单，我还没说完。", "请接着说。"),
+    ("我接着说，我还复核了异常记录。", "你依据什么复核异常记录？"),
+    ("结束面试并复盘。", "核对交接单和复核异常记录要与审批区分开。下次可举例说明复核依据。"),
+)
 
 
 class LocalQuestions(InterviewQuestions):
+    def __init__(self, *, continuation=False):
+        super().__init__()
+        self.continuation = continuation
+
     def begin(self, grant):
         panel, cue = super().begin(grant)
         state = panel.practice
-        if not state:
+        if state is None:
             index = 0
+        elif self.continuation:
+            # An empty fragment still leaves the same question open.
+            if state.partial is not None:
+                index = 2
+            else:
+                index = 1 if state.round == 1 else 3
         elif state.retrying:
             index = 3
         elif state.answers and "三份交接单" in state.answers[-1].response:
             index = 4
         else:
             index = state.round
-        _INDEX.set(index)
+        turns = _CONTINUATION_TURNS if self.continuation else _TURNS
+        _TURN.set(turns[index])
         return panel, cue
 
 
 class PracticeProvider(FakeProvider):
     async def recognize(self, frames, usage):
-        self.text, self.answer = _TURNS[_INDEX.get()]
+        self.text, self.answer = _TURN.get()
         return await super().recognize(frames, usage)
 
 
@@ -82,14 +99,14 @@ class TextProvider:
         )
 
 
-def install(app):
+def install(app, *, continuation=False):
     original = app.router.lifespan_context
 
     @asynccontextmanager
     async def local_providers(application):
         async with original(application) as state:
             factory = application.state.db_session_factory
-            application.state.voice_questions = LocalQuestions()
+            application.state.voice_questions = LocalQuestions(continuation=continuation)
             application.state.voice_provider_factory = PracticeProvider
             application.state.coach_run_service = AgentRunService(
                 factory,
@@ -102,7 +119,7 @@ def install(app):
     app.router.lifespan_context = local_providers
 
 
-def check_collaboration(info):
+def check_collaboration(info, *, continuation=False):
     """Check actual HTTP and WS projections before handing the lab to the site."""
     import httpx
     from websockets.sync.client import connect
@@ -135,7 +152,11 @@ def check_collaboration(info):
         path = "/api/v1/coach/conversations/" + str(uuid4())
         check(client.put(path).status_code == 200, "voice bind")
         try:
-            for index, number in enumerate((1, 2, 1, 2, 2)):
+            turns = _CONTINUATION_TURNS if continuation else _TURNS
+            rounds = (1, 1, 2, 2) if continuation else (1, 2, 1, 2, 2)
+            for index, (number, turn) in enumerate(zip(rounds, turns, strict=True)):
+                finished = index == len(rounds) - 1
+                waiting = continuation and index == 1
                 with connect(
                     info["ws_url"] + path + "/voice",
                     additional_headers={**headers, "X-Voice-Request": uuid4().hex},
@@ -157,28 +178,39 @@ def check_collaboration(info):
                     for _ in range(2):
                         ws.send(b"\x08\x00" * (800 + index * 100))
                     ws.send('{"type":"commit"}')
-                    heard = False
+                    received_audio = False
+                    transcript = answer = ""
                     while True:
                         message = ws.recv(timeout=15)
                         if isinstance(message, bytes):
-                            if not heard:
-                                ws.send('{"type":"playback","first_sound_ms":50}')
-                                heard = True
+                            # The socket proves delivery only. No playback is performed here.
+                            received_audio = received_audio or bool(message)
                             continue
                         event = json.loads(message)
                         check(event["type"] in ("transcript", "answer", "done"), "voice response")
-                        if event["type"] == "done":
-                            progress = event["practice"]
-                            check(heard and progress["finished"] == (index == 4), "practice")
-                            check(progress["round"] == number, "round")
-                            if index == 0:
-                                original = event["text"]
-                            if index == 2:
-                                check(
-                                    event["text"] == original and not progress["evidence"], "retry"
-                                )
-                            check(("review" in progress) == (index == 4), "review presence")
+                        if event["type"] == "transcript":
+                            transcript = event["text"]
+                        elif event["type"] == "answer":
+                            answer = event["text"]
+                            if continuation and index < 2:
+                                check(answer == turn[1], "unexpected early feedback")
+                        else:
                             break
+                    progress = event["practice"]
+                    check(transcript == turn[0], "transcript")
+                    check(received_audio and answer and answer == event["text"], "delivery")
+                    check(progress["finished"] is finished, "practice")
+                    check(progress["round"] == number, "round")
+                    if waiting:
+                        check(progress.get("continuing") is True, "waiting")
+                        check(progress["evidence"] == 0, "unfinished answer")
+                    else:
+                        check("continuing" not in progress, "unexpected continuation")
+                    if index == 0:
+                        original = answer
+                    if not continuation and index == 2:
+                        check(answer == original and not progress["evidence"], "retry")
+                    check(("review" in progress) == finished, "review presence")
             check(progress["review"] == dict(scope="latest", answered=1, rounds=[1]), "review")
         finally:
             check(client.delete(path).status_code == 204, "voice cleanup")

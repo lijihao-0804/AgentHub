@@ -2,8 +2,9 @@
 
 Use .venv/Scripts/python.exe -IB scripts/voice_local.py --port 18184.
 --check runs the real socket smoke test then exits. --check-http needs no
-voice implementation and leaves voice disabled. --collab enables synthetic
-Coach text and deterministic practice audio for local site QA. PostgreSQL 16 binaries:
+voice implementation and leaves voice disabled. For local synthetic Coach QA,
+--collab rehearses a five-turn retry and --collab-continuation a four-turn
+split answer. PostgreSQL 16 binaries:
 @embedded-postgres/windows-x64 16.16.0-beta.19 unpacked below LIVE/pg.
 Session lifecycle inspired by https://github.com/dbfixtures/pytest-postgresql
 and event assertions by https://docs.livekit.io/testing/unit-tests/.
@@ -199,7 +200,7 @@ def only_db(port):
     sys.addaudithook(audit)
 
 
-def serve(port, pg_port, coach, voice, ready, done, collab=False):
+def serve(port, pg_port, coach, voice, ready, done, collab=None):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
     if coach:
@@ -221,7 +222,7 @@ def serve(port, pg_port, coach, voice, ready, done, collab=False):
         if collab:
             from tests.voice_collab_fake import install
 
-            install(app)
+            install(app, continuation=collab == "continuation")
 
     async def start():
         only_db(pg_port)
@@ -459,8 +460,10 @@ def launch(args, pg_port):
         if args.collab:
             from tests.voice_collab_fake import check_collaboration
 
-            check_collaboration(info)
-            print("Synthetic Coach GET and five-turn rehearsal passed", flush=True)
+            continuation = args.collab == "continuation"
+            check_collaboration(info, continuation=continuation)
+            scenario = "four-turn continuation" if continuation else "five-turn rehearsal"
+            print(f"Synthetic Coach GET and {scenario} passed", flush=True)
         print(
             "HTTP, control and WS passed" if args.check else "HTTP and control passed",
             flush=True,
@@ -494,7 +497,10 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true")
     group.add_argument("--check-http", action="store_true")
-    group.add_argument("--collab", action="store_true")
+    group.add_argument("--collab", action="store_const", const="retry")
+    group.add_argument(
+        "--collab-continuation", dest="collab", action="store_const", const="continuation"
+    )
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535 or args.port == 18185:
         parser.error("Invalid Coach port")
