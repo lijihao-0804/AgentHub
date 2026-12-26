@@ -302,10 +302,59 @@ def _boundary_check(claim: str) -> str:
     return ""
 
 
+_ROLE_CHECKS = {
+    "设计": ("你本人参与的是设计环节吗？", "你参与设计时，哪条约束影响了方案？"),
+    "验收": ("你本人经手的是验收环节吗？", "你验收时，哪条标准能区分通过和退回？"),
+    "复核": ("你本人经手的是复核环节吗？", "你复核时，哪份原始记录可以消除分歧？"),
+    "测试": ("你本人参与的是测试环节吗？", "你测试时，哪个用例能暴露边界问题？"),
+}
+_STEP_NAMES = "|".join(_ROLE_CHECKS)
+_REPAIR_PREFIX = r"(?:(?:更正|纠正|口误|说错了)(?:一下)?[,。:]?)?"
+_DENIED_STEP = (
+    r"(?:不是我|并非我|我没(?:有)?|我并未|我不)(?:负责|参与|做)?"
+    rf"(?:{_STEP_NAMES})的?"
+)
+_PERSONAL_STEP = re.compile(
+    rf"{_REPAIR_PREFIX}(?:{_DENIED_STEP}[,。;]?(?:而是)?)?"
+    r"(?:我(?:本人)?|本人)(?:只|只是|仅|仅仅)?"
+    rf"(?:(?:负责|做|参与)了?(?:的是|的)?)?(?:项目)?({_STEP_NAMES})(?:的|了)?"
+)
+_YES = re.compile(r"(?:嗯+,?)?(?:是的?|对的?|没错|确实是?|就是这样|嗯+)(?:啊|呀|呢)?")
+_NO = re.compile(r"(?:嗯+,?)?(?:否|不|不是的?|不对|没有|并非如此|不是这样|没做过)(?:啊|呀|呢)?")
+_RECHECK = "那你本人实际经手的是哪一步？"
+
+
+def _role_probe(candidate: str, asked: tuple[str, ...]) -> str:
+    """A short reply can only resolve the immediately pending closed question."""
+    text = "".join(unicodedata.normalize("NFKC", candidate).split()).rstrip("。.!")
+    if re.fullmatch(_REPAIR_PREFIX + _DENIED_STEP, text):
+        return _RECHECK
+    if match := _PERSONAL_STEP.fullmatch(text):
+        check, follow = _ROLE_CHECKS[match[1]]
+        return follow if asked and asked[-1] == check else check
+    if not asked:
+        return ""
+    for check, follow in _ROLE_CHECKS.values():
+        if asked[-1] == check:
+            if _YES.fullmatch(text):
+                return follow
+            if _NO.fullmatch(text):
+                return _RECHECK
+            if text in {"不确定", "不知道", "不清楚", "记不清", "说不准"}:
+                return "哪条分工记录能帮助核实这一点？"
+            break
+    # Never look past an intervening question to resolve an elliptical reply.
+    if _YES.fullmatch(text) or _NO.fullmatch(text):
+        return _COMPARE if asked[-1] == _CHECK else _CHECK
+    return ""
+
+
 def source_follow_up(
     sources: tuple[Source, ...], candidate: str, asked: tuple[str, ...], draft: str
 ) -> str:
     """Keep an anchored question or pick one closed alternative without raw text."""
+    if question := _role_probe(candidate, asked):
+        return question
     prior = {_key(q) for q in asked}
     claim = reply_task(candidate)
     terms = _anchors(claim)
@@ -390,6 +439,8 @@ def improve_probe(
     answer: str, *, material: str, candidate: str, asked: tuple[str, ...], opening: bool
 ) -> str:
     """Keep useful questions verbatim. Only repair after the caller guards the draft."""
+    if not opening and (question := _role_probe(candidate, asked)):
+        return question
     previous = {_key(q) for q in asked}
     target = _target(material, candidate)
     known_role = (

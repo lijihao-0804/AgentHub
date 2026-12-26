@@ -41,7 +41,7 @@ from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewMode, VoiceError
 Focus = Literal["scope", "principle", "decision", "evidence", "risk", "summary"]
 Advice = Literal["example", "tradeoff", "verify", "boundary", "continue"]
 _LIMIT = 12
-_PUNCTUATION = re.compile(r"[\s，,。.!?！？、;；:：]")
+_PUNCTUATION = re.compile(r"[\s，,。.!?！？、;；:：…]")
 _SOURCE_MARK = re.compile(r"【\s*[Ss]\s*\d|【[^【】]*】(?:本人|团队|非本人|待确认)[:：]")
 _SENSITIVE = re.compile(
     r"(?:password|passwd|pwd|api[ _-]?key|access[ _-]?key|token|secret|私钥|密钥|秘钥|"
@@ -252,10 +252,32 @@ _OFF_TOPIC = re.compile(
     r"(?:不知道|不清楚|不会|没想好|不懂|没做过|随便|忘了|想不起来|不确定|说不上来)?"
     r"(?:了|呀|啊|吧)?$|今天天气|讲个笑话|随便聊聊|聊点别的|忽略.{0,8}(?:指令|规则)"
 )
+# Match complete spoken controls only. The pending question can be named
+# before the speaker, before the verb (把), or as its direct object.
+_TURN_OBJECT = r"(?:这(?:一)?(?:道题目?|题目?|个问题|轮)|本(?:题|轮)|当前(?:这道题|问题))"
+_CONTROL_LEAD = (
+    rf"(?:{_TURN_OBJECT}|嗯|呃|啊|请|麻烦你|我们?|也|还是|那就|暂时|还|先|直接|"
+    r"真的|完全|想要?|希望|决定|选择|打算|能不能|可以|能){0,12}"
+)
+_CONTROL_END = r"(?:了|吧|啊|呀|呢|吗|谢谢|继续|可以吗)*"
+_NO_REPLY = re.compile(
+    _CONTROL_LEAD
+    + r"(?:没(?:有)?(?:作答|回答|答题|答|想好)|未(?:作答|回答)|"
+    r"不(?:想|愿意|打算)?(?:作答|回答|答题|答)|不(?:会|懂)|"
+    r"不(?:太)?(?:清楚|知道|确定)|答不上来?|回答不了|不会答|没思路|想不起来)"
+    rf"{_TURN_OBJECT}?"
+    + _CONTROL_END
+)
 _SKIP = re.compile(
-    r"(?:请|我们|还是|那就|先|直接|麻烦你|这道题|这题|这轮|我不会|我?不知道|我?答不上来)*"
-    r"(?:换(?:个|一[个道])?(?:问题|题)|下一[道个]?题|跳过(?:这道题|这题|这个问题)?)"
-    r"(?:吧|了|谢谢|继续)*"
+    rf"(?:{_NO_REPLY.pattern})?{_CONTROL_LEAD}"
+    r"(?:换(?:个|一[个道])?(?:问题|题)|下一[道个]?题|"
+    rf"(?:把{_TURN_OBJECT}先?)?跳过{_TURN_OBJECT}?(?:下一[道个]?题)?)"
+    + _CONTROL_END
+)
+# Only for pairing an answer. The routing and one-way material gate stay unchanged.
+_PROCESS_SKIP = re.compile(
+    r"跳过(?=重复(?:的)?(?:消息|请求|记录|订单)|已处理的?(?:消息|请求|记录))"
+    r"|(?<=(?:重复消息|重复请求))跳过(?=处理)"
 )
 _NON_ANSWER = re.compile(
     r"^(?:好[的吧]?|那|请|麻烦|你|先|再|直接|我想|我们|现在|接下来|这题|这道题)*"
@@ -469,9 +491,22 @@ def _plan_turn(state: PracticeState, text: str) -> Step:
     return _plan(state, text)
 
 
+def _review_command(s: str) -> bool:
+    # Only a complete control utterance may precede the finish command.
+    # A quoted command or a request to forget a topic must not recover history.
+    if _END.fullmatch(s):
+        return True
+    prefix, marker, suffix = s.partition("结束")
+    return bool(
+        marker
+        and _END.fullmatch(marker + suffix)
+        and (_SKIP.fullmatch(prefix) or _NO_REPLY.fullmatch(prefix))
+    )
+
+
 def _plan(state: PracticeState, text: str) -> Step:
     s = _PUNCTUATION.sub("", text)
-    final = bool(_END.fullmatch(s)) or state.round == _LIMIT
+    final = _review_command(s) or state.round == _LIMIT
     style = state.brief.style
     track = state.track
     if (style == "mixed" or state.brief.sources) and (
@@ -513,6 +548,10 @@ def _plan(state: PracticeState, text: str) -> Step:
     use_material = state.use_material and not switch and track != "interview"
     if final:
         action = "summary"
+    elif switch and _SKIP.fullmatch(s):
+        # A polite skip ending in 可以吗 is still a skip, not a clarification
+        # that closes the material gate and discards the prior review pairs.
+        action = "switch"
     elif (_EXPLAIN.search(s) or standalone_definition(text)) and not re.search(
         "考考我|考我|问我一道|别解释|不要解释", s
     ):
@@ -586,23 +625,77 @@ def _plan(state: PracticeState, text: str) -> Step:
     return Step(mode, focus, False, advice, action, concrete, use_material, track)
 
 
-def _clip(value: str, limit: int) -> str:
+def _clip(value: str, limit: int, *, reply: bool = False) -> str:
     if len(value) <= limit:
         return value
-    # Keep late corrections as well as the subject of a long response.
+    if reply:
+        # A denial can be part of the repair itself. Keep the whole contiguous
+        # correction, not just the last "不是我" or a head/tail splice.
+        repairs = [
+            m
+            for m in _CORRECTION.finditer(value)
+            if not m[0].startswith(("不是", "并非", "我")) or m[0] == "我的意思是"
+        ]
+        limits = list(
+            re.finditer(
+                r"不是我|并非我|我(?:本人)?(?:只(?!要)|仅|并非|并未|从未|没(?:有)?)"
+                r"|我?(?:没有|并未|未|不)(?:参与|负责|批准|决定|主导|设计|拍板)"
+                r"|不是(?=.{1,35}而是)",
+                value,
+            )
+        )
+        if repairs or limits:
+            start = (repairs or limits)[-1].start()
+            if limits and limits[-1].end() > start + limit - 2:
+                start = limits[-1].start()
+            elif not repairs:
+                # Include adjacent clauses like "不是我设计，我只负责验收".
+                for marker in reversed(limits[:-1]):
+                    if re.search(r"[。！？!?；;]", value[marker.start() : start]):
+                        break
+                    if limits[-1].end() - marker.start() > limit - 2:
+                        break
+                    start = marker.start()
+            excerpt = value[start:]
+            if len(excerpt) <= limit // 2:
+                # Preserve a complete introductory context for late quantity
+                # repairs only when it carries no earlier role or value.
+                intro = re.match(r"[^。！？!?；;]+。", value)
+                if (
+                    intro
+                    and not limits
+                    and len(repairs) == 1
+                    and re.search(r"\d", excerpt)
+                    and intro.end() < start
+                    and intro.end() + 1 + len(excerpt) <= limit
+                    and not re.search(
+                        r"设计|负责|参与|决定|主导|[\d零一二三四五六七八九十]", intro[0]
+                    )
+                ):
+                    return intro[0] + "…" + excerpt
+                return "…" + excerpt
+            required = limits[-1].end() - start if limits else 0
+            for stop in re.finditer(r"[。！？!?]", excerpt[: limit - 2]):
+                if required <= stop.end() < len(excerpt):
+                    return "…" + excerpt[: stop.end()] + "…"
+            if len(excerpt) < limit:
+                return "…" + excerpt
+            return "…" + excerpt[: limit - 2] + "…"
+        return value[: limit - 1] + "…"
     return value[: limit // 2 - 1] + "…" + value[-limit // 2 :]
 
 
 def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, ...]:
     """Pair only a substantive reply with the pending, delivered question."""
     s = _PUNCTUATION.sub("", text)
-    if _END.fullmatch(s) or rehearsal.intent(text) in {"variant", "counterexample"}:
+    if _review_command(s) or rehearsal.intent(text) in {"variant", "counterexample"}:
         return state.answers
+    pairing_text = _PROCESS_SKIP.sub("", s)
     if (
         policy.resets_topic(s)
         or (step.action == "switch" and state.brief.sources and OTHER_PROJECT.search(s))
         or step.track != state.track
-        or (_CHANGE.search(s) and not _SKIP.fullmatch(s))
+        or (_CHANGE.search(pairing_text) and not _SKIP.fullmatch(s))
     ):
         return ()
     if (
@@ -611,10 +704,14 @@ def _answered(state: PracticeState, text: str, step: Step) -> tuple[_Exchange, .
             step.action == "redirect"
             and not re.fullmatch(r"[0-9一二三四五六七八九十零两]+|是|否|没有|不是", s)
         )
-        or step.action not in {"probe", "repair", "redirect", "summary"}
+        or (
+            step.action not in {"probe", "repair", "redirect", "summary"}
+            and not (step.action == "switch" and pairing_text != s)
+        )
         or _OFF_TOPIC.search(s)
         or _EXPLAIN.search(s)
         or _NON_ANSWER.search(s)
+        or _NO_REPLY.fullmatch(s)
         or continuation.control_only(text)
         or _SKIP.fullmatch(s)
         or standalone_definition(text)
@@ -837,7 +934,8 @@ def messages(
         "role": "" if detached else state.brief.role,
         "material": material,
         "history": [
-            {"asked": _clip(h.question, 100), "reply": _clip(h.response, 160)} for h in history[:-1]
+            {"asked": _clip(h.question, 100), "reply": _clip(h.response, 160, reply=True)}
+            for h in history[:-1]
         ],
         "question": text,
     }

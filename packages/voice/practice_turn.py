@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from packages.core import project_evidence
@@ -38,6 +39,14 @@ _NUMBER = re.compile(
 _EMPTY = re.compile(
     r"^(?:回答|整体|表现|你|不错|很好|很棒|清晰|思路|得|非常|继续努力|继续加油|加油|[,。!\s])+$"
 )
+_GRADING = re.compile(
+    r"评分|打分|得分|扣分|给分|满分|零分|判错|算错|答错|判为?错误|不及格|"
+    r"(?:作答|回答|表现|本题|这题|上题|你).{0,6}不合格|"
+    r"(?:[0-9零〇一二三四五六七八九十百两]+(?:点[零一二三四五六七八九]+)?分)(?!钟|贝)|"
+    r"跳过|未作答|未答|没答|标弱|薄弱|弱项|已.{0,6}(?:训练卡|错题本)"
+)
+_ACCEPTANCE_ONLY = re.compile(r"我(?:只|仅|只是|仅仅)(?:负责|做|参与)?了?(?:项目)?验收")
+_DESIGN_CREDIT = re.compile(r"设计|主导|拍板|决策|架构师|方案负责人|亲自决定")
 _UNSUPPORTED_PROJECT = re.compile(
     r"(?:你|您|本人).{0,15}(?:当时|负责|拍板|决定|选用|选择|实现|设计|开发|优化|主导|交付|参与|完成)|"
     r"提升|提高|增长|降低|下降|改善|减少|缩短|翻倍|成功率|优化了|节省|%|\d+(?:倍|秒|毫秒|次)",
@@ -75,6 +84,8 @@ def _project_check(reply: str) -> str:
         return "下次说明取样规则，让另一人按同一标准复测同批样本，看差异是否改变验收结论。"
     if re.search(r"核对|比对|复核|校对|对账|核实", reply):
         return "下次拿一条不一致的记录，说明比对哪两份原件、以哪份为准，再说修正后怎么复核。"
+    if "验收" in reply:
+        return "下次选一项验收标准，说明用什么记录核对，结果不一致时怎样复验。"
     if re.search(r"访谈|走访|调研", reply):
         return "下次选两条意见相反的反馈，说明受访者如何选取，再用一项可观察的行为核实判断。"
     if re.search(r"去重|防重|幂等", reply):
@@ -99,6 +110,17 @@ def _unsupported(answer: str, reply: str) -> bool:
     return bool(_QUOTED.search(normalized) or numbers - set(_NUMBER.findall(source)))
 
 
+def _acceptance_claim(replies: Iterable[str]) -> str:
+    """Newest explicit role wins. A short acknowledgement cannot change it."""
+    for response in replies:
+        claim = practice._current_claim(response)
+        if _ACCEPTANCE_ONLY.search(claim):
+            return claim
+        if re.search(r"我(?:本人|负责|参与|亲自|主导)?设计", claim):
+            break
+    return ""
+
+
 def _ground_review(state: practice.PracticeState, text: str, answer: str | None) -> str:
     """An unanswered prompt, role brief or reference cannot support a quotation."""
     pairs = practice.review_pairs(state, text)
@@ -112,7 +134,14 @@ def _ground_review(state: practice.PracticeState, text: str, answer: str | None)
         task = project_probes.reply_task(reply)
         if answer and project_evidence.subjects(answer) - project_evidence.subjects(task):
             answer = None
-    if answer is None or _unsupported(answer, reply):
+    if (
+        answer is None
+        or _unsupported(answer, reply)
+        or _GRADING.search(unicodedata.normalize("NFKC", answer))
+        or (
+            _DESIGN_CREDIT.search(answer) and _acceptance_claim(p.response for p in reversed(pairs))
+        )
+    ):
         if state.brief.style == "fundamentals" or state.track == "interview":
             # Use only the last actual reply, never an unanswered question,
             # a résumé, a caller-provided fact, or the rejected model text.
@@ -263,6 +292,8 @@ class PracticeTurn:
         # Free-text drafts and local selections still pass the speech guards.
         guard_reply(self.state.brief, answer)
         practice._plain(answer, MAX_SPEECH_CHARS)
+        if step.action == "switch" and _GRADING.search(unicodedata.normalize("NFKC", answer)):
+            answer = "换一个问题，怎样用一个反例检查判断的适用范围？"
         if step.mode in {"interview", "project"}:
             answer = clarification.trim_opening(answer)
         answer = self._distinct(answer, step, candidate_text)
@@ -293,6 +324,16 @@ class PracticeTurn:
             mode = {"variant": "transfer", "counterexample": "counter"}.get(step.action, "predict")
             answer = guard_practice_output(mode, active.history[-1].question, answer)
         answer = self._distinct(answer, step, candidate_text)
+        if (
+            step.mode == "project"
+            and step.action in {"probe", "repair", "redirect", "switch"}
+            and _DESIGN_CREDIT.search(answer)
+        ):
+            claims = (candidate_text, *(pair.response for pair in reversed(active.answers)))
+            if claim := _acceptance_claim(claims):
+                answer = project_probes.source_follow_up(
+                    (), claim, tuple(item.question for item in active.history), ""
+                )
         guard_reply(self.state.brief, answer)
         if step.finished and not sourced:
             answer = _ground_review(self.state, text, answer)
