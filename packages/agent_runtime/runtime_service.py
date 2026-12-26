@@ -1975,11 +1975,15 @@ class AgentRunService:
             result = await session.scalars(
                 select(RunStep)
                 # The agent_run API projection otherwise returns all step metadata.
-                # Keep the evaluation-only digests private even for full run readers.
+                # Keep evaluation digests and Coach presentation receipts private
+                # even for full run readers. Only the scoped Coach GET projects them.
                 .options(
                     with_expression(
                         RunStep.safe_metadata,
-                        RunStep.safe_metadata.op("-")("evaluation_visible_evidence"),
+                        RunStep.safe_metadata.op("-")("evaluation_visible_evidence")
+                        .op("-")("ui_status_v1")
+                        .op("-")("ui_delivery")
+                        .op("-")("presentation_v1"),
                     )
                 )
                 .where(

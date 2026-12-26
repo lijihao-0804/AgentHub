@@ -4,11 +4,12 @@ import json
 
 from packages.agent_runtime.visible_table import visible_table
 from packages.core.animation_catalog import show_animation
-from packages.core.interactive import normalize_view
+from packages.core.interactive import PresentationStatus, normalize_view
 from packages.core.interactive_graph import graph_steps
 from packages.core.interactive_intent import (
     matches_input,
     requested_data_component,
+    unsupported_view_requested,
     without_declined_format,
 )
 from packages.core.interactive_literal import literal_view
@@ -104,6 +105,19 @@ def resolve_delivery(
         if table:
             return table, "visible_table"
     return None, "header_absent"
+
+
+def delivery_status(reason: str, question: str, problem: int | None) -> PresentationStatus:
+    """Freeze the public outcome at generation, separately from private diagnostics."""
+    if reason in ("accepted", "literal", "visible_table"):
+        return "delivered"
+    if reason in ("control_rejected", "schema_rejected", "input_mismatch"):
+        return "invalid"
+    if reason == "not_negotiated":
+        return "not_requested"
+    if unsupported_view_requested(question, problem):
+        return "unsupported"
+    return "planned_missing"
 
 
 def project_interactive(value: object) -> dict | None:

@@ -257,6 +257,32 @@ def requested_data_component(text: str) -> str | None:
     return kinds.pop() if requested else None
 
 
+_UNSUPPORTED_VIEW = re.compile(
+    r"折线图|饼[状形]?图|散点图|雷达图|热力图|甘特图|流程图|时序图|思维导图|原题动画"
+)
+
+
+def unsupported_view_requested(text: str, problem: int | None) -> bool:
+    """Diagnose explicit unsupported formats only, never grant or veto a view."""
+    compact = _request_text(text)
+    if not compact or _RETRACTION.search(compact) or _REPORTED_OR_CONTROL.search(compact):
+        return False
+    for clause in re.split(r"[,。;!?]", compact):
+        target = _UNSUPPORTED_VIEW.search(clause)
+        if not target or _DECLINE.search(clause):
+            continue
+        # Other exercises can still use custom frames. Only a request for
+        # the original player requires a matching catalog entry.
+        if target[0] == "原题动画" and (problem is None or problem in ANIMATIONS):
+            continue
+        prefix = clause[: target.start()]
+        if _DISCUSSION_BEFORE.search(prefix) or _DISCUSSION_AFTER.match(clause, target.end()):
+            continue
+        if _CAPTION_ACTION.search(prefix) or _REQUEST_COMPONENT.search(prefix):
+            return True
+    return False
+
+
 _NUMBERED = re.compile(
     r"(?:#|力扣|题号|(?<![a-z])(?:lc|leetcode|problem|exercise))\s*[:#]?\s*\d"
     r"|(?:第\s*|(?<!\d))\d+\s*(?:道|号)?题",

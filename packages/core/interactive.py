@@ -4,9 +4,15 @@ import json
 import re
 import unicodedata
 from itertools import pairwise
+from typing import Literal, get_args
 
 from packages.core.animation_catalog import ANIMATIONS
 from packages.core.presentation import is_presentation_kind_v1
+
+PresentationStatus = Literal[
+    "not_requested", "planned_missing", "invalid", "delivered", "unsupported"
+]
+PRESENTATION_STATUSES = get_args(PresentationStatus)
 
 _WINDOW = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]{0,12}")
 # Printable Unicode also includes blank fillers and invisible variation selectors.

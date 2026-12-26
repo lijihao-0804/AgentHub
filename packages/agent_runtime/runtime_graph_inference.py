@@ -29,7 +29,7 @@ from packages.agent_runtime.context_calibration import (
 from packages.agent_runtime.evaluation_evidence import binding_key, visible_receipt
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
-from packages.agent_runtime.interactive import resolve_delivery
+from packages.agent_runtime.interactive import delivery_status, resolve_delivery
 from packages.agent_runtime.micro_compact import micro_compact_tool_observations
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.paper_quotes import (
@@ -970,25 +970,28 @@ class _RuntimeGraphInferenceMixin:
                     presentation = {"ui_delivery": "not_negotiated"}
                     if (
                         material is not None
-                        and not material.redact_interactive
                         and material.run_id == self.run.id
                         # Some adapters omit the reason on a confirmed completion.
                         # Never promote partial output from an unfamiliar error trailer.
                         and response.finish_reason in (None, "stop")
                     ):
-                        # A fully specified layout belongs to the current request.
-                        # A provider header cannot replace it or append extra blocks.
-                        coach_view, reason = resolve_delivery(
-                            choice,
-                            material.view_problem_id,
-                            getattr(self.run, "input_text", "") or "",
-                            body,
-                            requested=material.requested_view,
-                            saw_control=parser.saw_control,
-                            declined=declined,
-                            standalone=not material.text,
+                        question = getattr(self.run, "input_text", "") or ""
+                        if not material.redact_interactive:
+                            # A private header cannot replace a prebound layout.
+                            coach_view, reason = resolve_delivery(
+                                choice,
+                                material.view_problem_id,
+                                question,
+                                body,
+                                requested=material.requested_view,
+                                saw_control=parser.saw_control,
+                                declined=declined,
+                                standalone=not material.text,
+                            )
+                            presentation["ui_delivery"] = reason
+                        presentation["ui_status_v1"] = delivery_status(
+                            presentation["ui_delivery"], question, material.view_problem_id
                         )
-                        presentation = {"ui_delivery": reason}
                 elif choice in choices:
                     presentation = {"presentation_v1": choice}
         messages = list(state["messages"])

@@ -11,12 +11,14 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import JSON, Column, MetaData, Table, event
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from apps.api.coach_auth import CoachAccess, coach_access
 from apps.api.coach_boundary import CoachBoundary
 from apps.api.routes import coach_runs
 from packages.agent_runtime.models import AgentRun, RunStep
+from packages.agent_runtime.runtime_service import AgentRunService
 from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.threads.coach_models import CoachBinding
@@ -164,6 +166,45 @@ async def test_invalid_or_absent_choice_never_revives_earlier_choice(site, metad
 
 
 @pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"ui_delivery": "declined"},
+        {"ui_status_v1": "hidden-marker"},
+        {"ui_status_v1": {"value": "invalid"}},
+        {"ui_status_v1": ["delivered"]},
+        {"ui_status_v1": "planned_missing", "tool_count": 1},
+        {"ui_status_v1": "invalid", "presentation_v1": "tree"},
+    ],
+)
+async def test_status_never_inferred_from_legacy_or_superseded_steps(site, metadata):
+    site.step(1, safe_metadata={"ui_status_v1": "planned_missing"})
+    site.step(2, safe_metadata=metadata)
+    response = await site.client.get(site.path)
+    assert response.status_code == 200 and response.json()["final_output"] == "answer"
+    assert "presentation_status" not in response.json()
+    assert "hidden-marker" not in response.text and "ui_delivery" not in response.text
+
+
+async def test_legacy_view_and_corrupt_or_absent_delivery_receipts(site):
+    view = {"v": 1, "blocks": [{"type": "animation", "problem_id": 146}]}
+    site.step(1, safe_metadata={"ui_delivery": "accepted"}, coach_view=view)
+    legacy = (await site.client.get(site.path)).json()
+    assert legacy["interactive_view"] == view and "presentation_status" not in legacy
+    for seq, stored in enumerate((view | {"extra": "hidden-marker"}, None), 2):
+        site.step(seq, safe_metadata={"ui_status_v1": "delivered"}, coach_view=stored)
+        response = await site.client.get(site.path)
+        assert response.status_code == 200 and response.json()["final_output"] == "answer"
+        assert response.json()["presentation_status"] == "invalid"
+        assert "interactive_view" not in response.json() and "hidden-marker" not in response.text
+    site.step(4, safe_metadata={"ui_status_v1": "planned_missing"}, status="FAILED")
+    assert "presentation_status" not in (await site.client.get(site.path)).json()
+    site.step(5, safe_metadata={"ui_status_v1": "not_requested"}, coach_view=view)
+    vetoed = (await site.client.get(site.path)).json()
+    assert vetoed["presentation_status"] == "not_requested" and "interactive_view" not in vetoed
+
+
+@pytest.mark.parametrize(
     "change",
     [
         {"status": "RUNNING"},
@@ -175,13 +216,15 @@ async def test_invalid_or_absent_choice_never_revives_earlier_choice(site, metad
         {"final_output": " \n "},
     ],
 )
-async def test_only_success_with_text_and_no_tools(site, change):
-    site.step(1)
+@pytest.mark.parametrize("metadata", [{"presentation_v1": "tree"}, {"ui_status_v1": "invalid"}])
+async def test_only_success_with_text_and_no_tools(site, change, metadata):
+    site.step(1, safe_metadata=metadata)
     with site.store.engine.begin() as db:
         db.execute(site.store.tables[AgentRun].update().values(**change))
     response = await site.client.get(site.path)
     assert response.status_code == 200
     assert "teaching_view" not in response.json()
+    assert "presentation_status" not in response.json()
     if "status" in change:
         assert response.json()["final_output"] is None
 
@@ -250,6 +293,26 @@ async def test_cancel_and_attach_keep_original_query_and_payload(site, monkeypat
     assert all("run_steps" not in sql for sql in site.queries)
 
 
+async def test_full_run_reader_query_strips_coach_receipts_before_serialization(store):
+    # Full readers bypass the timeline allowlist in /agent-runs/{id}/steps.
+    session = AsyncMock()
+    session.scalars.return_value = []
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+
+    service = SimpleNamespace(get_run=AsyncMock(), session_factory=factory)
+    await AgentRunService.list_steps(service, store.context, store.run)
+    statement = session.scalars.await_args.args[0]
+    sql = str(
+        statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
+    assert sql.count("run_steps.safe_metadata") == 1 and "coach_view" not in sql
+    for field in ("ui_status_v1", "ui_delivery", "presentation_v1"):
+        assert f"- '{field}'" in sql
+
+
 async def test_fastapi_only_advertises_optional_view_on_get(site):
     schema = site.app.openapi()
     path = "/api/v1/coach/conversations/{conversation_id}/runs/{run_id}"
@@ -260,7 +323,7 @@ async def test_fastapi_only_advertises_optional_view_on_get(site):
 
     status = response_model(path, "get")
     cancel = response_model(path + "/cancel", "post")
-    display = {"teaching_view", "code_annotation", "interactive_view"}
+    display = {"teaching_view", "code_annotation", "interactive_view", "presentation_status"}
     assert status["properties"].keys() == cancel["properties"].keys() | display
     assert display.isdisjoint(cancel["properties"])
     assert display.isdisjoint(status["required"])

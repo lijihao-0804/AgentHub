@@ -9,7 +9,11 @@ from apps.api.coach_presentation import plan_presentation
 from packages.agent_runtime.interactive import resolve_interactive
 from packages.agent_runtime.runtime_projection import _safe_step_metadata
 from packages.agent_runtime.turn_material import bind_turn_material
+from packages.observability.runs import safe_step_metadata
 from tests.unit.test_coach_presentation_inference import _case, _deltas, _metadata
+from tests.unit.test_coach_presentation_read import site, store
+
+__all__ = ["site", "store"]
 
 ASK = "请用交互式表格比较两种公开方案的成本。"
 TABLE = "| 方案 | 单价 |\n| :--- | ---: |\n| 甲 | 01.00 |\n| 乙 | -0 |"
@@ -53,6 +57,8 @@ def test_non_exercise_ids_and_excluded_formats():
     assert resolve_interactive(raw, None, "不要柱状图，请给出表格。") is None
     assert resolve_interactive(raw, None, "不要表格，请给出柱状图。")
     assert not _safe_step_metadata({"ui_delivery": "this must not be logged"})
+    for raw in (None, True, ["delivered"], {"status": "invalid"}, "hidden-marker"):
+        assert not _safe_step_metadata({"ui_status_v1": raw})
 
 
 @pytest.mark.asyncio
@@ -97,3 +103,54 @@ async def test_single_step_delivery(mode, question, prefix, expected):
         assert view["blocks"][0]["rows"] == [["甲", "01.00"], ["乙", "-0"]]
     else:
         assert view is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "prefix", "expected"),
+    [
+        ("只用文字解释，不要图。", "[[ui:none]]\n", "not_requested"),
+        (ASK, "", "planned_missing"),
+        (ASK, "[[ui:none]]\n", "planned_missing"),
+        (ASK, "[[ui:HiddenTag]]\n", "invalid"),
+        (ASK, '[[ui:{"v":1,"blocks":[]}]]\n', "invalid"),
+        ("请画柱状图：林6，海8", "", "delivered"),
+        ("请用折线图展示三期数据。", "", "unsupported"),
+        ("请播放第9999题的原题动画。", "[[ui:none]]\n", "unsupported"),
+        ("请演示第9999题，逐帧交换两个元素。", "", "planned_missing"),
+        ("请用表格比较「饼图」和「折线图」。", "", "planned_missing"),
+    ],
+)
+async def test_public_status_from_saved_model_step(site, monkeypatch, question, prefix, expected):
+    plan = _plan(question)
+    case = _case("stream", prefix + "answer", finish_reason="stop")
+    case.graph.run.input_text = question
+    material = replace(
+        case.material,
+        presentation_choices=plan.choices if plan else (),
+        view_problem_id=plan.view_problem_id if plan else None,
+        requested_view=plan.requested_view if plan else None,
+        redact_interactive=plan is None,
+    )
+    with bind_turn_material(material):
+        result = await case.graph.model(case.state)
+    assert len(case.requests) == 1
+    assert result["final_output"] == "".join(_deltas(case.graph)) == "answer"
+    metadata = _metadata(case.graph)
+    assert metadata["ui_status_v1"] == expected
+    assert "ui_status_v1" not in safe_step_metadata(metadata)
+    view = case.graph.service._append_step.await_args.kwargs.get("coach_view")
+    site.step(1, safe_metadata=metadata, coach_view=view)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("GET must not rerun the current generation policy")
+
+    monkeypatch.setattr("packages.agent_runtime.interactive.unsupported_view_requested", unexpected)
+    response = await site.client.get(site.path)
+    assert response.status_code == 200 and response.json()["final_output"] == "answer"
+    assert response.json()["presentation_status"] == expected
+    assert ("interactive_view" in response.json()) == (expected == "delivered")
+    for marker in (question, "[[ui:", "ui_delivery", "ui_status_v1", "HiddenTag"):
+        assert marker not in response.text and marker not in repr(case.graph._emit.await_args_list)
+    assert (await site.client.get(site.path)).json() == response.json()
+    assert "presentation_status" not in (await site.client.post(site.path + "/cancel")).json()

@@ -34,6 +34,7 @@ _QUESTION = "请动画演示第146题 LRU 淘汰。"
 _ANSWER = "容量为 2，依次写入键 1 和键 2。再读键 1 后，写入键 3 会淘汰键 2。"
 _VIEW = {"v": 1, "blocks": [{"type": "animation", "problem_id": 146}]}
 _PRIVATE = ("[[ui:", "interactive_view", "coach_view", "blocks", "problem_id", "animation")
+_RECEIPT = ("presentation_status", "ui_status_v1", "ui_delivery")
 
 
 def _body():
@@ -57,7 +58,7 @@ def _chunks(problem):
 
 def _visible(events, *, live):
     _check_text(events, _ANSWER, live=live)
-    _absent(_PRIVATE, events)
+    _absent((*_PRIVATE, *_RECEIPT), events)
 
 
 async def _storage(factory, thread, run, turn, expected):
@@ -124,7 +125,7 @@ async def _management_reads(factory, workspace, run):
                     steps = await admin.get(path + "/steps")
                     for response in (detail, steps):
                         assert response.status_code == 200, response.text
-                        _absent(_PRIVATE, response.json())
+                        _absent((*_PRIVATE, *_RECEIPT), response.json())
                     if prefix == "agent-runs":
                         assert detail.json()["final_output"] == (
                             _ANSWER if role == "DEVELOPER" else None
@@ -143,7 +144,7 @@ async def _denied(client, path, target, headers, body):
         await client.post(path + "/turns/stream", headers=headers, json=body),
     ):
         assert response.status_code == 404, response.text
-        _absent((*_PRIVATE, _QUESTION, _ANSWER), response.text)
+        _absent((*_PRIVATE, *_RECEIPT, _QUESTION, _ANSWER), response.text)
 
 
 async def test_interactive_animation_only_in_owner_status(db_factory, monkeypatch):
@@ -162,6 +163,8 @@ async def test_interactive_animation_only_in_owner_status(db_factory, monkeypatc
         assert result["status"] == "SUCCEEDED" and result["final_output"] == _ANSWER
         assert result["model_step_count"] == 1 and result["tool_call_count"] == 0
         assert result["interactive_view"] == _VIEW
+        assert result["presentation_status"] == "delivered"
+        _absent(("ui_status_v1", "ui_delivery", "accepted"), result)
         _absent(("coach_view", "[[ui:", "teaching_view", "code_annotation"), result)
 
         replay_run, replay_turn, replay = await _post(client, path, owner, body)
@@ -194,6 +197,38 @@ async def test_other_catalog_problem_drops_animation_but_keeps_answer(db_factory
         assert status.status_code == 200, status.text
         result = status.json()
         assert result["status"] == "SUCCEEDED" and result["final_output"] == _ANSWER
+        assert result["presentation_status"] == "invalid"
+        _absent(("ui_status_v1", "ui_delivery", "input_mismatch"), result)
         _absent((*_PRIVATE, "teaching_view", "code_annotation"), result)
         await _storage(db_factory, thread, run, turn, None)
         assert len(model.requests) == 1
+
+
+async def test_interactive_gaps_keep_prose_without_redispatch(db_factory, monkeypatch):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    cases = (
+        ("只用文字解释 LRU，不要动画。", "[[ui:none]]\n", "not_requested"),
+        (_QUESTION, "", "planned_missing"),
+        (_QUESTION, "[[ui:none]]\n", "planned_missing"),
+        (_QUESTION, '[[ui:{"v":1,"blocks":[],"private":"HiddenTag"}]]\n', "invalid"),
+        ("请用饼图展示甲乙的占比。", "[[ui:none]]\n", "unsupported"),
+    )
+    _script(monkeypatch, model, *((prefix, _ANSWER) for _, prefix, _ in cases))
+    async with client:
+        path, _ = await _open(client, owner)
+        for count, (question, _, expected) in enumerate(cases, 1):
+            body = _body() | {"input_text": question}
+            run, turn, live = await _post(client, path, owner, body)
+            _visible(live, live=True)
+            target = f"{path}/runs/{run}"
+            status = await client.get(target, headers=owner)
+            assert status.status_code == 200, status.text
+            result = status.json()
+            assert result["status"] == "SUCCEEDED" and result["final_output"] == _ANSWER
+            assert result["presentation_status"] == expected and result["model_step_count"] == 1
+            _absent((*_PRIVATE, "ui_delivery", "ui_status_v1", "HiddenTag", question), result)
+            same_run, same_turn, replay = await _post(client, path, owner, body)
+            assert (same_run, same_turn) == (run, turn)
+            _visible(replay, live=False)
+            assert (await client.get(target, headers=owner)).json() == result
+            assert len(model.requests) == count

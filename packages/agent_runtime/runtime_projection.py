@@ -32,6 +32,7 @@ from packages.agent_runtime.models import AgentRun
 from packages.approvals import ApprovalExecutionStatus
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.core.interactive import PRESENTATION_STATUSES
 from packages.core.presentation import is_presentation_label_v1
 from packages.memory.contracts import (
     SelectedMemory,
@@ -770,6 +771,10 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
                 "NO_VISIBLE_TEXT",
                 "PROVIDER_REFUSED",
             }:
+                result[key] = value
+            continue
+        if key == "ui_status_v1":
+            if type(value) is str and value in PRESENTATION_STATUSES:
                 result[key] = value
             continue
         if key == "ui_delivery":

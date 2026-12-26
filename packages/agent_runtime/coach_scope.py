@@ -9,6 +9,7 @@ from sqlalchemy.orm import aliased
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.core.interactive import PRESENTATION_STATUSES
 from packages.threads.coach_models import CoachBinding
 from packages.threads.coach_requests import CoachRequest
 from packages.threads.models import AgentThread, ThreadTurn
@@ -118,8 +119,17 @@ def _status_columns():
     final_choice = last_model.with_only_columns(
         case((and_(eligible, func.length(label).between(1, 24)), label))
     ).scalar_subquery()
+    # Read only the outcome saved with this step. Older runs have no such
+    # receipt and must never be re-planned from their question or answer.
+    outcome = RunStep.safe_metadata["ui_status_v1"].as_string()
+    # GET and selection replay share this gate. A negative receipt must
+    # never revive stale component data, even if the JSON happens to validate.
+    has_view = and_(eligible, outcome.is_(None) | (outcome == "delivered"))
     final_view = last_model.with_only_columns(
-        case((eligible, RunStep.coach_view))
+        case((has_view, RunStep.coach_view))
+    ).scalar_subquery()
+    final_status = last_model.with_only_columns(
+        case((and_(eligible, outcome.in_(PRESENTATION_STATUSES)), outcome))
     ).scalar_subquery()
     succeeded = AgentRun.status == "SUCCEEDED"
     presentable = and_(succeeded, AgentRun.tool_call_count == 0)
@@ -137,6 +147,7 @@ def _status_columns():
         AgentRun.failure_code,
         case((presentable, final_choice)).label("presentation_kind"),
         case((presentable, final_view)).label("interactive_view"),
+        case((presentable, final_status)).label("presentation_status"),
     )
 
 
