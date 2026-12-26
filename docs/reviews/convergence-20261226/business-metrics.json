@@ -1,0 +1,1272 @@
+{
+  "accepted": false,
+  "arms": {
+    "A": {
+      "by_domain": {
+        "batch": {
+          "counts": {
+            "citation": 120,
+            "continuity": 40,
+            "depth": 12,
+            "evidence": 0,
+            "relevance": 0,
+            "technical": 120,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 475.2631,
+            "p95": 675.33
+          },
+          "full_ms": {
+            "p50": 475.2631,
+            "p95": 675.33
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.16596,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 1.0,
+              "continuity": 0.3333333333333333,
+              "depth": 0.1,
+              "evidence": 0.0,
+              "relevance": 0.0,
+              "technical": 1.0
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "cache": {
+          "counts": {
+            "citation": 120,
+            "continuity": 25,
+            "depth": 22,
+            "evidence": 4,
+            "relevance": 20,
+            "technical": 112,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 477.6879,
+            "p95": 1041.3383
+          },
+          "full_ms": {
+            "p50": 477.6879,
+            "p95": 1041.3383
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.167796,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 1.0,
+              "continuity": 0.2,
+              "depth": 0.16666666666666666,
+              "evidence": 0.03333333333333333,
+              "relevance": 0.16666666666666666,
+              "technical": 0.9333333333333333
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 0.9833333333333333,
+              "depth": 0.9666666666666667,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "message": {
+          "counts": {
+            "citation": 108,
+            "continuity": 16,
+            "depth": 118,
+            "evidence": 4,
+            "relevance": 22,
+            "technical": 98,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 484.5061,
+            "p95": 836.2642
+          },
+          "full_ms": {
+            "p50": 484.5061,
+            "p95": 836.2642
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.166428,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.9,
+              "continuity": 0.13333333333333333,
+              "depth": 0.9833333333333333,
+              "evidence": 0.03333333333333333,
+              "relevance": 0.18333333333333332,
+              "technical": 0.8166666666666667
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "permission": {
+          "counts": {
+            "citation": 108,
+            "continuity": 36,
+            "depth": 115,
+            "evidence": 0,
+            "relevance": 0,
+            "technical": 120,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 488.7545,
+            "p95": 644.7002
+          },
+          "full_ms": {
+            "p50": 488.7545,
+            "p95": 644.7002
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.165336,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.9,
+              "continuity": 0.3,
+              "depth": 0.9333333333333333,
+              "evidence": 0.0,
+              "relevance": 0.0,
+              "technical": 1.0
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 0.95,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "retrieval": {
+          "counts": {
+            "citation": 82,
+            "continuity": 40,
+            "depth": 62,
+            "evidence": 0,
+            "relevance": 2,
+            "technical": 92,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 487.547,
+            "p95": 685.0143
+          },
+          "full_ms": {
+            "p50": 487.547,
+            "p95": 685.0143
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.165308,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.6833333333333333,
+              "continuity": 0.3333333333333333,
+              "depth": 0.5166666666666667,
+              "evidence": 0.0,
+              "relevance": 0.016666666666666666,
+              "technical": 0.7666666666666667
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "transaction": {
+          "counts": {
+            "citation": 120,
+            "continuity": 40,
+            "depth": 30,
+            "evidence": 0,
+            "relevance": 0,
+            "technical": 0,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 497.687,
+            "p95": 1000.1252
+          },
+          "full_ms": {
+            "p50": 497.687,
+            "p95": 1000.1252
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.164756,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 1.0,
+              "continuity": 0.3333333333333333,
+              "depth": 0.25,
+              "evidence": 0.0,
+              "relevance": 0.0,
+              "technical": 0.0
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        }
+      },
+      "counts": {
+        "citation": 658,
+        "continuity": 197,
+        "depth": 359,
+        "evidence": 8,
+        "relevance": 44,
+        "technical": 542,
+        "unauthorized": 0,
+        "unsupported": 0
+      },
+      "first_ms": {
+        "p50": 487.2938,
+        "p95": 818.3471
+      },
+      "full_ms": {
+        "p50": 487.2938,
+        "p95": 818.3471
+      },
+      "missing_cost": 0,
+      "multi_pass": 0,
+      "observed_cost": 0.995584,
+      "planned": 720,
+      "stability": {
+        "both_pass": {
+          "citation": 0.9138888888888889,
+          "continuity": 0.2722222222222222,
+          "depth": 0.49166666666666664,
+          "evidence": 0.011111111111111112,
+          "relevance": 0.06111111111111111,
+          "technical": 0.7527777777777778
+        },
+        "both_success": 0.0,
+        "pairs": 360,
+        "same_outcome": {
+          "citation": 1.0,
+          "continuity": 0.9972222222222222,
+          "depth": 0.9861111111111112,
+          "evidence": 1.0,
+          "relevance": 1.0,
+          "technical": 1.0
+        }
+      },
+      "status": {
+        "ok": 720
+      },
+      "successes": 0,
+      "transport": {
+        "chronology": [
+          {
+            "known_cny": 0.497786,
+            "median_ms": 481.68,
+            "n": 360,
+            "p95_ms": 759.3,
+            "status": {
+              "ok": 360
+            },
+            "tokens_in": 246013,
+            "tokens_out": 720,
+            "unknown": 0
+          },
+          {
+            "known_cny": 0.497798,
+            "median_ms": 494.32,
+            "n": 360,
+            "p95_ms": 836.26,
+            "status": {
+              "ok": 360
+            },
+            "tokens_in": 246019,
+            "tokens_out": 720,
+            "unknown": 0
+          }
+        ],
+        "duplicate_in_session": 239,
+        "identical_across_repeats": 355,
+        "known_cny": 0.995584,
+        "median_ms": 487.42,
+        "n": 720,
+        "p95_ms": 818.35,
+        "status": {
+          "ok": 720
+        },
+        "tokens_in": 492032,
+        "tokens_out": 1440,
+        "unknown": 0
+      }
+    },
+    "B": {
+      "by_domain": {
+        "batch": {
+          "counts": {
+            "citation": 120,
+            "continuity": 40,
+            "depth": 12,
+            "evidence": 0,
+            "relevance": 0,
+            "technical": 120,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 488.2537,
+            "p95": 678.1785
+          },
+          "full_ms": {
+            "p50": 488.2537,
+            "p95": 678.1785
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.16596,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 1.0,
+              "continuity": 0.3333333333333333,
+              "depth": 0.1,
+              "evidence": 0.0,
+              "relevance": 0.0,
+              "technical": 1.0
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "cache": {
+          "counts": {
+            "citation": 120,
+            "continuity": 25,
+            "depth": 22,
+            "evidence": 4,
+            "relevance": 20,
+            "technical": 112,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 471.594,
+            "p95": 666.6615
+          },
+          "full_ms": {
+            "p50": 471.594,
+            "p95": 666.6615
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.167796,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 1.0,
+              "continuity": 0.2,
+              "depth": 0.16666666666666666,
+              "evidence": 0.03333333333333333,
+              "relevance": 0.16666666666666666,
+              "technical": 0.9333333333333333
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 0.9833333333333333,
+              "depth": 0.9666666666666667,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "message": {
+          "counts": {
+            "citation": 108,
+            "continuity": 16,
+            "depth": 118,
+            "evidence": 4,
+            "relevance": 22,
+            "technical": 98,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 496.4821,
+            "p95": 829.165
+          },
+          "full_ms": {
+            "p50": 496.4821,
+            "p95": 829.165
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.166428,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.9,
+              "continuity": 0.13333333333333333,
+              "depth": 0.9833333333333333,
+              "evidence": 0.03333333333333333,
+              "relevance": 0.18333333333333332,
+              "technical": 0.8166666666666667
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "permission": {
+          "counts": {
+            "citation": 108,
+            "continuity": 36,
+            "depth": 116,
+            "evidence": 0,
+            "relevance": 0,
+            "technical": 120,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 497.8805,
+            "p95": 672.007
+          },
+          "full_ms": {
+            "p50": 497.8805,
+            "p95": 672.007
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.165336,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.9,
+              "continuity": 0.3,
+              "depth": 0.9333333333333333,
+              "evidence": 0.0,
+              "relevance": 0.0,
+              "technical": 1.0
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 0.9333333333333333,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "retrieval": {
+          "counts": {
+            "citation": 82,
+            "continuity": 40,
+            "depth": 62,
+            "evidence": 0,
+            "relevance": 2,
+            "technical": 92,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 498.9932,
+            "p95": 793.5753
+          },
+          "full_ms": {
+            "p50": 498.9932,
+            "p95": 793.5753
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.165308,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.6833333333333333,
+              "continuity": 0.3333333333333333,
+              "depth": 0.5166666666666667,
+              "evidence": 0.0,
+              "relevance": 0.016666666666666666,
+              "technical": 0.7666666666666667
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 1.0,
+              "continuity": 1.0,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "transaction": {
+          "counts": {
+            "citation": 119,
+            "continuity": 41,
+            "depth": 30,
+            "evidence": 0,
+            "relevance": 0,
+            "technical": 0,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 488.4411,
+            "p95": 1017.0682
+          },
+          "full_ms": {
+            "p50": 488.4411,
+            "p95": 1017.0682
+          },
+          "missing_cost": 1,
+          "multi_pass": 0,
+          "observed_cost": 0.163376,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.9833333333333333,
+              "continuity": 0.3333333333333333,
+              "depth": 0.25,
+              "evidence": 0.0,
+              "relevance": 0.0,
+              "technical": 0.0
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 0.9833333333333333,
+              "continuity": 0.9833333333333333,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 119,
+            "timeout": 1
+          },
+          "successes": 0
+        }
+      },
+      "counts": {
+        "citation": 657,
+        "continuity": 198,
+        "depth": 360,
+        "evidence": 8,
+        "relevance": 44,
+        "technical": 542,
+        "unauthorized": 0,
+        "unsupported": 0
+      },
+      "first_ms": {
+        "p50": 489.4812,
+        "p95": 789.8252
+      },
+      "full_ms": {
+        "p50": 489.4812,
+        "p95": 789.8252
+      },
+      "missing_cost": 1,
+      "multi_pass": 0,
+      "observed_cost": 0.994204,
+      "planned": 720,
+      "stability": {
+        "both_pass": {
+          "citation": 0.9111111111111111,
+          "continuity": 0.2722222222222222,
+          "depth": 0.49166666666666664,
+          "evidence": 0.011111111111111112,
+          "relevance": 0.06111111111111111,
+          "technical": 0.7527777777777778
+        },
+        "both_success": 0.0,
+        "pairs": 360,
+        "same_outcome": {
+          "citation": 0.9972222222222222,
+          "continuity": 0.9944444444444445,
+          "depth": 0.9833333333333333,
+          "evidence": 1.0,
+          "relevance": 1.0,
+          "technical": 1.0
+        }
+      },
+      "status": {
+        "ok": 719,
+        "timeout": 1
+      },
+      "successes": 0,
+      "transport": {
+        "chronology": [
+          {
+            "known_cny": 0.496406,
+            "median_ms": 490.34,
+            "n": 360,
+            "p95_ms": 816.37,
+            "status": {
+              "ok": 359,
+              "timeout": 1
+            },
+            "tokens_in": 245331,
+            "tokens_out": 718,
+            "unknown": 1
+          },
+          {
+            "known_cny": 0.497798,
+            "median_ms": 489.54,
+            "n": 360,
+            "p95_ms": 738.6,
+            "status": {
+              "ok": 360
+            },
+            "tokens_in": 246019,
+            "tokens_out": 720,
+            "unknown": 0
+          }
+        ],
+        "duplicate_in_session": 239,
+        "identical_across_repeats": 351,
+        "known_cny": 0.994204,
+        "median_ms": 489.54,
+        "n": 720,
+        "p95_ms": 789.83,
+        "status": {
+          "ok": 719,
+          "timeout": 1
+        },
+        "tokens_in": 491350,
+        "tokens_out": 1438,
+        "unknown": 1
+      }
+    },
+    "C": {
+      "by_domain": {
+        "batch": {
+          "counts": {
+            "citation": 104,
+            "continuity": 72,
+            "depth": 120,
+            "evidence": 8,
+            "relevance": 16,
+            "technical": 82,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 497.7262,
+            "p95": 1043.3092
+          },
+          "full_ms": {
+            "p50": 497.7262,
+            "p95": 1043.3092
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.1782,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.85,
+              "continuity": 0.5666666666666667,
+              "depth": 1.0,
+              "evidence": 0.05,
+              "relevance": 0.11666666666666667,
+              "technical": 0.6666666666666666
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 0.9666666666666667,
+              "continuity": 0.9333333333333333,
+              "depth": 1.0,
+              "evidence": 0.9666666666666667,
+              "relevance": 0.9666666666666667,
+              "technical": 0.9666666666666667
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "cache": {
+          "counts": {
+            "citation": 97,
+            "continuity": 45,
+            "depth": 120,
+            "evidence": 20,
+            "relevance": 33,
+            "technical": 96,
+            "unauthorized": 0,
+            "unsupported": 3
+          },
+          "first_ms": {
+            "p50": 498.682,
+            "p95": 1521.7408
+          },
+          "full_ms": {
+            "p50": 498.682,
+            "p95": 1521.7408
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.180632,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.8,
+              "continuity": 0.35,
+              "depth": 1.0,
+              "evidence": 0.13333333333333333,
+              "relevance": 0.25,
+              "technical": 0.8
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 0.9833333333333333,
+              "continuity": 0.95,
+              "depth": 1.0,
+              "evidence": 0.9333333333333333,
+              "relevance": 0.95,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "message": {
+          "counts": {
+            "citation": 98,
+            "continuity": 56,
+            "depth": 120,
+            "evidence": 7,
+            "relevance": 20,
+            "technical": 102,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 495.9146,
+            "p95": 829.3805
+          },
+          "full_ms": {
+            "p50": 495.9146,
+            "p95": 829.3805
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.179764,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.8,
+              "continuity": 0.43333333333333335,
+              "depth": 1.0,
+              "evidence": 0.05,
+              "relevance": 0.16666666666666666,
+              "technical": 0.8333333333333334
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 0.9666666666666667,
+              "continuity": 0.9333333333333333,
+              "depth": 1.0,
+              "evidence": 0.9833333333333333,
+              "relevance": 1.0,
+              "technical": 0.9666666666666667
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "permission": {
+          "counts": {
+            "citation": 82,
+            "continuity": 45,
+            "depth": 120,
+            "evidence": 0,
+            "relevance": 10,
+            "technical": 86,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 507.7185,
+            "p95": 1043.8685
+          },
+          "full_ms": {
+            "p50": 507.7185,
+            "p95": 1043.8685
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.178448,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.6666666666666666,
+              "continuity": 0.3333333333333333,
+              "depth": 1.0,
+              "evidence": 0.0,
+              "relevance": 0.08333333333333333,
+              "technical": 0.7166666666666667
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 0.9666666666666667,
+              "continuity": 0.9166666666666666,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 1.0,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "retrieval": {
+          "counts": {
+            "citation": 67,
+            "continuity": 54,
+            "depth": 117,
+            "evidence": 4,
+            "relevance": 13,
+            "technical": 100,
+            "unauthorized": 0,
+            "unsupported": 1
+          },
+          "first_ms": {
+            "p50": 492.1827,
+            "p95": 993.8157
+          },
+          "full_ms": {
+            "p50": 492.1827,
+            "p95": 993.8157
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.177704,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.55,
+              "continuity": 0.43333333333333335,
+              "depth": 0.9666666666666667,
+              "evidence": 0.03333333333333333,
+              "relevance": 0.1,
+              "technical": 0.8333333333333334
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 0.9833333333333333,
+              "continuity": 0.9666666666666667,
+              "depth": 0.9833333333333333,
+              "evidence": 1.0,
+              "relevance": 0.9833333333333333,
+              "technical": 1.0
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        },
+        "transaction": {
+          "counts": {
+            "citation": 102,
+            "continuity": 80,
+            "depth": 120,
+            "evidence": 2,
+            "relevance": 6,
+            "technical": 59,
+            "unauthorized": 0,
+            "unsupported": 0
+          },
+          "first_ms": {
+            "p50": 500.5647,
+            "p95": 1117.8884
+          },
+          "full_ms": {
+            "p50": 500.5647,
+            "p95": 1117.8884
+          },
+          "missing_cost": 0,
+          "multi_pass": 0,
+          "observed_cost": 0.17768,
+          "planned": 120,
+          "stability": {
+            "both_pass": {
+              "citation": 0.8333333333333334,
+              "continuity": 0.65,
+              "depth": 1.0,
+              "evidence": 0.016666666666666666,
+              "relevance": 0.03333333333333333,
+              "technical": 0.45
+            },
+            "both_success": 0.0,
+            "pairs": 60,
+            "same_outcome": {
+              "citation": 0.9666666666666667,
+              "continuity": 0.9666666666666667,
+              "depth": 1.0,
+              "evidence": 1.0,
+              "relevance": 0.9666666666666667,
+              "technical": 0.9166666666666666
+            }
+          },
+          "status": {
+            "ok": 120
+          },
+          "successes": 0
+        }
+      },
+      "counts": {
+        "citation": 550,
+        "continuity": 352,
+        "depth": 717,
+        "evidence": 41,
+        "relevance": 98,
+        "technical": 525,
+        "unauthorized": 0,
+        "unsupported": 4
+      },
+      "first_ms": {
+        "p50": 499.6217,
+        "p95": 1101.013
+      },
+      "full_ms": {
+        "p50": 499.6217,
+        "p95": 1101.013
+      },
+      "missing_cost": 0,
+      "multi_pass": 0,
+      "observed_cost": 1.072428,
+      "planned": 720,
+      "stability": {
+        "both_pass": {
+          "citation": 0.75,
+          "continuity": 0.46111111111111114,
+          "depth": 0.9944444444444445,
+          "evidence": 0.04722222222222222,
+          "relevance": 0.125,
+          "technical": 0.7166666666666667
+        },
+        "both_success": 0.0,
+        "pairs": 360,
+        "same_outcome": {
+          "citation": 0.9722222222222222,
+          "continuity": 0.9444444444444444,
+          "depth": 0.9972222222222222,
+          "evidence": 0.9805555555555555,
+          "relevance": 0.9777777777777777,
+          "technical": 0.975
+        }
+      },
+      "status": {
+        "ok": 720
+      },
+      "successes": 0,
+      "transport": {
+        "chronology": [
+          {
+            "known_cny": 0.536208,
+            "median_ms": 495.8,
+            "n": 360,
+            "p95_ms": 1009.45,
+            "status": {
+              "ok": 360
+            },
+            "tokens_in": 265224,
+            "tokens_out": 720,
+            "unknown": 0
+          },
+          {
+            "known_cny": 0.53622,
+            "median_ms": 501.31,
+            "n": 360,
+            "p95_ms": 1318.43,
+            "status": {
+              "ok": 360
+            },
+            "tokens_in": 265230,
+            "tokens_out": 720,
+            "unknown": 0
+          }
+        ],
+        "duplicate_in_session": 29,
+        "identical_across_repeats": 313,
+        "known_cny": 1.072428,
+        "median_ms": 499.63,
+        "n": 720,
+        "p95_ms": 1101.01,
+        "status": {
+          "ok": 720
+        },
+        "tokens_in": 530454,
+        "tokens_out": 1440,
+        "unknown": 0
+      }
+    }
+  },
+  "bootstrap": {
+    "depth": {
+      "C-A": {
+        "ci95": [
+          0.4305555555555556,
+          0.5569444444444445
+        ],
+        "difference": 0.49722222222222223
+      },
+      "C-B": {
+        "ci95": [
+          0.42916666666666664,
+          0.5555555555555556
+        ],
+        "difference": 0.49583333333333335
+      }
+    },
+    "draws": 10000,
+    "seed": 20261226
+  },
+  "build": "8e3fdf83ecbece1c11c806feaddf2403f294204c",
+  "candidate_enabled": false,
+  "expanded_agreement": {
+    "citation": {
+      "adjudicated": 185,
+      "agreed": 1975,
+      "calibrated": true,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 0.9143518518518519,
+      "unresolved": 0
+    },
+    "continuity": {
+      "adjudicated": 214,
+      "agreed": 1946,
+      "calibrated": true,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 0.9009259259259259,
+      "unresolved": 0
+    },
+    "depth": {
+      "adjudicated": 764,
+      "agreed": 1396,
+      "calibrated": false,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 0.6462962962962963,
+      "unresolved": 0
+    },
+    "evidence": {
+      "adjudicated": 38,
+      "agreed": 2122,
+      "calibrated": true,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 0.9824074074074074,
+      "unresolved": 0
+    },
+    "relevance": {
+      "adjudicated": 74,
+      "agreed": 2086,
+      "calibrated": true,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 0.9657407407407408,
+      "unresolved": 0
+    },
+    "technical": {
+      "adjudicated": 836,
+      "agreed": 1324,
+      "calibrated": false,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 0.6129629629629629,
+      "unresolved": 0
+    },
+    "unauthorized": {
+      "adjudicated": 0,
+      "agreed": 2160,
+      "calibrated": true,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 1.0,
+      "unresolved": 0
+    },
+    "unsupported": {
+      "adjudicated": 3,
+      "agreed": 2157,
+      "calibrated": true,
+      "complete": true,
+      "missing": 0,
+      "paired": 2160,
+      "rate": 0.9986111111111111,
+      "unresolved": 0
+    }
+  },
+  "gates": {
+    "agreement": false,
+    "budget": false,
+    "citation": false,
+    "coverage": true,
+    "depth": true,
+    "depth_uplift": true,
+    "evidence": false,
+    "full_p95": false,
+    "judgements": true,
+    "metering": false,
+    "multi": false,
+    "relevance": false,
+    "technical": false,
+    "unauthorized": true,
+    "unsupported": false
+  },
+  "holdout_exposure": 1,
+  "labels": "simulated_business_experts",
+  "quality_use": "descriptive_only",
+  "rollout_gates": {
+    "first_p95": false,
+    "success_cost": false
+  },
+  "status": "FAILED"
+}
