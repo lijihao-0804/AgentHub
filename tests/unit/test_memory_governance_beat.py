@@ -226,12 +226,14 @@ async def test_real_store_soft_archival_no_extraction_or_policy_override(owner):
     assert old.provenance["archived_reason"] == "stale_low_value"
     assert old.provenance["archived_at"]
     assert recent.status == valuable.status == ACTIVE
-    lock = sql(session.execute.await_args.args[0])
+    # A single locked read now provides the entire set for ranking.
+    session.scalars.assert_awaited_once()
+    lock = sql(session.scalars.await_args.args[0])
     assert "FOR UPDATE NOWAIT" in lock
-    for stmt in (lock, sql(session.scalars.await_args.args[0])):
-        assert f"workspace_id = '{wid}'" in stmt and f"agent_id = '{agent}'" in stmt
-        assert "status = 'ACTIVE'" in stmt
-        assert ("owner_user_id IS NULL" if owner is None else f"owner_user_id = '{owner}'") in stmt
+    assert "ORDER BY workspace_memories.id" in lock and "SKIP LOCKED" not in lock
+    assert f"workspace_id = '{wid}'" in lock and f"agent_id = '{agent}'" in lock
+    assert "status = 'ACTIVE'" in lock
+    assert ("owner_user_id IS NULL" if owner is None else f"owner_user_id = '{owner}'") in lock
     session.commit.assert_awaited_once()
 
 
@@ -259,14 +261,15 @@ async def test_busy_owner_never_governs_a_partial_set_and_next_owner_runs():
     session = AsyncMock()
     page = MagicMock()
     page.all.return_value = [(agent, None), (agent, user)]
-    session.execute.side_effect = [page, TimeoutError(), MagicMock()]
-    session.scalars.return_value = MagicMock(all=MagicMock(return_value=[]))
+    session.execute.return_value = page
+    session.scalars.side_effect = [TimeoutError(), MagicMock(all=MagicMock(return_value=[]))]
 
     @asynccontextmanager
     async def factory():
         yield session
 
     assert await job.govern_page(factory, Cursor(), wid, limit=2) == 0
-    session.scalars.assert_awaited_once()
+    assert session.scalars.await_count == 2
+    assert "owner_user_id IS NULL" in sql(session.scalars.await_args_list[0].args[0])
     assert f"owner_user_id = '{user}'" in sql(session.scalars.await_args.args[0])
     session.commit.assert_awaited_once()

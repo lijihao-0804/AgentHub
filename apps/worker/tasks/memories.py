@@ -24,14 +24,16 @@ uses only its frozen model chain and admission contract after integrity checks.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from functools import partial
 from uuid import UUID, uuid4
 
-from sqlalchemy import null, select, text, update
+from sqlalchemy import func, null, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from apps.worker.celery_app import celery_app
@@ -81,6 +83,7 @@ logger = logging.getLogger(__name__)
 AGENT_RUN_PERMISSION = "agent_run"
 AGENT_EDIT_PERMISSION = "agent_edit"
 MEMORY_RECONCILE_STALE_AFTER = timedelta(minutes=5)
+_RENEW_SECONDS = MEMORY_RECONCILE_STALE_AFTER.total_seconds() / 5
 
 
 def _conflict_store(factory, settings):
@@ -165,8 +168,8 @@ def _owner_lock_key(workspace_id: UUID, run_id: UUID) -> str:
 
 
 async def _try_own_extraction(session, workspace_id: UUID, run_id: UUID) -> bool:
-    # The transaction remains open through extraction/recording. A live worker
-    # cannot be mistaken for a crashed one; process loss releases this lock.
+    # Serialize the short claim transaction (including an absent row) with
+    # other claimants and workers still using the previous locking protocol.
     return bool(
         await session.scalar(
             text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -202,6 +205,24 @@ async def _authorized_memory_context(session, *, principal, workspace_id):
     return context
 
 
+def _uncertain_send(job: MemoryExtractionJob) -> bool:
+    return job.candidate_payload is None and (
+        job.provider_call_possible is True
+        or (job.status == "RUNNING" and job.provider_call_possible is None)
+    )
+
+
+def _update_claim(workspace_id: UUID, run_id: UUID, claim_token: UUID):
+    """Every worker mutation is conditional on its still-live claim."""
+    return update(MemoryExtractionJob).where(
+        MemoryExtractionJob.workspace_id == workspace_id,
+        MemoryExtractionJob.agent_run_id == run_id,
+        MemoryExtractionJob.status == "RUNNING",
+        MemoryExtractionJob.claim_token == claim_token,
+        MemoryExtractionJob.claimed_at.is_not(None),
+    )
+
+
 async def _claim_extraction(
     factory, *, workspace_id: UUID, run_id: UUID
 ) -> MemoryExtractionJob | None:
@@ -213,6 +234,8 @@ async def _claim_extraction(
     """
 
     async with factory() as session:
+        if not await _try_own_extraction(session, workspace_id, run_id):
+            return None
         job = await session.scalar(
             select(MemoryExtractionJob)
             .where(
@@ -242,11 +265,11 @@ async def _claim_extraction(
             return job
         if job.status not in {"PENDING", "RUNNING"}:
             return None
-        if (
-            job.status == "RUNNING"
-            and job.candidate_payload is None
-            and job.provider_call_possible is not False
-        ):
+        # A duplicate delivery is not evidence of a crash. Only the stale
+        # reconciler may release a live token, including during recording.
+        if job.status == "RUNNING" and job.claim_token is not None and job.claimed_at is not None:
+            return None
+        if _uncertain_send(job):
             job.status = "FAILED"
             job.failure_code = "MEMORY_EXTRACTION_OUTCOME_UNKNOWN"
             job.completed_at = datetime.now(UTC)
@@ -254,7 +277,10 @@ async def _claim_extraction(
             await session.commit()
             memory_extraction_outcome("unknown")
             return None
-        if job.status == "PENDING" and job.candidate_payload is None:
+        if job.candidate_payload is not None:
+            # Recovery can only record, even for a legacy pre-handoff flag.
+            job.provider_call_possible = True
+        elif job.status == "PENDING":
             job.provider_call_possible = False
         job.status = "RUNNING"
         job.claim_token = uuid4()
@@ -270,18 +296,33 @@ async def _mark_provider_handoff(
     """Commit the current claim's single transition before a provider adapter can bill."""
     async with factory() as session:
         marked = await session.execute(
-            update(MemoryExtractionJob)
-            .where(
-                MemoryExtractionJob.workspace_id == workspace_id,
-                MemoryExtractionJob.agent_run_id == run_id,
-                MemoryExtractionJob.status == "RUNNING",
-                MemoryExtractionJob.claim_token == claim_token,
-                MemoryExtractionJob.provider_call_possible.is_(False),
-            )
+            _update_claim(workspace_id, run_id, claim_token)
+            .where(MemoryExtractionJob.provider_call_possible.is_(False))
             .values(provider_call_possible=True)
         )
         await session.commit()
         return marked.rowcount == 1
+
+
+async def _renew_provider_claim(
+    factory, *, workspace_id: UUID, run_id: UUID, claim_token: UUID
+) -> None:
+    """Keep slow calls live without pinning a connection between heartbeats."""
+    while True:
+        await asyncio.sleep(_RENEW_SECONDS)
+        try:
+            async with factory() as session:
+                renewed = await session.execute(
+                    _update_claim(workspace_id, run_id, claim_token)
+                    .where(MemoryExtractionJob.provider_call_possible.is_(True))
+                    .values(updated_at=func.now())
+                )
+                await session.commit()
+                if renewed.rowcount != 1:
+                    return
+        except Exception:
+            # A late response must still pass the token and state check below.
+            logger.warning("memory_extraction_renewal_failed")
 
 
 async def _finish_extraction(
@@ -293,8 +334,12 @@ async def _finish_extraction(
     status: str,
     failure_code: str | None = None,
     empty: bool = False,
-) -> None:
-    async with factory() as session:
+    read_session=None,
+) -> bool:
+    # Early exits already own a read session. Never check out a second
+    # connection while waiting to write their terminal status.
+    scope = nullcontext(read_session) if read_session is not None else factory()
+    async with scope as session:
         values = {
             "status": status,
             "completed_at": None if status == "RUNNING" else datetime.now(UTC),
@@ -305,14 +350,7 @@ async def _finish_extraction(
             # SQL NULL, not a JSON null that looks like a recoverable payload.
             values["candidate_payload"] = null()
         result = await session.execute(
-            update(MemoryExtractionJob)
-            .where(
-                MemoryExtractionJob.workspace_id == workspace_id,
-                MemoryExtractionJob.agent_run_id == run_id,
-                MemoryExtractionJob.status == "RUNNING",
-                MemoryExtractionJob.claim_token == claim_token,
-            )
-            .values(**values)
+            _update_claim(workspace_id, run_id, claim_token).values(**values)
         )
         await session.commit()
         if result.rowcount == 1 and status != "RUNNING":
@@ -322,6 +360,7 @@ async def _finish_extraction(
                 memory_extraction_outcome("empty")
             else:
                 memory_extraction_outcome(status.lower())
+        return result.rowcount == 1
 
 
 async def _rewrite_candidate_payload(
@@ -334,14 +373,7 @@ async def _rewrite_candidate_payload(
 ) -> bool:
     async with factory() as session:
         rewritten = await session.execute(
-            update(MemoryExtractionJob)
-            .where(
-                MemoryExtractionJob.workspace_id == workspace_id,
-                MemoryExtractionJob.agent_run_id == run_id,
-                MemoryExtractionJob.status == "RUNNING",
-                MemoryExtractionJob.claim_token == claim_token,
-            )
-            .values(candidate_payload=payload)
+            _update_claim(workspace_id, run_id, claim_token).values(candidate_payload=payload)
         )
         await session.commit()
         return rewritten.rowcount == 1
@@ -387,17 +419,13 @@ async def _extract_run_memories(
     else:
         factory = session_factory
     try:
-        async with factory() as owner:
-            async with owner.begin():
-                if not await _try_own_extraction(owner, workspace_id, run_id):
-                    return
-                await _extract_owned_memories(
-                    settings,
-                    factory,
-                    workspace_id=workspace_id,
-                    run_id=run_id,
-                    request_id=request_id,
-                )
+        await _extract_owned_memories(
+            settings,
+            factory,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            request_id=request_id,
+        )
     finally:
         if engine is not None:
             await engine.dispose()
@@ -425,14 +453,17 @@ async def _extract_owned_memories(
             claim_token=job.claim_token,
         )
         async with factory() as session:
+            finish_read = partial(finish, read_session=session)
             run = await session.scalar(
                 select(AgentRun).where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
             )
-            if run is None or run.status != "SUCCEEDED" or run.thread_id is None:
-                await finish(status="SKIPPED")
-                return
-            if not run.input_text:
-                await finish(status="SKIPPED")
+            if (
+                run is None
+                or run.status != "SUCCEEDED"
+                or run.thread_id is None
+                or not run.input_text
+            ):
+                await finish_read(status="SKIPPED")
                 return
             version = await session.scalar(
                 select(AgentVersion).where(
@@ -441,7 +472,7 @@ async def _extract_owned_memories(
                 )
             )
             if version is None:
-                await finish(status="SKIPPED")
+                await finish_read(status="SKIPPED")
                 return
             spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace_id)
             extractor = getattr(spec, "memory_extractor", None)
@@ -459,17 +490,15 @@ async def _extract_owned_memories(
                     )
                     != version.resolved_spec["spec_schema_version"]
                 ):
-                    await finish(status="FAILED", failure_code="AGENT_VERSION_INTEGRITY_ERROR")
+                    await finish_read(status="FAILED", failure_code="AGENT_VERSION_INTEGRITY_ERROR")
                     return
             if not spec.runtime.get("memory", {}).get("long_term_memory", False):
-                await finish(status="SKIPPED")
+                await finish_read(status="SKIPPED")
                 return
             memory_scope = spec.runtime["memory"].get("scope")
             private = memory_scope == "USER"
             owner_user_id = run.created_by if private else None
             shared_source = "" if private else shared_candidate_source(run.input_text)
-            agent_id = version.agent_id
-            thread_id = run.thread_id
             principal = PrincipalContext(
                 request_id=request_id,
                 trace_id=request_id,
@@ -479,11 +508,8 @@ async def _extract_owned_memories(
                 session, principal=principal, workspace_id=workspace_id
             )
             if context is None:
-                await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
+                await finish_read(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
                 return
-            # Re-authorize immediately before the provider call. The earlier
-            # membership read closes the dispatch race; this read closes a
-            # role downgrade between preparation and model use.
             # Detach the values needed after the session closes; no ORM object
             # is used across the provider call or extraction write.
             agent_id = version.agent_id
@@ -572,17 +598,32 @@ async def _extract_owned_memories(
                     current_context, model_plan, request, operation="generate"
                 )
 
+            renewal = None
+
             async def mark_handoff() -> None:
-                nonlocal phase
-                if not await _mark_provider_handoff(
+                nonlocal phase, renewal
+                if renewal is not None or not await _mark_provider_handoff(
                     factory, workspace_id=workspace_id, run_id=run_id, claim_token=job.claim_token
                 ):
                     raise RuntimeError("Memory extraction provider handoff is unavailable")
                 phase = _ExtractionPhase.MODEL_CALL_POSSIBLE
+                renewal = asyncio.create_task(
+                    _renew_provider_claim(
+                        factory,
+                        workspace_id=workspace_id,
+                        run_id=run_id,
+                        claim_token=job.claim_token,
+                    )
+                )
 
-            response = await prepared.generate_resolved(
-                current_context, model_plan, request, before_provider_attempt=mark_handoff
-            )
+            try:
+                response = await prepared.generate_resolved(
+                    current_context, model_plan, request, before_provider_attempt=mark_handoff
+                )
+            finally:
+                if renewal is not None:
+                    renewal.cancel()
+                    await asyncio.gather(renewal, return_exceptions=True)
             phase = _ExtractionPhase.RESPONSE_RECEIVED
             memory_extraction_price(response)
             allowed_supersedes = {memory.id for memory in existing_memories} if private else set()
@@ -605,20 +646,14 @@ async def _extract_owned_memories(
             phase = _ExtractionPhase.CANDIDATES_READY
             async with factory() as session:
                 persisted = await session.execute(
-                    update(MemoryExtractionJob)
-                    .where(
-                        MemoryExtractionJob.workspace_id == workspace_id,
-                        MemoryExtractionJob.agent_run_id == run_id,
-                        MemoryExtractionJob.status == "RUNNING",
-                        MemoryExtractionJob.claim_token == job.claim_token,
-                        MemoryExtractionJob.candidate_payload.is_(None),
-                    )
+                    _update_claim(workspace_id, run_id, job.claim_token)
+                    .where(MemoryExtractionJob.candidate_payload.is_(None))
                     .values(candidate_payload=payload)
                 )
                 await session.commit()
                 if persisted.rowcount != 1:
-                    # A lost ownership connection may have been reconciled to
-                    # UNKNOWN while the original HTTP request was still in flight.
+                    # A stale claim may have been reconciled to UNKNOWN while
+                    # the original HTTP request was still in flight.
                     # Its late response must not revive the terminal job or write.
                     return
                 stored_payload = payload
@@ -681,12 +716,13 @@ async def _extract_owned_memories(
             source_run_id=run_id,
             candidates=candidates,
             owner_user_id=owner_user_id,
+            extraction_claim_token=job.claim_token,
         )
-        logger.info(
-            "memory_extraction_completed",
-            extra={"proposed": len(candidates), "memories_created": len(created)},
-        )
-        await finish(status="COMPLETED")
+        if await finish(status="COMPLETED"):
+            logger.info(
+                "memory_extraction_completed",
+                extra={"proposed": len(candidates), "memories_created": len(created)},
+            )
     except Exception:
         # Preserve the successful parent Run. Only persisted candidates may
         # resume deterministic recording; other failures are terminal and
@@ -752,19 +788,15 @@ async def _reconcile_memory_jobs(factory, *, enqueue, now=None, limit=50, worksp
             if not await _try_own_extraction(session, job.workspace_id, job.agent_run_id):
                 counts["active"] += 1
                 continue
-            if (
-                job.status == "RUNNING"
-                and job.candidate_payload is None
-                and job.provider_call_possible is not False
-            ):
+            if _uncertain_send(job):
                 job.status = "FAILED"
                 job.failure_code = "MEMORY_EXTRACTION_OUTCOME_UNKNOWN"
                 job.claimed_at = None
                 job.completed_at = now
                 counts["unknown"] += 1
             else:
-                # Invalidate the former owner's token before enqueue. An old
-                # worker can survive the loss of its advisory-lock connection.
+                # Invalidate the former owner's token before enqueue. A paused
+                # worker can still resume after its last renewal went stale.
                 if job.candidate_payload is None:
                     job.status = "PENDING"
                     job.claim_token = None

@@ -18,7 +18,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from math import isfinite, pow
 from statistics import median
@@ -42,7 +42,12 @@ from packages.memory.contracts import (
     SelectedMemory,
     memory_content_hash,
 )
-from packages.memory.models import MEMORY_KINDS, MemoryContribution, WorkspaceMemory
+from packages.memory.models import (
+    MEMORY_KINDS,
+    MemoryContribution,
+    MemoryExtractionJob,
+    WorkspaceMemory,
+)
 
 ACTIVE = "ACTIVE"
 SUPERSEDED = "SUPERSEDED"
@@ -91,14 +96,26 @@ def _partition(owner: UUID | None, include_shared_constraints: bool):
 
 
 async def _lock_partition(
-    session: AsyncSession, workspace_id: UUID, agent_id: UUID, owner_user_id: UUID | None
-) -> None:
+    session: AsyncSession,
+    workspace_id: UUID,
+    agent_id: UUID,
+    owner_user_id: UUID | None,
+    *,
+    nowait: bool = False,
+) -> bool:
     """Serialize decisions over the active set, including absent rows, until commit."""
     if isinstance(session, AsyncSession) and session.get_bind().dialect.name == "postgresql":
+        params = {"key": f"memory-partition:{workspace_id}:{agent_id}:{owner_user_id}"}
+        if nowait:
+            return bool(
+                await session.scalar(
+                    text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), params
+                )
+            )
         await session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-            {"key": f"memory-partition:{workspace_id}:{agent_id}:{owner_user_id}"},
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), params
         )
+    return True
 
 
 def _snapshot_hash(row: WorkspaceMemory, *, mixed: bool, legacy: bool = False) -> str:
@@ -180,6 +197,11 @@ def _utc_datetime(value: datetime | None) -> datetime | None:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _expired(row: WorkspaceMemory, now: datetime) -> bool:
+    expiry = _utc_datetime(getattr(row, "expires_at", None))
+    return expiry is not None and expiry <= now
 
 
 def _memory_decay(row: WorkspaceMemory, *, now: datetime) -> float:
@@ -583,6 +605,7 @@ class SqlAlchemyMemoryStore:
         owner_user_id: UUID | None = None,
         max_active: int = MAX_ACTIVE_MEMORIES_PER_OWNER,
         now: datetime | None = None,
+        nowait: bool = False,
     ) -> int:
         """Apply stale-memory and active-count governance to one owner scope.
 
@@ -595,7 +618,10 @@ class SqlAlchemyMemoryStore:
             raise ValueError("max_active must be non-negative")
         current_time = _utc_datetime(now) or datetime.now(UTC)
         async with self.session_factory() as session:
-            await _lock_partition(session, workspace_id, agent_id, owner_user_id)
+            if not await _lock_partition(
+                session, workspace_id, agent_id, owner_user_id, nowait=nowait
+            ):
+                return 0
             archived = await self._govern_active_memories(
                 session,
                 workspace_id=workspace_id,
@@ -603,6 +629,7 @@ class SqlAlchemyMemoryStore:
                 owner_user_id=owner_user_id,
                 max_active=max_active,
                 now=current_time,
+                nowait=nowait,
             )
             await session.commit()
         return archived
@@ -616,6 +643,7 @@ class SqlAlchemyMemoryStore:
         source_run_id: UUID | None,
         candidates: tuple[MemoryCandidate, ...],
         owner_user_id: UUID | None = None,
+        extraction_claim_token: UUID | None = None,
     ) -> tuple[UUID, ...]:
         """Write the surviving candidates and return what was created.
 
@@ -637,7 +665,7 @@ class SqlAlchemyMemoryStore:
             accepted.append(normalized)
             if len(accepted) >= MAX_MEMORIES_PER_TURN:
                 break
-        if not accepted:
+        if not accepted and extraction_claim_token is None:
             # Governance is independent of admission. A run containing only
             # rejected candidates still provides a safe opportunity to archive
             # stale or overflowing active rows.
@@ -664,6 +692,23 @@ class SqlAlchemyMemoryStore:
                     {"key": f"memory:{workspace_id}:{source_run_id}"},
                 )
             await _lock_partition(session, workspace_id, agent_id, owner_user_id)
+            if extraction_claim_token is not None:
+                # Reconciliation can rotate the token while the recorder waits
+                # for a busy partition. Fence the actual write through commit.
+                owned = await session.scalar(
+                    select(MemoryExtractionJob.claim_token)
+                    .where(
+                        MemoryExtractionJob.workspace_id == workspace_id,
+                        MemoryExtractionJob.agent_run_id == source_run_id,
+                        MemoryExtractionJob.status == "RUNNING",
+                        MemoryExtractionJob.claim_token == extraction_claim_token,
+                        MemoryExtractionJob.claimed_at.is_not(None),
+                        MemoryExtractionJob.candidate_payload.is_not(None),
+                    )
+                    .with_for_update()
+                )
+                if owned != extraction_claim_token:
+                    return ()
             contributed: set[str] = set()
             if source_run_id is not None:
                 contributed = set(
@@ -823,16 +868,15 @@ class SqlAlchemyMemoryStore:
         return tuple(created)
 
     @staticmethod
-    async def _govern_active_memories(
+    async def _locked_active_rows(
         session: AsyncSession,
         *,
         workspace_id: UUID,
         agent_id: UUID,
         owner_user_id: UUID | None,
-        max_active: int,
-        now: datetime,
-    ) -> int:
-        rows = (
+        nowait: bool = False,
+    ) -> Sequence[WorkspaceMemory]:
+        return (
             await session.scalars(
                 select(WorkspaceMemory)
                 .where(
@@ -842,12 +886,15 @@ class SqlAlchemyMemoryStore:
                     WorkspaceMemory.status == ACTIVE,
                 )
                 .order_by(WorkspaceMemory.id)
-                .with_for_update()
+                .with_for_update(nowait=nowait)
+                .execution_options(populate_existing=True)
             )
         ).all()
-        if not rows:
-            return 0
 
+    @staticmethod
+    def _archive_victims(
+        rows: Sequence[WorkspaceMemory], *, max_active: int, now: datetime
+    ) -> list[tuple[WorkspaceMemory, str]]:
         archive_cutoff = now - timedelta(days=MEMORY_ARCHIVE_AFTER_DAYS)
         stale = [
             row
@@ -860,15 +907,10 @@ class SqlAlchemyMemoryStore:
         stale_ids = {row.id for row in stale}
         remaining = [row for row in rows if row.id not in stale_ids]
         if len(remaining) > max_active:
-
-            def expired(row: WorkspaceMemory) -> bool:
-                expiry = _utc_datetime(getattr(row, "expires_at", None))
-                return expiry is not None and expiry <= now
-
             overflow = sorted(
                 remaining,
                 key=lambda row: (
-                    not expired(row),
+                    not _expired(row, now),
                     _selection_score(row, terms=[], now=now),
                     _utc_datetime(getattr(row, "last_used_at", None))
                     or _utc_datetime(row.created_at),
@@ -877,7 +919,12 @@ class SqlAlchemyMemoryStore:
                 ),
             )[: len(remaining) - max_active]
             victims.extend((row, "active_limit") for row in overflow)
+        return victims
 
+    @staticmethod
+    async def _archive(
+        session: AsyncSession, victims: list[tuple[WorkspaceMemory, str]], now: datetime
+    ) -> int:
         for row, reason in victims:
             row.status = SUPERSEDED
             row.superseded_by_id = None
@@ -889,6 +936,28 @@ class SqlAlchemyMemoryStore:
         if victims:
             await session.flush()
         return len(victims)
+
+    @classmethod
+    async def _govern_active_memories(
+        cls,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        agent_id: UUID,
+        owner_user_id: UUID | None,
+        max_active: int,
+        now: datetime,
+        nowait: bool = False,
+    ) -> int:
+        rows = await cls._locked_active_rows(
+            session,
+            workspace_id=workspace_id,
+            agent_id=agent_id,
+            owner_user_id=owner_user_id,
+            nowait=nowait,
+        )
+        victims = cls._archive_victims(rows, max_active=max_active, now=now)
+        return await cls._archive(session, victims, now)
 
     async def _supersede_conflicts(
         self,
@@ -1035,23 +1104,79 @@ class SqlAlchemyMemoryStore:
             await session.commit()
         return bool(result.rowcount)
 
+    @classmethod
+    async def _reactivate_locked(
+        cls, session: AsyncSession, row: WorkspaceMemory, *, max_active: int
+    ) -> str | None:
+        """Caller holds the partition and target locks. A refusal changes no rows."""
+        if (
+            row.status != INVALIDATED
+            or row.superseded_by_id is not None
+            or {"archived_at", "archived_reason"}.intersection(row.provenance or {})
+        ):
+            return "MEMORY_NOT_INVALIDATED"
+        active = await cls._locked_active_rows(
+            session,
+            workspace_id=row.workspace_id,
+            agent_id=row.agent_id,
+            owner_user_id=row.owner_user_id,
+        )
+        now = datetime.now(UTC)
+        if _expired(row, now):
+            return "MEMORY_EXPIRED"
+        if any(peer.content_hash == row.content_hash for peer in active):
+            return "MEMORY_ALREADY_ACTIVE"
+        if row.kind in _CONFLICT_CHECK_KINDS:
+            peers = [
+                peer
+                for peer in active
+                if peer.kind == row.kind
+                and peer.condition == row.condition
+                and peer.scope_tags == row.scope_tags
+                and not _expired(peer, now)
+            ]
+            # Either the disabled statement or a newer one can contain the
+            # replacement cue. Restoring history must not undo a correction.
+            if _detect_conflicting_ids(row.content, peers, semantic_scorer=None) or any(
+                _detect_conflicting_ids(peer.content, [row], semantic_scorer=None) for peer in peers
+            ):
+                return "MEMORY_CONFLICT"
+        victims = cls._archive_victims([*active, row], max_active=max_active, now=now)
+        if any(victim.id == row.id for victim, _ in victims):
+            return "MEMORY_ARCHIVE_CONFLICT"
+        row.status = ACTIVE
+        await cls._archive(session, victims, now)
+        return None
+
     async def reactivate(self, *, workspace_id: UUID, memory_id: UUID) -> bool:
         async with self.session_factory() as session:
+            # Read only the routing key before taking the partition lock.
+            key = (
+                await session.execute(
+                    select(WorkspaceMemory.agent_id, WorkspaceMemory.owner_user_id).where(
+                        WorkspaceMemory.workspace_id == workspace_id,
+                        WorkspaceMemory.id == memory_id,
+                    )
+                )
+            ).one_or_none()
+            if key is None:
+                return False
+            await _lock_partition(session, workspace_id, key.agent_id, key.owner_user_id)
             row = await session.scalar(
                 select(WorkspaceMemory)
                 .where(
                     WorkspaceMemory.workspace_id == workspace_id,
                     WorkspaceMemory.id == memory_id,
-                    WorkspaceMemory.status == INVALIDATED,
-                    WorkspaceMemory.superseded_by_id.is_(None),
+                    WorkspaceMemory.agent_id == key.agent_id,
+                    WorkspaceMemory.owner_user_id == key.owner_user_id,
                 )
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-            # JSON null is still an archive marker, just as in select() and admin.
-            if row is None or {"archived_at", "archived_reason"}.intersection(row.provenance or {}):
+            if row is None or await self._reactivate_locked(
+                session, row, max_active=MAX_ACTIVE_MEMORIES_PER_OWNER
+            ):
                 return False
-            row.status = ACTIVE
             await session.commit()
         return True
 

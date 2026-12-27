@@ -11,8 +11,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import select, update
 
 from apps.worker.tasks import memories as worker
 from packages.agent_runtime.models import AgentRun
@@ -108,10 +107,23 @@ async def test_live_worker_owns_duplicate_delivery_and_stale_reconcile(db_factor
 
     adapter = Blocking(PAYLOAD)
     gateway(monkeypatch, adapter)
+    monkeypatch.setattr(worker, "_RENEW_SECONDS", 0.05)
     original = asyncio.create_task(run_extraction(workspace, run))
     try:
         await asyncio.wait_for(entered.wait(), 10)
+        live = await _job(db_factory, workspace, run.id)
         await run_extraction(workspace, run)
+        # Age the last heartbeat and observe an actual renewal while the
+        # provider remains blocked. No long-lived owner connection is needed.
+        async with db_factory.begin() as session:
+            await session.execute(
+                update(MemoryExtractionJob)
+                .where(MemoryExtractionJob.claim_token == live.claim_token)
+                .values(updated_at=datetime.now(UTC) - timedelta(minutes=10))
+            )
+        async with asyncio.timeout(5):
+            while (await _job(db_factory, workspace, run.id)).updated_at <= live.updated_at:
+                await asyncio.sleep(0.05)
         queued = []
 
         async def enqueue(**kwargs):
@@ -121,10 +133,10 @@ async def test_live_worker_owns_duplicate_delivery_and_stale_reconcile(db_factor
             db_factory,
             workspace_id=workspace,
             enqueue=enqueue,
-            now=datetime.now(UTC) + timedelta(minutes=10),
         )
-        assert result["active"] == 1 and result["unknown"] == 0 and not queued
-        assert (await _job(db_factory, workspace, run.id)).status == "RUNNING"
+        assert result["unknown"] == 0 and not queued
+        renewed = await _job(db_factory, workspace, run.id)
+        assert renewed.status == "RUNNING" and renewed.claim_token == live.claim_token
     finally:
         release.set()
         await asyncio.wait_for(original, 10)
@@ -442,20 +454,10 @@ async def test_unsent_pending_intent_survives_broker_failure_then_extracts_once(
 
 
 @pytest.mark.asyncio
-async def test_lost_owner_connection_never_replays_or_records_a_late_response(
-    db_factory, monkeypatch
-):
+async def test_lost_owner_lease_never_replays_or_records_a_late_response(db_factory, monkeypatch):
     workspace, agent = await _seed_workspace(db_factory)
     run, _ = await _seed_run(db_factory, workspace, agent)
     entered, release = asyncio.Event(), asyncio.Event()
-    owner_pids = []
-    original_lock = worker._try_own_extraction
-
-    async def capture_owner(session, *args):
-        owned = await original_lock(session, *args)
-        if owned:
-            owner_pids.append(await session.scalar(text("SELECT pg_backend_pid()")))
-        return owned
 
     class Blocked(_RecordingAdapter):
         async def complete(self, *args):
@@ -465,29 +467,29 @@ async def test_lost_owner_connection_never_replays_or_records_a_late_response(
 
     adapter = Blocked(PAYLOAD)
     gateway(monkeypatch, adapter)
-    monkeypatch.setattr(worker, "_try_own_extraction", capture_owner)
     original = asyncio.create_task(run_extraction(workspace, run))
     try:
         await asyncio.wait_for(entered.wait(), 10)
-        async with db_factory() as session:
-            # This is the connection created by this test's extraction owner,
-            # never an arbitrary worker or another database's backend.
-            assert owner_pids
-            assert await session.scalar(text("SELECT current_database()")) != "postgres"
-            terminated = await session.scalar(
-                text("SELECT pg_terminate_backend(:pid)"), {"pid": owner_pids[0]}
-            )
-            assert terminated
+        # Process paused beyond the stale window after the durable handoff.
+        queued = []
+
+        async def enqueue(**message):
+            queued.append(message)
+
+        result = await worker._reconcile_memory_jobs(
+            db_factory,
+            workspace_id=workspace,
+            enqueue=enqueue,
+            now=datetime.now(UTC) + timedelta(minutes=10),
+        )
+        assert result["unknown"] == 1 and not queued
         await run_extraction(workspace, run)
         assert (
             await _job(db_factory, workspace, run.id)
         ).failure_code == "MEMORY_EXTRACTION_OUTCOME_UNKNOWN"
     finally:
         release.set()
-        try:
-            await asyncio.wait_for(original, 10)
-        except DBAPIError:
-            pass  # The original ownership transaction cannot commit a lost connection.
+        await asyncio.wait_for(original, 10)
     assert adapter.calls == 1
     job = await _job(db_factory, workspace, run.id)
     assert job.status == "FAILED" and job.candidate_payload is None
@@ -605,17 +607,10 @@ async def test_live_process_with_lost_preparation_claim_cannot_send_or_finish(
     run, _ = await _seed_run(db_factory, workspace, agent)
     adapter = _RecordingAdapter(PAYLOAD)
     gateway(monkeypatch, adapter)
-    original_lock = worker._try_own_extraction
     original_handoff = worker._mark_provider_handoff
-    owner_pids, tokens = [], []
+    tokens = []
     entered = [asyncio.Event(), asyncio.Event()]
     release = [asyncio.Event(), asyncio.Event()]
-
-    async def capture_lock(session, *keys):
-        owned = await original_lock(session, *keys)
-        if owned:
-            owner_pids.append(await session.scalar(text("SELECT pg_backend_pid()")))
-        return owned
 
     async def pause_handoff(factory, **claim):
         index = len(tokens)
@@ -624,26 +619,30 @@ async def test_live_process_with_lost_preparation_claim_cannot_send_or_finish(
         await release[index].wait()
         return await original_handoff(factory, **claim)
 
-    monkeypatch.setattr(worker, "_try_own_extraction", capture_lock)
     monkeypatch.setattr(worker, "_mark_provider_handoff", pause_handoff)
     original = asyncio.create_task(run_extraction(workspace, run))
     tasks = [original]
     try:
         await asyncio.wait_for(entered[0].wait(), 10)
-        async with db_factory() as session:
-            assert await session.scalar(text("SELECT current_database()")) != "postgres"
-            assert await session.scalar(
-                text("SELECT pg_terminate_backend(:pid)"), {"pid": owner_pids[0]}
-            )
+        # Expiry before handoff allows the successor to take a new token.
+        queued = []
+
+        async def enqueue(**message):
+            queued.append(message["run_id"])
+
+        result = await worker._reconcile_memory_jobs(
+            db_factory,
+            workspace_id=workspace,
+            enqueue=enqueue,
+            now=datetime.now(UTC) + timedelta(minutes=10),
+        )
+        assert result["enqueued"] == 1 and queued == [run.id]
         successor = asyncio.create_task(run_extraction(workspace, run))
         tasks.append(successor)
         await asyncio.wait_for(entered[1].wait(), 10)
         assert tokens[0] != tokens[1]
         release[0].set()
-        try:
-            await asyncio.wait_for(original, 10)
-        except DBAPIError:
-            pass  # Its advisory-lock transaction was terminated by this test.
+        await asyncio.wait_for(original, 10)
         await worker._finish_extraction(
             db_factory,
             workspace_id=workspace,

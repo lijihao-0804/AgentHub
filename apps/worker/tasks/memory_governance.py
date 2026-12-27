@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
 from uuid import UUID
 
 from redis import asyncio as redis_asyncio
@@ -58,26 +57,10 @@ def _owner_page(workspace_id: UUID, cursor: str, limit: int):
 
 
 async def _govern_owner(factory, workspace_id: UUID, agent_id: UUID, owner_user_id: UUID | None):
-    @asynccontextmanager
-    async def locked_session():
-        async with factory() as session:
-            # Never let a stale read overwrite a human invalidation or recent
-            # touch. Skip the entire busy scope, never rank a partial set.
-            await session.execute(
-                select(WorkspaceMemory.id)
-                .where(
-                    WorkspaceMemory.workspace_id == workspace_id,
-                    WorkspaceMemory.agent_id == agent_id,
-                    WorkspaceMemory.owner_user_id == owner_user_id,
-                    WorkspaceMemory.status == ACTIVE,
-                )
-                .order_by(WorkspaceMemory.id)
-                .with_for_update(nowait=True)
-            )
-            yield session
-
-    return await SqlAlchemyMemoryStore(locked_session).govern_active_memories(
-        workspace_id=workspace_id, agent_id=agent_id, owner_user_id=owner_user_id
+    # Acquire the partition before any rows, as in the write path. Defer
+    # the entire scope if busy rather than ranking a partial active set.
+    return await SqlAlchemyMemoryStore(factory).govern_active_memories(
+        workspace_id=workspace_id, agent_id=agent_id, owner_user_id=owner_user_id, nowait=True
     )
 
 

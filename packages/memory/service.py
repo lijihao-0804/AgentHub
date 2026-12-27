@@ -49,6 +49,13 @@ MAX_PAGE_SIZE = 100
 # Long enough for a phrase, short enough that nobody pushes a novel through
 # LIKE. Memory content itself is capped at 400 characters.
 MAX_SEARCH_LENGTH = 200
+_REACTIVATION_ERRORS = {
+    "MEMORY_NOT_INVALIDATED": "Only an invalidated memory can be reactivated.",
+    "MEMORY_EXPIRED": "An expired memory cannot be reactivated.",
+    "MEMORY_ALREADY_ACTIVE": "An identical memory is already active for this agent.",
+    "MEMORY_CONFLICT": "The memory conflicts with an active memory in the same scope.",
+    "MEMORY_ARCHIVE_CONFLICT": "The memory would be archived by the active memory policy.",
+}
 
 
 def _like_pattern(search: str | None) -> str | None:
@@ -204,16 +211,17 @@ class MemoryAdminService:
             raise AgentHubError("MEMORY_SECRET_REJECTED", "Unsafe memory metadata.", 422)
         scope_tags = sorted(set(tags)) or None
         digest = content_hash(normalized_content)
-        await _lock_partition(session, workspace_id, agent_id, owner_user_id)
         explicit_target: WorkspaceMemory | None = None
         if supersedes_memory_id is not None:
-            explicit_target = await self._require_memory(
+            explicit_target = await self._lock_private_memory(
                 session, context, agent_id=agent_id, memory_id=supersedes_memory_id
             )
             if explicit_target.condition != condition or explicit_target.scope_tags != scope_tags:
                 raise AgentHubError(
                     "MEMORY_SCOPE_CONFLICT", "Memory already has a different scope.", 409
                 )
+        else:
+            await _lock_partition(session, workspace_id, agent_id, owner_user_id)
         existing = await session.scalar(
             select(WorkspaceMemory).where(
                 WorkspaceMemory.workspace_id == workspace_id,
@@ -320,11 +328,9 @@ class MemoryAdminService:
         memory_id: UUID,
     ) -> WorkspaceMemory:
         self._require_any_permission(context, "agent_run", "agent_edit")
-        memory = await self._require_memory(
+        memory = await self._lock_private_memory(
             session, context, agent_id=agent_id, memory_id=memory_id
         )
-        if memory.owner_user_id is None:
-            self._require_permission(context, "agent_edit")
         if memory.status == INVALIDATED:
             return safe_memory_view(memory)
         if memory.status != ACTIVE:
@@ -352,30 +358,15 @@ class MemoryAdminService:
         memory_id: UUID,
     ) -> WorkspaceMemory:
         self._require_any_permission(context, "agent_run", "agent_edit")
-        memory = await self._require_memory(
+        memory = await self._lock_private_memory(
             session, context, agent_id=agent_id, memory_id=memory_id
         )
-        if memory.owner_user_id is None:
-            self._require_permission(context, "agent_edit")
-        if (
-            memory.status != INVALIDATED
-            or memory.superseded_by_id is not None
-            or any(key in (memory.provenance or {}) for key in ("archived_at", "archived_reason"))
-        ):
-            raise AgentHubError(
-                "MEMORY_NOT_INVALIDATED",
-                "Only an invalidated memory can be reactivated.",
-                409,
-            )
         try:
-            await session.execute(
-                update(WorkspaceMemory)
-                .where(
-                    WorkspaceMemory.workspace_id == memory.workspace_id,
-                    WorkspaceMemory.id == memory.id,
-                )
-                .values(status=ACTIVE, superseded_by_id=None)
+            refusal = await SqlAlchemyMemoryStore._reactivate_locked(
+                session, memory, max_active=MAX_ACTIVE_MEMORIES_PER_OWNER
             )
+            if refusal:
+                raise AgentHubError(refusal, _REACTIVATION_ERRORS[refusal], 409)
             await session.commit()
         except IntegrityError:
             # A person may have recreated this statement while it was off.
@@ -384,7 +375,7 @@ class MemoryAdminService:
             await session.rollback()
             raise AgentHubError(
                 "MEMORY_ALREADY_ACTIVE",
-                "An identical memory is already active for this agent.",
+                _REACTIVATION_ERRORS["MEMORY_ALREADY_ACTIVE"],
                 409,
             ) from None
         await session.refresh(memory)
@@ -401,7 +392,7 @@ class MemoryAdminService:
         if exists is None:
             raise AgentHubError("AGENT_NOT_FOUND", "The agent was not found.", 404)
 
-    async def _require_memory(
+    async def _lock_private_memory(
         self,
         session: AsyncSession,
         context: WorkspaceExecutionContext,
@@ -412,6 +403,9 @@ class MemoryAdminService:
         workspace_id = UUID(context.workspace_id)
         owner_user_id = self._require_user_id(context)
         await self._require_agent(session, workspace_id=workspace_id, agent_id=agent_id)
+        # Shared entries remain read-only even for editors. Lock the caller's
+        # private partition before the target, as in creation and governance.
+        await _lock_partition(session, workspace_id, agent_id, owner_user_id)
         memory = await session.scalar(
             select(WorkspaceMemory)
             .where(
@@ -434,11 +428,6 @@ class MemoryAdminService:
         if not context.user_id:
             raise AgentHubError("FORBIDDEN", "A user identity is required for memory access.", 403)
         return UUID(context.user_id)
-
-    @staticmethod
-    def _require_permission(context: WorkspaceExecutionContext, permission: str) -> None:
-        if permission not in context.permissions:
-            raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
 
     @staticmethod
     def _require_any_permission(context: WorkspaceExecutionContext, *permissions: str) -> None:

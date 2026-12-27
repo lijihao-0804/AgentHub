@@ -2,7 +2,9 @@
 
 import asyncio
 import os
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -17,6 +19,7 @@ from apps.worker.tasks.memories import (
     _deserialize_private_candidates,
     _finish_extraction,
     _mark_provider_handoff,
+    _reconcile_memory_jobs,
     _serialize_private_candidates,
     _try_own_extraction,
 )
@@ -148,20 +151,22 @@ async def test_handoff_race_and_uncertain_recovery(bank):
     args = dict(workspace_id=keys["workspace_id"], run_id=uuid4())
     async with factory() as owner:
         assert await _try_own_extraction(owner, **args)
-        job = await _claim_extraction(factory, **args)
-
-        async def rival():
-            async with factory() as session:
-                return await _try_own_extraction(session, **args)
-
-        results = await race(
-            *(rival() for _ in range(6)),
-            *(
-                _mark_provider_handoff(factory, **args, claim_token=job.claim_token)
-                for _ in range(6)
-            ),
-        )
-        assert not any(results[:6]) and sum(results[6:]) == 1
+        # Contend with an existing short claim transaction.
+        assert not any(await race(*(_claim_extraction(factory, **args) for _ in range(6))))
+    claims = await race(*(_claim_extraction(factory, **args) for _ in range(6)))
+    (job,) = [claimed for claimed in claims if claimed is not None]
+    results = await race(
+        *(_claim_extraction(factory, **args) for _ in range(6)),
+        *(_mark_provider_handoff(factory, **args, claim_token=job.claim_token) for _ in range(6)),
+    )
+    assert not any(results[:6]) and sum(results[6:]) == 1
+    assert await _claim_extraction(factory, **args) is None
+    enqueue = AsyncMock()
+    stats = await _reconcile_memory_jobs(
+        factory, enqueue=enqueue, now=datetime.now(UTC) + timedelta(minutes=10)
+    )
+    assert stats["unknown"] == 1
+    enqueue.assert_not_awaited()
     assert await _claim_extraction(factory, **args) is None
     async with factory() as session:
         row = (await session.scalars(select(MemoryExtractionJob))).one()
@@ -296,6 +301,12 @@ async def test_recovered_payload_cannot_resurrect_archived_contribution(bank):
     write = dict(**keys, thread_id=None, source_run_id=args["run_id"])
     (original,) = await store.record(**write, candidates=candidates)
     # Worker disappears after recording but before marking the job complete.
+    assert await _claim_extraction(factory, **args) is None
+    enqueue = AsyncMock()
+    stats = await _reconcile_memory_jobs(
+        factory, enqueue=enqueue, now=datetime.now(UTC) + timedelta(minutes=10)
+    )
+    assert stats["enqueued"] == 1 and enqueue.await_args.kwargs["run_id"] == args["run_id"]
     recovered = await _claim_extraction(factory, **args)
     assert recovered.claim_token != job.claim_token
     assert not await _mark_provider_handoff(factory, **args, claim_token=recovered.claim_token)
