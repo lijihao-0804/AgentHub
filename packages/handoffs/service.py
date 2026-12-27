@@ -6,8 +6,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import load_only
 
+from packages.agent_runtime.models import AgentRun
 from packages.artifacts.models import Artifact
 from packages.artifacts.schemas import SUPPORT_HANDOFF
+from packages.artifacts.sources import eligible_run
 from packages.control_plane.audit import append_audit
 from packages.control_plane.models import (
     OrganizationMembership,
@@ -181,6 +183,19 @@ class HandoffService:
                 if existing.thread_id != thread_id:
                     fail("ARTIFACT_NOT_FOUND", "The artifact was not found.", 404)
                 return existing
+            if source.run_id is not None:
+                eligible = await session.scalar(
+                    select(AgentRun.id)
+                    .where(
+                        AgentRun.workspace_id == workspace.id,
+                        AgentRun.thread_id == thread_id,
+                        AgentRun.id == source.run_id,
+                        eligible_run(),
+                    )
+                    .with_for_update(read=True)
+                )
+                if eligible is None:
+                    fail("ARTIFACT_NOT_FOUND", "The artifact was not found.", 404)
             row = HandoffCase(
                 workspace_id=workspace.id,
                 thread_id=source.thread_id,
@@ -335,7 +350,11 @@ class HandoffService:
                 row.claimed_at = now
                 row.status = "IN_PROGRESS"
             else:
-                if row.status != "IN_PROGRESS" or row.claimed_by != actor:
+                if row.status == "ASSIGNED" and row.assignee_id != actor:
+                    fail("FORBIDDEN", "This handoff is assigned to another member.", 403)
+                if row.status != "IN_PROGRESS":
+                    fail("HANDOFF_STATE_CONFLICT", "Claim the handoff before closing it.")
+                if row.claimed_by != actor:
                     fail("FORBIDDEN", "Only the current handler can close this handoff.", 403)
                 row.status = "CLOSED"
                 row.closed_by = actor

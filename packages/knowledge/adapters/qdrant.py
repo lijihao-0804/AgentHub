@@ -44,12 +44,14 @@ class QdrantVectorIndex:
         dense_vector_size: int,
         timeout_seconds: float = 10,
         client: QdrantClient | None = None,
+        require_revision_coverage: bool = False,
     ) -> None:
         self.collection_name = collection_name
         self.dense_vector_size = dense_vector_size
         self._url = url
         self._timeout = float(timeout_seconds)
         self._client = client
+        self.require_revision_coverage = require_revision_coverage
         self._lifecycle = Condition()
         self._active = 0
         self._closed = False
@@ -361,6 +363,41 @@ class QdrantVectorIndex:
             ],
             must_not=must_not,
         )
+
+    def validate_revision_coverage(self, scope: VectorScope) -> None:
+        """Refuse a missing or partially reindexed snapshot before paid recall.
+
+        A revision needs at least one point in this profile. Check the scoped
+        payload, not collection-wide size, query matches or excluded chunks.
+        """
+        if not self.require_revision_coverage or not scope.document_revision_ids:
+            return
+        missing = KnowledgeProviderError(
+            "KNOWLEDGE_REINDEX_REQUIRED",
+            "The selected retrieval profile requires reindexing this snapshot.",
+        )
+        try:
+            with self._use_client() as client:
+                revisions = dict.fromkeys(scope.document_revision_ids)
+                for batch in batched(revisions, _REVISION_BATCH_SIZE):
+                    target = replace(scope, document_revision_ids=batch, excluded_chunk_ids=())
+                    result = client.facet(
+                        self.collection_name,
+                        key="document_revision_id",
+                        facet_filter=self._scope_filter(target),
+                        limit=len(batch),
+                        exact=True,
+                    )
+                    if {hit.value for hit in result.hits if hit.count > 0} != set(batch):
+                        raise missing
+        except KnowledgeProviderError:
+            raise
+        except UnexpectedResponse as exc:
+            if exc.status_code == 404:
+                raise missing from None
+            raise KnowledgeProviderError("QDRANT_UNAVAILABLE", "Index check failed.") from None
+        except Exception:
+            raise KnowledgeProviderError("QDRANT_UNAVAILABLE", "Index check failed.") from None
 
     @staticmethod
     def _hits(response: Any) -> tuple[VectorSearchHit, ...]:

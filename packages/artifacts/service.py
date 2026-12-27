@@ -20,10 +20,12 @@ from packages.artifacts.schemas import (
     SUPPORT_HANDOFF,
     validate_artifact_content,
 )
-from packages.control_plane.rbac import WORKSPACE_READ
+from packages.artifacts.sources import eligible_run, visible_source
+from packages.control_plane.rbac import WORKSPACE_ADMIN, WORKSPACE_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.handoffs.models import HandoffCase
+from packages.handoffs.service import access
 from packages.threads.coach_models import thread_scope
 from packages.threads.models import AgentThread, ThreadTurn
 
@@ -115,7 +117,9 @@ class ArtifactService:
         async with self.session_factory() as session:
             await self._require_thread(session, workspace_id, thread_id)
             query = select(Artifact).where(
-                Artifact.workspace_id == workspace_id, Artifact.thread_id == thread_id
+                Artifact.workspace_id == workspace_id,
+                Artifact.thread_id == thread_id,
+                visible_source(),
             )
             if artifact_type is not None:
                 query = query.where(Artifact.type == artifact_type)
@@ -136,6 +140,7 @@ class ArtifactService:
                 thread_scope(Artifact.thread_id),
                 Artifact.workspace_id == workspace_id,
                 Artifact.id == artifact_id,
+                visible_source(),
             )
             may_read = AGENT_RUN in context.permissions
             if not may_read:
@@ -188,6 +193,7 @@ class ArtifactService:
                     .where(
                         Artifact.workspace_id == workspace_id,
                         Artifact.thread_id == thread_id,
+                        visible_source(),
                     )
                     .order_by(Artifact.created_at.desc(), Artifact.id.desc())
                     .limit(MAX_PAGE_SIZE)
@@ -223,6 +229,7 @@ class ArtifactService:
                         AgentRun.workspace_id == workspace_id,
                         AgentRun.thread_id == thread_id,
                         AgentRun.thread_turn_id == ThreadTurn.id,
+                        eligible_run(),
                         AgentRun.final_output.regexp_match(r"\S"),
                     )
                     .order_by(ThreadTurn.sequence.desc())
@@ -312,8 +319,13 @@ class ArtifactService:
     async def delete(self, context: WorkspaceExecutionContext, artifact_id: UUID) -> None:
         workspace_id = _require(context, AGENT_RUN)
         async with self.session_factory() as session:
+            _, actor, permissions = await access(session, context, AGENT_RUN)
             artifact = await self._load(session, workspace_id, artifact_id)
             await self._retain_handoff_evidence(session, artifact)
+            if artifact.run_id is not None:
+                raise AgentHubError("ARTIFACT_NOT_EDITABLE", "Run evidence cannot be deleted.", 409)
+            if actor != artifact.created_by and WORKSPACE_ADMIN not in permissions:
+                raise AgentHubError("FORBIDDEN", "Only the creator or an admin may delete.", 403)
             await session.delete(artifact)
             await session.commit()
 

@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.knowledge.adapters.provider_http import provider_client, provider_url
 from packages.knowledge.contracts import KnowledgeProviderError
 
 
@@ -40,6 +41,7 @@ class OpenAICompatibleDenseEmbedder:
         normalize_embeddings: bool = True,
         client: httpx.Client | None = None,
         limits: httpx.Limits | None = None,
+        private_cidrs: tuple[str, ...] = (),
     ) -> None:
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url must be a non-empty string")
@@ -55,7 +57,7 @@ class OpenAICompatibleDenseEmbedder:
             raise ValueError("expected_dimension must be a positive integer")
         if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError("batch_size must be a positive integer")
-        self.base_url = base_url.strip().rstrip("/")
+        self.base_url = provider_url(base_url.strip().rstrip("/"), client)
         self.api_key = api_key.strip()
         self.model_name = model_name.strip()
         self.expected_dimension = expected_dimension
@@ -66,9 +68,8 @@ class OpenAICompatibleDenseEmbedder:
         self._client = (
             client
             if client is not None
-            else httpx.Client(
-                timeout=self.timeout_seconds,
-                limits=limits or DEFAULT_POOL_LIMITS,
+            else provider_client(
+                self.base_url, self.timeout_seconds, limits or DEFAULT_POOL_LIMITS, private_cidrs
             )
         )
 
@@ -90,7 +91,8 @@ class OpenAICompatibleDenseEmbedder:
     def document_cache_fingerprint(self) -> str:
         return canonical_json_hash(
             {
-                "encoder": "openai-compatible-dense-v1",
+                "encoder": "openai-compatible-dense-v2",
+                "endpoint": self._endpoint(),
                 "model": self.model_name,
                 "dimension": self.expected_dimension,
                 "normalize_embeddings": self.normalize_embeddings,
@@ -130,7 +132,9 @@ class OpenAICompatibleDenseEmbedder:
         payload = {"model": self.model_name, "input": list(batch)}
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            response = self._client.post(self._endpoint(), headers=headers, json=payload)
+            response = self._client.post(
+                self._endpoint(), headers=headers, json=payload, follow_redirects=False
+            )
         except httpx.HTTPError as exc:
             raise KnowledgeProviderError(
                 "EMBEDDER_INFERENCE_FAILED",

@@ -21,6 +21,7 @@ from packages.core.execution_context.call_scope import (
 )
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.adapters.onyx_selection import (
+    OpenAICompatibleSectionSelector,
     SectionSelectorError,
     promote_evidence,
     sections_from_evidence,
@@ -80,6 +81,13 @@ class OnyxSelectionKnowledgeRetriever:
             # The selector has no frozen price contract. A capped Run must not
             # dispatch an extra unpriced model call behind its cost guard.
             fallback_reason = "cost_budget_unpriced_selector"
+        elif (
+            isinstance(self.selector, OpenAICompatibleSectionSelector)
+            and self.selector.requires_priced_gateway
+        ):
+            # No published price/quota contract for this auxiliary route.
+            # Retain the candidate ranking and the existing Run ledger.
+            fallback_reason = "selector_requires_priced_gateway"
         else:
             try:
                 sections = sections_from_evidence(pool.evidence)

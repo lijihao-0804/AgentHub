@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
 from threading import Lock
 from typing import Any
@@ -113,6 +114,46 @@ def document_parser_from_settings(settings: Settings) -> ProcessDocumentParser:
     )
 
 
+def _collection_name(
+    settings: Settings, profile: SparseProfile, provider: str, dense: DenseEmbedder
+) -> str:
+    """Reserve the legacy collection for the original local BGE profile only."""
+    base = settings.knowledge_qdrant_collection
+    model = settings.knowledge_embedding_model
+    size = settings.knowledge_dense_vector_size
+    if (
+        provider == "local"
+        and model == profile.model_name == "BAAI/bge-m3"
+        and size == 1024
+        and profile.bm25 is None
+    ):
+        return base
+    # Keep the existing local BM25 naming contract. Two compatible API
+    # endpoints may serve unrelated weights under exactly the same alias.
+    mode = "bm25" if profile.bm25 else "log_tf"
+    identity = {
+        **(profile.bm25.identity() if profile.bm25 else {"encoder": "log_tf-v1"}),
+        "tokenizer": profile.model_name,
+        "embedding": model,
+        "provider": provider,
+        "dimension": size,
+    }
+    if isinstance(dense, OpenAICompatibleDenseEmbedder):
+        identity["embedding_fingerprint"] = dense.document_cache_fingerprint()
+    return f"{base}__{mode}_{canonical_json_hash(identity)[:20]}"
+
+
+def _close_adapter(adapter: object) -> None:
+    close = getattr(adapter, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            logger.warning(
+                "knowledge_adapter_close_failed", extra={"component": type(adapter).__name__}
+            )
+
+
 def production_retrieval_components(settings: Settings) -> RetrievalComponents:
     """Build and cache real process-local adapters; tests inject their own factory."""
 
@@ -136,8 +177,10 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
     sparse_profile = SparseProfile.from_settings(settings)
     bm25 = sparse_profile.bm25
 
+    private_cidrs = tuple(getattr(settings, "model_provider_private_cidrs", ()))
     key = (
-        bm25,
+        sparse_profile,
+        private_cidrs,
         embedding_provider,
         settings.knowledge_embedding_model,
         settings.knowledge_embedding_device,
@@ -157,7 +200,7 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
         settings.knowledge_qdrant_collection,
         settings.knowledge_qdrant_timeout_seconds,
     )
-    with _components_lock:
+    with _components_lock, ExitStack() as rollback:
         cached = _components_cache.get(key)
         if cached is not None:
             return cached
@@ -170,6 +213,7 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
                 expected_dimension=settings.knowledge_dense_vector_size,
                 batch_size=settings.knowledge_embedding_batch_size,
                 timeout_seconds=embedding_api_timeout,
+                private_cidrs=private_cidrs,
             )
         elif embedding_provider == "local":
             dense = BgeM3DenseEmbedder(
@@ -181,6 +225,7 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
         else:
             raise ValueError(f"Unsupported knowledge_embedding_provider: {embedding_provider!r}")
 
+        rollback.callback(_close_adapter, dense)
         reranker: Reranker
         if reranker_provider == "openai_compatible":
             reranker = OpenAICompatibleReranker(
@@ -188,6 +233,7 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
                 api_key=reranker_api_key,
                 model_name=settings.knowledge_reranker_model,
                 timeout_seconds=reranker_api_timeout,
+                private_cidrs=private_cidrs,
             )
         elif reranker_provider == "local":
             reranker = BgeReranker(
@@ -198,32 +244,24 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
         else:
             raise ValueError(f"Unsupported knowledge_reranker_provider: {reranker_provider!r}")
 
-        sparse_model_name = sparse_profile.model_name
-        collection = settings.knowledge_qdrant_collection
-        if bm25:
-            # A scoring change requires a new index and explicit reingestion.
-            identity = canonical_json_hash(
-                {
-                    **bm25.identity(),
-                    "tokenizer": sparse_model_name,
-                    "embedding": settings.knowledge_embedding_model,
-                    "provider": embedding_provider,
-                    "dimension": settings.knowledge_dense_vector_size,
-                }
-            )
-            collection += "__bm25_" + identity[:20]
+        rollback.callback(_close_adapter, reranker)
+        sparse = BgeM3SparseEncoder(model_name=sparse_profile.model_name, bm25=bm25)
+        rollback.callback(_close_adapter, sparse)
+        collection = _collection_name(settings, sparse_profile, embedding_provider, dense)
         components = RetrievalComponents(
             dense=dense,
-            sparse=BgeM3SparseEncoder(model_name=sparse_model_name, bm25=bm25),
+            sparse=sparse,
             reranker=reranker,
             index=QdrantVectorIndex(
                 url=settings.qdrant_url,
                 collection_name=collection,
+                require_revision_coverage=True,
                 dense_vector_size=settings.knowledge_dense_vector_size,
                 timeout_seconds=settings.knowledge_qdrant_timeout_seconds,
             ),
         )
         _components_cache[key] = components
+        rollback.pop_all()
         return components
 
 
@@ -250,6 +288,8 @@ def onyx_section_selector_from_settings(settings: Settings):
         api_key=api_key,
         model=model,
         timeout_seconds=timeout,
+        private_cidrs=tuple(getattr(settings, "model_provider_private_cidrs", ())),
+        runtime=True,
     )
 
 
@@ -290,14 +330,12 @@ def close_production_retrieval_components() -> None:
     with _components_lock:
         components = tuple(_components_cache.values())
         _components_cache.clear()
+    closed: set[int] = set()
     for item in components:
-        close = getattr(item.index, "close", None)
-        if close is not None:
-            try:
-                close()
-            except Exception:
-                # Shutdown is best effort; never mask the owning process exit.
-                pass
+        for adapter in (item.index, item.reranker, item.sparse, item.dense):
+            if id(adapter) not in closed:
+                closed.add(id(adapter))
+                _close_adapter(adapter)
 
 
 __all__ = [

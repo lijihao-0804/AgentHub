@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased, undefer
 
+from packages.agent_runtime.approval_wait import cancel_locked_wait
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.runtime import (
     AgentRunExecutionOverrides,
     AgentRunService,
 )
+from packages.approvals.claim_state import never_claimed
 from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -57,6 +62,7 @@ from packages.evaluation.models import (
     EvaluationExperimentVariant,
 )
 from packages.evaluation.observations import observation_identity, retrieval_observation
+from packages.evaluation.policy.models import EvaluationRunBinding
 from packages.evaluation.pricing import (
     FROZEN_PRICING_CHAIN_KEY,
     ModelCallAttempt,
@@ -167,6 +173,145 @@ async def cancel_unexpected_approval(agent_run_service, context, run_id) -> None
         await agent_run_service.cancel(context, run_id=run_id)
     except AgentHubError:
         await agent_run_service.force_cancel(context, run_id=run_id)
+
+
+async def retire_bound_wait(
+    session, *, run_id, owner, generation, case_id, agent_run_id, recovery=False
+) -> bool:
+    """Retire a wait, never resume a recovered case or infer an action outcome."""
+    if not owner or generation is None or case_id is None or agent_run_id is None:
+        return False
+    parent = EvaluationExperimentRun
+    run = await session.scalar(
+        select(parent)
+        .where(
+            parent.id == run_id,
+            parent.status == "RUNNING",
+            parent.lease_owner == owner,
+            parent.lease_generation == generation,
+            parent.execution_policy_version_id.is_not(None),
+            parent.external_execution.is_(None),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if run is None or not run.lease_expires_at or run.lease_expires_at <= datetime.now(UTC):
+        return False
+    result = EvaluationExperimentCaseResult
+    case = await session.scalar(
+        select(result)
+        .where(
+            result.id == case_id,
+            result.workspace_id == run.workspace_id,
+            result.experiment_run_id == run.id,
+            result.agent_run_id == agent_run_id,
+            result.status == "RUNNING",
+            result.lease_owner.is_not(None),
+            result.lease_generation < generation
+            if recovery
+            else (result.lease_generation == generation) & (result.lease_owner == owner),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if case is None:
+        return False
+    agent = await session.scalar(
+        select(AgentRun)
+        .options(undefer(AgentRun.subtask_checkpoints))
+        .where(
+            AgentRun.id == agent_run_id,
+            AgentRun.workspace_id == run.workspace_id,
+            AgentRun.created_by == run.created_by,
+            AgentRun.status == "WAITING_APPROVAL",
+            AgentRun.execution_owner.is_(None),
+            AgentRun.is_evaluation.is_(True),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if agent is None:
+        return False
+    binding = EvaluationRunBinding
+    link = await session.scalar(
+        select(binding.id)
+        .where(
+            binding.workspace_id == run.workspace_id,
+            binding.experiment_run_id == run.id,
+            binding.case_result_id == case.id,
+            binding.agent_run_id == agent.id,
+            binding.origin == "EVALUATION",
+            binding.policy_version_id == run.execution_policy_version_id,
+            binding.principal_id == run.created_by,
+            binding.lease_fence == case.lease_generation,
+        )
+        .with_for_update(read=True)
+    )
+    if link is None or run.lease_expires_at <= datetime.now(UTC):
+        return False
+    if not await cancel_locked_wait(
+        session, workspace_id=run.workspace_id, agent_run=agent, request_id=f"evaluation:{run.id}"
+    ):
+        return False
+    if recovery:
+        # Preserve the interrupted-case classification. A cleanup cancellation
+        # is not evidence that the original execution completed.
+        case.status = "FAILED"
+        case.failure_code = "EVALUATION_AGENT_RUN_RECOVERY_REQUIRED"
+        case.safe_failure_message = "The evaluation worker stopped at an approval wait."
+        case.completed_at = datetime.now(UTC)
+    if run.lease_expires_at <= datetime.now(UTC):
+        await session.rollback()
+        return False
+    await session.commit()
+    return True
+
+
+def _pending_decision(run, agent_run_id, identity):
+    other = aliased(Approval)
+    query = (
+        select(Approval)
+        .join(AgentRun, AgentRun.id == Approval.run_id)
+        .where(
+            AgentRun.workspace_id == run.workspace_id,
+            AgentRun.created_by == run.created_by,
+            AgentRun.status == "WAITING_APPROVAL",
+            AgentRun.is_evaluation.is_(True),
+            AgentRun.execution_owner.is_(None),
+            AgentRun.waiting_approval_id == Approval.id,
+            Approval.workspace_id == run.workspace_id,
+            Approval.requested_by == run.created_by,
+            Approval.agent_version_id == AgentRun.agent_version_id,
+            Approval.run_id == agent_run_id,
+            Approval.decision_status == "PENDING",
+            Approval.execution_status == "NOT_STARTED",
+            ~select(other.id)
+            .where(
+                other.workspace_id == run.workspace_id,
+                other.run_id == agent_run_id,
+                other.decision_status == "PENDING",
+                other.id != Approval.id,
+            )
+            .exists(),
+        )
+    )
+    if identity is not None:
+        binding = EvaluationRunBinding
+        query = query.where(
+            select(binding.id)
+            .where(
+                binding.workspace_id == run.workspace_id,
+                binding.agent_run_id == agent_run_id,
+                binding.experiment_run_id == run.id,
+                binding.principal_id == run.created_by,
+                binding.policy_version_id == run.execution_policy_version_id,
+                binding.origin == "EVALUATION",
+                binding.case_result_id == identity.case_id,
+                binding.lease_fence == identity.generation,
+            )
+            .exists()
+        )
+    return query
 
 
 async def _verify_closed_scoring(session: AsyncSession, run: EvaluationExperimentRun) -> None:
@@ -316,6 +461,18 @@ class AgentRuntimeEvaluationDriver:
             raise AgentHubError(
                 "FORBIDDEN", "The evaluation context belongs to another workspace.", 403
             )
+        if case_identity is None and getattr(run, "lease_owner", None):
+            raise AgentHubError("FORBIDDEN", "The leased case identity is required.", 403)
+        if case_identity is not None and (
+            case_identity.workspace_id != run.workspace_id
+            or case_identity.run_id != run.id
+            or case_identity.item_id != item.id
+            or case_identity.variant_id != variant.id
+            or case_identity.owner != run.lease_owner
+            or case_identity.generation != run.lease_generation
+            or context.user_id != str(run.created_by)
+        ):
+            raise AgentHubError("FORBIDDEN", "The evaluation case identity changed.", 403)
         if (
             item.category == "KNOWLEDGE_QA"
             and item.expected.get("scoring_strategy") == CLOSED_EVIDENCE_V1
@@ -325,13 +482,12 @@ class AgentRuntimeEvaluationDriver:
             _validate_knowledge_qa_scoring(item.expected)
             async with self.agent_run_service.session_factory() as session:
                 await _verify_closed_scoring(session, run)
-        # Formal policy-bound evaluation runs execute as EVALUATION so policy PEP +
-        # evidence binding apply. Historical (pre-policy) runs keep legacy Runtime
-        # semantics instead of failing closed on a binding they never had.
+        # The executor is required even for a pre-policy case. Runtime still
+        # validates the persisted case link and selects the appropriate policy.
         if (
-            getattr(run, "execution_policy_version_id", None) is not None
-            and getattr(context, "execution_origin", "API") != "EVALUATION"
-        ):
+            case_identity is not None
+            or getattr(run, "execution_policy_version_id", None) is not None
+        ) and getattr(context, "execution_origin", "API") != "EVALUATION":
             context = context.model_copy(update={"execution_origin": "EVALUATION"})
         if item.category == "MULTI_STEP" and "scenario" in item.input:
             raise AgentHubError(
@@ -442,29 +598,21 @@ class AgentRuntimeEvaluationDriver:
                 )
                 await binding_session.commit()
 
-        async def execute_agent() -> CaseExecutionObservation:
+        async def execute_once():
             await check_dispatch()
             result = await self.agent_run_service.execute_prepared_run(
                 context, run_id=prepared_run.id
             )
+            if result.run_id != prepared_run.id:
+                raise RuntimeError("EVALUATION_AGENT_RUN_MISSING")
             if result.status == "WAITING_APPROVAL":
+                decision = _require_approval_decision(item)
                 async with self.agent_run_service.session_factory() as session:
                     approval = await session.scalar(
-                        select(Approval).where(
-                            Approval.workspace_id == run.workspace_id,
-                            Approval.run_id == result.run_id,
-                        )
+                        _pending_decision(run, prepared_run.id, case_identity)
                     )
-                if approval is None:
+                if approval is None or (case_identity is not None and not never_claimed(approval)):
                     raise RuntimeError("EVALUATION_APPROVAL_NOT_FOUND")
-                try:
-                    decision = _require_approval_decision(item)
-                except AgentHubError:
-                    # Unexpected approval for a case that declares no decision: cancel the
-                    # run and its pending approvals; if normal cancel fails, force_cancel
-                    # still closes them atomically (never leave dangling PENDING).
-                    await cancel_unexpected_approval(self.agent_run_service, context, result.run_id)
-                    raise
                 if self.agent_run_service.approval_service is None:
                     raise RuntimeError("EVALUATION_APPROVAL_SERVICE_NOT_CONFIGURED")
                 approval_context = (
@@ -472,16 +620,65 @@ class AgentRuntimeEvaluationDriver:
                     if self.approval_context_factory is not None
                     else context
                 )
+                # The worker provider selects a distinct operator. The approval
+                # service owns membership, quorum and self-vote policy under lock.
+                if case_identity is not None and (
+                    self.approval_context_factory is None
+                    or not approval_context.user_id
+                    or "approve_action" not in approval_context.permissions
+                    or approval_context.workspace_id != context.workspace_id
+                    or approval_context.organization.organization_id
+                    != context.organization.organization_id
+                ):
+                    raise AgentHubError(
+                        "FORBIDDEN", "An authorized approval actor is required.", 403
+                    )
                 await check_dispatch()
-                await self.agent_run_service.approval_service.decide(
+                vote = await self.agent_run_service.approval_service.decide(
                     approval_context, approval.id, decision=decision
                 )
+                if case_identity is not None and (
+                    vote.id != approval.id
+                    or vote.run_id != prepared_run.id
+                    or vote.decision_status != decision.value
+                ):
+                    raise RuntimeError("EVALUATION_APPROVAL_NOT_SETTLED")
                 await check_dispatch()
                 result = await self.agent_run_service.resume(
-                    context, run_id=result.run_id, approval_id=approval.id
+                    context, run_id=prepared_run.id, approval_id=approval.id
                 )
+                if result.run_id != prepared_run.id:
+                    raise RuntimeError("EVALUATION_AGENT_RUN_MISSING")
                 if result.status == "WAITING_APPROVAL":
                     raise RuntimeError("EVALUATION_MULTIPLE_APPROVALS_NOT_SUPPORTED")
+            return result
+
+        executed = False
+
+        async def execute_agent() -> CaseExecutionObservation:
+            nonlocal executed
+            if executed:
+                raise RuntimeError("EVALUATION_CASE_ALREADY_DISPATCHED")
+            executed = True
+            try:
+                result = await execute_once()
+            except (Exception, asyncio.CancelledError):
+                # Even the first execute may have committed an interrupt before
+                # losing its response. Never use an ID supplied by that response.
+                if case_identity is not None:
+                    try:
+                        async with self.agent_run_service.session_factory() as cleanup:
+                            await retire_bound_wait(
+                                cleanup,
+                                run_id=case_identity.run_id,
+                                owner=case_identity.owner,
+                                generation=case_identity.generation,
+                                case_id=case_identity.case_id,
+                                agent_run_id=prepared_run.id,
+                            )
+                    except Exception:
+                        logger.warning("evaluation_wait_cleanup_unavailable")
+                raise
             async with self.agent_run_service.session_factory() as session:
                 persisted = await session.scalar(
                     select(AgentRun).where(
@@ -576,8 +773,6 @@ async def recover_runtime_case(
     ):
         return None
     if run.execution_policy_version_id is not None:
-        from packages.evaluation.policy.models import EvaluationRunBinding
-
         binding = await session.scalar(
             select(EvaluationRunBinding.id).where(
                 EvaluationRunBinding.workspace_id == run.workspace_id,

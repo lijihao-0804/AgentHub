@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.agent_runtime_dependencies import get_production_agent_run_service
-from apps.api.dependencies import get_db_session
+from apps.api.auth_dependencies import get_current_principal
+from apps.api.dependencies import get_db_session, get_db_session_factory
 from apps.api.knowledge_dependencies import get_workspace_context
 from apps.api.schemas.approvals import (
     ApprovalBatchRequest,
@@ -26,12 +27,33 @@ from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus, ApprovalService
 from packages.approvals.delegation import read_preferences, write_preferences
+from packages.control_plane.rbac import APPROVE_ACTION, WORKSPACE_READ
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.approval_adapter import ApprovalEvidence
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["approvals"])
 context_dependency = Depends(get_workspace_context)
 session_dependency = Depends(get_db_session)
+
+
+async def _decision_context(workspace_id: UUID, request: Request) -> WorkspaceExecutionContext:
+    # An approver need not have agent_run. Close both authentication and
+    # membership reads before the runtime starts doing work.
+    async with get_db_session_factory(request)() as session:
+        principal = await get_current_principal(request, session=session)
+        context = await get_workspace_context(workspace_id, principal=principal, session=session)
+        if (
+            not principal.user_id
+            or context.user_id != principal.user_id
+            or context.workspace_id != str(workspace_id)
+            or not {WORKSPACE_READ, APPROVE_ACTION} <= context.permissions
+        ):
+            raise AgentHubError("FORBIDDEN", "Approval access is required.", 403)
+        return context
+
+
+decision_dependency = Depends(_decision_context)
 
 
 @router.get("/approval-preferences/me", response_model=ApprovalPreferencesResponse)
@@ -62,8 +84,6 @@ async def set_approval_preferences(
 def _approval_service(request: Request) -> ApprovalService:
     factory = getattr(request.app.state, "db_session_factory", None)
     if factory is None:
-        from packages.core.errors.exceptions import AgentHubError
-
         raise AgentHubError("DATABASE_NOT_CONFIGURED", "Database access is not configured.", 503)
     return ApprovalService(
         factory, settings=request.app.state.settings, approval_evidence=ApprovalEvidence()
@@ -96,9 +116,8 @@ async def decide_approvals(
     workspace_id: UUID,
     payload: ApprovalBatchRequest,
     request: Request,
-    context: WorkspaceExecutionContext = context_dependency,
+    context: WorkspaceExecutionContext = decision_dependency,
 ) -> ApprovalBatchResponse:
-    del workspace_id
     approvals = _approval_service(request)
     rows, active, run_status = await approvals.decide_batch(
         context,
@@ -114,6 +133,19 @@ async def decide_approvals(
         run_status = result.status
         refreshed = {row.id: row for row in await approvals.list_for_run(context, run_id)}
         rows = [refreshed[row.id] for row in rows]
+    # Authenticate the HTTP response separately from the already-committed
+    # decision. Losing access never causes a second vote or another resume.
+    if isinstance(request, Request):
+        current = await _decision_context(workspace_id, request)
+        if (
+            current.user_id != context.user_id
+            or current.workspace_id != context.workspace_id
+            or current.organization.organization_id != context.organization.organization_id
+        ):
+            raise AgentHubError("FORBIDDEN", "Approval access changed.", 403)
+        context = current.model_copy(
+            update={"permissions": context.permissions & current.permissions}
+        )
     return ApprovalBatchResponse(
         items=[ApprovalInboxResponse.for_reader(row, context) for row in rows],
         run_id=run_id,
@@ -142,7 +174,7 @@ async def approve_approval(
     workspace_id: UUID,
     approval_id: UUID,
     request: Request,
-    context: WorkspaceExecutionContext = context_dependency,
+    context: WorkspaceExecutionContext = decision_dependency,
 ) -> ApprovalDecisionResponse:
     result = await decide_approvals(
         workspace_id,
@@ -167,7 +199,7 @@ async def deny_approval(
     approval_id: UUID,
     request: Request,
     payload: ApprovalDenyRequest | None = None,
-    context: WorkspaceExecutionContext = context_dependency,
+    context: WorkspaceExecutionContext = decision_dependency,
 ) -> ApprovalDecisionResponse:
     result = await decide_approvals(
         workspace_id,

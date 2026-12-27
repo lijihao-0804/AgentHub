@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from packages.knowledge.adapters.provider_http import provider_client, provider_url
 from packages.knowledge.contracts import KnowledgeProviderError, RerankCandidate
 
 DEFAULT_POOL_LIMITS = httpx.Limits(max_connections=16, max_keepalive_connections=8)
@@ -25,6 +26,7 @@ class OpenAICompatibleReranker:
         timeout_seconds: float = 30.0,
         client: httpx.Client | None = None,
         limits: httpx.Limits | None = None,
+        private_cidrs: tuple[str, ...] = (),
     ) -> None:
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url must be a non-empty string")
@@ -32,7 +34,7 @@ class OpenAICompatibleReranker:
             raise ValueError("api_key must be a non-empty string")
         if not isinstance(model_name, str) or not model_name.strip():
             raise ValueError("model_name must be a non-empty string")
-        self.base_url = base_url.strip().rstrip("/")
+        self.base_url = provider_url(base_url.strip().rstrip("/"), client)
         self.api_key = api_key.strip()
         self.model_name = model_name.strip()
         self.timeout_seconds = float(timeout_seconds)
@@ -40,9 +42,8 @@ class OpenAICompatibleReranker:
         self._client = (
             client
             if client is not None
-            else httpx.Client(
-                timeout=self.timeout_seconds,
-                limits=limits or DEFAULT_POOL_LIMITS,
+            else provider_client(
+                self.base_url, self.timeout_seconds, limits or DEFAULT_POOL_LIMITS, private_cidrs
             )
         )
 
@@ -83,7 +84,9 @@ class OpenAICompatibleReranker:
         payload = self._build_payload(query, documents)
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            response = self._client.post(self._endpoint(), headers=headers, json=payload)
+            response = self._client.post(
+                self._endpoint(), headers=headers, json=payload, follow_redirects=False
+            )
         except httpx.HTTPError as exc:
             raise KnowledgeProviderError(
                 "RERANKER_INFERENCE_FAILED",

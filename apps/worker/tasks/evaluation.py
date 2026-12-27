@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio as asyncio
 import logging
 import secrets
+from contextvars import ContextVar
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import TimeoutError as PoolTimeout  # noqa: F401 - worker compatibility
 
 from apps.run_policies import run_policies
 from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime, worker_gateway_options, worker_quotas
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
+from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
 from packages.control_plane.models import (
@@ -25,7 +30,8 @@ from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.execution_context.models import PrincipalContext
+from packages.core.execution_context.dispatch import check_dispatch, current_dispatch_fence
+from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
 from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.build_identity import EnvironmentBuildIdentityProvider
 from packages.evaluation.case_budget_config import load_case_budget_registry
@@ -33,6 +39,7 @@ from packages.evaluation.case_budget_pricing import (
     BillingAttestationRegistry,
     CaseBudgetPricingError,
 )
+from packages.evaluation.drivers import retire_bound_wait
 from packages.evaluation.environments import ENVIRONMENTS
 from packages.evaluation.environments.ops_health import probe as ops_health_probe
 from packages.evaluation.execution import (
@@ -50,7 +57,12 @@ from packages.evaluation.judge import (
     judge_profile_from_manifest,
     judge_profile_to_plan,
 )
-from packages.evaluation.models import EvaluationExperiment, EvaluationExperimentRun
+from packages.evaluation.models import (
+    EvaluationDatasetItem,
+    EvaluationExperiment,
+    EvaluationExperimentCaseResult,
+    EvaluationExperimentRun,
+)
 from packages.evaluation.prefix_driver import PrefixRegressionDriver
 from packages.evaluation.queue import CeleryExperimentRunQueue
 from packages.evaluation.runner import (
@@ -66,7 +78,7 @@ from packages.knowledge.composition import (
     onyx_section_selector_from_settings,
     production_retrieval_components,
 )
-from packages.knowledge.retrieval import SessionScopedKnowledgeRetriever
+from packages.knowledge.retrieval import RetrievalRanking, SessionScopedKnowledgeRetriever
 from packages.mcp.runtime import McpActionExecutor, McpToolExecutor
 from packages.model_gateway.contracts import ResolvedModelExecutionPlan
 from packages.model_gateway.credentials import ProviderCredentialCipher
@@ -100,8 +112,34 @@ def execute_experiment_run(_task, run_id: str) -> None:
     )
 
 
+_LEGACY_RANKING = RetrievalRanking()
+_retrieval_ranking = ContextVar("evaluation_retrieval_ranking", default=_LEGACY_RANKING)
+
+
 class WorkerExperimentRunner(ExperimentRunner):
     """Revalidate the actor at preparation, execution and subsequent dispatch fences."""
+
+    async def _prepare_driver(self, *, run, variant, item, case_identity=None):
+        # Both a RETRIEVAL case and a Run's search tool use the same retriever.
+        # Capture once, then restore the same ranking across the execute fence
+        # without mutating shared settings or another concurrent case.
+        ranking = RetrievalRanking.from_variant_metadata(getattr(variant, "variant_metadata", {}))
+        token = _retrieval_ranking.set(ranking)
+        try:
+            prepared = await super()._prepare_driver(
+                run=run, variant=variant, item=item, case_identity=case_identity
+            )
+        finally:
+            _retrieval_ranking.reset(token)
+
+        async def execute_with_ranking():
+            token = _retrieval_ranking.set(ranking)
+            try:
+                return await prepared.execute()
+            finally:
+                _retrieval_ranking.reset(token)
+
+        return replace(prepared, execute=execute_with_ranking)
 
     @staticmethod
     async def _active_case(session, run, case):
@@ -117,7 +155,7 @@ class WorkerExperimentRunner(ExperimentRunner):
             .select_from(EvaluationExperimentRun)
             .join(Workspace, Workspace.id == EvaluationExperimentRun.workspace_id)
             .join(User, User.id == EvaluationExperimentRun.created_by)
-            .join(
+            .outerjoin(
                 org, (org.organization_id == Workspace.organization_id) & (org.user_id == User.id)
             )
             .outerjoin(
@@ -134,10 +172,50 @@ class WorkerExperimentRunner(ExperimentRunner):
             )
         )
         seat = roles.one_or_none()
+        if seat is not None and seat[0] is None:
+            # Match TenantService's hidden-resource response when the creator
+            # has lost organization membership, even if a workspace seat remains.
+            raise AgentHubError("RESOURCE_NOT_FOUND", "The resource was not found.", 404)
         if seat is None or EVALUATION_RUN not in resolve_permissions(*seat):
             raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
         # Permission lookup can itself outlast the lease.
         return await ExperimentRunner._active_case(session, run, case)
+
+    async def recover_inflight_cases(self, session, *, run_id, owner=None, generation=None):
+        # Recover only earlier generations. Interactive episodes and scripted
+        # conversations have separate turn-level evidence and recovery owners.
+        if not owner or generation is None:
+            return
+        case = EvaluationExperimentCaseResult
+        waits = await session.execute(
+            select(case.id, case.agent_run_id)
+            .join(AgentRun, AgentRun.id == case.agent_run_id)
+            .join(EvaluationDatasetItem, EvaluationDatasetItem.id == case.dataset_item_id)
+            .where(
+                case.experiment_run_id == run_id,
+                case.status == "RUNNING",
+                case.lease_generation < generation,
+                AgentRun.workspace_id == case.workspace_id,
+                AgentRun.status == "WAITING_APPROVAL",
+                AgentRun.is_evaluation.is_(True),
+                EvaluationDatasetItem.workspace_id == case.workspace_id,
+                EvaluationDatasetItem.category.not_in(("INTERACTIVE", "MULTI_STEP")),
+            )
+        )
+        for case_id, agent_run_id in waits.all():
+            if not await retire_bound_wait(
+                session,
+                run_id=run_id,
+                owner=owner,
+                generation=generation,
+                case_id=case_id,
+                agent_run_id=agent_run_id,
+                recovery=True,
+            ):
+                await session.rollback()
+        await super().recover_inflight_cases(
+            session, run_id=run_id, owner=owner, generation=generation
+        )
 
 
 async def _execute_experiment_run(run_id: UUID, *, settings=None, session_factory=None) -> None:
@@ -181,6 +259,38 @@ def _production_model_gateway(session, *, settings, trace_sink):
     )
 
 
+async def _current_evaluator(session, context):
+    """Re-resolve the original actor without widening a restricted invocation."""
+    require_scenario_access(context)
+    if not context.user_id:
+        raise AgentHubError("FORBIDDEN", "Evaluation identity is unavailable.", 403)
+    current = (
+        await TenantService().get_workspace_access(
+            session,
+            principal=context.organization.principal,
+            workspace_id=UUID(context.workspace_id),
+        )
+    ).context
+    require_scenario_access(current)
+    if (
+        current.user_id != context.user_id
+        or current.workspace_id != context.workspace_id
+        or current.organization.organization_id != context.organization.organization_id
+        or not await session.scalar(
+            select(User.is_active)
+            .where(User.id == UUID(context.user_id))
+            .with_for_update(read=True)
+        )
+    ):
+        raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
+    return current.model_copy(
+        update={
+            "permissions": context.permissions & current.permissions,
+            "execution_origin": context.execution_origin,
+        }
+    )
+
+
 class _SessionScopedJudgeClient:
     """Judge transport that opens a short-lived session per call.
 
@@ -197,7 +307,10 @@ class _SessionScopedJudgeClient:
         context,
         plan: ResolvedModelExecutionPlan,
         price=None,
+        *,
+        run_id: UUID | None = None,
     ) -> None:
+        self.run_id = run_id
         self.price = price
         self.factory = factory
         self.settings = settings
@@ -205,6 +318,28 @@ class _SessionScopedJudgeClient:
         self.plan = plan
 
     async def complete(self, *, system_prompt: str, user_prompt: str) -> str:
+        context = self.context
+        if self.run_id is not None or isinstance(context, WorkspaceExecutionContext):
+            if self.run_id is None or current_dispatch_fence() is None:
+                raise AgentHubError("FORBIDDEN", "An active evaluation case is required.", 403)
+            async with self.factory() as auth:
+                context = await _current_evaluator(auth, context)
+                run = EvaluationExperimentRun
+                if (
+                    await auth.scalar(
+                        select(run.id).where(
+                            run.id == self.run_id,
+                            run.workspace_id == UUID(context.workspace_id),
+                            run.created_by == UUID(context.user_id),
+                            run.status == "RUNNING",
+                        )
+                    )
+                    is None
+                ):
+                    raise AgentHubError("FORBIDDEN", "Evaluation identity changed.", 403)
+        # This also checks owner/generation after time spent resolving grants.
+        # The real gateway repeats the dispatch fence before each transport.
+        await check_dispatch()
         async with self.factory() as session:
             gateway = _production_model_gateway(
                 session,
@@ -214,7 +349,7 @@ class _SessionScopedJudgeClient:
             from packages.evaluation.judge_billing import meter_gateway
 
             client = ModelGatewayJudgeClient(
-                meter_gateway(gateway, self.price, self.plan), self.context, self.plan
+                meter_gateway(gateway, self.price, self.plan), context, self.plan
             )
             return await client.complete(system_prompt=system_prompt, user_prompt=user_prompt)
 
@@ -285,13 +420,19 @@ async def _build_judge(
                     context,
                     judge_profile_to_plan(member, run.workspace_id),
                     price,
+                    run_id=run.id,
                 ),
             )
             for member, price in zip(ensemble.members, prices, strict=True)
         ]
         return JudgeEnsemble(members, strategy=ensemble.strategy, veto_policy=ensemble.veto_policy)
     client = _SessionScopedJudgeClient(
-        factory, settings, context, judge_profile_to_plan(profile, run.workspace_id), prices[0]
+        factory,
+        settings,
+        context,
+        judge_profile_to_plan(profile, run.workspace_id),
+        prices[0],
+        run_id=run.id,
     )
     return AnswerQualityJudge(profile, client, scoring_manifest=manifest)
 
@@ -304,9 +445,7 @@ async def _build_driver(
     retriever = SessionScopedKnowledgeRetriever(
         session_factory=factory,
         components=components,
-        rrf_k=settings.knowledge_rrf_k,
-        min_rerank_score=settings.knowledge_min_rerank_score,
-        superseded_rank_penalty=settings.knowledge_superseded_rank_penalty,
+        ranking_provider=_retrieval_ranking.get,
         trace_sink=trace_sink,
     )
     approval_service = ApprovalService(
@@ -368,11 +507,19 @@ async def _build_driver(
                     workspace_id=run.workspace_id,
                 )
             ).context
-        # Evaluation identity is execution_origin, not an appended RBAC permission.
-        # Historical (pre-policy) experiments keep legacy Runtime semantics; only a run with
-        # a frozen ExecutionPolicy is a formal policy-bound evaluation.
+        # Legacy policy semantics do not make a leased interactive Run an
+        # ordinary API Run. Every turn and resume must present its original
+        # executor; runtime governance still verifies the durable case link.
         if getattr(run, "execution_policy_version_id", None) is None:
-            return ctx
+            if (
+                not getattr(run, "lease_owner", None)
+                or getattr(run, "lease_generation", None) is None
+            ):
+                return ctx
+            if ctx.user_id != str(run.created_by) or ctx.workspace_id != str(run.workspace_id):
+                raise AgentHubError("FORBIDDEN", "Evaluation identity changed.", 403)
+            require_scenario_access(ctx)
+            await check_dispatch()
         return ctx.model_copy(update={"execution_origin": "EVALUATION"})
 
     async def scenario_fixture_factory(context):
@@ -383,10 +530,8 @@ async def _build_driver(
         )
         async with factory() as session:
             workspace_id = UUID(context.workspace_id)
-            access = await TenantService().get_workspace_access(
-                session, principal=context.organization.principal, workspace_id=workspace_id
-            )
-            require_scenario_access(access.context)
+            await _current_evaluator(session, context)
+            await check_dispatch()
             customer = Customer(
                 workspace_id=workspace_id,
                 customer_ref=uuid4().hex,

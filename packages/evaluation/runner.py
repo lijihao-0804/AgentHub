@@ -18,7 +18,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, DisconnectionError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
@@ -1531,6 +1532,51 @@ class ExperimentRunner:
             execute=lambda: execute(run=run, variant=variant, item=item),
         )
 
+    async def _renew(
+        self, *, run_id: UUID, owner: str, generation: int, lease_seconds: int
+    ) -> bool:
+        """Retry only the fenced lease write, with a fresh transaction each time."""
+        if not owner or generation is None:
+            return False
+
+        async def attempt() -> bool:
+            run = EvaluationExperimentRun
+            async with self.session_factory() as session:
+                # Sample the clock in heartbeat only after checkout and the row
+                # lock. Waiting for either must not revive an expired lease.
+                locked = await session.scalar(
+                    select(run.id)
+                    .where(
+                        run.id == run_id,
+                        run.status == EvaluationExperimentRunStatus.RUNNING,
+                        run.lease_owner == owner,
+                        run.lease_generation == generation,
+                    )
+                    .with_for_update()
+                )
+                if locked is None:
+                    return False
+                return await self.heartbeat(
+                    session,
+                    run_id=run_id,
+                    owner=owner,
+                    generation=generation,
+                    lease_seconds=lease_seconds,
+                )
+
+        try:
+            return await attempt()
+        except (SQLAlchemyError, OSError) as error:
+            transient = isinstance(
+                error, (PoolTimeout, OperationalError, DisconnectionError, OSError)
+            )
+            if not transient and not (
+                isinstance(error, DBAPIError) and error.connection_invalidated
+            ):
+                raise
+        await asyncio.sleep(0.1)
+        return await attempt()
+
     async def _heartbeat_loop(
         self,
         *,
@@ -1540,24 +1586,22 @@ class ExperimentRunner:
         settings: Settings,
         execution_task: asyncio.Task | None = None,
     ) -> str:
+        interval = settings.evaluation_runner_heartbeat_seconds
+        lease = settings.evaluation_runner_lease_seconds
         while True:
-            await asyncio.sleep(settings.evaluation_runner_heartbeat_seconds)
+            await asyncio.sleep(interval)
             try:
-                async with self.session_factory() as session:
-                    owned = await self.heartbeat(
-                        session,
-                        run_id=run_id,
-                        owner=owner,
-                        generation=generation,
-                        lease_seconds=settings.evaluation_runner_lease_seconds,
-                    )
-            except SQLAlchemyError:
+                # Both attempts and the backoff share the same deadline.
+                async with asyncio.timeout(min(10, lease - interval)):
+                    if await self._renew(
+                        run_id=run_id, owner=owner, generation=generation, lease_seconds=lease
+                    ):
+                        continue
+            except (SQLAlchemyError, OSError):
                 logger.warning("evaluation_heartbeat_unavailable", extra={"run_id": str(run_id)})
-                owned = False
-            if not owned:
-                if execution_task is not None:
-                    execution_task.cancel()
-                return "EVALUATION_LEASE_LOST"
+            if execution_task is not None and execution_task is not asyncio.current_task():
+                execution_task.cancel()
+            return "EVALUATION_LEASE_LOST"
 
     async def _validate_execution_plan(
         self, session: AsyncSession, *, run_id: UUID

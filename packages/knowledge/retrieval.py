@@ -7,7 +7,7 @@ import json
 import logging
 import math
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -560,8 +560,12 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             document_revision_ids=scope.document_revision_ids,
         )
         rerank_span: TraceSpan | None = None
-        stage = "dense"
+        stage = "index_coverage"
         try:
+            validate = getattr(type(self.vector_index), "validate_revision_coverage", None)
+            if validate is not None:
+                await asyncio.to_thread(validate, self.vector_index, receipt_scope)
+            stage = "dense"
 
             async def dense_recall() -> tuple[
                 tuple[float, ...],
@@ -1084,6 +1088,10 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             )
             if isinstance(exc, EvidenceProjectionError):
                 raise
+            if exc.code == "KNOWLEDGE_REINDEX_REQUIRED":
+                raise AgentHubError(
+                    exc.code, "Reindex the snapshot for the selected retrieval profile.", 503
+                ) from None
             raise AgentHubError(
                 "KNOWLEDGE_INDEX_UNAVAILABLE",
                 "The knowledge index is unavailable.",
@@ -1126,6 +1134,42 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         return list(result.evidence)
 
 
+@dataclass(frozen=True)
+class RetrievalRanking:
+    """Version-one ranking defaults for manifests predating an explicit binding."""
+
+    rrf_k: int = 60
+    min_rerank_score: float | None = None
+    superseded_rank_penalty: float = 0.0
+
+    @classmethod
+    def from_variant_metadata(cls, metadata: Mapping[str, Any]) -> RetrievalRanking:
+        # The variant and the experiment both hash this object. An absent
+        # profile means V1 defaults, never the current worker environment.
+        if "retrieval_ranking_v1" not in metadata:
+            return cls()
+        profile = metadata["retrieval_ranking_v1"]
+        if isinstance(profile, Mapping) and set(profile) == {
+            "rrf_k",
+            "min_rerank_score",
+            "superseded_rank_penalty",
+        }:
+            k = profile["rrf_k"]
+            floor = profile["min_rerank_score"]
+            penalty = profile["superseded_rank_penalty"]
+            if (
+                type(k) is int
+                and 1 <= k <= 10_000
+                and (floor is None or (type(floor) in (int, float) and -100 <= floor <= 100))
+                and type(penalty) in (int, float)
+                and 0 <= penalty <= 100
+            ):
+                return cls(k, floor, penalty)
+        raise AgentHubError(
+            "EVALUATION_PLAN_INVALID", "Invalid frozen retrieval ranking.", 409
+        )
+
+
 class SessionScopedKnowledgeRetriever(KnowledgeRetriever):
     """Stateless facade that creates a short-lived DB session per retrieval."""
 
@@ -1138,6 +1182,7 @@ class SessionScopedKnowledgeRetriever(KnowledgeRetriever):
         rrf_k: int = 60,
         min_rerank_score: float | None = None,
         superseded_rank_penalty: float = 0.0,
+        ranking_provider: Callable[[], RetrievalRanking] | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.components = components
@@ -1145,12 +1190,14 @@ class SessionScopedKnowledgeRetriever(KnowledgeRetriever):
         self.rrf_k = rrf_k
         self.min_rerank_score = min_rerank_score
         self.superseded_rank_penalty = superseded_rank_penalty
+        self.ranking_provider = ranking_provider
 
     async def retrieve_with_trace(
         self,
         context: WorkspaceExecutionContext,
         query: RetrievalQuery,
     ) -> RetrievalResult:
+        ranking = self.ranking_provider() if self.ranking_provider else self
         return await HybridKnowledgeRetriever(
             session_factory=self.session_factory,
             dense_embedder=self.components.dense,
@@ -1158,9 +1205,9 @@ class SessionScopedKnowledgeRetriever(KnowledgeRetriever):
             reranker=self.components.reranker,
             vector_index=self.components.index,
             trace_sink=self.trace_sink,
-            rrf_k=self.rrf_k,
-            min_rerank_score=self.min_rerank_score,
-            superseded_rank_penalty=self.superseded_rank_penalty,
+            rrf_k=ranking.rrf_k,
+            min_rerank_score=ranking.min_rerank_score,
+            superseded_rank_penalty=ranking.superseded_rank_penalty,
         ).retrieve_with_trace(context, query)
 
     async def retrieve(
@@ -1174,6 +1221,7 @@ class SessionScopedKnowledgeRetriever(KnowledgeRetriever):
 
 __all__ = [
     "HybridKnowledgeRetriever",
+    "RetrievalRanking",
     "SessionScopedKnowledgeRetriever",
     "fuse_reciprocal_rank",
     "select_rerank_candidates",

@@ -14,13 +14,17 @@ from collections.abc import Mapping, Sequence
 from numbers import Real
 from typing import Any
 
+import httpcore
 import httpx
 
 from packages.core.canonical.json_parse import load_unique_json
 from packages.core.execution_context.call_scope import report_auxiliary_model_usage
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.knowledge.adapters.provider_http import provider_url
 from packages.knowledge.contracts import RetrievedEvidence
+from packages.model_gateway.adapters.common.transport import guarded_http_client
+from packages.model_gateway.egress import ProviderEgressError, ProviderEgressPolicy
 
 MAX_SELECTED_SECTIONS = 10
 MAX_CHUNKS_PER_SECTION = 3
@@ -157,8 +161,10 @@ def sections_from_evidence(evidence: Sequence[RetrievedEvidence]) -> list[dict]:
 
     sections: list[dict] = []
     for section_id, (source_id, children) in enumerate(grouped.items()):
-        ordered = sorted(children, key=lambda item: item.metadata["ordinal"])
-        ordered = ordered[:MAX_CHUNKS_PER_SECTION]
+        # Admit by relevance, then arrange just those chunks in reading order.
+        ordered = sorted(
+            children[:MAX_CHUNKS_PER_SECTION], key=lambda item: item.metadata["ordinal"]
+        )
         title = ordered[0].metadata.get("document_name")
         if title is not None and not isinstance(title, str):
             raise ValueError("document_name metadata must be a string when present")
@@ -342,6 +348,8 @@ class OpenAICompatibleSectionSelector:
         model: str,
         timeout_seconds: float = 30.0,
         client: httpx.AsyncClient | None = None,
+        private_cidrs: tuple[str, ...] = (),
+        runtime: bool = False,
     ) -> None:
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url must be a non-empty string")
@@ -349,11 +357,19 @@ class OpenAICompatibleSectionSelector:
             raise ValueError("api_key must be a non-empty string")
         if not isinstance(model, str) or not model.strip():
             raise ValueError("model must be a non-empty string")
-        self.base_url = base_url
+        self.base_url = provider_url(base_url.strip().rstrip("/"), client)
+        self._policy = ProviderEgressPolicy(private_cidrs)
+        self._runtime = runtime
         self.api_key = api_key
         self.model = model
         self.timeout_seconds = timeout_seconds
         self._client = client
+
+    @property
+    def requires_priced_gateway(self) -> bool:
+        # The direct network path is for standalone benchmarks only. A Run
+        # must not reserve a cost=None attempt before discovering this.
+        return self._runtime or self._client is None
 
     async def select_sections(
         self,
@@ -361,7 +377,8 @@ class OpenAICompatibleSectionSelector:
         query: str,
         sections: Sequence[Mapping[str, object]],
     ) -> tuple[int, ...]:
-        del context  # Authorization happened before retrieval; selection adds none.
+        if self._runtime:
+            raise SectionSelectorError("runtime selection requires a priced model gateway")
         payload = {
             "model": self.model,
             "temperature": 0,
@@ -369,23 +386,31 @@ class OpenAICompatibleSectionSelector:
             "response_format": {"type": "json_object"},
             "messages": selection_messages(query, sections),
         }
+
+        async def request(client: httpx.AsyncClient) -> httpx.Response:
+            await check_dispatch()
+            return await client.post(
+                self.base_url + "/chat/completions",
+                headers={"Authorization": "Bearer " + self.api_key},
+                json=payload,
+                follow_redirects=False,
+            )
+
         try:
             if self._client is not None:
-                await check_dispatch()
-                response = await self._client.post(
-                    self.base_url.rstrip("/") + "/chat/completions",
-                    headers={"Authorization": "Bearer " + self.api_key},
-                    json=payload,
-                )
+                response = await request(self._client)
             else:
-                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                    await check_dispatch()
-                    response = await client.post(
-                        self.base_url.rstrip("/") + "/chat/completions",
-                        headers={"Authorization": "Bearer " + self.api_key},
-                        json=payload,
-                    )
-        except httpx.HTTPError as exc:
+                async with guarded_http_client(
+                    "openai-compatible", self.base_url, self.timeout_seconds, policy=self._policy
+                ) as guarded:
+                    response = await request(guarded.client)
+        except (
+            httpx.HTTPError,
+            httpcore.NetworkError,
+            httpcore.ProtocolError,
+            httpcore.TimeoutException,
+            ProviderEgressError,
+        ) as exc:
             raise SectionSelectorError(f"selection request failed: {type(exc).__name__}") from exc
         try:
             body = response.json()
