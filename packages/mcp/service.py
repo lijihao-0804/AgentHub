@@ -685,6 +685,14 @@ class McpConnectionService:
                 risk=spec["risk_level"],
                 approval=spec["approval_policy"],
             )
+            # Return loaded snapshots. A later discovery rolls back its read
+            # transaction before network I/O, expiring even previously committed
+            # objects in this session. Accessing those attributes would then
+            # trigger implicit async SQL. Detach only this pair after both
+            # inserts and the audit have flushed, still in one transaction.
+            await session.flush()
+            session.expunge(revision)
+            session.expunge(tool)
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()

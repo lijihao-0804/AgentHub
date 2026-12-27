@@ -122,7 +122,7 @@ async def _publish(factory, cipher):
             ctx,
             name="Paper review",
             system_prompt="Compare papers.",
-            model_profile_id=profile.id,
+            model_profile_id=base["profile_id"],
             retrieval_config={
                 "evidence_set_selector": SELECTOR,
                 "final_top_k": 2,
