@@ -576,6 +576,9 @@ async def _commit_write_before_checkpoint(service, context, approval, definition
         assert owner
         run = await service.get_run(context, approval.run_id)
         assert run.waiting_approval_id == approval.id
+        # Mirror resume: the write runs as the creator, not under the decision request.
+        context = await service._authoritative_run_context(context, run)
+        assert context.user_id == str(run.created_by) and "run_action" in context.permissions
         assert await service._transition_resume_to_running(run, owner)
         with bind_action_claim(run.id, owner, approval.logical_action_id):
             claimed = await approvals.claim_execution(context, approval.id)
@@ -602,6 +605,8 @@ async def _commit_write_before_checkpoint(service, context, approval, definition
             )
             assert completed.dispatch_started_at is not None
             assert completed.execution_status == "SUCCEEDED"
+            assert completed.execution_attempt_count == 1
+            assert completed.claimed_at <= completed.dispatch_started_at <= completed.executed_at
 
         # Model re-entry at the unchanged checkpoint. Releasing a RUNNING
         # lease would instead exercise the interrupted-worker recovery path.

@@ -1079,20 +1079,29 @@ class SummaryReviewService:
         # Authorize before fetching even the persisted excerpts. The original
         # reviewer or job snapshot cannot grant access after a role change.
         permissions = await _permissions(session, workspace_id, actor_id, allow_missing=True)
-        if not {WORKSPACE_READ, "agent_run"} <= permissions:
-            raise AgentHubError(
-                "SUMMARY_REVIEW_PERMISSION_REVOKED",
-                "Current workspace permission does not authorize this review.",
-                403,
-            )
-        record = await session.scalar(
-            select(SummaryReviewRecord).where(
-                SummaryReviewRecord.workspace_id == workspace_id,
-                SummaryReviewRecord.thread_id == thread_id,
-                SummaryReviewRecord.id == review_id,
-                SummaryReviewRecord.revision == revision,
-            )
+        can_read = {WORKSPACE_READ, "agent_run"} <= permissions
+        exact = select(SummaryReviewRecord).where(
+            SummaryReviewRecord.workspace_id == workspace_id,
+            SummaryReviewRecord.thread_id == thread_id,
+            SummaryReviewRecord.id == review_id,
+            SummaryReviewRecord.revision == revision,
         )
+        if can_read:
+            record = await session.scalar(exact)
+        else:
+            # Keep membership locks first. A denied caller gets no manifest or
+            # excerpt data. Outside the workspace, only the original reviewer
+            # can distinguish a revoked review from an absent revision.
+            identity = exact.with_only_columns(SummaryReviewRecord.id)
+            if WORKSPACE_READ not in permissions:
+                identity = identity.where(SummaryReviewRecord.reviewed_by == actor_id)
+            if await session.scalar(identity) is not None:
+                raise AgentHubError(
+                    "SUMMARY_REVIEW_PERMISSION_REVOKED",
+                    "Current workspace permission does not authorize this review.",
+                    403,
+                )
+            record = None
         if record is None:
             raise AgentHubError(
                 "SUMMARY_REVIEW_NOT_FOUND",

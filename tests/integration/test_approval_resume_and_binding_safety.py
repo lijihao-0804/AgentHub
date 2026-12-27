@@ -345,26 +345,30 @@ async def test_permission_revoked_after_claim_prevents_action_execution(
     )
     claimed = False
     original_claim = service.approval_service.claim_execution
+    original_context = service._authoritative_run_context
 
-    async def claim_then_revoke(*args, **kwargs):
+    async def claim_then_revoke(actor, approval_id):
         nonlocal claimed
-        result = await original_claim(*args, **kwargs)
+        result = await original_claim(actor, approval_id)
         claimed = result is not None
         if case == "consumed":
+            assert claimed and "run_action" in actor.permissions
             async with db_factory() as session:
                 run = await session.get(AgentRun, waiting.run_id)
                 owner = run.execution_owner
             assert await service.approval_service.authorize_dispatch(
-                context, result, run_id=waiting.run_id, owner=owner, consume=True
+                actor, result, run_id=waiting.run_id, owner=owner, consume=True
             )
         return result
 
-    async def current_context(_request_context, _run):
+    async def current_context(request_context, run):
+        # Resolve the creator's live grants as in resume, then inject only the revocation.
+        actor = await original_context(request_context, run)
         if claimed:
             if case == "forbidden":
                 raise AgentHubError("FORBIDDEN", "Access revoked.", 403)
-            return context.model_copy(update={"permissions": context.permissions - {"tool_run"}})
-        return context
+            return actor.model_copy(update={"permissions": actor.permissions - {"tool_run"}})
+        return actor
 
     monkeypatch.setattr(service.approval_service, "claim_execution", claim_then_revoke)
     monkeypatch.setattr(service, "_authoritative_run_context", current_context)
