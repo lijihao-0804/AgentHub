@@ -83,31 +83,71 @@ def projection(b: Brief) -> str:
     )
 
 
-def _allowed(b: Brief, ref: Position, field: int) -> bool:
+# Sentence-level scope survives the comma separating an adverbial from a
+# subject-less measurement. An explicit return to this batch starts a new scope.
+_SCOPE = re.compile(
+    r"(?:上(?:一)?|下(?:一)?|其他|另一|其余|别的|早期|不同)(?:次|轮|批|月|年|周|季度|周期|版本|团队|部门|项目|工程|系统|服务)"
+    r"|历史|昨日|昨天|此前|去年|本批|这批|本轮|本次|当前|本项目|本工程|本系统"
+)
+_CURRENT = frozenset(("本批", "这批", "本轮", "本次", "当前", "本项目", "本工程", "本系统"))
+_ENTITY = re.compile(r"(?:团队|部门|项目|工程|系统|服务)$")
+_INPUT = re.compile(r"(?:输入|送审|进料|投料|接收|送检)(?:总数|总量|数量|数|量)?(?:为|是|:|=|了)?$")
+_PREDICATE = r"(?:实测|测得|统计|实际|最终|核实|记录)"
+_EXPLICIT = re.compile(rf"\s*(?:{_PREDICATE}\s*(?:为|是|:|=)?|为|是|:|=)\s*$")
+
+
+def _in_scope(b: Brief, ref: Position, field: int) -> bool:
+    if ref.values[field] is None:
+        return False
     note = b.notes[ref.note]
-    left = _BREAK.split(note[: ref.start])[-1]
-    right = _BREAK.split(note[ref.end :])[0]
+    prefix = note[: ref.start]
+    left = _BREAK.split(prefix)[-1]
+    right = _BREAK.split(note[ref.end :])[0].lstrip()
+    # A lexical adjective ending in 正 followed by the locative 在 does not
+    # necessarily mean work is in progress. Preserve all other qualifiers.
+    qualified = any(
+        not (m.group() == "正在" and left[: m.start()].endswith("真"))
+        for m in _QUALIFIED.finditer(left)
+    )
     if (
-        _QUALIFIED.search(left)
+        qualified
         or _UNSAFE.search(left)
         or re.match(r"(?:左右|以上|以下|上下|以内|起步|左右浮动)", right)
     ):
         return False
-    # A literal assignment to another requested field cannot be redirected.
+    scope = _SCOPE.findall(re.split(r"[。;!?]", prefix)[-1])
+    # A present-day measurement can still belong to a different project.
+    for entity in (True, False):
+        relevant = [s for s in scope if bool(_ENTITY.search(s)) == entity]
+        if relevant and relevant[-1] not in _CURRENT:
+            return False
     named = [i for i, m in enumerate(b.metrics) if m.field in left]
     if named and field not in named:
         return False
+    if _INPUT.search(re.sub(r"\s+", "", left)) and field not in named:
+        return False
+    return True
+
+
+def _assignments(b: Brief, refs: tuple[Position, ...], field: int) -> set[Decimal]:
+    """Only independently named comparable values may establish a contradiction."""
+    label = b.metrics[field].field
     direct = set()
-    for other in b.notes:
-        m = b.metrics[field]
-        if m.field in other:
-            for candidate in spans(other, m.unit):
-                if re.search(
-                    re.escape(m.field)
-                    + r"\s*(?:实测|测得|统计|实际|最终|核实|记录)?\s*(?:=|为|是|:)\s*$",
-                    other[: candidate.start],
-                ):
-                    direct.add(candidate.value)
+    for candidate in refs:
+        value = candidate.values[field]
+        if value is None or not _in_scope(b, candidate, field):
+            continue
+        prefix = b.notes[candidate.note][: candidate.start]
+        _, match, tail = prefix.rpartition(label)
+        if match and _EXPLICIT.fullmatch(tail):
+            direct.add(value)
+    return direct
+
+
+def _allowed(b: Brief, ref: Position, field: int) -> bool:
+    if not _in_scope(b, ref, field):
+        return False
+    direct = _assignments(b, positions(b), field)
     return not direct or direct == {ref.values[field]}
 
 
@@ -122,6 +162,8 @@ def resolve(b: Brief, draft: str) -> tuple[str, ...] | None:
     results = []
     refs = positions(b)
     for i, (token, metric) in enumerate(zip(fields, b.metrics, strict=True)):
+        if token == "X" and len(_assignments(b, refs, i)) < 2:
+            return None
         if token in ("0", "X"):
             results.append("U" if token == "0" else "X")
             continue

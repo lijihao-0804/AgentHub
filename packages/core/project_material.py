@@ -608,7 +608,7 @@ def selection_task(source: ProjectEvidence) -> str:
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
     if b := source.measurements:
-        if source.bound and b.notes:
+        if source.bound:
             return project_binding.projection(b)
         return json.dumps(
             {

@@ -320,3 +320,30 @@ def test_follow_up_clause_can_name_metric_without_repeating_team():
     assert not interview_evidence(
         parse_material(_raw("其他工程的落盘量为8份。")), strategy="bound"
     ).measured
+
+
+def test_opening_needs_only_subject_and_metric_names():
+    ev = _bound()
+    assert "8份" not in selection_data(ev)
+    assert "2秒" not in selection_data(ev)
+    assert json.loads(selection_data(ev))["当轮陈述"] == []
+
+
+@pytest.mark.parametrize("prefix", ["其他工程，本批", "上批，本项目", "另一服务，当前"])
+def test_scope_axes_do_not_reset_each_other(prefix):
+    b = _bound(prefix + "，落盘量为8份", TIME).measurements
+    assert binding.resolve(b, "1,2") is None
+
+
+def test_distinct_project_rejected_before_position_selection():
+    evidence = interview_evidence(
+        parse_material(_raw("另一项目，当前，落盘量为8份", TIME)), strategy="bound"
+    )
+    assert not evidence.bound and evidence.measurements is None
+
+
+def test_completed_measurement_at_a_location_and_ongoing_activity_are_distinct():
+    final = _bound("归档服务真正在线下复核通过8份", TIME).measurements
+    active = _bound("归档服务正在复核8份", TIME).measurements
+    assert binding.resolve(final, "1,2") == ("Y", "Y")
+    assert binding.resolve(active, "1,2") is None

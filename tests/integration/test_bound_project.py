@@ -99,6 +99,7 @@ async def test_bound_tracks_only_current_positions_and_replays_the_public_questi
             _absent(("【S6】", "【S2】", "【S3】", body["learning_context"]["signature"]), messages)
             if i == 1:
                 assert "⟦" not in prompt
+                _absent(("26份", "20份"), [m.content for m in messages])
             else:
                 assert "⟦1⟧31份" in prompt and f"⟦2⟧{actual}" in prompt
                 assert ("⟦3⟧18份" in prompt) == (i == 3)
