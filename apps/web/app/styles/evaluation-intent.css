@@ -18,7 +18,18 @@
 .intent-panel h2, .intent-panel h3 { margin: 0; letter-spacing: -.025em; line-height: 1.4; }
 .intent-panel h2 { display: flex; align-items: center; gap: 10px; font-size: clamp(18px, 2vw, 22px); }
 .intent-panel h2 svg { color: var(--intent-violet); flex-shrink: 0; }
-.intent-panel form, .intent-result { display: grid; min-width: 0; gap: 10px; }
+.intent-panel form, .intent-result { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; }
+.intent-heading, .intent-context { display: flex; align-items: center; gap: 4px 12px; }
+.intent-heading h2, .intent-context > span { flex: 1; min-width: 0; }
+.intent-context {
+  flex-wrap: wrap;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--intent-violet);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.intent-context bdi { width: 100%; font-size: var(--text-sm); color: var(--text); line-height: 1.5; }
+.intent-panel button:focus-visible { outline: 2px solid var(--intent-violet); outline-offset: 2px; }
 .intent-panel > :empty { display: none; }
 .intent-line {
   display: flex;
@@ -67,7 +78,10 @@
   min-width: 0;
 }
 .intent-controls, .intent-result footer, .intent-result small { color: var(--text-muted); font-size: var(--text-xs); }
-.intent-controls .select-root { width: min(100%, 260px); }
+.intent-controls { justify-content: flex-start; }
+.intent-controls .select-root { width: min(100%, 260px); min-width: 0; }
+.intent-controls #intent-notice { flex: 1 1 290px; line-height: 1.55; }
+.intent-fees { color: var(--text); }
 .intent-panel .select-control { width: 100%; }
 .intent-panel .select-value { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .intent-switch, .intent-examples button {
@@ -107,7 +121,10 @@
   .intent-panel { gap: 12px; padding: 16px; }
   .intent-line { flex-wrap: wrap; justify-content: flex-end; }
   .intent-panel .intent-line input { flex-basis: 100%; }
-  .intent-controls { gap: 3px; }
+  .intent-controls { gap: 4px 10px; }
+  .intent-controls .select-root { flex: 1 1 110px; }
+  .intent-controls #intent-notice { flex-basis: 100%; }
+  .intent-line button { max-width: 100%; white-space: normal; min-height: 44px; }
   .intent-result footer button { width: 100%; }
   .intent-pair { grid-template-columns: minmax(0, 1fr); }
   .intent-examples button, .intent-switch { min-height: 40px; }

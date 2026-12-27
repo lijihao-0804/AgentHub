@@ -8,6 +8,7 @@ import { evidenceText, recipeKeys, recipeTitle } from "@/components/evaluation/p
 import { useFrontendSession } from "@/components/providers/session-provider";
 import Select from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
+import { ApiError } from "@/lib/api/client";
 import { planEvaluation, type EvaluationGoal, type EvaluationIntentPlan, type EvaluationMatch } from "@/lib/api/evaluation";
 import { listModelProfiles, listProviderCredentials } from "@/lib/api/models";
 import { rememberEvaluationHandoff } from "@/lib/evaluation-intent-handoff";
@@ -27,8 +28,18 @@ function title(key: string, zh: boolean) {
   return Object.hasOwn(destinations, key) ? destinations[key][zh ? 0 : 1] : recipeTitle(key, zh);
 }
 
+function validatePlan(body: EvaluationGoal, value: EvaluationIntentPlan) {
+  const source = "choice" in body ? "choice" : body.model_profile_id ? "model" : "local";
+  if (value?.source !== source || !Array.isArray(value.options) ||
+      !(value.status === "EMPTY_RESPONSE" || value.status === "CLARIFY" && value.task === "CLARIFY" ||
+        value.status === "OK" && (recipeKeys.includes(value.task) || Object.hasOwn(destinations, value.task)))) {
+    throw new Error("Invalid planning response");
+  }
+}
+
 function failureHint(code: string | undefined, usedModel: boolean, zh: boolean) {
   switch (code) {
+    case "SESSION_REQUIRED": return zh ? "登录已失效，请重新登录。" : "Your session expired. Sign in again.";
     case "FORBIDDEN": return zh ? "权限已变化，请刷新后重试。" : "Access changed. Refresh to continue.";
     case "EVALUATION_PLANNER_MODEL_CHANGED":
       return zh ? "模型配置已变化，请重新选择。" : "The model configuration changed. Select a model again.";
@@ -45,7 +56,7 @@ function failureHint(code: string | undefined, usedModel: boolean, zh: boolean) 
 
 export default function IntentPlanner() {
   const { workspaceId, userId, sessionId, connected, permissions, permissionsFailed, accessToken } = useFrontendSession();
-  if (!connected || !workspaceId || !userId || permissionsFailed ||
+  if (!connected || !workspaceId || !userId || !accessToken?.trim() || sessionId == null || permissionsFailed ||
       !["evaluation_manage", "agent_run", "workspace_read"].every(p => permissions?.includes(p))) return null;
   const scope = { workspaceId, userId, sessionId: String(sessionId) };
   return <Planner key={JSON.stringify([scope, permissions?.slice().sort()])} scope={scope} token={accessToken} />;
@@ -55,6 +66,11 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   const zh = useI18n().locale === "zh-CN";
   const input = { workspaceId: scope.workspaceId, accessToken: token };
   const [goal, setGoal] = useState("");
+  const [previous, setPrevious] = useState("");
+  const [continuing, setContinuing] = useState(false);
+  const line = goal.replace(/[\r\n\u2028\u2029]+/gu, " ").trim();
+  const combined = previous && line ? previous + " — " + line : line;
+  const length = Math.max(Array.from(combined).length, Array.from(combined.normalize("NFKC")).length);
   const [models, setModels] = useState<Choice[] | null>(null);
   const [model, setModel] = useState("");
   const [phase, setPhase] = useState<"models" | "planning" | null>(null);
@@ -62,16 +78,36 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const box = useRef<HTMLInputElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const examples = zh
     ? ["回答有依据吗，引用是否完整？", "客服有没有重复建单？", "面试追问是否深入项目？"]
     : ["Check answers and citations", "Find duplicate tickets", "Assess interview follow-ups"];
 
+  function reset() {
+    request.current?.abort();
+    request.current = null;
+    setPhase(null); setPlan(null); setError("");
+  }
+
+  function exitModel() {
+    reset(); setPrevious(""); setContinuing(false); setModel("");
+    if (model && phase === "planning") setError(zh
+      ? "已退出。已发出的模型请求仍可能计费。" : "Exited. A submitted request may still incur charges.");
+  }
+
+  function newChat() {
+    exitModel(); setGoal(""); setModels(null); composing.current = false;
+    box.current?.focus();
+  }
+
   useEffect(() => {
     function clear() {
       request.current?.abort();
       request.current = null;
-      setPhase(null); setGoal(""); setPlan(null); setError(""); setModel(""); setModels(null);
+      composing.current = false;
+      setPhase(null); setGoal(""); setPrevious(""); setContinuing(false);
+      setPlan(null); setError(""); setModel(""); setModels(null);
     }
     window.addEventListener("pagehide", clear);
     return () => {
@@ -80,12 +116,6 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
       request.current = null;
     };
   }, []);
-
-  function reset() {
-    request.current?.abort();
-    request.current = null;
-    setPhase(null); setPlan(null); setError("");
-  }
 
   async function showModels() {
     if (request.current) return;
@@ -108,25 +138,32 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
     }
   }
 
-  async function ask(text: string, choice?: string) {
-    if (request.current || (!choice && !text.trim())) return;
+  async function ask(choice?: string, example?: string) {
+    if (request.current || (example && model) || (!choice && !example && (!line || length > 400))) return;
+    const text = example || combined;
     const body: EvaluationGoal = choice ? { choice } : model
-      ? { goal: text.trim(), model_profile_id: model, model_consent: true } : { goal: text.trim() };
+      ? { goal: text, model_profile_id: model, model_consent: true } : { goal: text };
     const controller = request.current = new AbortController();
     setPhase("planning"); setError(""); setPlan(null);
     try {
       const result = await planEvaluation(input, body, controller.signal);
+      validatePlan(body, result);
       if (request.current === controller) {
-        if (result.status === "EMPTY_RESPONSE") setModel("");
+        if (result.status === "EMPTY_RESPONSE") {
+          setModel(""); setContinuing(false); setPrevious("");
+        } else if (!choice) {
+          // Only the last user line, never recursively include a composed request.
+          setPrevious(example || line);
+          setGoal("");
+          setContinuing(!!model);
+        }
         setPlan(result);
       }
     } catch (err) {
       if (request.current !== controller) return;
-      const code = (err as { code?: string })?.code;
-      if (model && !choice) {
-        setModel("");
-        setModels(null);
-      }
+      const code = err instanceof ApiError && err.status === 401 ? "SESSION_REQUIRED" : (err as { code?: string })?.code;
+      setModel(""); setModels(null); setPrevious(""); setContinuing(false);
+      if (err instanceof ApiError && [401, 403].includes(err.status)) setGoal("");
       setError(failureHint(code, !!model && !choice, zh));
     } finally {
       if (request.current === controller) { request.current = null; setPhase(null); }
@@ -134,46 +171,72 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   }
 
   return <section className="intent-panel" aria-labelledby="intent-title">
-    <h2 id="intent-title"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
-      <path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 1v6M16 4h6M19 16v5M16.5 18.5h5"/>
-    </svg>{zh ? "想验证智能体的哪项能力？" : "What should your agent get right?"}</h2>
+    <div className="intent-heading">
+      <h2 id="intent-title"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+        <path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 1v6M16 4h6M19 16v5M16.5 18.5h5"/>
+      </svg>{zh ? "想验证智能体的哪项能力？" : "What should your agent get right?"}</h2>
+      {(model || previous || goal || plan || error || phase) && <button type="button" className="intent-switch" onClick={newChat}>
+        {zh ? "新会话" : "New chat"}
+      </button>}
+    </div>
     <form autoComplete="off" onSubmit={event => {
       event.preventDefault();
-      if (!composing.current) void ask(goal);
+      if (!composing.current) void ask();
     }}>
-      <div className="intent-line">
-        <input ref={box} value={goal} readOnly={!!model && phase === "planning"} maxLength={400} aria-label={zh ? "评测目标" : "Evaluation goal"}
-          placeholder={zh ? "例如，工单被驳回后，助手还会执行吗？" : "Does the agent stop when approval is denied?"}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-          onKeyDown={e => { if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault(); }}
-          onChange={e => { reset(); setGoal(e.target.value); }} />
-        <button type="submit" disabled={!!phase || !goal.trim()}>
-          {phase === "planning" ? (zh ? "规划中…" : "Planning…") : model ? (zh ? "用模型规划" : "Plan with model") : (zh ? "生成计划" : "Plan")}
-          <span aria-hidden="true">→</span>
-        </button>
-      </div>
+      {previous && <div className="intent-context" id="intent-context">
+        <span>{zh ? "随本轮发送的上一轮目标" : "Previous goal included with this request"}</span>
+        <button type="button" className="intent-switch" disabled={!!phase} onClick={() => {
+          setPrevious(""); box.current?.focus();
+        }}>{zh ? "移除" : "Remove"}</button>
+        <bdi>{previous}</bdi>
+      </div>}
       <div className="intent-controls">
         {!models ? <button type="button" className="intent-switch" onClick={showModels} disabled={!!phase}>
           {phase === "models" ? (zh ? "读取中…" : "Loading…") : (zh ? "本地规划 · 选择模型 ⌄" : "Local · Choose a model ⌄")}
         </button> : models.length
           ? <Select ariaLabel={zh ? "规划方式" : "Planner"} value={model} disabled={!!phase}
               options={[{ value: "", label: zh ? "本地规划" : "Local" }, ...models]}
-              onChange={value => { reset(); setModel(value); }} />
+              onChange={value => { if (value !== model) { exitModel(); setModel(value); } }} />
           : <span>{zh ? "本地规划 · 暂无可用模型" : "Local · No models available"}</span>}
-        <span>{model
-          ? (zh ? "仅将目标发给所选模型，可能计费。请勿填写隐私信息。" : "Only your goal goes to the model. Fees may apply. Omit personal data.")
+        {model && <button type="button" className="intent-switch" onClick={exitModel}>
+          {zh ? "切回本地" : "Switch to local"}</button>}
+        <span id="intent-notice" className={model ? "intent-fees" : undefined} aria-live="polite">{model
+          ? (zh ? "本会话沿用所选模型，每次发送目标都可能计费。请勿填写隐私信息。" : "This chat keeps your model. Each goal you send may incur charges. Omit personal data.")
           : (zh ? "不调用模型，仅匹配开发数据，不启动实验。" : "No model calls. Preview development data without starting a run.")}</span>
       </div>
+      <div className="intent-line">
+        <input ref={box} value={goal} readOnly={phase === "planning"} aria-invalid={length > 400}
+          aria-describedby={previous ? "intent-context intent-notice" : "intent-notice"} aria-label={zh ? "评测目标" : "Evaluation goal"}
+          placeholder={previous ? (zh ? "补充条件或改写目标…" : "Clarify or revise your goal…") : (zh ? "例如，工单被驳回后，助手还会执行吗？" : "Does the agent stop when approval is denied?")}
+          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+          onKeyDown={e => {
+            if (e.key !== "Enter") return;
+            if (e.nativeEvent.isComposing || e.keyCode === 229 || e.repeat) e.preventDefault();
+            else if (model && !continuing) {
+              e.preventDefault();
+              confirm.current?.focus();
+            }
+          }}
+          onChange={e => { reset(); setGoal(e.target.value); }} />
+        <button ref={confirm} type="submit" aria-describedby="intent-notice" disabled={!!phase || !line || length > 400}
+          onKeyDown={e => { if (e.key === "Enter" && e.repeat) e.preventDefault(); }}>
+          {phase === "planning" ? (zh ? "规划中…" : "Planning…") : model
+            ? continuing ? (zh ? "用模型规划" : "Plan with model") : (zh ? "同意并用模型规划" : "Agree and plan with model")
+            : (zh ? "生成计划" : "Plan")}
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      {length > 400 && <p role="alert">{zh ? "合计最多 400 字，请缩短目标或移除上一轮。" : "Limit the combined goal to 400 characters. Shorten it or remove the previous goal."} ({length}/400)</p>}
     </form>
-    {!plan && !phase && !goal && !error && <div className="intent-examples">
+    {!plan && !phase && !goal && !previous && !error && <div className="intent-examples">
       {examples.map(example => <button key={example} type="button" onClick={() => {
         setGoal(example);
-        if (!model) void ask(example); else box.current?.focus();
+        if (!model) void ask(undefined, example); else box.current?.focus();
       }}>{example}</button>)}
     </div>}
     {error && <p role="alert">{error}</p>}
     <div aria-live="polite" aria-busy={!!phase}>
-      {plan && <Recommendation scope={scope} plan={plan} zh={zh} choose={k => void ask("", k)}
+      {plan && <Recommendation scope={scope} plan={plan} zh={zh} choose={k => void ask(k)}
         revise={() => { reset(); box.current?.focus(); box.current?.select(); }} />}
     </div>
   </section>;

@@ -68,7 +68,7 @@ export function setTokenRefresher(refresher: TokenRefresher | null): void {
  */
 async function transport<T>(
   path: string,
-  init: { method?: string; body?: unknown; accessToken?: string; formData?: FormData; signal?: AbortSignal },
+  init: { method?: string; body?: unknown; accessToken?: string; formData?: FormData; signal?: AbortSignal; singleAttempt?: boolean },
 ): Promise<T> {
   const send = (token: string | undefined) => {
     const hasJsonBody = init.formData === undefined && init.body !== undefined;
@@ -80,6 +80,7 @@ async function transport<T>(
       },
       credentials: "include",
       cache: "no-store",
+      ...(init.singleAttempt ? { redirect: "error" as const } : {}),
       ...(init.signal !== undefined ? { signal: init.signal } : {}),
       ...(init.formData !== undefined
         ? { body: init.formData }
@@ -90,8 +91,13 @@ async function transport<T>(
   };
   const token = init.accessToken?.trim();
   const onFailure = handleAuthFailure;
+  if (init.singleAttempt) init.signal?.throwIfAborted();
   let response = await send(token);
-  if (!response.ok) response = await onFailure(path, response, token, send, init.signal);
+  if (init.singleAttempt) init.signal?.throwIfAborted();
+  // Single-attempt requests still use the normal 403 notification and error envelope.
+  if (!response.ok && !(init.singleAttempt && response.status === 401)) {
+    response = await onFailure(path, response, token, send, init.signal);
+  }
   const body = (await response.json().catch(() => null)) as unknown;
   init.signal?.throwIfAborted();
   if (!response.ok) {
@@ -132,14 +138,14 @@ export function notifyWorkspaceDenial(path: string) {
 export async function apiRequest<T>(
   path: string,
   accessToken: string,
-  init?: { method?: string; body?: unknown; signal?: AbortSignal },
+  init?: { method?: string; body?: unknown; signal?: AbortSignal; singleAttempt?: boolean },
 ): Promise<T> {
   const token = accessToken.trim();
   if (!token) {
     throw new ApiError("SESSION_REQUIRED", "A workspace session with an access token is required.", 401);
   }
   const method = (init?.method ?? "GET").toUpperCase();
-  if (method === "GET" && init?.signal === undefined) {
+  if (method === "GET" && init?.signal === undefined && !init?.singleAttempt) {
     const key = `${token}:${path}`;
     const existing = inFlightGets.get(key);
     if (existing) return existing as Promise<T>;
@@ -157,6 +163,7 @@ export async function apiRequest<T>(
     method: init?.method,
     body: init?.body,
     signal: init?.signal,
+    singleAttempt: init?.singleAttempt,
     accessToken: token,
   });
 }

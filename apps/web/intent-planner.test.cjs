@@ -1,0 +1,219 @@
+// No browser, credentials, network or persisted state. Exercise the planner handlers
+// with synthetic HTTP, including a token refresher that would normally replay 401s.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const ts = require("typescript");
+
+function harness(locale = "zh-CN") {
+  const win = new EventTarget();
+  const session = { workspaceId: "w", userId: "u", sessionId: 2, connected: true, accessToken: "fixture",
+    permissions: ["agent_run", "evaluation_manage", "workspace_read"] };
+  const calls = [], slots = [];
+  let cursor, cleanup, key, tree;
+  const state = {
+    session, calls, win,
+    reply: () => Response.json({ source: "model", task: "CLARIFY", options: [], status: "CLARIFY" }),
+  };
+  const imports = {
+    react: {
+      useState(initial) {
+        const i = cursor++;
+        if (!(i in slots)) slots[i] = initial;
+        return [slots[i], value => { slots[i] = value; }];
+      },
+      useRef(value) { return slots[cursor++] ??= { current: value }; },
+      useEffect(fn) { cleanup ??= fn(); },
+    },
+    "next/link": "a", "next/navigation": {}, "@/components/ui/select": "select",
+    "@/components/evaluation/profile-builder": { recipeKeys: ["FACT_QA"] },
+    "@/lib/evaluation-intent-handoff": {},
+    "@/components/providers/session-provider": { useFrontendSession: () => session },
+    "@/i18n/provider": { useI18n: () => ({ locale }) },
+    "@/lib/api/models": {
+      listProviderCredentials: async () => [{ workspace_id: "w", enabled: true, id: "c", name: "Demo" }],
+      listModelProfiles: async () => ["a", "b"].map(id => ({ workspace_id: "w", enabled: true, id,
+        model: id, provider_credential_id: "c", capabilities: { max_context_tokens: 1000 } })),
+    },
+  };
+  function load(file) {
+    const exports = {};
+    const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, file), "utf8"), {
+      fileName: file, compilerOptions: { esModuleInterop: true, target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    new Function("exports", "require", "window", "fetch", source)(exports,
+      id => imports[id] ?? require(id), win, async (url, init) => {
+        calls.push({ url, body: init.body && JSON.parse(init.body), signal: init.signal, redirect: init.redirect });
+        return state.reply();
+      });
+    return exports;
+  }
+  const client = imports["@/lib/api/client"] = load("lib/api/client.ts");
+  state.client = client;
+  state.api = imports["@/lib/api/evaluation"] = load("lib/api/evaluation.ts");
+  state.refreshes = 0;
+  client.setTokenRefresher(async () => { state.refreshes++; return "renewed"; });
+  const Planner = load("components/evaluation/intent-planner.tsx").default;
+  function render() {
+    const wrapper = Planner();
+    if (key !== wrapper?.key) {
+      cleanup?.(); cleanup = null; slots.length = 0; key = wrapper?.key;
+    }
+    cursor = 0;
+    tree = wrapper && wrapper.type(wrapper.props);
+    return tree;
+  }
+  function nodes(el) {
+    if (Array.isArray(el)) return el.flatMap(nodes);
+    return el?.props ? [el, ...nodes(el.props.children)] : [];
+  }
+  const get = type => nodes(render()).find(el => el.type === type)?.props;
+  const click = label => nodes(render()).find(el => el.type === "button" && el.props.children === label).props.onClick();
+  const type = value => get("input").onChange({ target: { value } });
+  const send = () => get("form").onSubmit({ preventDefault() {} });
+  async function select() {
+    await nodes(render()).find(el => el.props.className === "intent-controls").props.children[0].props.onClick();
+    get("select").onChange("a");
+  }
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  return Object.assign(state, { get, click, type, send, select, tick, render,
+    submit: () => nodes(render()).find(el => el.props.type === "submit").props });
+}
+
+test("planEvaluation is single-attempt for all bodies, but ordinary requests still renew and replay", async () => {
+  const h = harness();
+  const auth = { workspaceId: "w", accessToken: "fixture" };
+  const denial = status => Response.json({ error: { code: "DENIED" } }, { status });
+  h.reply = () => denial(401);
+  for (const body of [{ goal: "local" }, { choice: "FACT_QA" }, { goal: "paid", model_profile_id: "a", model_consent: true }]) {
+    await assert.rejects(h.api.planEvaluation(auth, body), { status: 401, code: "DENIED" });
+  }
+  assert.equal(h.refreshes, 0);
+  assert.equal(h.calls.length, 3);
+  assert.ok(h.calls.every(c => c.redirect === "error" && c.url.endsWith("/evaluation/intent-plan")));
+  const denied = [];
+  h.win.addEventListener("agenthub:workspace-denied", e => denied.push(e.detail));
+  h.reply = () => denial(403);
+  await assert.rejects(h.api.planEvaluation(auth, { goal: "x" }), { status: 403 });
+  assert.deepEqual(denied, ["w"]);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(h.api.planEvaluation({ ...auth, signal: controller.signal }, { goal: "x" }), { name: "AbortError" });
+  assert.equal(h.calls.length, 4);
+  h.reply = () => h.calls.length === 5 ? denial(401) : Response.json({ ok: true });
+  assert.deepEqual(await h.client.apiRequest("/ordinary", "fixture", { method: "POST", body: {} }), { ok: true });
+  assert.equal(h.refreshes, 1);
+  assert.equal(h.calls.length, 6);
+  assert.ok(h.calls.slice(4).every(c => c.redirect === undefined));
+});
+
+test("single-attempt GET cannot join a default GET, while ordinary GETs still coalesce", async () => {
+  const h = harness();
+  const get = options => h.client.apiRequest("/same", "fixture", options);
+  await Promise.all([get(), get(), get({ singleAttempt: true })]);
+  assert.deepEqual(h.calls.map(c => c.redirect), [undefined, "error"]);
+});
+
+test("a mismatched successful envelope cannot authorize another model turn", async () => {
+  const h = harness();
+  await h.select();
+  h.reply = () => Response.json({ source: "local", task: "FACT_QA", status: "OK", options: [] });
+  h.type("goal"); h.send(); await h.tick();
+  assert.equal(h.get("bdi"), undefined);
+  assert.equal(h.submit().children[0], "生成计划");
+  assert.equal(h.calls.length, 1);
+});
+
+test("local by default, first Enter targets consent, only confirmed follow-ups accept Enter", async () => {
+  const h = harness();
+  h.reply = () => Response.json({ source: "local", task: "FACT_QA", options: [], status: "OK" });
+  h.type("核对事实"); h.send(); await h.tick();
+  assert.deepEqual(h.calls[0].body, { goal: "核对事实" });
+  await h.select();
+  assert.equal(h.get("bdi"), undefined);
+  h.type("评估客服");
+  const enter = (isComposing = false) => {
+    let prevented = false;
+    h.get("input").onKeyDown({ key: "Enter", nativeEvent: { isComposing }, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+  assert.ok(enter());
+  assert.equal(h.calls.length, 1);
+  h.reply = () => Response.json({ source: "model", task: "FACT_QA", options: [], status: "OK" });
+  h.send(); await h.tick();
+  assert.ok(enter(true));
+  assert.equal(enter(), false);
+  h.click("新会话");
+  assert.equal(h.submit().children[0], "生成计划");
+  assert.equal(h.get("bdi"), undefined);
+  assert.equal(h.calls.length, 2);
+});
+
+test("one line, 400 code points including separator, no recursive history or implicit requests", async () => {
+  const h = harness("en");
+  await h.select();
+  assert.equal(h.calls.length, 0);
+  h.type("First"); h.send(); h.send(); await h.tick();
+  assert.equal(h.get("bdi").children, "First");
+  assert.equal(h.submit().children[0], "Plan with model");
+  h.type("🙂".repeat(393)); h.send();
+  assert.equal(h.submit().disabled, true);
+  assert.equal(h.calls.length, 1);
+  h.type("🙂".repeat(392)); h.send(); await h.tick();
+  assert.equal(Array.from(h.calls[1].body.goal).length, 400);
+  assert.equal(h.get("bdi").children, "🙂".repeat(392));
+  h.click("Remove"); h.type("a\u2028b\nc"); h.send(); await h.tick();
+  assert.deepEqual(h.calls[2].body, { goal: "a b c", model_profile_id: "a", model_consent: true });
+  h.type("d"); h.send(); await h.tick();
+  assert.equal(h.calls[3].body.goal, "a b c — d");
+  h.get("select").onChange("b");
+  assert.equal(h.get("bdi"), undefined);
+  assert.equal(h.submit().children[0], "Agree and plan with model");
+  h.click("Switch to local");
+  assert.equal(h.submit().children[0], "Plan");
+  h.type("㍿".repeat(101)); h.send();
+  assert.equal(h.calls.length, 4);
+});
+
+test("failure after successful consent drops model and context, no renewal replay or local retry", async () => {
+  for (const status of [401, 403, 429, 502, 200, 0]) {
+    const h = harness();
+    await h.select(); h.type("goal"); h.send(); await h.tick();
+    h.reply = () => {
+      if (!status) throw Error("offline");
+      return Response.json(status === 200 ? { source: "model", task: "CLARIFY", status: "EMPTY_RESPONSE", options: [] }
+        : { error: { code: "UNKNOWN_OUTCOME" } }, { status });
+    };
+    h.type("clarify"); h.send(); await h.tick();
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.calls[1].redirect, "error");
+    assert.equal(h.get("bdi"), undefined);
+    assert.equal(h.submit().children[0], "生成计划");
+  }
+});
+
+test("new chat, pagehide, changed scope and lost permissions discard even a late successful response", async () => {
+  for (const change of [
+    h => h.click("新会话"), h => h.win.dispatchEvent(new Event("pagehide")),
+    h => h.session.workspaceId = "other", h => h.session.userId = "other", h => h.session.sessionId++,
+    h => h.session.permissionsFailed = true, h => h.session.permissions = [], h => h.session.connected = false,
+  ]) {
+    const h = harness();
+    await h.select(); h.type("goal"); h.send(); await h.tick();
+    let finish;
+    const original = h.reply;
+    h.reply = () => new Promise(resolve => { finish = () => resolve(original()); });
+    h.type("followup"); h.send();
+    const session = { ...h.session };
+    change(h); h.render();
+    Object.assign(h.session, session, { permissionsFailed: false });
+    finish(); await h.tick();
+    assert.ok(h.calls[1].signal.aborted);
+    assert.equal(h.get("input").value, "");
+    assert.equal(h.get("bdi"), undefined);
+    assert.equal(h.submit().children[0], "生成计划");
+    assert.equal(h.calls.length, 2);
+  }
+});

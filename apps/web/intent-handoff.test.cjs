@@ -300,9 +300,13 @@ async function exercise(factories) {
     const original = window.fetch;
     window.fetch = async (url, init) => {
       if (!url.endsWith("/intent-plan")) return original(url, init);
-      plans.push({ body: JSON.parse(init.body), signal: init.signal });
+      const body = JSON.parse(init.body);
+      plans.push({ body, signal: init.signal });
       if (pendingPlan) await pendingPlan;
-      return { ok: !response.error, status: response.error ? 409 : 200, json: async () => response };
+      return { ok: !response.error, status: response.error ? 409 : 200, json: async () => ({
+        source: body.choice ? "choice" : body.model_profile_id ? "model" : "local",
+        status: response.task === "CLARIFY" ? "CLARIFY" : "OK", options: [], ...response,
+      }) };
     };
     const models = cache["@/lib/api/models"];
     const model = { model: "Test model", workspace_id: "ws", provider_credential_id: "cred",
@@ -341,16 +345,26 @@ async function exercise(factories) {
     await click([...main.querySelectorAll("[role=option]")].find(el => el.textContent.startsWith("Test model")));
     await setGoal("");
     await click(q(".intent-examples button"));
-    check(plans.length === 1 && text().includes("可能计费"), "model examples only fill an editable draft");
+    check(plans.length === 1 && text().includes("可能计费") && submit().textContent.includes("同意"),
+      "model examples only fill an editable draft before explicit consent");
     response = { task: "CLARIFY", options: ["INTERACTIVE_TURNS", "FACT_QA"] };
     await act(async () => {
       for (let i = 0; i < 2; i++) q("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     check(plans.length === 2 && plans[1].body.model_consent === true &&
       plans[1].body.model_profile_id === "chosen", "only one explicit model call");
+    check(!q("input").value && q(".intent-context bdi").textContent === plans[1].body.goal &&
+      !submit().textContent.includes("同意") && submit().disabled, "show the attached goal without resending");
+    await click(q(".intent-adjust .intent-switch"));
+    await setGoal("只看追问");
+    check(plans.length === 2 && text().includes("可能计费"), "editing keeps the price notice and never sends");
+    await forceSubmit();
+    check(plans.length === 3 && plans[2].body.goal === plans[1].body.goal + " — 只看追问" &&
+      plans[2].body.model_profile_id === "chosen" && plans[2].body.model_consent &&
+      q(".intent-context bdi").textContent === "只看追问", "continuation uses one previous line and the same model");
     response = proposal;
     await click(q(".intent-result .intent-examples button"));
-    check(JSON.stringify(plans[2].body) === '{"choice":"INTERACTIVE_TURNS"}' && !q("footer button").disabled,
+    check(JSON.stringify(plans[3].body) === '{"choice":"INTERACTIVE_TURNS"}' && !q("footer button").disabled,
       "clarification uses a catalog key and both unique values are ready");
     await click(q("footer button"));
     check(pushes.at(-1) === "/evaluations/experiments" && posts.length === 1, "no experiment auto-created");

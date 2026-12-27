@@ -361,7 +361,7 @@ export type EvaluationIntentPlan = {
 
 export function planEvaluation(input: AuthInput, body: EvaluationGoal, signal?: AbortSignal): Promise<EvaluationIntentPlan> {
   return apiRequest(`${evalBase(input.workspaceId)}/intent-plan`, input.accessToken, {
-    method: "POST", body, ...(signal ? { signal } : {}),
+    method: "POST", body, singleAttempt: true, signal: signal ?? input.signal,
   });
 }
 
