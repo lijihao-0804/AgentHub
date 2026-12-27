@@ -1,0 +1,114 @@
+/* Task-first entry point. It shares surface and focus tokens with the rest of the console. */
+.intent-panel {
+  --intent-violet: #6344bd;
+  --intent-soft: color-mix(in srgb, var(--intent-violet) 9%, var(--surface));
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  position: relative;
+  padding: clamp(18px, 3vw, 32px);
+  border: 1px solid color-mix(in srgb, var(--intent-violet) 24%, var(--border));
+  background: radial-gradient(ellipse at top right, var(--intent-soft), transparent 72%), var(--surface);
+  border-radius: 18px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+[data-theme="dark"] .intent-panel { --intent-violet: #b8a4ff; }
+.intent-panel h2, .intent-panel h3 { margin: 0; letter-spacing: -.025em; line-height: 1.4; }
+.intent-panel h2 { display: flex; align-items: center; gap: 10px; font-size: clamp(18px, 2vw, 22px); }
+.intent-panel h2 svg { color: var(--intent-violet); flex-shrink: 0; }
+.intent-panel form, .intent-result { display: grid; min-width: 0; gap: 10px; }
+.intent-panel > :empty { display: none; }
+.intent-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--intent-violet) 35%, var(--border));
+  border-radius: 14px;
+  box-shadow: 0 4px 14px rgb(63 44 141 / 5%);
+}
+.intent-line:focus-within { border-color: var(--intent-violet); box-shadow: 0 0 0 3px var(--intent-soft); }
+.intent-panel .intent-line input {
+  background: transparent;
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  color: var(--text);
+  padding: 9px;
+  outline: none;
+  border: none;
+  box-shadow: none;
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+.intent-line button {
+  background: #6344bd;
+  color: white;
+  min-height: 42px;
+  padding: 8px 16px;
+  flex: 0 0 auto;
+  font-weight: 600;
+  border: none;
+  border-radius: 9px;
+}
+.intent-line button span { margin-left: 10px; }
+.intent-line button:hover:enabled { background: #5133a3; }
+.intent-line button:disabled { cursor: default; background: var(--intent-soft); color: var(--text-muted); }
+.intent-panel button:enabled { cursor: pointer; }
+.intent-controls, .intent-result header, .intent-result footer, .intent-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+}
+.intent-controls, .intent-result footer, .intent-result small { color: var(--text-muted); font-size: var(--text-xs); }
+.intent-controls .select-root { width: min(100%, 260px); }
+.intent-panel .select-control { width: 100%; }
+.intent-panel .select-value { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.intent-switch, .intent-examples button {
+  color: var(--intent-violet);
+  text-align: start;
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.intent-switch:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+.intent-examples { justify-content: flex-start; gap: 8px; }
+.intent-examples button {
+  min-height: 36px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 13px;
+}
+.intent-examples button:hover { background: var(--intent-soft); color: var(--intent-violet); border-color: currentColor; }
+.intent-panel [role=alert] { margin: 0; color: var(--danger, var(--text)); }
+.intent-result { border-top: 1px solid var(--border); padding-top: 16px; }
+.intent-adjust { display: flex; align-items: center; gap: 12px; max-width: 100%; }
+.intent-adjust .select-root { width: min(200px, 52vw); min-width: 0; flex: 1 1 auto; }
+.intent-adjust .intent-switch { flex: 0 0 auto; }
+.intent-result h3 { font-size: 17px; }
+.intent-result a { color: var(--intent-violet); text-underline-offset: 3px; }
+.intent-result ul { padding-left: 1.3em; margin: 0; color: var(--text-muted); }
+.intent-result p { margin: 0; }
+.intent-result li::marker { color: var(--intent-violet); }
+.intent-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: center; padding-block: 6px; }
+.intent-pair > div { min-width: 0; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.intent-pair strong { font-weight: 550; }
+@media (max-width: 650px) {
+  .intent-panel { gap: 12px; padding: 16px; }
+  .intent-line { flex-wrap: wrap; justify-content: flex-end; }
+  .intent-panel .intent-line input { flex-basis: 100%; }
+  .intent-controls { gap: 3px; }
+  .intent-result footer button { width: 100%; }
+  .intent-pair { grid-template-columns: minmax(0, 1fr); }
+  .intent-examples button, .intent-switch { min-height: 40px; }
+}

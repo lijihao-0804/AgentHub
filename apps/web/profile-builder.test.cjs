@@ -15,7 +15,7 @@ const catalog = [
   { ...native, key: "FACT_QA" }, native,
   { ...native, key: "CODE_AGENT", channel: "collector", evidence: ["artifact"] },
 ];
-function mount({ save = async () => ({}), manager = true, fetchCatalog = async () => catalog, zh = true } = {}) {
+function mount({ save = async () => ({}), manager = true, recipe = "RESEARCH_QA", fetchCatalog = async () => catalog, zh = true } = {}) {
   const slots = [], sends = [], reads = [];
   let i, tree, effect, cleanup, refreshes = 0;
   const mocks = {
@@ -51,7 +51,7 @@ function mount({ save = async () => ({}), manager = true, fetchCatalog = async (
     const exports = {};
     new Function("exports","require","window",result.outputText)(
       exports, name => mocks[name] ?? require(name),
-      { location: { search: "?recipe=RESEARCH_QA&name=do-not-trust" } },
+      { location: { search: "?recipe=" + recipe + "&name=do-not-trust" } },
     );
     return exports;
   }
@@ -104,6 +104,14 @@ test("collectors and readers cannot create drafts", async () => {
   const viewer=mount({ manager:false });
   await viewer.ready();
   assert.ok(!viewer.find("form"));
+});
+
+test("a collector recommendation opens its evidence requirements without offering a native draft", async () => {
+  const f=mount({ recipe: "CODE_AGENT" });
+  await f.ready();
+  assert.equal(f.find("select").value, "CODE_AGENT");
+  assert.ok(!f.find("form"));
+  assert.equal(f.sends.length, 0);
 });
 
 test("late save cannot refresh another session and stale catalog requests are retired", async () => {

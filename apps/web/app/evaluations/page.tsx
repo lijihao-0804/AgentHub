@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
+import IntentPlanner from "@/components/evaluation/intent-planner";
 import MetricCard from "@/components/ui/metric-card";
 import { ErrorState, LoadingState, SessionRequired } from "@/components/ui/states";
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
@@ -105,6 +106,7 @@ export default function EvaluationOverviewPage() {
         }
       />
 
+      <IntentPlanner />
       {error && (
         <ErrorState
           code={error.code}

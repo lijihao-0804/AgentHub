@@ -41,6 +41,17 @@ const evidence: Record<string, [string, string]> = {
   artifact: ["需提供可验证的产物和检查结果。", "Supply verifiable artifacts and checks."],
 };
 
+export const recipeKeys = Object.freeze(Object.keys(recipes));
+
+export function recipeTitle(key: string, zh: boolean): string {
+  return Object.hasOwn(recipes, key) ? recipes[key][zh ? 0 : 1] : key;
+}
+
+export function evidenceText(key: string, zh: boolean): string {
+  return Object.hasOwn(evidence, key) ? evidence[key][zh ? 0 : 1]
+    : (zh ? "检查额外证据要求。" : "Review additional evidence requirements.");
+}
+
 function scorerLabel(type: string, zh: boolean) {
   if (!zh) return type.toLowerCase().replaceAll("_", " ");
   const labels: Record<string, string> = {
@@ -77,7 +88,7 @@ export default function ProfileBuilder({ workspaceId, accessToken, zh, canManage
       if (!options.length) throw new Error("empty");
       setCatalog(options);
       const suggested = new URLSearchParams(window.location.search).get("recipe");
-      const match = options.find(r => r.channel === "native" && r.key === suggested);
+      const match = options.find(r => r.key === suggested);
       setKey(last => options.some(r => r.key === last) ? last : (match ?? options[0]).key);
       setStatus("ready");
       if (match && !epoch) picker.current?.scrollIntoView({ block: "center" });
@@ -123,7 +134,7 @@ export default function ProfileBuilder({ workspaceId, accessToken, zh, canManage
       </div>
       {current && <>
         <ul className="profile-checks">
-          {current.evidence.map(id => <li key={id}>{evidence[id]?.[lang] ?? (zh ? "检查额外证据要求。" : "Review additional evidence requirements.")}</li>)}
+          {current.evidence.map(id => <li key={id}>{evidenceText(id, zh)}</li>)}
         </ul>
         <div className="profile-check-summary">
           {current.scorers.map(s => <span key={s.type + s.role}>

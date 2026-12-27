@@ -10,15 +10,15 @@ import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { ApiError, toApiError, type AuthInput } from "@/lib/api/client";
 import { listModelProfiles, listProviderCredentials } from "@/lib/api/models";
+import { takeEvaluationHandoff } from "@/lib/evaluation-intent-handoff";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
 import {
-  EvaluationDataset,
-  EvaluationDatasetVersion,
   EvaluationExperiment,
   type EvaluationProfilePreview,
   type ExperimentJudge,
   type JudgeRubric,
   createExperiment,
+  getDataset,
   listDatasets,
   listDatasetVersions,
   listEvaluationProfiles,
@@ -58,6 +58,23 @@ function publishedIn(workspaceId: string) {
   return (row: { id: string; status?: string; workspace_id?: string }) =>
     row.status === "PUBLISHED" && typeof row.id === "string" && !!row.id.trim() &&
     (row.workspace_id === undefined || row.workspace_id === workspaceId);
+}
+
+async function loadDatasetOptions(auth: AuthInput, handoffId: string | null) {
+  const page = await listDatasets(auth, { limit: 200 });
+  const options = page.items.filter(item => item.workspace_id === auth.workspaceId ||
+    (handoffId === null && item.workspace_id === undefined));
+  if (handoffId && !page.items.some(item => item.id === handoffId) &&
+      (page.total > page.items.length || page.items.length === 200)) {
+    // The overview may have selected a later page. Read only the dataset metadata.
+    try {
+      const match = await getDataset(auth, handoffId);
+      if (match.id === handoffId && match.workspace_id === auth.workspaceId) options.push(match);
+    } catch (error) {
+      if (!(error instanceof ApiError && (error.status === 403 || error.status === 404))) throw error;
+    }
+  }
+  return options;
 }
 
 function useProfilePreview(
@@ -123,6 +140,9 @@ export default function EvaluationExperimentsPage() {
         noProfile: "原生评分（默认）",
         policyError: "执行策略加载失败",
         profileError: "评分配置加载失败",
+        draft: "已带入开发实验草稿。请核对选项，预检通过后再创建。",
+        missingDataset: "所选数据集已不可用，请重新选择数据集和版本。",
+        reselect: "请重新选择",
         unavailable: "此前选择的版本已不可用，请重新选择。",
         interactive: "交互任务评分版本",
         legacyInteractive: "默认评分（v2）",
@@ -156,6 +176,9 @@ export default function EvaluationExperimentsPage() {
         noProfile: "Native scoring (default)",
         policyError: "Could not load execution policies",
         profileError: "Could not load scoring profiles",
+        draft: "Development draft loaded. Review the options and create it after the scoring check passes.",
+        missingDataset: "The selected dataset is unavailable. Choose a dataset and version again.",
+        reselect: "Choose again",
         unavailable: "The previous version is unavailable. Choose another option.",
         interactive: "Interactive task evaluator",
         legacyInteractive: "Default scoring (v2)",
@@ -189,9 +212,10 @@ export default function EvaluationExperimentsPage() {
         ? t("evaluation.experiments.splitLabels.HOLDOUT")
         : split;
   const router = useRouter();
-  const { workspaceId, accessToken, connected, sessionId, userId, permissions } =
+  const { workspaceId, accessToken, connected, sessionId, userId, permissions, permissionsFailed } =
     useFrontendSession();
-  const canManage = permissions?.includes("evaluation_manage") === true;
+  const canManage = !permissionsFailed && permissions?.includes("evaluation_manage") === true;
+  const canPlan = canManage && permissions?.includes("workspace_read") === true && permissions.includes("agent_run");
   const [experiments, setExperiments] = useState<EvaluationExperiment[]>([]);
   const [experimentTotal, setExperimentTotal] = useState<number | null>(null);
   const [extraPages, setExtraPages] = useState<EvaluationExperiment[][]>([]);
@@ -206,23 +230,34 @@ export default function EvaluationExperimentsPage() {
   const [selectionScope, setSelectionScope] = useState(accessKey);
   const currentAccess = selectionScope === accessKey;
   const [openFormKey, setOpenFormKey] = useState<string | null>(null);
-  const showForm = connected && canManage && openFormKey === formKey;
+  const [handoffDatasetId, setHandoffDatasetId] = useState<string | null>(null);
+  const fromOverview = handoffDatasetId !== null;
+  const showForm = connected && canManage && openFormKey === formKey && (!fromOverview || (canPlan && currentAccess));
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [datasets, setDatasets] = useState<EvaluationDataset[]>([]);
-  const [datasetsLoaded, setDatasetsLoaded] = useState(false);
-  const [datasetsLoading, setDatasetsLoading] = useState(false);
-  const [datasetsError, setDatasetsError] = useState<ApiError | null>(null);
   const [datasetId, setDatasetId] = useState("");
-  const [versions, setVersions] = useState<EvaluationDatasetVersion[]>([]);
-  const [versionsLoading, setVersionsLoading] = useState(false);
-  const [versionsError, setVersionsError] = useState<ApiError | null>(null);
   const [versionId, setVersionId] = useState("");
-  const [purpose, setPurpose] = useState<(typeof PURPOSES)[number]>("DEVELOPMENT");
+  const [selectedPurpose, setPurpose] = useState<(typeof PURPOSES)[number]>("DEVELOPMENT");
+  const purpose = fromOverview ? "DEVELOPMENT" : selectedPurpose;
   const [repetitions, setRepetitions] = useState("1");
   const [policyVersionId, setPolicyVersionId] = useState("");
   const [profileVersionId, setProfileVersionId] = useState("");
   const [checkTurns, setCheckTurns] = useState(false);
+  const datasetQuery = useWorkspaceData(
+    auth => loadDatasetOptions(auth, handoffDatasetId),
+    showForm ? JSON.stringify(["datasets", formKey, handoffDatasetId]) : "",
+  );
+  const datasets = datasetQuery.data ?? [];
+  const validDataset = !!datasetId && datasetQuery.loaded && !datasetQuery.loading &&
+    datasets.some(item => item.id === datasetId);
+  const versionQuery = useWorkspaceData(
+    auth => listDatasetVersions(auth, datasetId),
+    showForm && validDataset ? JSON.stringify(["versions", formKey, datasetId]) : "",
+  );
+  const versions = (versionQuery.data ?? []).filter(publishedIn(workspaceId))
+    .filter(item => fromOverview
+      ? item.workspace_id === workspaceId && item.dataset_id === datasetId
+      : item.dataset_id === undefined || item.dataset_id === datasetId);
   const policies = useWorkspaceData(listExecutionPolicyVersions, showForm ? `policy:${accessKey}` : "");
   const profiles = useWorkspaceData(listEvaluationProfiles, showForm ? `profile:${accessKey}` : "");
   const policyOptions = currentAccess ? policies.data?.filter(publishedIn(workspaceId)) ?? [] : [];
@@ -233,7 +268,7 @@ export default function EvaluationExperimentsPage() {
     profileOptions.some(item => item.id === profileVersionId));
   const [holdoutBudget, setHoldoutBudget] = useState("");
   const split = splitForPurpose(purpose);
-  const publishedVersion = showForm && !!datasetId && !versionsLoading && !versionsError &&
+  const publishedVersion = showForm && validDataset && versionQuery.loaded && !versionQuery.loading &&
     versions.some(item => item.id === versionId);
   const preflight = useProfilePreview(
     { workspaceId, accessToken }, accessKey, publishedVersion && validProfile ? versionId : "",
@@ -276,28 +311,71 @@ export default function EvaluationExperimentsPage() {
     setPriceId("");
   }
 
-  useEffect(() => {
-    if (!showForm || !connected || !canChooseJudge) changeRubric("");
-  }, [showForm, connected, canChooseJudge]);
   const activeScope = useRef(formKey);
-  const datasetsRequestGenerationRef = useRef(0);
-  const versionsRequestGenerationRef = useRef(0);
   activeScope.current = formKey;
   const listGenerationRef = useRef(0);
+  const createGenerationRef = useRef(0);
 
   useEffect(() => {
-    setSelectionScope(accessKey);
-    changeRubric("");
+    if (showForm && canChooseJudge && currentAccess) return;
+    setRubric("");
+    setJudgeId("");
+    setPriceId("");
+  }, [showForm, canChooseJudge, currentAccess]);
+
+  const clearDraft = useCallback(() => {
+    createGenerationRef.current += 1;
+    setCreating(false);
+    setOpenFormKey(null);
+    setHandoffDatasetId(null);
+    setName("");
+    setDescription("");
+    setDatasetId("");
+    setVersionId("");
+    setPurpose("DEVELOPMENT");
+    setRepetitions("1");
     setProfileVersionId("");
     setPolicyVersionId("");
     setCheckTurns(false);
     setHoldoutBudget("");
     setCreateError(null);
-  }, [accessKey]);
+  }, []);
+
+  function closeForm() {
+    if (fromOverview) clearDraft();
+    else setOpenFormKey(null);
+  }
 
   useEffect(() => {
-    datasetsRequestGenerationRef.current += 1;
-    versionsRequestGenerationRef.current += 1;
+    if (currentAccess) return;
+    setSelectionScope(accessKey);
+    if (fromOverview || openFormKey !== formKey) {
+      clearDraft();
+      return;
+    }
+    setProfileVersionId("");
+    setPolicyVersionId("");
+    setCheckTurns(false);
+    setHoldoutBudget("");
+    setCreateError(null);
+  }, [accessKey, currentAccess, fromOverview, openFormKey, formKey, clearDraft]);
+
+  const awaitingPermissions = connected && permissions === null && !permissionsFailed;
+  useEffect(() => {
+    // Consume after commit. A second StrictMode setup finds no draft and leaves the form intact.
+    if (typeof window === "undefined") return;
+    const draft = takeEvaluationHandoff({ workspaceId, userId, sessionId: String(sessionId) }, awaitingPermissions);
+    if (!draft || !connected || !canPlan) return;
+    setHandoffDatasetId(draft.datasetId);
+    setDatasetId(draft.datasetId);
+    setVersionId(draft.versionId);
+    setProfileVersionId(draft.profileVersionId);
+    setName(draft.name);
+    setCheckTurns(draft.checkTurns);
+    setOpenFormKey(formKey);
+  }, [formKey, workspaceId, userId, sessionId, connected, canPlan, awaitingPermissions]);
+
+  useEffect(() => {
     listGenerationRef.current += 1;
     setLoadingMore(false);
     setExperiments([]);
@@ -307,22 +385,11 @@ export default function EvaluationExperimentsPage() {
     setError(null);
     setLoading(false);
     setLoaded(false);
-    setOpenFormKey(null);
-    setName("");
-    setDescription("");
-    setDatasets([]);
-    setDatasetsLoaded(false);
-    setDatasetsLoading(false);
-    setDatasetsError(null);
-    setDatasetId("");
-    setVersions([]);
-    setVersionsLoading(false);
-    setVersionsError(null);
-    setVersionId("");
-    setPurpose("DEVELOPMENT");
-    setRepetitions("1");
-    setCreating(false);
     setCreatedNotice(false);
+    return () => {
+      listGenerationRef.current += 1;
+      createGenerationRef.current += 1;
+    };
   }, [formKey]);
 
   const input = { workspaceId, accessToken };
@@ -370,62 +437,12 @@ export default function EvaluationExperimentsPage() {
     if (connected && !loaded) void refresh();
   }, [connected, loaded, refresh]);
 
-  const loadDatasets = useCallback(async () => {
-    if (!connected) return;
-    const generation = ++datasetsRequestGenerationRef.current;
-    const current = () => activeScope.current === formKey && datasetsRequestGenerationRef.current === generation;
-    setDatasetsLoading(true);
-    setDatasetsError(null);
-    try {
-      const page = await listDatasets(input, { limit: 200 });
-      if (!current()) return;
-      setDatasets(page.items.filter(item => !item.workspace_id || item.workspace_id === workspaceId));
-      setDatasetsLoaded(true);
-    } catch (caught) {
-      if (current()) setDatasetsError(toApiError(caught, ""));
-    } finally {
-      if (current()) setDatasetsLoading(false);
-    }
-  }, [connected, workspaceId, accessToken, formKey]);
-
-  useEffect(() => {
-    if (connected && showForm && !datasetsLoaded) void loadDatasets();
-  }, [connected, showForm, datasetsLoaded, loadDatasets]);
-
-  const loadVersions = useCallback(async () => {
-    const requestGeneration = versionsRequestGenerationRef.current + 1;
-    versionsRequestGenerationRef.current = requestGeneration;
-    if (!datasetId || !showForm) {
-      setVersions([]);
-      setVersionsLoading(false);
-      return;
-    }
-    const isCurrentRequest = () =>
-      activeScope.current === formKey && versionsRequestGenerationRef.current === requestGeneration;
-    setVersionsLoading(true);
-    setVersionsError(null);
-    try {
-      const all = await listDatasetVersions(input, datasetId);
-      if (!isCurrentRequest()) return;
-      const published = all.filter(publishedIn(workspaceId))
-        .filter(item => !item.dataset_id || item.dataset_id === datasetId);
-      setVersions(published);
-      setVersionId(id => published.some(item => item.id === id) ? id : "");
-    } catch (caught) {
-      if (isCurrentRequest()) setVersionsError(toApiError(caught, ""));
-    } finally {
-      if (isCurrentRequest()) setVersionsLoading(false);
-    }
-  }, [showForm, workspaceId, accessToken, datasetId, formKey]);
-
-  useEffect(() => {
-    void loadVersions();
-  }, [loadVersions]);
-
   async function submitCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canManage) return;
     if (!canSubmit || activeScope.current !== formKey) return;
+    const generation = ++createGenerationRef.current;
+    const current = () => activeScope.current === formKey && createGenerationRef.current === generation;
     setCreateError(null);
     setCreating(true);
     try {
@@ -448,21 +465,22 @@ export default function EvaluationExperimentsPage() {
         budget_policy:
           split === "HOLDOUT" ? { holdout_max_exposures: maxHoldoutExposures } : null,
       });
-      if (activeScope.current !== formKey) return;
+      if (!current()) return;
       setName("");
       setDescription("");
       setOpenFormKey(null);
       setCreatedNotice(true);
       await refresh();
-      if (activeScope.current !== formKey) return;
+      if (!current()) return;
+      if (fromOverview) clearDraft();
       // Client-side navigation keeps the session (and its in-memory access
       // token) alive; a full page load would discard both.
       router.push(`/evaluations/experiments/${encodeURIComponent(experiment.id)}`);
     } catch (caught) {
       const apiError = toApiError(caught, "");
-      if (activeScope.current === formKey) setCreateError(apiError);
+      if (current()) setCreateError(apiError);
     } finally {
-      if (activeScope.current === formKey) setCreating(false);
+      if (current()) setCreating(false);
     }
   }
 
@@ -494,7 +512,8 @@ export default function EvaluationExperimentsPage() {
             <button
               type="button"
               className={showForm ? "button button-ghost" : "button button-primary"}
-              onClick={() => setOpenFormKey(showForm ? null : formKey)}
+              disabled={fromOverview && creating}
+              onClick={() => showForm ? closeForm() : setOpenFormKey(formKey)}
             >
               {showForm ? ui.cancel : t("evaluation.experiments.create")}
             </button>
@@ -506,15 +525,16 @@ export default function EvaluationExperimentsPage() {
         {createdNotice && <p className="inline-notice">{t("evaluation.experiments.createdNotice")}</p>}
 
         {canManage && showForm && (
-          <form className="eval-form" onSubmit={submitCreate} noValidate>
-            {datasetsError && (
+          <form className="eval-form" onSubmit={submitCreate} autoComplete={fromOverview ? "off" : undefined} noValidate>
+            {fromOverview && <p className="inline-notice" role="status">{ui.draft}</p>}
+            {datasetQuery.error && (
               <ErrorState
-                code={datasetsError.code}
-                message={datasetsError.message || t("errors.loadEvaluation")}
-                onRetry={() => void loadDatasets()}
+                code={datasetQuery.error.code}
+                message={t("errors.loadEvaluation")}
+                onRetry={datasetQuery.reload}
               />
             )}
-            {datasetsLoading && !datasetsError && <LoadingState label={t("common.loading")} />}
+            {datasetQuery.loading && <LoadingState label={t("common.loading")} />}
             <div className="form-grid">
               <label>
                 {t("evaluation.experiments.labels.name")}
@@ -524,43 +544,46 @@ export default function EvaluationExperimentsPage() {
                 {t("evaluation.experiments.datasetSelector.dataset")}
                 <Select
                   value={datasetId}
+                  disabled={!datasetQuery.loaded || datasetQuery.loading}
+                  placeholder={datasetId && !datasetQuery.error ? (datasetQuery.loaded ? ui.reselect : t("common.loading")) : undefined}
                   onChange={id => {
                     if (id === datasetId) return;
                     setVersionId("");
-                    setVersions([]);
-                    setVersionsError(null);
                     setDatasetId(id);
                   }}
                   options={[{ value: "", label: "—" }, ...datasets.map((dataset) => ({ value: dataset.id, label: dataset.name }))]}
                 />
+                {datasetId && datasetQuery.loaded && !validDataset &&
+                  <span className="inline-error" role="alert">{ui.missingDataset}</span>}
               </label>
               <label>
                 {t("evaluation.experiments.datasetSelector.version")}
-                {versionsError ? (
+                {versionQuery.error ? (
                   <ErrorState
-                    code={versionsError.code}
-                    message={versionsError.message || t("errors.loadEvaluation")}
-                    onRetry={() => void loadVersions()}
+                    code={versionQuery.error.code}
+                    message={t("errors.loadEvaluation")}
+                    onRetry={versionQuery.reload}
                   />
-                ) : versionsLoading ? (
+                ) : validDataset && !versionQuery.loaded ? (
                   <span className="state-hint">{t("evaluation.experiments.datasetSelector.loadingVersions")}</span>
                 ) : (
                   <Select
                     value={versionId}
                     onChange={setVersionId}
-                    disabled={!datasetId}
+                    placeholder={versionId && versionQuery.loaded ? ui.reselect : undefined}
+                    disabled={!validDataset || !versions.length}
                     options={[
-                      { value: "", label: "—" },
-                      ...(versions.length === 0 && datasetId && !versionsError
-                        ? [{ value: "", label: t("evaluation.experiments.datasetSelector.noPublished") }]
-                        : versions.map((version) => ({
-                            value: version.id,
-                            label: `v${version.version_number} · ${version.item_count ?? "?"} ${ui.itemsUnit}`,
-                          }))),
+                      { value: "", label: validDataset && !versions.length ? t("evaluation.experiments.datasetSelector.noPublished") : "—" },
+                      ...versions.map((version) => ({
+                        value: version.id,
+                        label: `v${version.version_number} · ${version.item_count ?? "?"} ${ui.itemsUnit}`,
+                      })),
                     ]}
                   />
                 )}
-                {datasetId && versions.length === 0 && !versionsError && !versionsLoading && (
+                {versionId && versionQuery.loaded && !publishedVersion &&
+                  <span className="inline-error" role="alert">{ui.unavailable}</span>}
+                {validDataset && versionQuery.loaded && versions.length === 0 && !fromOverview && (
                   <Link
                     className="button button-ghost button-sm"
                     href={`/evaluations/datasets/${encodeURIComponent(datasetId)}`}
@@ -573,8 +596,9 @@ export default function EvaluationExperimentsPage() {
                 {t("evaluation.experiments.labels.purpose")}
                 <Select
                   value={purpose}
+                  disabled={fromOverview}
                   onChange={(next) => setPurpose(next as (typeof PURPOSES)[number])}
-                  options={PURPOSES.map((value) => ({
+                  options={(fromOverview ? ["DEVELOPMENT"] : PURPOSES).map((value) => ({
                     value,
                     label: `${purposeLabel(value)} (${splitLabel(splitForPurpose(value))})`,
                   }))}
@@ -612,6 +636,7 @@ export default function EvaluationExperimentsPage() {
                 <Select
                   ariaLabel={ui.scoringProfile}
                   value={profileVersionId}
+                  placeholder={profileVersionId ? (profiles.loading ? t("common.loading") : ui.reselect) : undefined}
                   onChange={setProfileVersionId}
                   disabled={creating || profiles.loading}
                   options={[
@@ -728,7 +753,7 @@ export default function EvaluationExperimentsPage() {
               >
                 {creating ? t("evaluation.experiments.creating") : t("evaluation.experiments.create")}
               </button>
-              <button type="button" className="button button-ghost" onClick={() => setOpenFormKey(null)}>
+              <button type="button" className="button button-ghost" disabled={fromOverview && creating} onClick={closeForm}>
                 {ui.cancel}
               </button>
             </div>

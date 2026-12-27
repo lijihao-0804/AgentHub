@@ -333,6 +333,37 @@ export type EvaluationProfileRecipe = {
   scorers: { type: string; role: string; version: string }[];
 };
 
+export type EvaluationGoal =
+  | { goal: string; model_profile_id?: never; model_consent?: never }
+  | { goal: string; model_profile_id: string; model_consent: true }
+  | { choice: string };
+
+export type EvaluationMatch = { id: string; name: string; version: number };
+export type EvaluationIntentPlan = {
+  task: string;
+  source: "local" | "choice" | "model";
+  options: string[];
+  recipe: EvaluationProfileRecipe | null;
+  matches: {
+    datasets: (EvaluationMatch & { dataset_id: string })[];
+    profiles: EvaluationMatch[];
+    datasets_more: boolean;
+    profiles_more: boolean;
+  } | null;
+  meter: {
+    input_tokens: number | null;
+    output_tokens: number | null;
+    amount: string | null;
+    currency: string | null;
+  } | null;
+};
+
+export function planEvaluation(input: AuthInput, body: EvaluationGoal, signal?: AbortSignal): Promise<EvaluationIntentPlan> {
+  return apiRequest(`${evalBase(input.workspaceId)}/intent-plan`, input.accessToken, {
+    method: "POST", body, ...(signal ? { signal } : {}),
+  });
+}
+
 export function previewEvaluationProfile(
   input: AuthInput,
   body: { dataset_version_id: string; split: string; profile_version_id: string | null; interactive_version?: string | null },
