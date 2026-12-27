@@ -121,7 +121,8 @@ def test_prompt1_is_exact_old_arm(row):
     assert nr.build_request(row) == nr.build_request(row, "B", retrieval="guarded")
 
 
-def test_linked_keeps_budget_and_ignores_labels(row):
+@pytest.mark.parametrize("strategy", ["linked", "protected"])
+def test_linked_keeps_budget_and_ignores_labels(row, strategy):
     row["paragraphs"].extend(
         {"idx": i, "title": title, "paragraph_text": body, "is_supporting": False}
         for i, (title, body) in enumerate(
@@ -133,7 +134,7 @@ def test_linked_keeps_budget_and_ignores_labels(row):
             ]
         )
     )
-    messages, visible = nr.build_request(row, retrieval="linked")
+    messages, visible = nr.build_request(row, retrieval=strategy)
     assert messages[0]["content"] == nr.reader.POLICY
     items = json.loads(messages[1]["content"])["passages"]
     assert len(json.dumps(items, ensure_ascii=False, separators=(",", ":")).encode()) <= 4000
@@ -141,7 +142,7 @@ def test_linked_keeps_budget_and_ignores_labels(row):
     assert "2" not in visible.values()
     for p in row["paragraphs"]:
         del p["is_supporting"]
-    assert nr.build_request(row, retrieval="linked") == (messages, visible)
+    assert nr.build_request(row, retrieval=strategy) == (messages, visible)
 
 
 def test_linked_recovers_accented_title_without_label():

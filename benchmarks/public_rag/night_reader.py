@@ -11,10 +11,17 @@ from benchmarks.public_rag import chain_reader as reader
 from benchmarks.public_rag import full_support_audit as support
 from benchmarks.public_rag.experimental.attributed_reader import validate_reader_answer
 from benchmarks.public_rag.night_reader_linked import select
+from benchmarks.public_rag.night_reader_robust import select as protect_first
 
 DEV = Path("data/external/rag-public-20261021/musique/extracted/data/musique_ans_v1.0_dev.jsonl")
 SCOPE_BLOB = "fdcbe1638052aa013ded025f3bef3ba00e5dd65b"
-RETRIEVERS = {"direct": "bm25", "adaptive": "adaptive", "guarded": "guarded", "linked": "linked"}
+RETRIEVERS = {
+    "direct": "bm25",
+    "adaptive": "adaptive",
+    "guarded": "guarded",
+    "linked": "linked",
+    "protected": "protected",
+}
 POLICIES = {
     "B": reader.POLICY,
     "C": reader.POLICY
@@ -103,11 +110,12 @@ def build_request(
     if arm not in POLICIES or retrieval not in RETRIEVERS:
         raise ValueError("unknown reader or retriever")
     bridge = support._bridge()
-    if retrieval == "linked":
+    if retrieval in {"linked", "protected"}:
         pool = _pool(row, bridge)
         q = row["question"]
         base = reader.rank_guarded(q, bridge.LocalIndex(pool), **reader.CHAIN_OPTIONS)
-        selected = select(q, pool, base, limit=support.LIMIT, cap=support.CAP)
+        rank = select if retrieval == "linked" else protect_first
+        selected = rank(q, pool, base, limit=support.LIMIT, cap=support.CAP)
         return _render_exact(bridge, q, selected, POLICIES[arm])
     payload, visible = reader.render(
         bridge, row["question"], _pool(row, bridge), RETRIEVERS[retrieval]
