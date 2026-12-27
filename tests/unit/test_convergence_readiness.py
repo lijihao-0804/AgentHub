@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 from kombu import Connection, Consumer, Queue
+from pydantic import SecretStr
 
 from apps.api.app import create_app
 from apps.worker.health import HEARTBEAT_TTL, ConsumerHealth, heartbeat_key
@@ -52,6 +53,7 @@ def system(monkeypatch):
     settings = Settings.model_construct(
         testing=True,
         test_queue="sample",
+        dependencies_token=SecretStr("local-probe"),
         ready_timeout_ms=100,
         qdrant_url="http://vector.invalid/",
         redis_url="redis://broker.invalid",
@@ -86,7 +88,7 @@ def system(monkeypatch):
 
 
 async def _dependencies(client):
-    response = await client.get("dependencies")
+    response = await client.get("dependencies", headers={"Authorization": "Bearer local-probe"})
     assert response.status_code == 200
     for private in (CANARY, "vector.invalid", "broker.invalid", "sample"):
         assert private not in response.text

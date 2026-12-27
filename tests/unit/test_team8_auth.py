@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies import get_db_session
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import auth
 from packages.control_plane import auth as service
 from packages.control_plane.models import AuthSession
@@ -18,7 +19,6 @@ from packages.core.auth import limits
 from packages.core.auth.security import InvalidAccessToken, decode_access_token, issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 
 
 @pytest.fixture

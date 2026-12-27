@@ -13,6 +13,7 @@ from sqlalchemy.pool import QueuePool
 
 from apps.api.auth_dependencies import get_current_principal
 from apps.api.dependencies import get_db_session
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import tenancy
 from packages.control_plane.models import (
     AuditLog,
@@ -26,7 +27,6 @@ from packages.control_plane.organization_invitations import OrganizationInvitati
 from packages.control_plane.services import TenantService
 from packages.core import workspace_rls
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import PrincipalContext
 
 pytestmark = pytest.mark.asyncio

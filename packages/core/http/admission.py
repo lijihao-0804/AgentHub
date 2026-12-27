@@ -146,10 +146,10 @@ class InProcessAdmissionController:
 
         self._waiting += 1
         try:
-            await asyncio.wait_for(
-                self._semaphore.acquire(),
-                timeout=self.queue_timeout_ms / 1000.0,
-            )
+            # Keep the waiter in this task so that Semaphore restores a grant
+            # if cancellation races with a wakeup. No orphaned wait_for task.
+            async with asyncio.timeout(self.queue_timeout_ms / 1000.0):
+                await self._semaphore.acquire()
         except TimeoutError:
             self._rejected_timeout += 1
             raise AdmissionRejectedError(
@@ -169,7 +169,8 @@ class InProcessAdmissionController:
         try:
             yield lease
         finally:
-            lease.release()
+            if not lease.detached:
+                lease.release()
 
 
 __all__ = [

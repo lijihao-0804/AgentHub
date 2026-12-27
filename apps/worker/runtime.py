@@ -142,6 +142,7 @@ class WorkerRuntime:
         return self._loop
 
     async def _ensure_database_async(self, settings: Settings) -> async_sessionmaker[AsyncSession]:
+        settings.validate_service_keys()
         key = _pool_config_key(settings)
         if self._engine is not None and self._session_factory is not None and self._pool_key == key:
             return self._session_factory

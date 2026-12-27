@@ -18,9 +18,9 @@ from apps.api.coach_boundary import CoachBoundary
 from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_revocation import CoachStreamResponse, revoke_subscribers
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import coach, coach_runs
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.coach_models import CoachBinding

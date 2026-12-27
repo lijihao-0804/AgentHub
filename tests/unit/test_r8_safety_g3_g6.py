@@ -13,9 +13,9 @@ from celery import signals
 from fastapi import FastAPI
 from uvicorn.protocols.http.h11_impl import RequestResponseCycle
 
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import wiki
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.http.quota import QuotaError
 from packages.core.http.request_id import RequestIdMiddleware
 from packages.core.logging.json_logging import configure_logging

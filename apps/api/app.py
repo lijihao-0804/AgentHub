@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import secrets
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -14,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from apps.api.coach_connections import CoachConnections
+from apps.api.error_handlers import install_error_handlers
 from apps.api.observability import install_observability
 from apps.api.receipt_connectors import configure_receipt_connectors
 from apps.api.routes.agent_runs import router as agent_runs_router
@@ -49,7 +51,7 @@ from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_
 from packages.approvals.notifications import ApprovalWebhook
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
-from packages.core.errors.handlers import install_error_handlers
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.http.admission import InProcessAdmissionController
 from packages.core.http.request_id import RequestIdMiddleware
 from packages.core.logging.json_logging import configure_logging
@@ -68,6 +70,14 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
+    if not settings.testing:
+        settings.validate_service_keys()
+        proactor = getattr(asyncio, "ProactorEventLoop", None)
+        if proactor and isinstance(asyncio.get_running_loop(), proactor):
+            raise RuntimeError(
+                "Async checkpoint storage requires SelectorEventLoop on Windows. "
+                "Start with python -m scripts.serve_api or --loop asyncio:SelectorEventLoop."
+            )
     configure_receipt_connectors(app)
     configure_logging(settings.log_level)
     app.state.db_engine = None
@@ -200,6 +210,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from apps.api.coach_boundary import CoachBoundary
 
         app.add_middleware(CoachBoundary)
+    from apps.api.response_headers import ResponseHeaders
+
+    if app_settings.auth_allowed_origins and not app.state.dedicated_coach:
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(app_settings.auth_allowed_origins),
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "Idempotency-Key",
+                "X-Request-ID",
+                "Last-Event-ID",
+            ],
+            expose_headers=["X-Request-ID", "Retry-After"],
+        )
+    app.add_middleware(ResponseHeaders)
     install_observability(app, app_settings)
     install_error_handlers(app)
     app.include_router(auth_router)
@@ -249,6 +279,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/dependencies", tags=["system"])
     async def dependencies(request: Request) -> dict[str, Any]:
+        secret = app_settings.dependencies_token
+        expected = secret.get_secret_value().strip() if secret else ""
+        headers = request.headers.getlist("authorization")
+        if (
+            not expected
+            or len(headers) != 1
+            or not secrets.compare_digest(headers[0].encode(), f"Bearer {expected}".encode())
+        ):
+            raise AgentHubError(
+                "AUTHENTICATION_REQUIRED",
+                "Authentication is required.",
+                401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         statuses = await probe_dependencies(request.app, app_settings)
         return {"dependencies": statuses, "request_id": request.state.request_id}
 
@@ -313,5 +357,5 @@ async def probe_dependencies(app: FastAPI, settings: Settings) -> dict[str, str]
         "redis": redis,
         "qdrant": qdrant,
         **queue,
-        "langfuse": "disabled" if not settings.langfuse_enabled else "degraded",
+        "langfuse": "disabled" if not settings.langfuse_enabled else "not_configured",
     }

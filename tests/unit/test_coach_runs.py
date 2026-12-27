@@ -8,12 +8,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from apps.api.coach_auth import CoachAccess, coach_access
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import coach_runs
 from packages.agent_runtime.events import AgentEvent
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.sse import event_to_sse
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
 

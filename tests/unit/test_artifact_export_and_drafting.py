@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import artifacts as artifacts_routes
 from packages.artifacts.drafting import (
     ARTIFACT_DRAFT_TYPE_UNSUPPORTED,
@@ -42,7 +43,6 @@ from packages.artifacts.schemas import (
 from packages.artifacts.service import ArtifactService
 from packages.control_plane.rbac import DEVELOPER_PERMISSIONS, VIEWER_PERMISSIONS
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import (
     OrganizationContext,
     PrincipalContext,

@@ -17,10 +17,10 @@ from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
 
 from apps.api import coach_auth
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import coach_runs
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.turn_material import bind_turn_material
-from packages.core.errors.handlers import install_error_handlers
 from packages.threads.coach_models import CoachBinding
 from packages.threads.coach_requests import CoachRequest
 from packages.threads.models import ThreadTurn

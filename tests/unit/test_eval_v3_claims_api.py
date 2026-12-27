@@ -13,12 +13,12 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.dialects import postgresql
 
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import evaluation as api
 from apps.api.schemas.evaluation import EvaluationDatasetVersionCreateRequest
 from packages.control_plane.rbac import EVALUATION_MANAGE
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.evaluation.datasets.validation import dataset_content_hash, validate_dataset_item
 from packages.evaluation.drivers import AgentRuntimeEvaluationDriver
 from packages.evaluation.experiments import ExperimentService

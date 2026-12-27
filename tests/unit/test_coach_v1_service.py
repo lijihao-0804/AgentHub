@@ -12,6 +12,7 @@ from apps.agent_run_composition import QuotaRunService
 from apps.api.coach_auth import CoachAccess, coach_access
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_version import require_coach_version
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import coach, coach_runs
 from packages.agent_runtime.frozen import verified_agent_spec
 from packages.agent_runtime.models import AgentVersion
@@ -20,7 +21,6 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.control_plane.rbac import ORGANIZATION_ADMIN_PERMISSIONS
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.core.http.quota import QuotaError
 from packages.core.http.request_id import RequestIdMiddleware

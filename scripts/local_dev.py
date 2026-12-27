@@ -38,7 +38,13 @@ def ensure_running(processes: dict[str, subprocess.Popen]) -> None:
             raise RuntimeError(f"{role} exited with status {status}.")
 
 
-def wait_ready(processes: dict[str, subprocess.Popen], worker: str, timeout: float = 90) -> None:
+def wait_ready(
+    processes: dict[str, subprocess.Popen],
+    worker: str,
+    timeout: float = 90,
+    *,
+    probe_token: str = "",
+) -> None:
     deadline = time.monotonic() + timeout
     required = {
         "postgres": ("healthy",),
@@ -60,7 +66,10 @@ def wait_ready(processes: dict[str, subprocess.Popen], worker: str, timeout: flo
             checks = dict.fromkeys(names, False)
             unavailable = []
             try:
-                deps = client.get("http://127.0.0.1:8000/api/v1/dependencies").raise_for_status()
+                deps = client.get(
+                    "http://127.0.0.1:8000/api/v1/dependencies",
+                    headers={"Authorization": f"Bearer {probe_token}"} if probe_token else {},
+                ).raise_for_status()
                 payload = deps.json()
                 statuses = payload.get("dependencies") if isinstance(payload, dict) else None
                 if isinstance(statuses, dict):
@@ -134,8 +143,7 @@ def main() -> int:
         "api": [
             sys.executable,
             "-m",
-            "uvicorn",
-            "apps.api.main:app",
+            "scripts.serve_api",
             "--reload",
             "--host",
             "127.0.0.1",
@@ -176,6 +184,7 @@ def main() -> int:
         with ExitStack() as stack:
             import secrets
 
+            probe_token = secrets.token_urlsafe(32)
             shared_mcp_secret = (
                 os.environ.get("AGENTHUB_MCP_CONTEXT_SECRET", "").strip()
                 or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
@@ -187,6 +196,8 @@ def main() -> int:
                     env["AGENTHUB_API_PROXY_TARGET"] = "http://127.0.0.1:8000"
                 else:
                     env["AGENTHUB_PROCESS_ROLE"] = role
+                    if role == "api":
+                        env["AGENTHUB_DEPENDENCIES_TOKEN"] = probe_token
                     env.setdefault("AGENTHUB_MCP_ALLOW_PRIVATE_TARGETS", "true")
                     if role in {"api", "worker", "literature_mcp"}:
                         env["AGENTHUB_MCP_CONTEXT_SECRET"] = shared_mcp_secret
@@ -202,7 +213,7 @@ def main() -> int:
                 )
                 processes[role] = process
                 stack.callback(stop_process, process)
-            wait_ready(processes, worker)
+            wait_ready(processes, worker, probe_token=probe_token)
             print("AgentHub is ready at http://127.0.0.1:3000. Press Ctrl+C to stop.", flush=True)
             webbrowser.open("http://127.0.0.1:3000")
             while True:

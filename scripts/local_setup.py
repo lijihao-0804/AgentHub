@@ -13,6 +13,7 @@ from alembic import command
 from alembic.config import Config
 from cryptography.fernet import Fernet
 from dotenv import dotenv_values
+from dotenv.parser import parse_stream
 from pydantic import ValidationError
 
 from packages.core.config.settings import (
@@ -29,6 +30,17 @@ MASTER_KEY = "AGENTHUB_CREDENTIAL_MASTER_KEY"
 def check_env(path: Path) -> None:
     if not path.is_file():
         raise ValueError("Missing .env. Run the init command for a new installation.")
+    # dotenv_values collapses repeats. Diagnose names and offsets, never values.
+    seen: set[str] = set()
+    with path.open(encoding="utf-8-sig") as stream:
+        for binding in parse_stream(stream):
+            key = (binding.key or "").upper()
+            sensitive = key.startswith("AGENTHUB_") and key.endswith(
+                ("_SECRET", "_KEY", "_TOKEN", "_PASSWORD", "_DATABASE_URL", "_REDIS_URL")
+            )
+            if sensitive and key in seen:
+                raise ValueError(f"Duplicate setting {key} on line {binding.original.line}")
+            seen.add(key)
     values = dotenv_values(path)
     file_master = values.get(MASTER_KEY)
     master_key = os.environ.get(MASTER_KEY, file_master) or ""

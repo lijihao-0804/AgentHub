@@ -16,6 +16,7 @@ from sqlalchemy import func, select, update
 
 from apps.api.coach_revocation import revoke_subscribers
 from apps.api.coach_version import require_coach_version
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import voice_evaluation
 from apps.api.routes.voice import Media
 from apps.api.voice_access import authorize_voice, recheck_delivery, recheck_voice, watch_voice
@@ -25,7 +26,6 @@ from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.http.request_id import RequestIdMiddleware
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.service import ThreadService

@@ -315,7 +315,9 @@ class RedisWorkspaceAdmission:
                         day = sec // 86400
                         month = datetime.fromtimestamp(sec, UTC).strftime("%Y%m")
                         user_keys = (
-                            (user_prefix + ":rate", f"{user_prefix}:cost:{day}") if user_prefix else ()
+                            (user_prefix + ":rate", f"{user_prefix}:cost:{day}")
+                            if user_prefix
+                            else ()
                         )
                         slot.deadline = loop.time() + 3 * interval
                         status = await self.redis.eval(

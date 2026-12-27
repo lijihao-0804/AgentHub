@@ -16,10 +16,10 @@ from starlette.websockets import WebSocketDisconnect
 
 from apps.api import voice_access
 from apps.api.coach_revocation import revoke_subscribers
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import voice, voice_evaluation
 from packages.control_plane.rbac import EVALUATION_READ
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from tests.unit import test_voice_access as access
 from tests.unit import test_voice_transport as transport
 

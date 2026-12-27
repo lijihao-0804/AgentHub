@@ -17,10 +17,10 @@ from fastapi import FastAPI
 
 from apps.api import coach_auth, coach_turns
 from apps.api.coach_boundary import CoachBoundary
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import coach, coach_runs
 from packages.agent_runtime.events import AgentEvent
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.core.http.request_id import RequestIdMiddleware
 from tests.unit.test_coach_turns import case
@@ -308,7 +308,7 @@ async def test_auth_before_dispatch_and_readback(wire):
         assert (await c.client.get(c.detail, headers=headers)).status_code == status
         assert (await c.client.post(c.detail + "/cancel", headers=headers)).status_code == status
     c.runtime.cancel.assert_not_called()
-    c.service.open_turn.assert_not_called()
+    c.service.open_submission.assert_not_called()
 
 
 async def test_revoke_interrupts_stalled_readback_recheck(wire):

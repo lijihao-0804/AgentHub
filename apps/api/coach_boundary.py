@@ -8,7 +8,7 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from apps.api.coach_revocation import DeliveryWindow, allowed, revoke_subscribers
-from packages.core.errors.handlers import error_response
+from apps.api.error_handlers import error_response
 from packages.threads.coach_binding import notify_on_revoke
 
 _CONVERSATIONS = "/api/v1/coach/conversations/"

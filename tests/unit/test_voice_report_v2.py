@@ -12,9 +12,9 @@ from fastapi import FastAPI
 from sqlalchemy import JSON, Column, MetaData, Table, create_engine
 from sqlalchemy.orm import Session
 
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import voice_evaluation as route
 from packages.control_plane.rbac import EVALUATION_READ
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation import voice_snapshot
 from packages.evaluation.metrics import MetricValue

@@ -48,9 +48,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, "VALIDATION_ERROR", "Request validation failed.", 422)
 
     @app.exception_handler(StarletteHTTPException)
-    async def handle_http_error(
-        request: Request, exc: StarletteHTTPException
-    ) -> JSONResponse:
+    async def handle_http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         messages = {
             404: "The requested resource was not found.",
             405: "The requested method is not allowed.",
@@ -61,6 +59,7 @@ def install_error_handlers(app: FastAPI) -> None:
             codes.get(exc.status_code, "HTTP_ERROR"),
             messages.get(exc.status_code, "The request could not be completed."),
             exc.status_code,
+            headers=exc.headers,
         )
 
     @app.exception_handler(Exception)

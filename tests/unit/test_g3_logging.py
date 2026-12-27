@@ -9,9 +9,9 @@ from fastapi import FastAPI
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
+from apps.api.error_handlers import install_error_handlers
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.http.request_id import RequestIdMiddleware
 from packages.core.logging.json_logging import JsonFormatter
 from packages.observability.safe import ProductionTraceSink
@@ -141,7 +141,7 @@ async def test_unhandled_request_keeps_correlation_after_middleware_reset():
         raise RuntimeError(MARKER)
 
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
-    with capture_json("packages.core.errors.handlers") as (_, stream):
+    with capture_json("apps.api.error_handlers") as (_, stream):
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.get(
                 "/", headers={"X-Request-ID": "req-12", "X-Trace-ID": "trace-34"}

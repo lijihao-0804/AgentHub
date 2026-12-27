@@ -23,6 +23,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     app_name: str = "agenthub-api"
@@ -35,9 +36,16 @@ class Settings(BaseSettings):
     testing: bool = False
     test_queue: str | None = None
     process_role: Literal["api", "worker", "beat"] = "api"
-    credential_master_key: str | None = None
+    credential_master_key: str | None = Field(default=None, repr=False, exclude=True)
+    credential_previous_master_keys: tuple[SecretStr, ...] = Field(
+        default=(), repr=False, exclude=True
+    )
     credential_allow_legacy_plaintext: bool = False
-    database_url: str = "postgresql+asyncpg://agenthub:agenthub@localhost:5432/agenthub"
+    database_url: str = Field(
+        default="postgresql+asyncpg://agenthub:agenthub@localhost:5432/agenthub",
+        repr=False,
+        exclude=True,
+    )
     workspace_rls_enabled: bool = False
     rls_control_database_url: SecretStr | None = None
     rls_worker_database_url: SecretStr | None = None
@@ -46,7 +54,7 @@ class Settings(BaseSettings):
     db_pool_timeout: float = Field(default=3.0, gt=0, le=120.0)
     db_pool_recycle: int = Field(default=1800, ge=30, le=86_400)
     db_command_timeout: float = Field(default=30.0, gt=0, le=600.0)
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = Field(default="redis://localhost:6379/0", repr=False, exclude=True)
     qdrant_url: str = "http://localhost:6333"
     # Optional administrator-owned local artifact. Never a user-supplied URL,
     # and only new publications with context_policy read it.
@@ -72,7 +80,7 @@ class Settings(BaseSettings):
     knowledge_embedding_model: str = "BAAI/bge-m3"
     knowledge_embedding_device: str = "auto"
     knowledge_embedding_api_base_url: str | None = None
-    knowledge_embedding_api_key: str | None = None
+    knowledge_embedding_api_key: str | None = Field(default=None, repr=False, exclude=True)
     knowledge_embedding_api_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     knowledge_vector_cache_enabled: bool = True
     knowledge_embedding_batch_size: int = Field(default=8, ge=1, le=128)
@@ -80,7 +88,7 @@ class Settings(BaseSettings):
     knowledge_reranker_model: str = "BAAI/bge-reranker-v2-m3"
     knowledge_reranker_device: str = "auto"
     knowledge_reranker_api_base_url: str | None = None
-    knowledge_reranker_api_key: str | None = None
+    knowledge_reranker_api_key: str | None = Field(default=None, repr=False, exclude=True)
     knowledge_reranker_api_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     knowledge_reranker_batch_size: int = Field(default=8, ge=1, le=64)
     knowledge_qdrant_timeout_seconds: float = Field(default=10, gt=0, le=120)
@@ -141,7 +149,7 @@ class Settings(BaseSettings):
     # selector to exist; otherwise every opt-in version degrades to the
     # original ranking with a trace marker instead of erroring.
     knowledge_onyx_selector_base_url: str | None = None
-    knowledge_onyx_selector_api_key: str | None = None
+    knowledge_onyx_selector_api_key: str | None = Field(default=None, repr=False, exclude=True)
     knowledge_onyx_selector_model: str = "deepseek-v4.1-flash-1017"
     knowledge_onyx_selector_timeout_seconds: float = Field(default=30, gt=0, le=300)
     mcp_tool_error_hints_enabled: bool = False
@@ -154,6 +162,10 @@ class Settings(BaseSettings):
     thread_history_semantic_enabled: bool = False
     approval_dual_high_risk: bool = False
     approval_webhook_enabled: bool = False
+    approval_webhooks: dict[UUID, dict[str, SecretStr]] = Field(
+        default_factory=dict, repr=False, exclude=True
+    )
+    approval_webhook_batch_size: int = Field(default=50, ge=1, le=500)
     approval_webhook_workspace_id: UUID | None = None
     approval_webhook_url: SecretStr | None = None
     approval_webhook_secret: SecretStr | None = None
@@ -185,7 +197,8 @@ class Settings(BaseSettings):
     mcp_context_trusted_endpoint_url: str | None = None
     langfuse_enabled: bool = False
     request_id_header: str = "X-Request-ID"
-    ready_timeout_ms: int = Field(default=500, ge=50, le=10_000)
+    dependencies_token: SecretStr | None = None
+    ready_timeout_ms: int = Field(default=2000, ge=50, le=10_000)
     sse_heartbeat_seconds: float = Field(default=15, gt=0, le=120)
     # How long a run may go unwatched before it is aborted. A run used to die
     # the instant its SSE consumer disconnected; this is the window in which a
@@ -210,9 +223,12 @@ class Settings(BaseSettings):
     run_admission_max_queue_depth: int = Field(default=64, ge=0, le=100_000)
     run_admission_queue_timeout_ms: int = Field(default=500, ge=1, le=60_000)
     run_admission_retry_after_seconds: int = Field(default=1, ge=1, le=300)
-    auth_jwt_secret: str = Field(default=DEFAULT_AUTH_JWT_SECRET, min_length=32)
+    auth_jwt_secret: str = Field(
+        default=DEFAULT_AUTH_JWT_SECRET, min_length=32, repr=False, exclude=True
+    )
     auth_access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     auth_refresh_token_ttl_seconds: int = Field(default=2_592_000, ge=300, le=31_536_000)
+    auth_allowed_origins: tuple[str, ...] = ()
     auth_refresh_cookie_name: str = "agenthub_refresh"
     auth_refresh_cookie_path: str = "/api/v1/auth"
     auth_refresh_cookie_samesite: Literal["lax", "strict"] = "lax"
@@ -235,6 +251,58 @@ class Settings(BaseSettings):
                 raise ValueError("model provider private CIDR is invalid") from None
             normalized.append(str(network))
         return tuple(normalized)
+
+    def validate_service_keys(self) -> None:
+        """Check service credentials at startup, never during offline migrations."""
+        if self.testing or self.environment.lower() in DEVELOPMENT_ENVIRONMENTS:
+            return
+        from base64 import urlsafe_b64decode, urlsafe_b64encode
+
+        keys = [
+            self.credential_master_key or "",
+            *(key.get_secret_value() for key in self.credential_previous_master_keys),
+        ]
+        try:
+            if (
+                len(keys) <= 8
+                and len(keys) == len(set(keys))
+                and self.auth_jwt_secret not in keys
+                and all(
+                    len(key) == 44
+                    and len(raw := urlsafe_b64decode(key)) == 32
+                    and urlsafe_b64encode(raw).decode("ascii") == key
+                    for key in keys
+                )
+            ):
+                return
+        except (ValueError, UnicodeError):
+            pass
+        raise RuntimeError(
+            "Configure AGENTHUB_CREDENTIAL_MASTER_KEY and distinct canonical service keys"
+        )
+
+    @field_validator("auth_allowed_origins")
+    @classmethod
+    def validate_browser_origins(cls, origins: tuple[str, ...]) -> tuple[str, ...]:
+        from urllib.parse import urlsplit
+
+        for origin in origins:
+            parsed = urlsplit(origin)
+            if (
+                not origin.isascii()
+                or any(ord(c) < 33 or ord(c) == 127 or c in "*\\,@?#" for c in origin)
+                or not parsed.hostname
+                or parsed.scheme not in {"http", "https"}
+                or parsed.netloc.endswith(":")
+                or parsed.port == 0
+                or parsed.path
+                or (
+                    parsed.scheme == "http"
+                    and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+                )
+            ):
+                raise ValueError("Expected an exact HTTPS or loopback browser origin.")
+        return origins
 
     @field_validator("workspace_quotas")
     @classmethod

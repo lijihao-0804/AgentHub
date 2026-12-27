@@ -49,6 +49,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "apps.worker.tasks.judge_calibration",
             "apps.worker.tasks.memories",
             "apps.worker.tasks.memory_governance",
+            "apps.worker.tasks.summary_leases",
             "apps.worker.tasks.wiki",
         ],
     )
@@ -113,6 +114,10 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
                 for workspace in retention_days()
             },
             "reconcile-wiki": {"task": "agenthub.reconcile_wiki", "schedule": 60.0},
+            "recover-summary-leases": {
+                "task": "agenthub.recover_summary_leases",
+                "schedule": 60.0,
+            },
             "reconcile-memories": {"task": "agenthub.reconcile_memories", "schedule": 60.0},
             "reconcile-knowledge-ingestion": {
                 "task": "agenthub.reconcile_knowledge_ingestion",
@@ -137,6 +142,9 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             },
         },
     )
+    for entry in app.conf.beat_schedule.values():
+        # A late tick must not duplicate the next sweep after a broker backlog.
+        entry.setdefault("options", {}).setdefault("expires", int(entry["schedule"]))
     return app
 
 

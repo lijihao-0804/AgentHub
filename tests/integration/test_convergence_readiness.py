@@ -19,7 +19,7 @@ async def test_isolated_consumer_and_dependencies_are_visible():
     validate(os.environ)
     from apps.worker.celery_app import celery_app
 
-    settings = Settings(_env_file=None, ready_timeout_ms=3000)
+    settings = Settings(_env_file=None, ready_timeout_ms=3000, dependencies_token="local-probe")
     require_worker(celery_app, settings)
     app = create_app(settings)
     engine = create_async_engine(settings.database_url)
@@ -33,7 +33,10 @@ async def test_isolated_consumer_and_dependencies_are_visible():
         ):
             app.state.redis = broker
             assert (await client.get("ready")).status_code == 200
-            response = await client.get("dependencies")
+            assert (await client.get("dependencies")).status_code == 401
+            response = await client.get(
+                "dependencies", headers={"Authorization": "Bearer local-probe"}
+            )
             assert response.status_code == 200
             states = response.json()["dependencies"]
             for name in ("postgres", "redis", "qdrant", "worker", "queue"):

@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 
 from apps.api.coach_auth import CoachAccess, coach_access
 from apps.api.coach_boundary import CoachBoundary
+from apps.api.error_handlers import install_error_handlers
 from apps.api.routes import coach_runs
 from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.runtime_service import AgentRunService
-from packages.core.errors.handlers import install_error_handlers
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.threads.coach_models import CoachBinding
 from packages.threads.coach_requests import CoachRequest
