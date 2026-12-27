@@ -87,6 +87,23 @@ class _RedisPubSubSubscription:
             raise WakeupDisconnectedError(str(exc)) from exc
 
 
+async def _close_subscription(
+    client: Any, pubsub: Any | None, channel: str | None, timeout: float
+) -> None:
+    # UNSUBSCRIBE can open a connection (and resubscribe) during teardown.
+    # Send it only after setup and skip known disconnected sockets.
+    if pubsub is not None:
+        if channel is not None:
+            with suppress(Exception, asyncio.CancelledError):
+                connection = getattr(pubsub, "connection", pubsub)
+                if connection is not None and getattr(connection, "is_connected", True):
+                    await asyncio.wait_for(pubsub.unsubscribe(channel), timeout=timeout)
+        with suppress(Exception, asyncio.CancelledError):
+            await pubsub.aclose()
+    with suppress(Exception, asyncio.CancelledError):
+        await client.aclose()
+
+
 class RedisRunEventWakeup:
     """Best-effort Redis Pub/Sub wakeup bus backed by ``redis.asyncio``."""
 
@@ -187,47 +204,55 @@ class RedisRunEventWakeup:
         client: Any | None = None
         pubsub: Any | None = None
         channel = run_events_channel(run_id)
+        active = False
+        cancellation = None
         try:
-            client = self._new_client(socket_timeout=None)
-            pubsub = client.pubsub()
-            await asyncio.wait_for(
-                pubsub.subscribe(channel),
-                timeout=self._connect_timeout_seconds,
-            )
-            # Consume the initial subscribe ack so the subscription is active
-            # server-side before returning to the caller.
-            await asyncio.wait_for(
-                pubsub.get_message(
-                    ignore_subscribe_messages=False,
+            try:
+                client = self._new_client(socket_timeout=None)
+                pubsub = client.pubsub()
+                await asyncio.wait_for(
+                    pubsub.subscribe(channel),
                     timeout=self._connect_timeout_seconds,
-                ),
-                timeout=self._connect_timeout_seconds + 0.5,
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.debug(
-                "agent_run_event_wakeup_subscribe_failed",
-                extra={"run_id": str(run_id), "error_type": type(exc).__name__},
-            )
-            if pubsub is not None:
-                with suppress(Exception):
-                    await pubsub.aclose()
-            if client is not None:
-                with suppress(Exception):
-                    await client.aclose()
-            yield None
-            return
-
-        try:
-            yield _RedisPubSubSubscription(pubsub)
+                )
+                # Consume the initial subscribe ack before returning to the caller.
+                await asyncio.wait_for(
+                    pubsub.get_message(
+                        ignore_subscribe_messages=False,
+                        timeout=self._connect_timeout_seconds,
+                    ),
+                    timeout=self._connect_timeout_seconds + 0.5,
+                )
+            except Exception as exc:
+                logger.debug(
+                    "agent_run_event_wakeup_subscribe_failed",
+                    extra={"run_id": str(run_id), "error_type": type(exc).__name__},
+                )
+            else:
+                active = True
+                yield _RedisPubSubSubscription(pubsub)
+        except asyncio.CancelledError as exc:
+            cancellation = exc
         finally:
-            with suppress(Exception):
-                await pubsub.unsubscribe(channel)
-            with suppress(Exception):
-                await pubsub.aclose()
-            with suppress(Exception):
-                await client.aclose()
+            if client is not None:
+                # Own one closer on this subscription's loop. Repeated disconnects
+                # must neither interrupt it nor replace the first cancellation.
+                closer = asyncio.create_task(
+                    _close_subscription(
+                        client, pubsub, channel if active else None, self._connect_timeout_seconds
+                    )
+                )
+                while not closer.done():
+                    try:
+                        await asyncio.shield(closer)
+                    except asyncio.CancelledError as exc:
+                        cancellation = cancellation or exc
+                if not closer.cancelled():
+                    closer.result()
+        if cancellation is not None:
+            raise cancellation
+        if not active:
+            # Release failed setup before the caller starts polling.
+            yield None
 
     async def aclose(self) -> None:
         client = self._pub_client
