@@ -212,9 +212,10 @@ export default function EvaluationExperimentsPage() {
         ? t("evaluation.experiments.splitLabels.HOLDOUT")
         : split;
   const router = useRouter();
-  const { workspaceId, accessToken, connected, sessionId, userId, permissions, permissionsFailed } =
+  const { workspaceId, accessToken, connected, sessionId, userId, permissions: granted, permissionsFailed } =
     useFrontendSession();
-  const canManage = !permissionsFailed && permissions?.includes("evaluation_manage") === true;
+  const permissions = permissionsFailed ? null : granted;
+  const canManage = permissions?.includes("evaluation_manage") === true;
   const canPlan = canManage && permissions?.includes("workspace_read") === true && permissions.includes("agent_run");
   const [experiments, setExperiments] = useState<EvaluationExperiment[]>([]);
   const [experimentTotal, setExperimentTotal] = useState<number | null>(null);

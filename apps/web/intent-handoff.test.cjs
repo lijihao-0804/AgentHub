@@ -266,6 +266,12 @@ async function exercise(factories) {
     session.permissions = manage;
     await render();
     check(!q("form"), "later permission changes cannot reopen a consumed plan");
+    session.permissionsFailed = true;
+    await enter(draft);
+    check(!q("form"), "a failed access refresh overrides previously granted permissions");
+    session.permissionsFailed = false;
+    await render();
+    check(!q("form"), "the stale draft stays discarded after access recovers");
     session.permissions = null;
     await enter(draft);
     check(!q("form"), "wait for confirmed access");
