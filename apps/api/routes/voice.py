@@ -552,7 +552,6 @@ class Media:
 class _Reservation:
     """Recover exactly this ledger entry, never replay external work."""
 
-    dispatched: bool = False
     settled: bool = False
     amount: Decimal | None = None
     unpriced: bool = False
@@ -562,7 +561,7 @@ class _Reservation:
         if self.settled:
             return
         try:
-            if self.dispatched:
+            if self.quota is not None and self.quota.dispatched:
                 await ledger.finish(
                     turn_id,
                     status="UNKNOWN_OUTCOME",
@@ -603,7 +602,6 @@ async def _serve(ws, grant, provider, ledger, turn_id, reservation=None):
         try:
             if stop.is_set():
                 raise VoiceError("revoked")
-            reservation.dispatched = True
             async with asyncio.timeout(90):
                 answer = await media.run(provider, previous)
             reason = None
@@ -645,8 +643,15 @@ async def _serve(ws, grant, provider, ledger, turn_id, reservation=None):
                 if not reason
                 else ("CANCELLED" if reason in ("cancelled", "revoked", "disconnect") else "FAILED")
             )
+            # Both producer tasks have drained. A refused admission can release
+            # the turn only if neither adapter crossed its handoff boundary.
+            refused = (
+                media.quota is not None and media.quota.attempted and not media.quota.dispatched
+            )
             settlement = asyncio.create_task(
-                ledger.finish(turn_id, status=status, metrics=metrics, estimated_cny=amount)
+                ledger.abort_setup(turn_id)
+                if refused
+                else ledger.finish(turn_id, status=status, metrics=metrics, estimated_cny=amount)
             )
             try:
                 actual = await asyncio.shield(settlement)

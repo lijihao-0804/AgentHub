@@ -7,12 +7,14 @@ TTS are metered per realtime session, including all segments. No conversation
 content, service credential or fabricated AgentRun enters the gateway.
 """
 
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, nullcontext
 from decimal import Decimal
 from uuid import UUID
 
 from packages.core.http.quota import QuotaError
 from packages.model_gateway.contracts import ModelCapabilities, ModelRequest
+from packages.model_gateway.model_admission import DispatchState
 from packages.model_gateway.profile_resolution import ResolvedModelProfile
 from packages.model_gateway.quota import WorkspaceQuotas
 from packages.voice.contracts import ASR, EXPERT, FOREGROUND, MAX_SPEECH_CHARS, TTS
@@ -21,6 +23,10 @@ from packages.voice.profile import MAX_GENERATION_TOKENS, MAX_PROMPT_BYTES, voic
 
 class VoiceQuota:
     def __init__(self, state, context):
+        # A turn can overlap ASR and TTS. Only the per-attempt state below
+        # is refundable; a single handoff consumes the turn reservation.
+        self.attempted = False
+        self.dispatched = False
         self.quotas = getattr(state, "workspace_model_quota", None)
         self.context = context
         policies = getattr(getattr(state, "settings", None), "workspace_quotas", None)
@@ -79,13 +85,28 @@ class VoiceQuota:
         return self.quotas.execution(self.context, turn_id)
 
     @asynccontextmanager
-    async def dispatch(self, model):
-        if self.quotas is None:
+    async def dispatch(self, model, *, authorize: Callable[[], Awaitable[None]] | None = None):
+        self.attempted = True
+        attempt = DispatchState()
+        admission = (
+            self.quotas.reserve(
+                self.context,
+                self.profiles[model],
+                ModelRequest(messages=()),
+                "aliyun-voice",
+                "stream",
+                dispatch=attempt,
+            )
+            if self.quotas is not None
+            else nullcontext()
+        )
+        async with admission as lease:
+            if authorize is not None:
+                await authorize()
+            if lease is not None:
+                lease.check()
+            # No suspension between the final gate and entering the adapter.
+            attempt.started = self.dispatched = True
             yield
-            return
-        async with self.quotas.reserve(
-            self.context, self.profiles[model], ModelRequest(messages=()), "aliyun-voice", "stream"
-        ) as lease:
-            lease.check()
-            yield
-            lease.check()
+            if lease is not None:
+                lease.check()

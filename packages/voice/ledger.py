@@ -428,10 +428,26 @@ class VoiceLedger:
                 turn = (
                     await session.scalars(select(VoiceTurn).where(*scope).with_for_update())
                 ).one()
-                if turn.status != "RESERVED":
+                if turn.status == "RESERVED":
+                    now = await session.scalar(select(func.clock_timestamp()))
+                elif (
+                    not setup
+                    and turn.status == "UNKNOWN_OUTCOME"
+                    and turn.finished_at >= turn.expires_at
+                    and turn.metrics == {}
+                    and turn.estimated_cny is None
+                    and (
+                        safe.get("unpriced_usage")
+                        or (estimate is not None and estimate > turn.charged_cny)
+                    )
+                ):
+                    # Admission may have expired the hold before the first
+                    # receipt. Only that empty placeholder accepts evidence.
+                    # Keep its original finish time, day and UNKNOWN_OUTCOME.
+                    now = turn.finished_at
+                else:
                     return turn.status
-                now = await session.scalar(select(func.clock_timestamp()))
-                charge = max(turn.reserved_cny, estimate or Decimal(0))
+                charge = max(turn.reserved_cny, turn.charged_cny, estimate or Decimal(0))
                 if safe.get("unpriced_usage"):
                     status = "UNKNOWN_OUTCOME"
                     safe["usage_complete"] = False

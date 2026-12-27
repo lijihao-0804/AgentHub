@@ -113,6 +113,48 @@ async def test_expired_prior_day_stays_charged_after_denial_and_late_finish(db_f
 
 
 @postgres
+@pytest.mark.parametrize("unpriced", [False, True])
+async def test_expired_hold_accepts_one_late_receipt_on_its_original_day(db_factory, unpriced):
+    args, _, _ = await _account(db_factory)
+    ledger = VoiceLedger(db_factory)
+    before = await _spent(db_factory)
+    old = await ledger.reserve(**args)
+    await _previous_day(db_factory, old, expired=True)
+    # Even a rejected duplicate commits the expiration before finish acquires its locks.
+    await _reject(ledger.reserve(**args), "VOICE_DUPLICATE")
+    async with db_factory() as session:
+        row = await session.get(VoiceTurn, old)
+        assert row.status == "UNKNOWN_OUTCOME" and row.metrics == {}
+        finished, day = row.finished_at, row.budget_day
+        previous = (await session.get(VoiceDailyTotal, day)).charged_cny
+
+    amount = D(".70033")
+    metrics = {"usage_complete": not unpriced, "unpriced_usage": unpriced}
+    replies = await asyncio.gather(
+        *(
+            ledger.finish(old, status="SUCCEEDED", metrics=metrics, estimated_cny=amount)
+            for _ in range(3)
+        )
+    )
+    assert replies == ["UNKNOWN_OUTCOME"] * 3
+    assert await ledger.abort_setup(old) == "UNKNOWN_OUTCOME"
+    assert await _spent(db_factory) == before + amount
+    async with db_factory() as session:
+        row = await session.get(VoiceTurn, old)
+        assert row.finished_at == finished and row.status == "UNKNOWN_OUTCOME"
+        assert row.charged_cny == row.estimated_cny == amount
+        assert row.metrics["unpriced_usage"] is unpriced
+        assert (await session.get(VoiceDailyTotal, day)).charged_cny == previous + amount - D(".5")
+    await _reject(ledger.reserve(**args), "VOICE_DUPLICATE")
+    next_turn = ledger.reserve(**{**args, "request_key": uuid4().hex})
+    if unpriced:
+        await _reject(next_turn, "VOICE_LEDGER_UNAVAILABLE")
+    else:
+        assert await ledger.abort_setup(await next_turn) == "CANCELLED"
+    assert await _spent(db_factory) == before + amount
+
+
+@postgres
 async def test_partial_settlement_and_setup_release_only_once(db_factory):
     before = await _spent(db_factory)
     args, _, _ = await _account(db_factory)

@@ -203,8 +203,9 @@ def test_first_dispatch_denial_latches_across_parallel_asr_and_speaker(lab):
     lab.provider.speaker = speaker
     lab.full.side_effect = [AgentHubError("FORBIDDEN", "denied", 403), None, None]
     assert _turn(lab) == [{"type": "error", "code": "VOICE_UNAVAILABLE"}]
-    lab.ledger.finish.assert_awaited_once()
     assert opened + lab.provider.calls == []
+    lab.ledger.abort_setup.assert_awaited_once_with(lab.ledger.reserve.return_value)
+    lab.ledger.finish.assert_not_awaited()
 
 
 def test_cancel_with_a_queued_segment_settles_once_without_a_second_tts(lab):

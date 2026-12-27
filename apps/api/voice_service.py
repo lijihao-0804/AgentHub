@@ -3,7 +3,7 @@
 import asyncio
 import os
 from collections.abc import Callable
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
 
 from fastapi import WebSocket
@@ -92,7 +92,8 @@ class AuthorizedProvider:
         self.quota = quota
         self.attempts = set()
 
-    def dispatch(self, model, usage, *, purpose=None):
+    @asynccontextmanager
+    async def dispatch(self, model, usage, *, purpose=None):
         # A voice turn has one ASR and TTS session, at most one classifier,
         # one foreground and one expert (including reasoning) dispatch.
         key = "classifier" if purpose == "classifier" else model
@@ -105,7 +106,12 @@ class AuthorizedProvider:
         ):
             raise VoiceError("voice_budget")
         self.attempts.add(key)
-        return self.quota.dispatch(model) if self.quota else nullcontext()
+        if self.quota is None:
+            await self.check()
+            yield
+        else:
+            async with self.quota.dispatch(model, authorize=self.check):
+                yield
 
     async def check(self):
         self.ensure_open()
@@ -128,7 +134,6 @@ class AuthorizedProvider:
 
     async def recognize(self, frames, usage):
         async with self.dispatch(ASR, usage):
-            await self.check()
             return await self._recognize(frames, usage)
 
     async def _recognize(self, frames, usage):
@@ -176,7 +181,6 @@ class AuthorizedProvider:
         if self.synthesis_window is not None:
             await self.synthesis_window.wait()
         async with self.dispatch(TTS, usage):
-            await self.check()
             async with self._speaker(usage) as speak:
                 yield speak
 
@@ -200,7 +204,6 @@ class AuthorizedProvider:
     async def generate(self, messages, *, purpose, max_tokens, usage):
         model = FOREGROUND if purpose == "foreground" else EXPERT
         async with self.dispatch(model, usage, purpose=purpose):
-            await self.check()
             async with _closing(
                 self.provider.generate(
                     messages, purpose=purpose, max_tokens=max_tokens, usage=usage
