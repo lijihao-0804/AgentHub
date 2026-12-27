@@ -522,6 +522,9 @@ class _Slot:
             or len(msg) > 4096
         ):
             return self.hold()
+        return self.under_grant(msg, clean, state, ask, cancel_only)
+
+    def under_grant(self, msg: str, clean: str, state: dict, ask: Ask, cancel_only: bool) -> str:
         target = state["order" if self.refund else "subject"]
         if self.refund:
             last = state["last_result"]
