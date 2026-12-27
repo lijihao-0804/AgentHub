@@ -6,10 +6,17 @@ import json
 import socket
 import sqlite3
 import threading
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 from urllib.parse import unquote
 from uuid import uuid4
+
+import httpx
+import httpx2
+
+from packages.approvals.receipt_connector import HttpReceiptConnector
+from packages.mcp.client import _PinnedAsyncHTTPTransport
 
 
 class RuntimeTicketServer:
@@ -19,7 +26,10 @@ class RuntimeTicketServer:
         self.capability = "T1"
         self.drop_reply = False
         with closing(sqlite3.connect(database)) as connection, connection:
-            connection.execute("CREATE TABLE tickets (ref TEXT PRIMARY KEY, request_key TEXT)")
+            connection.execute(
+                "CREATE TABLE tickets (ref TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, "
+                "logical_action_id TEXT NOT NULL, request_key TEXT NOT NULL)"
+            )
 
     def start(self):
         fixture = self
@@ -49,7 +59,9 @@ class RuntimeTicketServer:
                         fixture.drop_reply = True
                     self.send_json(200, {"ok": True})
                 elif self.path == "/tickets":
-                    ref, drop = fixture.write(data["request_key"])
+                    ref, drop = fixture.write(
+                        data["workspace_id"], data["logical_action_id"], data["request_key"]
+                    )
                     if drop:
                         self.close_connection = True
                         self.connection.shutdown(socket.SHUT_WR)
@@ -65,11 +77,20 @@ class RuntimeTicketServer:
                         self.send_json(200, {"ticket_count": count})
                     elif self.path.startswith("/receipts/") and fixture.capability != "T3":
                         key = unquote(self.path.removeprefix("/receipts/"))
-                        ref = fixture.lookup(db, key)
-                        if ref:
+                        ticket = fixture.lookup(
+                            db,
+                            self.headers.get("X-AgentHub-Workspace-Id"),
+                            self.headers.get("X-AgentHub-Logical-Action-Id"),
+                            key,
+                        )
+                        if ticket:
+                            ref, workspace, action, request_key = ticket
                             self.send_json(
                                 200,
                                 {
+                                    "workspace_id": workspace,
+                                    "logical_action_id": action,
+                                    "idempotency_key": request_key,
                                     "found": True,
                                     "status": "SUCCEEDED",
                                     "receipt": {"ticket_ref": ref},
@@ -86,17 +107,49 @@ class RuntimeTicketServer:
         self.thread.start()
         return self
 
-    @staticmethod
-    def lookup(db, key):
-        row = db.execute("SELECT ref FROM tickets WHERE request_key = ?", (key,)).fetchone()
-        return row[0] if row else None
+    @contextmanager
+    def receipt_reader(self):
+        """Route only this fixture's receipt GET to its own ephemeral HTTP server."""
+        origin = "https://tickets.example.invalid"
+        statuses = []
 
-    def write(self, key):
+        async def send(_transport, request):
+            if request.method != "GET" or not str(request.url).startswith(origin + "/receipts/"):
+                raise ValueError("Unexpected fixture request")
+            headers = {
+                name: request.headers[name]
+                for name in ("X-AgentHub-Workspace-Id", "X-AgentHub-Logical-Action-Id")
+            }
+            async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+                response = await client.get(self.url + request.url.path, headers=headers)
+            statuses.append(response.status_code)
+            return httpx2.Response(
+                response.status_code,
+                headers=response.headers.raw,
+                stream=httpx2.ByteStream(response.content),
+            )
+
+        # Exercise the real connector's request, parsing and evidence checks.
+        # The synthetic server provides no public HTTPS endpoint or TLS certificate.
+        with patch.object(_PinnedAsyncHTTPTransport, "handle_async_request", send):
+            yield HttpReceiptConnector(origin), statuses
+
+    @staticmethod
+    def lookup(db, workspace, action, key):
+        return db.execute(
+            "SELECT ref, workspace_id, logical_action_id, request_key FROM tickets "
+            "WHERE workspace_id = ? AND logical_action_id = ? AND request_key = ?",
+            (workspace, action, key),
+        ).fetchone()
+
+    def write(self, workspace, action, key):
         with self.lock, closing(sqlite3.connect(self.database)) as db, db:
-            ref = self.lookup(db, key) if self.capability == "T1" else None
-            if ref is None:
+            ticket = self.lookup(db, workspace, action, key) if self.capability == "T1" else None
+            if ticket:
+                ref = ticket[0]
+            else:
                 ref = f"T-{uuid4().hex}"
-                db.execute("INSERT INTO tickets VALUES (?, ?)", (ref, key))
+                db.execute("INSERT INTO tickets VALUES (?, ?, ?, ?)", (ref, workspace, action, key))
             drop, self.drop_reply = self.drop_reply, False
             return ref, drop
 

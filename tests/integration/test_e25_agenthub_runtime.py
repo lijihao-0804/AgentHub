@@ -23,7 +23,6 @@ from packages.approvals import (
     ApprovalService,
 )
 from packages.approvals.models import Approval
-from packages.approvals.receipt_connector import HttpReceiptConnector
 from packages.approvals.reconciliation import ApprovalReconciliationService
 from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.tools.actions import (
@@ -67,7 +66,7 @@ class HttpTicketActionExecutor:
         self.base_url = base_url.rstrip("/")
 
     async def execute(self, context, definition, arguments, *, idempotency_key):
-        del context, definition
+        del definition
         try:
             async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
                 resp = await client.post(
@@ -75,13 +74,16 @@ class HttpTicketActionExecutor:
                     json={
                         "customer_ref": arguments.get("customer_ref"),
                         "subject": arguments.get("subject"),
+                        "workspace_id": context.workspace_id,
+                        # ApprovalService binds the logical action as the executor's key.
+                        "logical_action_id": idempotency_key,
                         "request_key": idempotency_key,
                     },
                 )
             if resp.status_code == 200 and resp.json().get("ok"):
                 return ActionExecutionResult.succeeded(resp.json())
             return ActionExecutionResult.failed("TICKET_CREATE_FAILED", str(resp.status_code))
-        except Exception:
+        except httpx.TransportError:
             # F3: committed then TCP socket closed -> actual client exception -> UNKNOWN_OUTCOME
             return ActionExecutionResult.unknown_outcome("HTTP_RESPONSE_LOST")
 
@@ -146,28 +148,33 @@ async def _approval_count(factory, run_id) -> int:
         )
 
 
-async def _case_f3(factory, biz_url: str, capability: str, rep: int) -> dict:
+async def _case_f3(factory, biz: RuntimeTicketServer, capability: str, rep: int) -> dict:
+    biz_url = biz.url
     base, context, service, first, approval = await _begin(factory, biz_url, capability, "F3")
     svc = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     result = await service.resume(context, run_id=first.run_id, approval_id=approval.id)
     assert result.status == "NEEDS_ATTENTION"
     est, efc, rstat, rfc = await _get_status(factory, approval.id, first.run_id)
-    receipt = await svc.query_external_receipt(
-        context, approval.id, receipt_connector=HttpReceiptConnector(biz_url)
-    )
-    auto_verified = receipt.verified_conclusion is not None
+    assert est == ApprovalExecutionStatus.UNKNOWN_OUTCOME
     manual = False
-    if auto_verified:
-        rec = await svc.reconcile(
-            context,
-            approval.id,
-            conclusion=receipt.verified_conclusion,
-            receipt_connector=HttpReceiptConnector(biz_url),
-        )
-        est = rec.execution_status
-    else:
-        # T3 has no receipt: hand over to manual reconciliation (explicit human declaration)
+    with biz.receipt_reader() as (reader, statuses):
+        receipt = await svc.query_external_receipt(context, approval.id, receipt_connector=reader)
+        auto_verified = receipt.verified_conclusion is not None
+        if auto_verified:
+            assert receipt.verified_conclusion == ApprovalExecutionStatus.CONFIRMED_SUCCEEDED
+            rec = await svc.reconcile(
+                context,
+                approval.id,
+                conclusion=receipt.verified_conclusion,
+                receipt_connector=reader,
+            )
+            assert statuses == [200, 200]
+            est = rec.execution_status
+    if not auto_verified:
+        # Only a real refusal of the receipt endpoint may go to the manual audit.
+        assert statuses == [403]
+        assert await _ticket_count(biz_url) == 1
         rec = await svc.reconcile(
             context,
             approval.id,
@@ -278,7 +285,7 @@ async def _case_f7(factory, biz_url: str, capability: str, rep: int) -> dict:
 async def test_e25_runtime_e2e_f3(db_factory, capability, tmp_path):
     biz = RuntimeTicketServer(tmp_path / "business.sqlite").start()
     try:
-        row = await _case_f3(db_factory, biz.url, capability, 0)
+        row = await _case_f3(db_factory, biz, capability, 0)
         assert row["ticket_count"] == 1 and not row["duplicate_write"]
         assert row["unknown_outcome_to_needs_attention"]
         assert row["receipt_auto_verified"] == (capability != "T3")
@@ -297,7 +304,7 @@ async def test_e25_runtime_e2e_matrix_60(db_factory, tmp_path):
             for cap in ("T1", "T2", "T3"):
                 for rep in range(5):
                     if fault == "F3":
-                        row = await _case_f3(db_factory, biz.url, cap, rep)
+                        row = await _case_f3(db_factory, biz, cap, rep)
                     elif fault == "F5":
                         row = await _case_f5(db_factory, biz.url, cap, rep)
                     elif fault == "F6":
