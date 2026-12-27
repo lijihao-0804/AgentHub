@@ -160,6 +160,8 @@ class ModelRequest:
     user_task_span: tuple[int, int] | None = field(default=None, repr=False)
     # A compaction retry may lose the referent of a complex follow-up.
     preserve_high_effort: bool = False
+    # Server-only task metadata. Never infer this from message text or token limits.
+    intent_classification: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         messages = tuple(self.messages)
@@ -181,6 +183,8 @@ class ModelRequest:
         span = self.user_task_span
         if type(self.preserve_high_effort) is not bool:
             raise TypeError("preserve_high_effort must be a bool")
+        if type(self.intent_classification) is not bool:
+            raise TypeError("intent_classification must be a bool")
         if span is not None and not (
             type(span) is tuple
             and len(span) == 2

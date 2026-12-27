@@ -33,4 +33,9 @@ def intent_request(plan: ResolvedModelExecutionPlan, instruction: str, text: str
     caps = plan.primary.capabilities
     if caps.aliyun_deepseek_non_thinking and caps.reasoning_mode is None:
         mode = AliyunDeepSeekRequestMode.SELECTOR_NON_THINKING
-    return ModelRequest(messages=budget.messages, request_mode=mode, prefer_immediate_text=True)
+    return ModelRequest(
+        messages=budget.messages,
+        request_mode=mode,
+        prefer_immediate_text=True,
+        intent_classification=True,
+    )

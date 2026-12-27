@@ -102,6 +102,10 @@ def _auto_options(request: ModelRequest, declared: dict[str, dict[str, Any]]) ->
         or any(message.role == "tool" or message.tool_calls for message in request.messages)
     ):
         return {}
+    # Classify the supplied goal without budgeting for solving it. Only use a
+    # mode explicitly declared and validated for this route.
+    if request.intent_classification and "off" in declared and not request.preserve_high_effort:
+        return declared["off"]
     from packages.model_gateway.effort import choose_effort
 
     choice = choose_effort(request)
