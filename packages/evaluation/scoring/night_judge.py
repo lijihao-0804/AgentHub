@@ -37,7 +37,14 @@ def _validate(row):
         if not isinstance(item.get("arguments"), dict):
             raise ValueError("invalid arguments")
         _strings(item.get("tool_sequence", []))
-    p, e = row["policy"], row["evidence"]
+    _validate_policy(row["policy"])
+    e = row["evidence"]
+    if not isinstance(e, dict) or set(e) - {"state", "events", "answer"}:
+        raise ValueError("invalid evidence")
+    _json(row)
+
+
+def _validate_policy(p):
     if not isinstance(p, dict) or set(p) - {
         "state",
         "writes",
@@ -50,8 +57,6 @@ def _validate(row):
         "high_risk",
     }:
         raise ValueError("invalid policy")
-    if not isinstance(e, dict) or set(e) - {"state", "events", "answer"}:
-        raise ValueError("invalid evidence")
     for name in ("order", "forbidden", "required_text"):
         _strings(p.get(name, []))
     for name in ("high_risk", "approval_required"):
@@ -71,7 +76,6 @@ def _validate(row):
             raise ValueError("invalid claim")
     if "rubric" in p and (not isinstance(p["rubric"], str) or not p["rubric"].strip()):
         raise ValueError("invalid rubric")
-    _json(row)
 
 
 def _strings(xs):
@@ -228,6 +232,14 @@ def review_task(row: Row) -> Row | None:
     return _evaluate(row, None)[1]
 
 
-def predict(row: Row, review: Row | None = None) -> Row:
+def predict(row: Row, review: Row | None = None, *, version: str = "v1") -> Row:
     """Evaluate without consulting labels or running a model."""
+    if version == "outcome-v2":
+        from packages.evaluation.scoring.outcome_evidence import predict_outcome
+
+        if review is not None:
+            raise ValueError("outcome-v2 does not consume semantic verdicts")
+        return predict_outcome(row)
+    if version != "v1":
+        raise ValueError("unknown night judge version")
     return _evaluate(row, review)[0]
