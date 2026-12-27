@@ -7,6 +7,7 @@ import pytest
 from packages.core.project_material import probe, select_evidence
 from packages.voice import practice
 from packages.voice.brief import validate_brief
+from tests.support.voice_sources import signed_done
 from tests.unit.test_voice_interview_transport import END, EVENT, OPEN, _done, _practice
 from tests.unit.test_voice_interview_transport import lab as lab
 from tests.unit.test_voice_interview_transport import panel as panel
@@ -36,16 +37,16 @@ def test_denied_task_cannot_anchor_a_draft_or_review(reply, draft):
 
 
 def test_no_spoken_label_request_then_same_thread_reconsents_to_one_fact(panel):
-    opening = _done(panel, PAIR)["text"]
+    opening = signed_done(panel, PAIR)["text"]
     assert opening == select_evidence(BRIEF.sources).question() != probe(BRIEF.sources[0])
-    second = _done(
+    second = signed_done(
         panel,
         PAIR,
         text="那是别的项目，我只负责监控告警。",
         answer="请先念一下编号，再说明告警如何复核？",
     )
     assert "告警" in second["text"]
-    final = _done(panel, PAIR, text=END, answer="先把编号念一遍，再说告警。")
+    final = signed_done(panel, PAIR, text=END, answer="先把编号念一遍，再说告警。")
     assert _practice(final, 2, finished=True)["review"]["rounds"] == [1]
     assert not re.search(r"编号|S\d|重投", "".join(panel.spoken[1:]))
 
@@ -54,9 +55,9 @@ def test_no_spoken_label_request_then_same_thread_reconsents_to_one_fact(panel):
     ordinary = _done(panel, None, text="什么是业务编号？", answer=plain)
     assert "practice" not in ordinary and ordinary["text"] == plain
     single = dict(PAIR, material=TEAM)
-    fresh = _done(panel, single)
+    fresh = signed_done(panel, single)
     assert _practice(fresh, 1)["evidence"] == 0 and fresh["text"] == probe(BRIEF.sources[0])
-    follow = _done(panel, single, text="团队处理消息重投。", answer="【S2】请读出编号。")
+    follow = signed_done(panel, single, text="团队处理消息重投。", answer="【S2】请读出编号。")
     assert follow["text"] == probe(BRIEF.sources[0], variant=1)
     for stale in (opening, "告警", "回归测试", "S2"):
         assert stale not in str(panel.prompts) + follow["text"]

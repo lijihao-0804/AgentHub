@@ -112,7 +112,14 @@ async def test_per_call_limit(adapter, purpose, limit, bad):
     data = frame(choices=[dict(delta={}, finish_reason="stop")]) + frame(choices=[], usage=counts)
     with pytest.raises(VoiceError, match="voice_receipt"):
         await generate(service, usage, httpx.ByteStream(data), purpose, limit)
-    assert usage == Usage(complete=False)
+    # Reject the receipt but retain valid counters, even above the requested cap.
+    observed_out = limit + 1 if bad == "over" else 0
+    expected = (
+        Usage(classifier_in=7, classifier_out=observed_out, complete=False)
+        if purpose == "classifier"
+        else Usage(expert_in=7, expert_out=observed_out, complete=False)
+    )
+    assert usage == expected
 
 
 @pytest.mark.parametrize("n", [True, -1, 11])

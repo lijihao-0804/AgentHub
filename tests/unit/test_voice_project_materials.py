@@ -11,8 +11,9 @@ from packages.voice import continuation, practice
 from packages.voice.brief import guard_reply, validate_brief
 from packages.voice.contracts import VoiceError
 from packages.voice.practice_turn import PracticeTurn
+from tests.support.voice_sources import signed_done
 from tests.unit.test_voice_interview import grant
-from tests.unit.test_voice_interview_transport import EVENT, OPEN, _done, _practice
+from tests.unit.test_voice_interview_transport import EVENT, OPEN, _practice
 from tests.unit.test_voice_interview_transport import lab as lab
 from tests.unit.test_voice_interview_transport import panel as panel
 from tests.unit.test_voice_review_v3 import END, deliver, prompt
@@ -260,14 +261,14 @@ async def test_closed_panel_and_late_completion_cannot_reuse_a_consent():
 
 
 def test_synthetic_stream_never_delivers_model_echo_or_bills_an_opening_model_call(panel):
-    first = _done(panel, FRAME, answer=BAD)
+    first = signed_done(panel, FRAME, answer=BAD)
     assert first["text"] == OPENING and not panel.prompts
     assert _practice(first, 1)["evidence"] == 0
     assert not panel.ledger.finish.await_args.kwargs["metrics"]["expert_called"]
-    second = _done(panel, FRAME, text="团队用业务编号去重。", answer=BAD)
+    second = signed_done(panel, FRAME, text="团队用业务编号去重。", answer=BAD)
     assert second["text"] == probe(FIRST, variant=1)
     assert _practice(second, 2)["evidence"] == 0
-    final = _done(panel, FRAME, text=END, answer=BAD)
+    final = signed_done(panel, FRAME, text=END, answer=BAD)
     assert _practice(final, 2, finished=True)["review"] == {
         "scope": "latest",
         "answered": 1,

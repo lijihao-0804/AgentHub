@@ -11,8 +11,9 @@ from packages.voice import practice
 from packages.voice.brief import validate_brief
 from packages.voice.contracts import VoiceError
 from packages.voice.practice_turn import PracticeTurn
+from tests.support.voice_sources import signed_done
 from tests.unit.test_voice_interview import grant
-from tests.unit.test_voice_interview_transport import EVENT, OPEN, _done, _practice
+from tests.unit.test_voice_interview_transport import EVENT, OPEN, _practice
 from tests.unit.test_voice_interview_transport import lab as lab
 from tests.unit.test_voice_interview_transport import panel as panel
 from tests.unit.test_voice_review_v3 import END, deliver, prompt
@@ -99,14 +100,14 @@ def test_denial_overrides_both_sources_even_when_draft_shares_a_check_verb(reply
 
 def test_synthetic_panel_spoken_correction_wins_and_only_one_answer_enters_review(panel):
     frame = dict(EVENT, style="project", material=PAIRED)
-    first = _done(panel, frame, answer=BAD)
+    first = signed_done(panel, frame, answer=BAD)
     assert first["text"] == select_evidence(initial().brief.sources).question()
     assert not panel.prompts and _practice(first, 1)["evidence"] == 0
     correction = "更正，我只负责核对监控告警是否漏报，重投方案是团队做的。"
-    second = _done(panel, frame, text=correction, answer=BAD)
+    second = signed_done(panel, frame, text=correction, answer=BAD)
     assert _practice(second, 2)["evidence"] == 1
     assert "告警" in second["text"] and "重投" not in second["text"]
-    final = _done(panel, frame, text=END, answer=BAD)
+    final = signed_done(panel, frame, text=END, answer=BAD)
     assert _practice(final, 2, finished=True)["review"] == {
         "scope": "latest",
         "answered": 1,

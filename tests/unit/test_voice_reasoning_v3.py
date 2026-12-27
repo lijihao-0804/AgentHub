@@ -10,7 +10,7 @@ import pytest
 from packages.voice import foreground, policy
 from packages.voice.contracts import EXPERT, Usage, VoiceError
 from packages.voice.ledger import safe_metrics
-from packages.voice.profile import estimate
+from packages.voice.profile import estimate, observed_cost
 from tests.unit import test_voice_provider as base
 from tests.unit import test_voice_transport as route
 
@@ -140,7 +140,10 @@ def test_intro_alone_never_becomes_a_final_response(lab):
 
 
 @pytest.mark.asyncio
-async def test_only_public_content_reaches_speech_and_tokens_are_charged_once(adapter):
+@pytest.mark.parametrize("complete_tail", [True, False], ids=["final", "partial"])
+async def test_only_public_content_reaches_speech_and_tokens_are_charged_once(
+    adapter, complete_tail
+):
     service, _ = adapter
     usage = Usage(asr_seconds=1, tts_characters=1)
 
@@ -151,11 +154,13 @@ async def test_only_public_content_reaches_speech_and_tokens_are_charged_once(ad
             {"choices": [{"delta": {"reasoning_content": "private"}}]},
             {"choices": [{"delta": {"content": "公开答复"}, "finish_reason": "stop"}]},
             {
+                # A standalone usage frame after stop must explicitly close choices.
+                **({"choices": []} if complete_tail else {}),
                 "usage": {
                     "prompt_tokens": 80,
                     "completion_tokens": 500,
                     "completion_tokens_details": {"reasoning_tokens": 480},
-                }
+                },
             },
         ]
         body = "".join("data: " + json.dumps(dict(model=EXPERT, **c)) + "\n\n" for c in chunks)
@@ -164,8 +169,14 @@ async def test_only_public_content_reaches_speech_and_tokens_are_charged_once(ad
     await base.mock_http(service, handle)
     stream = service.generate([], purpose="reasoning", max_tokens=2048, usage=usage)
     assert await base.collect(stream) == ["公开答复"]
+    assert usage.expert_in == 80
     assert usage.expert_out == 500 and usage.reasoning_tokens == 480
-    assert estimate(usage, classifier=False, expert=True) == Decimal("0.004590")
+    assert usage.complete is complete_tail
+    assert observed_cost(usage) == Decimal("0.004590")
+    if complete_tail:
+        assert estimate(usage, classifier=False, expert=True) == Decimal("0.004590")
+    else:
+        assert estimate(usage, classifier=False, expert=True) is None
     with pytest.raises(VoiceError):
         await base.collect(service.generate([], purpose="reasoning", max_tokens=240, usage=usage))
     assert safe_metrics({"reasoning_content": "private", "thinking": "private"}) == {}
