@@ -262,7 +262,6 @@ async def recover_scores(
         _require(attempt["status"] == "SETTLED_ESTIMATE")
         passed, limited = _score(row, slot, run_id, subject, private[row.id], attempt, key)
         verified.append((request_id, passed, limited))
-    for request_id, passed, limited in verified:
-        if ledger.score(request_id, passed=passed, limited=limited) is not True:
-            raise ValueError("Score not acknowledged")
+    if verified and ledger.score_many(verified) is not True:
+        raise ValueError("Score batch not acknowledged")
     return dict(planned=len(plan), verified=len(verified), missing=len(plan) - len(verified))

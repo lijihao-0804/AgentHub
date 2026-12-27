@@ -136,6 +136,9 @@ class BlockLedger(EvaluationLedger):
                         "CREATE TABLE ctx_manifest(binding TEXT PRIMARY KEY,seal TEXT,nonce TEXT)",
                         "CREATE TABLE ctx_opened(block INTEGER PRIMARY KEY)",
                         "CREATE TABLE ctx_sent(request_hash TEXT PRIMARY KEY)",
+                        "CREATE TABLE ctx_returned(request_hash TEXT PRIMARY KEY, "
+                        "incoming INTEGER NOT NULL,outgoing INTEGER NOT NULL, "
+                        "ceiling INTEGER NOT NULL,digest TEXT NOT NULL)",
                         "CREATE TABLE ctx_grade(request_hash TEXT PRIMARY KEY, "
                         "passed INTEGER, limited INTEGER)",
                         """CREATE TRIGGER guard_sealed_settlement BEFORE UPDATE ON attempts
@@ -243,36 +246,135 @@ class BlockLedger(EvaluationLedger):
         self._started_here.add(key)
         return True
 
-    def settle(self, request_id, *, input_tokens, output_tokens):
-        key = _request_hash(request_id)
-        _require(key in self._started_here)
-        self._started_here.remove(key)
-        _require(type(input_tokens) is int and 0 < input_tokens <= 8192 - 160)
-        return super().settle(request_id, input_tokens=input_tokens, output_tokens=output_tokens)
+    def _return_digest(self, db, key, incoming, outgoing, limit):
+        # Local consistency check, not proof of origin. The operator separately pins
+        # the protected directory registration, release and manifest.
+        nonce = _digest(db.execute("SELECT nonce FROM ctx_manifest").fetchone()[0])
+        return _hash(["verified-usage-v1", self.binding, nonce, key, incoming, outgoing, limit])
 
-    def score(self, request_id, *, passed, limited):
-        """Only called by the trusted reader, after the authoritative score commit."""
-        key = _request_hash(request_id)
-        _require(type(passed) is bool and type(limited) is bool and not (passed and limited))
-        with self._write(after_stop=True) as db:
+    @staticmethod
+    def _has_journal(db):
+        return (
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ctx_returned'"
+            ).fetchone()
+            is not None
+        )
+
+    def _returns(self, db):
+        if not self._has_journal(db):
+            return []
+        rows = db.execute(
+            "SELECT request_hash,incoming,outgoing,ceiling,digest FROM ctx_returned ORDER BY 1"
+        ).fetchall()
+        for key, incoming, outgoing, limit, digest in rows:
+            _require(key in self._ids and type(limit) is int and 0 < limit <= 160)
+            _require(type(incoming) is int and 0 < incoming <= 8192 - 160)
+            self._usage_cost(incoming, outgoing, limit)
+            _require(digest == self._return_digest(db, key, incoming, outgoing, limit))
             _require(
-                key in self._ids
-                and db.execute(
+                db.execute(
                     "SELECT status FROM attempts JOIN ctx_sent USING(request_hash) "
                     "WHERE request_hash=?",
                     (key,),
                 ).fetchone()
-                == ("SETTLED_ESTIMATE",)
+                == ("RESERVED_OR_UNKNOWN",)
             )
-            pair = (int(passed), int(limited))
-            found = db.execute(
-                "SELECT passed,limited FROM ctx_grade WHERE request_hash=?", (key,)
+        return rows
+
+    def _finish_return(self, db, key, incoming, outgoing, limit, digest):
+        cost = self._usage_cost(incoming, outgoing, limit)
+        self._settle_attempt(db, key, incoming, outgoing, cost)
+        _require(
+            db.execute(
+                "DELETE FROM ctx_returned WHERE request_hash=? AND digest=?", (key, digest)
+            ).rowcount
+            == 1
+        )
+        return cost
+
+    def settle(self, request_id, *, input_tokens, output_tokens):
+        """Journal validated usage only. Never persist the provider response or prompt."""
+        key = _request_hash(request_id)
+        _require(key in self._started_here)
+        self._started_here.remove(key)
+        _require(type(input_tokens) is int and 0 < input_tokens <= 8192 - 160)
+        if not self._has_journal(self._connection()):
+            # Do not silently migrate historical ledgers or infer a missing receipt.
+            return super().settle(
+                request_id, input_tokens=input_tokens, output_tokens=output_tokens
+            )
+        limit = self._pending.pop(key, None)
+        _require(type(limit) is int and 0 < limit <= 160)
+        self._usage_cost(input_tokens, output_tokens, limit)
+        with self._write(after_stop=True) as db:
+            digest = self._return_digest(db, key, input_tokens, output_tokens, limit)
+            row = (key, input_tokens, output_tokens, limit, digest)
+            _require(
+                db.execute(
+                    "INSERT INTO ctx_returned SELECT ?,?,?,?,? WHERE EXISTS ("
+                    "SELECT 1 FROM attempts JOIN ctx_sent USING(request_hash) "
+                    "WHERE request_hash=? AND status='RESERVED_OR_UNKNOWN')",
+                    (*row, key),
+                ).rowcount
+                == 1
+            )
+        with self._write(after_stop=True) as db:
+            _require(self._returns(db) == [row])
+            return self._finish_return(db, *row)
+
+    def recover_metering(self, *, registration, authorize):
+        """Operator-only, pinned recovery. Never create a call, grade or exposure.
+
+        Use after the interrupted writer has stopped. Approval is checked both
+        before reading and inside the settlement transaction. No receipt means
+        no recovery: keep the reservation and abstain from further dispatch.
+        """
+        _permit(authorize)
+        with self._write(after_stop=True) as db:
+            _require(_digest(registration) == self.registration())
+            self._inspect(db)
+            rows = self._returns(db)
+            _permit(authorize)
+            for row in rows:
+                self._finish_return(db, *row)
+            return len(rows)
+
+    def score(self, request_id, *, passed, limited):
+        """Only called by the trusted reader, after the authoritative score commit."""
+        return self.score_many(((request_id, passed, limited),))
+
+    def score_many(self, decisions):
+        """Commit one verified block or no scores, including conflicts late in a batch."""
+        rows = tuple(decisions)
+        with self._write(after_stop=True) as db:
+            seen = set()
+            for request_id, passed, limited in rows:
+                key = _request_hash(request_id)
+                _require(key not in seen)
+                seen.add(key)
+                self._score(db, key, passed, limited)
+        return True
+
+    def _score(self, db, key, passed, limited):
+        _require(type(passed) is bool and type(limited) is bool and not (passed and limited))
+        _require(
+            key in self._ids
+            and db.execute(
+                "SELECT status FROM attempts JOIN ctx_sent USING(request_hash) "
+                "WHERE request_hash=?",
+                (key,),
             ).fetchone()
-            if found is not None:
-                _require(found == pair)
-                return True
+            == ("SETTLED_ESTIMATE",)
+        )
+        pair = (int(passed), int(limited))
+        found = db.execute(
+            "SELECT passed,limited FROM ctx_grade WHERE request_hash=?", (key,)
+        ).fetchone()
+        if found is not None:
+            _require(found == pair)
+        else:
             db.execute("INSERT INTO ctx_grade VALUES (?,?,?)", (key, *pair))
-            return True
 
     def _inspect(self, db):
         seal = self._pinned(db, writable=False)
@@ -309,12 +411,16 @@ class BlockLedger(EvaluationLedger):
         _require(all(key in scored for key in self._keys[: max(0, len(opened) - 1) * self._width]))
         state = analyze(list(self._keys), attempts, receipts)
         digest = _hash([self._binding, opened, actual, sorted(sent), grades])
+        pending = self._returns(db)
+        if pending:
+            digest = _hash([digest, pending])
         _require(seal is None or seal == digest)
         state.update(
             exposures=len(opened),
             dispatched=len(sent),
             reserved_unsent=len(actual) - len(sent),
-            sent_unknown=len(sent) - sum(r[1] == "SETTLED_ESTIMATE" for r in actual),
+            returned_unsettled=len(pending),
+            sent_unknown=len(sent) - len(pending) - sum(r[1] == "SETTLED_ESTIMATE" for r in actual),
             reserved_fen=len(actual) * 2,
             sealed=seal is not None,
         )

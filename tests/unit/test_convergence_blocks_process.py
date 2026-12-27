@@ -45,10 +45,64 @@ def _crash(directory, point):
         ledger.dispatch(request, authorize=lambda: True)
         if point == "dispatched":
             os._exit(43)
+        if point == "returned":
+            ledger._finish_return = lambda *args: os._exit(45)
         ledger.settle(request, input_tokens=10, output_tokens=2)
         if point == "settled":
             os._exit(44)
         raise AssertionError(point)
+
+
+def test_interrupted_usage_requires_pin_and_fresh_permission(ledger_dir):
+    with _ledger(ledger_dir) as ledger:
+        pin = ledger.registration()
+    assert _run_children(_crash, (ledger_dir, "returned")) == [45]
+    with _ledger(ledger_dir) as ledger:
+        status = ledger.status()
+        assert status["returned_unsettled"] == 1
+        assert status["sent_unknown"] == 0
+        assert ledger.next_ids() == ()
+        with pytest.raises(_REJECTED):
+            ledger.recover_metering(registration="0" * 64, authorize=lambda: True)
+        checks = iter((True, False))
+        with pytest.raises(PermissionError):
+            ledger.recover_metering(registration=pin, authorize=lambda: next(checks))
+        assert ledger.status() == status
+        assert ledger.recover_metering(registration=pin, authorize=lambda: True) == 1
+    with _ledger(ledger_dir) as ledger:
+        assert ledger.recover_metering(registration=pin, authorize=lambda: True) == 0
+        status = ledger.status()
+        assert status["settled_without_receipt"] == 1
+        assert status["returned_unsettled"] == 0
+        assert status["reserved_fen"] == 2
+        assert status["exposures"] == status["dispatched"] == 1
+        assert ledger.next_ids() == ()
+        ledger.score(_SMALL[0], passed=False, limited=False)
+        assert ledger.next_ids() == (_SMALL[1],)
+    assert _attempts(ledger_dir)[0][1:] == (2, "SETTLED_ESTIMATE", 10, 2, "0.000036")
+
+
+def test_interrupted_before_return_never_recovered(ledger_dir):
+    assert _run_children(_crash, (ledger_dir, "dispatched")) == [43]
+    with _ledger(ledger_dir) as ledger:
+        assert (
+            ledger.recover_metering(registration=ledger.registration(), authorize=lambda: True) == 0
+        )
+        assert ledger.status()["sent_unknown"] == 1
+        assert ledger.next_ids() == ()
+
+
+def test_interrupted_receipt_tamper_is_rejected(ledger_dir):
+    with _ledger(ledger_dir) as ledger:
+        pin = ledger.registration()
+    assert _run_children(_crash, (ledger_dir, "returned")) == [45]
+    db = sqlite3.connect(ledger_dir / "eval4.sqlite3")
+    with db:
+        db.execute("UPDATE ctx_returned SET outgoing=3")
+    db.close()
+    with pytest.raises(_REJECTED), _ledger(ledger_dir) as ledger:
+        ledger.recover_metering(registration=pin, authorize=lambda: True)
+    assert _attempts(ledger_dir)[0][2] == "RESERVED_OR_UNKNOWN"
 
 
 def _contend(directory, request, barrier):

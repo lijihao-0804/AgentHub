@@ -272,6 +272,12 @@ class EvaluationLedger:
         limit = self._pending.pop(digest, None)
         if limit is None:
             raise ValueError("No live reservation for this request")
+        cost = self._usage_cost(input_tokens, output_tokens, limit)
+        with db:
+            self._settle_attempt(db, digest, input_tokens, output_tokens, cost)
+        return cost
+
+    def _usage_cost(self, input_tokens: int, output_tokens: int, limit: int) -> str:
         if (
             type(input_tokens) is not int
             or input_tokens <= 0
@@ -283,17 +289,19 @@ class EvaluationLedger:
         if micro_cny > self._unit * 10_000 or (self._unit == _SHORT_FEN and input_tokens > 8192):
             raise RuntimeError("Estimate exceeds reservation")
         cost = f"0.{micro_cny:06d}"
-        with db:
-            updated = db.execute(
-                """UPDATE attempts SET status='SETTLED_ESTIMATE', input_tokens=?,
-                   output_tokens=?, cost_cny=? WHERE request_hash=?
-                   AND status='RESERVED_OR_UNKNOWN' AND reserved_fen=?
-                   AND input_tokens IS NULL AND output_tokens IS NULL AND cost_cny IS NULL""",
-                (input_tokens, output_tokens, cost, digest, self._unit),
-            )
-            if updated.rowcount != 1:
-                raise RuntimeError("Reservation changed before settlement")
         return cost
+
+    def _settle_attempt(self, db, digest, input_tokens, output_tokens, cost):
+        """Caller owns the transaction. The same compare-and-set fences recovered usage."""
+        updated = db.execute(
+            """UPDATE attempts SET status='SETTLED_ESTIMATE', input_tokens=?,
+               output_tokens=?, cost_cny=? WHERE request_hash=?
+               AND status='RESERVED_OR_UNKNOWN' AND reserved_fen=?
+               AND input_tokens IS NULL AND output_tokens IS NULL AND cost_cny IS NULL""",
+            (input_tokens, output_tokens, cost, digest, self._unit),
+        )
+        if updated.rowcount != 1:
+            raise RuntimeError("Reservation changed before settlement")
 
 
 class EvaluationGateway:

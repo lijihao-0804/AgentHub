@@ -222,10 +222,11 @@ async def test_conflict_writes_no_partial_score(block, change):
         assert ledger.status() == before
 
 
-async def test_bridge_propagates_existing_score_conflict_without_overwrite(block):
+@pytest.mark.parametrize("conflict_index", [0, 1], ids=["first", "last"])
+async def test_bridge_propagates_existing_score_conflict_without_overwrite(block, conflict_index):
     _meter(block)
     with block.open() as ledger:
-        assert ledger.score(block.requests[0], passed=False, limited=False) is True
+        assert ledger.score(block.requests[conflict_index], passed=False, limited=False) is True
         before = ledger.status()
     with block.open() as ledger:
         with pytest.raises(ValueError, match="Frozen block accounting mismatch"):

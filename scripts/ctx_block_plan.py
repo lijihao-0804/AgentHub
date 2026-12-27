@@ -35,6 +35,33 @@ class FrozenBlocks:
             registered=True,
         )
 
+    def recover_stopped_usage(self, directory, *, registry, authorize, publication):
+        """Reconcile previously journaled usage without opening a holdout or a model.
+
+        Caller supplies the original protected registry and the live authorization
+        check for the published experiment. A stopped writer cannot be re-enabled.
+        """
+        _permit(authorize)
+        release = _digest(publication)
+        with self.ledger(directory).reconcile_stopped() as ledger:
+            opened = ledger.status()["exposures"]
+            _require(0 < opened <= len(self.blocks))
+            registration = ledger.registration()
+            registry_uri = registry.resolve(strict=True).as_uri() + "?mode=ro"
+            db = sqlite3.connect(registry_uri, uri=True)
+            try:
+                db.execute("BEGIN")
+                for index, block in enumerate(self.blocks[:opened]):
+                    for family in block:
+                        record = db.execute(
+                            "SELECT publication,plan,block FROM exposures WHERE digest=?",
+                            (family.digest,),
+                        ).fetchall()
+                        _require(record == [(release, registration, index)])
+                return ledger.recover_metering(registration=registration, authorize=authorize)
+            finally:
+                db.close()
+
     def open_native_block(self, ledger, index, *, registry, authorize, publication):
         """Content-free registry shared by all holdouts of this authority.
 

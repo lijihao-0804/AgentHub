@@ -105,6 +105,54 @@ def test_stop_allows_only_already_dispatched_settlement(tmp_path):
         pass
 
 
+def test_stopped_usage_matches_pinned_publication_without_redispatch(tmp_path, monkeypatch):
+    plan = freeze([family(0)], manifest=key(88), block_families=1)
+    registry = tmp_path / "shared.db"
+    init_registry(registry)
+    opts = dict(registry=registry, authorize=lambda: True, publication=key(123))
+    path = tmp_path / "meter"
+
+    def abort(*args):
+        raise RuntimeError("stop after receipt")
+
+    with plan.ledger(path) as b:
+        plan.open_native_block(b, 0, **opts)
+        monkeypatch.setattr(b, "_finish_return", abort)
+        with pytest.raises(RuntimeError, match="stop after receipt"):
+            send(b, b.next_ids()[0])
+        assert b.status()["returned_unsettled"] == 1
+        with pytest.raises(ValueError):
+            plan.recover_stopped_usage(path, **opts)
+        b.stop_short()
+    with pytest.raises(ValueError):
+        plan.recover_stopped_usage(path, **dict(opts, publication=key(888)))
+    with pytest.raises(FileNotFoundError):
+        plan.recover_stopped_usage(path, **dict(opts, registry=tmp_path / "absent"))
+    with pytest.raises(PermissionError):
+        plan.recover_stopped_usage(path, **dict(opts, authorize=lambda: False))
+    assert plan.recover_stopped_usage(path, **opts) == 1
+    assert plan.recover_stopped_usage(path, **opts) == 0
+    with plan.ledger(path).reconcile_stopped() as b:
+        assert b.status()["dispatched"] == b.status()["exposures"] == 1
+        assert b.status()["settled_without_receipt"] == 1
+        assert b.next_ids() == ()
+        b.seal()
+    with pytest.raises(ValueError):
+        plan.recover_stopped_usage(path, **opts)
+
+
+def test_prejournal_ledger_uses_legacy_settlement_without_schema_change(tmp_path):
+    with ledger(tmp_path) as b:
+        b._connection().execute("DROP TABLE ctx_returned")
+        b.expose()
+        send(b, "a")
+        assert b.status()["returned_unsettled"] == 0
+        assert b.status()["settled_without_receipt"] == 1
+    with ledger(tmp_path) as b:
+        assert not b._has_journal(b._connection())
+        assert b.recover_metering(registration=b.registration(), authorize=lambda: True) == 0
+
+
 def test_family_plan_pins_original_requests_and_prevents_cross_version_replay(tmp_path):
     groups = [family(i) for i in range(64)]
     plan = freeze(groups, manifest=key(88), block_families=4)
