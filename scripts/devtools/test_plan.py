@@ -175,6 +175,8 @@ PLATFORM_EVALUATION = (
     "adaptive_authorization",
     "adaptive_scifact",
     "chain_reader",
+    "calibrated_reader",
+    "calibration_metrics",
     "chain_scifact",
     "authorized_chains",
     "project_followup",
