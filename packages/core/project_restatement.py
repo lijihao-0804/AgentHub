@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from unicodedata import normalize
 
 from packages.core import project_binding as binding
+from packages.core import project_observation_scope as provenance
 from packages.core import project_oral_generalization as prior
 from packages.core import project_oral_index as idx
 from packages.core.project_material import ProjectEvidence, Source
@@ -106,10 +107,14 @@ def screen(sources: tuple[Source, ...]) -> prior.Clarification | None:
     texts = tuple(re.sub(r"\s+", "", normalize("NFKC", s.fact)) for s in sources)
     # Review the whole grant for withdrawal before returning any softer reason.
     if any(
-        prior._CONFLICT.search(t) or re.search("未授权|不授权|不允许使用|拒绝使用|不许使用", t)
+        provenance.withdrawn(t)
+        or prior._CONFLICT.search(t)
+        or re.search("未授权|不授权|不允许使用|拒绝使用|不许使用", t)
         for t in texts
     ):
         return prior._REVOKED
+    if all(s.ownership == "团队" for s in sources):
+        texts = tuple(provenance.custody(t) for t in texts)
     texts = tuple(_source_text(t) for t in texts)
     if any(idx._SUSPEND.search(t) for t in texts):
         return prior._SCOPE
@@ -169,6 +174,8 @@ def _resolve(sources):
         return prior._SCOPE
     if rejected := screen(sources):
         return rejected
+    if all(s.ownership == "团队" for s in sources):
+        sources = tuple(replace(s, fact=provenance.custody(s.fact)) for s in sources)
     heading = _heading(sources[0].fact)
     plan = idx._plan(heading)
     if not plan:
@@ -201,12 +208,22 @@ class ScopedBrief(ProjectEvidence):
         result = _resolve(self.sources)
         if isinstance(result, prior.Clarification):
             raise ValueError("Scope requires confirmation")
-        return result.measurements
+        b = result.measurements
+        if b.anchors is None:
+            return b
+        anchors = provenance.screen_anchors(
+            _source_text(self.sources[0].fact), b.notes, b.metrics, b.literals, b.anchors
+        )
+        # Drop only positions whose last licensed field was disqualified.
+        retired = frozenset(p[:2] for p in b.anchors) - frozenset(p[:2] for p in anchors)
+        return replace(b, anchors=anchors, contextual=True, retired=retired)
 
 
 def prepare(sources):
     if len(sources) > 4:
         return prior._SCOPE
+    if any(provenance.withdrawn(s.fact) for s in sources):
+        return prior._REVOKED
     selected = idx._selected(sources)
     if isinstance(selected, prior.Clarification):
         return selected

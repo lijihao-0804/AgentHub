@@ -426,6 +426,9 @@ def confirmed_context(b: binding.IndexedBrief, j: int) -> bool:
 def confirmed_vote(b: binding.IndexedBrief) -> str | None:
     """Propose a complete vote only for unique links, never from model text."""
     refs = binding.positions(b)
+    if b.contextual and b.retired and not b.anchors and not b.unconfirmed_owner:
+        # An ineligible span is never a new reason to ask the model to certify it.
+        return ",".join("0" for _ in b.metrics)
     if b.unconfirmed_owner or not refs or not b.anchors:
         return None
     links: set[tuple[int, int, int]] = set()
@@ -434,7 +437,7 @@ def confirmed_vote(b: binding.IndexedBrief) -> str | None:
         ordered = _within_note(b, j)
         transition = _transition(b, j)
         for pos, ref in enumerate(refs, 1):
-            if ref.note != j:
+            if ref.note != j or (j, ref.start) in b.retired:
                 continue
             eligible = [i for i in range(len(b.metrics)) if binding._in_scope(b, ref, i)]
             if not eligible:

@@ -107,7 +107,9 @@ def reason(sources: tuple[Source, ...]) -> str | None:
     if not sources:
         return "empty"
     texts = [re.sub(r"\s+", "", normalize("NFKC", s.fact)) for s in sources]
-    if any(_REVOKED.search(text) for text in texts):
+    from packages.core import project_observation_scope as provenance
+
+    if any(_REVOKED.search(text) or provenance.withdrawn(text) for text in texts):
         return "revoked"
     owner = sources[0].ownership
     if owner not in ("团队", "本人") or any(s.ownership != owner for s in sources):
@@ -117,6 +119,8 @@ def reason(sources: tuple[Source, ...]) -> str | None:
     from packages.core.project_restatement import _source_text
 
     for i, text in enumerate(texts):
+        if owner == "团队":
+            text = provenance.custody(text)
         text = _source_text(text)
         if re.search(r"(?:原单|凭证|原件|报告|记录|材料|授权).{0,6}(?:撤回|撤销|作废|失效)", text):
             return "uncertain"

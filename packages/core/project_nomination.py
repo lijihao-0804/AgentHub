@@ -17,6 +17,7 @@ from packages.core import measurement_scope
 from packages.core import project_binding as binding
 from packages.core import project_followup as follow
 from packages.core import project_goals as goals
+from packages.core import project_observation_scope as provenance
 from packages.core import project_oral_index as index
 from packages.core import project_restatement as restate
 from packages.core.project_evidence import separate_scopes
@@ -435,7 +436,11 @@ def interpret(n: Nomination, selection: str) -> tuple[binding.IndexedBrief, str]
         b = binding.IndexedBrief(
             "本次团队任务", metrics, n.notes, plan, frozenset(), literals, False
         )
-        b = replace(b, anchors=_links(b))
+        linked = _links(b)
+        anchors = provenance.screen_anchors(
+            n.heading, tuple(map(provenance.custody, b.notes)), metrics, literals, linked
+        )
+        b = replace(b, anchors=anchors, contextual=True)
         votes = []
         for j, row in enumerate(rows):
             if len(binding._assignments(b, literals, j)) > 1:
@@ -450,6 +455,13 @@ def interpret(n: Nomination, selection: str) -> tuple[binding.IndexedBrief, str]
                 votes.append("0")
                 continue
             point = n.points[actual - 1]
+            # An untrusted nomination cannot reinstate a disqualified origin.
+            # Preserve other current fields only if this one has no live alternative.
+            if (point.line - 1, point.start, j) in linked - anchors:
+                if binding._assignments(b, literals, j):
+                    return None
+                votes.append("0")
+                continue
             available = [
                 i
                 for i, ref in enumerate(literals, 1)

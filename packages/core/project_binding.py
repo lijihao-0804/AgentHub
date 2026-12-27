@@ -42,6 +42,8 @@ class IndexedBrief(Brief):
 
     literals: tuple[Position, ...] = ()
     unconfirmed_owner: bool = False
+    contextual: bool = False
+    retired: frozenset[tuple[int, int]] = frozenset()
 
 
 def positions(b: Brief) -> tuple[Position, ...]:
@@ -139,6 +141,11 @@ def _in_scope(b: Brief, ref: Position, field: int) -> bool:
             predicate = predicate.removesuffix("达到")
     # A lexical adjective ending in 正 followed by the locative 在 does not
     # necessarily mean work is in progress. Preserve all other qualifiers.
+        if b.contextual:
+            from packages.core.project_observation_scope import completed
+
+            if completed(prefix, predicate):
+                predicate = ""
     if b.plan and (
         re.match(r"\s*(?:排除|不包括|不含|不是|并非)", left)
         or has_threshold(predicate)
