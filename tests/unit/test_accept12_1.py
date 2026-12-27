@@ -120,6 +120,7 @@ async def test_unknown_child_preserves_run_until_resolved(outcome):
         subtask_checkpoints={"results": {"child": {"trace": {"unknown": True}}}},
     )
     session = AsyncMock()
+    session.scalar.return_value = None  # No unresolved budget attempt.
     session.scalars.return_value = [
         SimpleNamespace(decision_status="APPROVED", execution_status=outcome)
     ]

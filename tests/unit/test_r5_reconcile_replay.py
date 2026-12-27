@@ -40,7 +40,8 @@ async def test_repeated_declaration_rechecks_owner_without_new_audit(monkeypatch
     now = datetime.now(UTC)
     session = AsyncMock()
     session.__aenter__.return_value = session
-    session.scalar.side_effect = [run, action, now, run, action, now, run, action]
+    # Only the second declaration can close the Run and check its budget.
+    session.scalar.side_effect = [run, action, now, run, action, now, None, run, action]
     session.scalars.return_value = [action]
     monkeypatch.setattr(
         service, "locked_actor_permissions", AsyncMock(return_value=ctx.permissions)

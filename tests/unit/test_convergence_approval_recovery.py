@@ -115,6 +115,7 @@ async def test_action_confirmation_alone_is_not_graph_completion(case, reason, o
         }
     }
     case.session.scalars.return_value = [row]
+    case.session.scalar.side_effect = [None]  # No unresolved budget attempt.
     assert await _close_reconciled_run(case.session, run, case.now) is expected
     assert run.status == ("SUCCEEDED" if expected else "NEEDS_ATTENTION")
     assert run.completed_at == (case.now if expected else None)
@@ -135,7 +136,8 @@ async def test_lost_lease_then_late_receipt_cannot_overwrite_declaration(case, c
         assert run.execution_owner is None
         run.final_output = None
         run.model_step_count = run.tool_call_count = 1
-        case.session.scalar.side_effect = [run, row, "OWNER", datetime.now(UTC), None]
+        # No unresolved budget attempt or existing terminal event.
+        case.session.scalar.side_effect = [run, row, "OWNER", datetime.now(UTC), None, None]
         case.session.scalars.return_value = [row]
         await case.svc.reconcile(
             case.ctx, row.id, conclusion=conclusion, manual=True, note="verified"

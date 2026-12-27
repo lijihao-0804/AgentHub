@@ -214,6 +214,7 @@ async def test_crash_before_run_commit(monkeypatch, beat, outcome):
         row.execution_attempt_count = 1
         row.claimed_at = datetime.now(UTC)
     session = AsyncMock()
+    session.scalar.return_value = None  # No unresolved budget attempt.
     session.scalars.return_value = rows
     if beat:
         await worker._recover(run.workspace_id, run.id)

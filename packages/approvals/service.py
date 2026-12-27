@@ -1324,9 +1324,7 @@ async def _close_reconciled_run(
         return True
 
     if ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED in outcomes:
-        mark_terminal(run, "FAILED", "CONFIRMED_NOT_EXECUTED", now)
-        if run.status == "FAILED":
-            run.final_output = None
+        failure_code = "CONFIRMED_NOT_EXECUTED"
     elif (
         run.failure_code != "RUN_EXECUTION_LEASE_EXPIRED"
         and isinstance(run.final_output, str)
@@ -1334,27 +1332,32 @@ async def _close_reconciled_run(
         and run.waiting_approval_id is None
         and ApprovalExecutionStatus.FAILED not in outcomes
     ):
-        mark_terminal(run, "SUCCEEDED", None, now)
+        failure_code = None
     elif verified and run.waiting_approval_id is None:
         # A confirmed write is not a model answer. Close the interrupted graph
         # without inventing output, resuming it or authorizing another send.
-        unresolved = await session.scalar(
-            select(RunBudgetAttempt.id)
-            .where(
-                RunBudgetAttempt.workspace_id == run.workspace_id,
-                RunBudgetAttempt.run_id == run.id,
-                RunBudgetAttempt.status == "UNKNOWN_OUTCOME",
-            )
-            .limit(1)
-        )
-        if unresolved is not None:
-            return False
-        mark_terminal(run, "FAILED", "ACTION_CONFIRMED_RUN_INCOMPLETE", now)
-        run.final_output = None
+        failure_code = "ACTION_CONFIRMED_RUN_INCOMPLETE"
     else:
         # Action completion alone cannot reconstruct the graph's final output.
         return False
 
+    # An action receipt cannot settle provider usage. Read without taking ledger
+    # locks under the Run/Approval locks. A later pass can see a committed bill.
+    unresolved = await session.scalar(
+        select(RunBudgetAttempt.id)
+        .where(
+            RunBudgetAttempt.workspace_id == run.workspace_id,
+            RunBudgetAttempt.run_id == run.id,
+            RunBudgetAttempt.status == "UNKNOWN_OUTCOME",
+        )
+        .limit(1)
+    )
+    if unresolved is not None:
+        return False
+
+    mark_terminal(run, "SUCCEEDED" if failure_code is None else "FAILED", failure_code, now)
+    if run.status == "FAILED":
+        run.final_output = None
     run.event_log_complete = False
     return run.status != "NEEDS_ATTENTION"
 
