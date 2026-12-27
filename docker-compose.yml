@@ -3,9 +3,15 @@ x-backend: &backend
     context: .
     dockerfile: infra/docker/api.Dockerfile
 
+x-scheduled: &scheduled
+  AGENTHUB_RUN_METRICS_HOURLY_WORKSPACES: "${AGENTHUB_RUN_METRICS_HOURLY_WORKSPACES:-[]}"
+  AGENTHUB_MEMORY_GOVERNANCE_WORKSPACES: "${AGENTHUB_MEMORY_GOVERNANCE_WORKSPACES:-[]}"
+  AGENTHUB_VECTOR_GC: "${AGENTHUB_VECTOR_GC:-{}}"
+  AGENTHUB_RUN_RETENTION_DAYS: "${AGENTHUB_RUN_RETENTION_DAYS:-{}}"
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
       POSTGRES_DB: agenthub
       POSTGRES_USER: agenthub
@@ -21,7 +27,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -33,12 +39,25 @@ services:
       retries: 20
 
   qdrant:
-    image: qdrant/qdrant:v1.13.6
+    image: qdrant/qdrant:v1.13.6@sha256:bd67306b6cc77c98122cada2321eb60b20d00b19d26cb61c86681e7bd5951498
     ports:
       - "127.0.0.1:6333:6333"
       - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/6333
+          printf 'GET /readyz HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r proto code rest <&3
+          test "$$code" = 200
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   prepare:
     <<: *backend
@@ -55,10 +74,18 @@ services:
     <<: *backend
     environment:
       AGENTHUB_ENVIRONMENT: docker
+      AGENTHUB_WORKSPACE_RLS_ENABLED: "${AGENTHUB_WORKSPACE_RLS_ENABLED:-false}"
+      AGENTHUB_WORKSPACE_QUOTAS: "${AGENTHUB_WORKSPACE_QUOTAS:-null}"
       AGENTHUB_PROCESS_ROLE: api
-      AGENTHUB_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@postgres:5432/agenthub
+      AGENTHUB_AUTH_ALLOWED_ORIGINS: '${AGENTHUB_AUTH_ALLOWED_ORIGINS:-["http://127.0.0.1:3000"]}'
+      AGENTHUB_RUN_ADMISSION_ENABLED: "${AGENTHUB_RUN_ADMISSION_ENABLED:-true}"
+      AGENTHUB_RUN_EXECUTION_IN_WORKER: "${AGENTHUB_RUN_EXECUTION_IN_WORKER:-true}"
+      AGENTHUB_TRUSTED_PROXY_IPS:
+      AGENTHUB_DEPENDENCIES_TOKEN:
+      AGENTHUB_DATABASE_URL: ${AGENTHUB_TENANT_DATABASE_URL:-postgresql+asyncpg://agenthub:agenthub@postgres:5432/agenthub}
       AGENTHUB_AUTH_JWT_SECRET: ${AGENTHUB_AUTH_JWT_SECRET:?Run python -m scripts.local_setup init first}
       AGENTHUB_CREDENTIAL_MASTER_KEY: ${AGENTHUB_CREDENTIAL_MASTER_KEY:?Run python -m scripts.local_setup init first}
+      AGENTHUB_CREDENTIAL_PREVIOUS_MASTER_KEYS: "${AGENTHUB_CREDENTIAL_PREVIOUS_MASTER_KEYS:-[]}"
       AGENTHUB_AUTH_COOKIE_SECURE: "${AGENTHUB_AUTH_COOKIE_SECURE:-true}"
       AGENTHUB_REDIS_URL: redis://redis:6379/0
       AGENTHUB_QDRANT_URL: http://qdrant:6333
@@ -72,8 +99,10 @@ services:
       # BGE-M3 and its reranker are ~3.3GB, downloaded lazily on the first
       # retrieval. Without somewhere durable to put them, every `up --build`
       # pays for that again, and the first request after it appears to hang.
-      - hf_cache:/root/.cache/huggingface
+      - hf_cache:/var/lib/agenthub/hf_cache
     depends_on:
+      qdrant:
+        condition: service_healthy
       prepare:
         condition: service_completed_successfully
       redis:
@@ -95,9 +124,18 @@ services:
       start_period: 10s
       retries: 3
     environment:
+      <<: *scheduled
+      AGENTHUB_RLS_WORKER_DATABASE_URL:
+      AGENTHUB_RLS_CONTROL_DATABASE_URL:
+      AGENTHUB_APPROVAL_WEBHOOK_ENABLED: "${AGENTHUB_APPROVAL_WEBHOOK_ENABLED:-false}"
+      AGENTHUB_APPROVAL_WEBHOOKS: "${AGENTHUB_APPROVAL_WEBHOOKS:-{}}"
+      AGENTHUB_APPROVAL_WEBHOOK_BATCH_SIZE: "${AGENTHUB_APPROVAL_WEBHOOK_BATCH_SIZE:-50}"
       AGENTHUB_ENVIRONMENT: docker
+      AGENTHUB_WORKSPACE_RLS_ENABLED: "${AGENTHUB_WORKSPACE_RLS_ENABLED:-false}"
+      AGENTHUB_WORKSPACE_QUOTAS: "${AGENTHUB_WORKSPACE_QUOTAS:-null}"
       AGENTHUB_PROCESS_ROLE: worker
-      AGENTHUB_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@postgres:5432/agenthub
+      AGENTHUB_CREDENTIAL_PREVIOUS_MASTER_KEYS: "${AGENTHUB_CREDENTIAL_PREVIOUS_MASTER_KEYS:-[]}"
+      AGENTHUB_DATABASE_URL: ${AGENTHUB_TENANT_DATABASE_URL:-postgresql+asyncpg://agenthub:agenthub@postgres:5432/agenthub}
       # The worker resolves provider credentials itself -- agent runs,
       # evaluation and memory extraction all decrypt here. Without the same
       # key the API encrypted with, every model call in the worker fails with
@@ -113,8 +151,10 @@ services:
       - agenthub_blobs:/var/lib/agenthub/blobs
       # Ingestion runs here, so the worker is usually the process that pays
       # the model download. Same cache as the API: one copy, not two.
-      - hf_cache:/root/.cache/huggingface
+      - hf_cache:/var/lib/agenthub/hf_cache
     depends_on:
+      qdrant:
+        condition: service_healthy
       prepare:
         condition: service_completed_successfully
       redis:
@@ -122,8 +162,9 @@ services:
 
   beat:
     <<: *backend
-    command: ["uv", "run", "celery", "-A", "apps.worker.celery_app", "beat", "--loglevel=INFO"]
+    command: ["uv", "run", "celery", "-A", "apps.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/var/lib/agenthub/beat/schedule", "--pidfile="]
     environment:
+      <<: *scheduled
       AGENTHUB_ENVIRONMENT: docker
       AGENTHUB_PROCESS_ROLE: beat
       AGENTHUB_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@postgres:5432/agenthub
@@ -131,12 +172,33 @@ services:
       AGENTHUB_QDRANT_URL: http://qdrant:6333
       AGENTHUB_BLOB_ROOT: /var/lib/agenthub/blobs
     volumes:
-      - agenthub_blobs:/var/lib/agenthub/blobs
+      - beat_schedule:/var/lib/agenthub/beat
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "from pathlib import Path; import time; assert any(time.time()-p.stat().st_mtime < 780 for p in Path('/var/lib/agenthub/beat').glob('schedule*'))"]
+      interval: 60s
+      timeout: 5s
+      retries: 2
     depends_on:
       prepare:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+
+  web:
+    profiles: ["web"]
+    build:
+      context: ./apps/web
+      dockerfile: ../../infra/docker/web.Dockerfile
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/icon.svg').then(r=>process.exit(r.ok ? 0 : 1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres_data:
@@ -144,3 +206,4 @@ volumes:
   qdrant_data:
   agenthub_blobs:
   hf_cache:
+  beat_schedule:

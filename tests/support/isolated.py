@@ -122,6 +122,8 @@ def resources():
             # Never inherit a developer's disposable quota port. The only
             # allowed target for these opt-in tests is this run's loopback.
             PLAT04_DISPOSABLE_REDIS_PORT=redis.rsplit(":", 1)[1],
+            AGENTHUB_AE6B_REDIS_URL=f"redis://{redis}/3",
+            AGENTHUB_G4_TEST_REDIS_URL=f"redis://{redis}/4",
             AGENTHUB_TEST_QUEUE=name,
             AGENTHUB_KNOWLEDGE_QDRANT_COLLECTION=name,
             AGENTHUB_BLOB_ROOT=str(folder),

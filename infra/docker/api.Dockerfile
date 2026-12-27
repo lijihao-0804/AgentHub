@@ -1,23 +1,19 @@
-FROM python:3.12-slim
-
-COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /uvx /bin/
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+COPY --from=ghcr.io/astral-sh/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c /uv /uvx /bin/
 
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md alembic.ini ./
 COPY apps ./apps
 COPY packages ./packages
 COPY migrations ./migrations
-COPY alembic.ini ./
-COPY scripts ./scripts
+COPY scripts/local_setup.py scripts/bootstrap_checkpoint.py scripts/serve_api.py ./scripts/
+RUN uv sync --locked --no-dev --no-cache \
+    && groupadd --gid 10001 agenthub \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin agenthub \
+    && install -d -m 0750 -o agenthub -g agenthub /var/lib/agenthub/blobs /var/lib/agenthub/hf_cache /var/lib/agenthub/beat
 
-RUN uv sync --locked --no-dev
-
-# `uv run` re-syncs before it runs anything, and the sync it does is the full
-# one -- so every container start reinstalled the dev group this build went to
-# the trouble of excluding, from the network, before serving a single request.
-# The environment is already complete by this line; nothing at runtime should
-# be reaching for a package index.
-ENV UV_NO_SYNC=1
-
+# Use the environment built above. The application account cannot edit the code or environment.
+ENV UV_NO_SYNC=1 PYTHONDONTWRITEBYTECODE=1 HF_HOME=/var/lib/agenthub/hf_cache
+USER 10001:10001
 EXPOSE 8000
-CMD ["uv", "run", "uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "python", "-m", "scripts.serve_api", "--host", "0.0.0.0", "--port", "8000"]
