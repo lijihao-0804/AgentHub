@@ -233,6 +233,9 @@ async def renew_ingestion_lease(
     if job is None:
         return False
     now = _now()
+    if not _lease_is_valid(job, lease_token, now):
+        await session.rollback()
+        return False
     job.lease_expires_at = now + timedelta(seconds=lease_seconds)
     job.updated_at = now
     await session.commit()

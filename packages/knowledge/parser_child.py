@@ -4,18 +4,26 @@ import json
 import sys
 from pathlib import Path
 
-from packages.knowledge.parser import DocumentParseError, _parse_content
+from packages.knowledge.parser_limits import limit_child
 
 
 def main() -> None:
+    limit_child(float(sys.argv[9]))
+    from packages.knowledge.parser import DocumentParseError, _parse_content
+
     input_path = Path(sys.argv[1])
     result_path = Path(sys.argv[2])
     media_type = sys.argv[3]
     max_pdf_pages = int(sys.argv[4])
     max_parsed_chars = int(sys.argv[5])
     try:
+        expected = int(sys.argv[10])
+        with sys.stdin.buffer if sys.argv[1] == "-" else input_path.open("rb") as source:
+            content = source.read(expected + 1)
+        if len(content) != expected:
+            raise DocumentParseError("PARSE_FAILED", "The source size changed during parsing.")
         parsed = _parse_content(
-            input_path.read_bytes(),
+            content,
             media_type,
             max_pdf_pages=max_pdf_pages,
             max_parsed_chars=max_parsed_chars,
@@ -29,6 +37,12 @@ def main() -> None:
         }
     except DocumentParseError as exc:
         result = {"ok": False, "code": exc.code, "message": exc.message}
+    except MemoryError:
+        result = {
+            "ok": False,
+            "code": "RESOURCE_LIMIT_EXCEEDED",
+            "message": "Parser memory limit exceeded.",
+        }
     except Exception:
         result = {
             "ok": False,

@@ -6,16 +6,18 @@ import asyncio
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 from packages.knowledge.adapters.office import OFFICE_MEDIA_TYPES, office_blocks
 from packages.knowledge.adapters.pdf_layout import layout_blocks
+from packages.knowledge.blob_store import LocalBlobStore
 from packages.knowledge.mineru_parser import mineru_blocks
 from packages.knowledge.parser_types import (
     MAX_STRUCTURED_BLOCKS,
@@ -145,6 +147,9 @@ def _parse_content(
         parsed_chars = 0
         for page_number, page in enumerate(reader.pages, start=1):
             page_text = page.extract_text() or ""
+            if "\x00" in page_text:
+                raise DocumentParseError("PARSE_FAILED", "The PDF contains invalid characters.")
+            page_text.encode("utf-8")
             parsed_chars += len(page_text)
             if parsed_chars > max_parsed_chars:
                 raise DocumentParseError(
@@ -200,8 +205,20 @@ class ProcessDocumentParser:
     async def parse(self, content: bytes, *, media_type: str) -> ParsedDocument:
         return await asyncio.to_thread(self._parse, content, media_type)
 
-    def _parse(self, content: bytes, media_type: str) -> ParsedDocument:
-        if len(content) > self.max_input_bytes:
+    async def parse_blob(
+        self, store: LocalBlobStore, blob_key: str, *, media_type: str
+    ) -> ParsedDocument:
+        # The file handle pins the same validated file through subprocess startup.
+        # No bytearray, full parent copy, or second staging file in the worker.
+        def parse_local() -> ParsedDocument:
+            with store.open_reader(blob_key) as source:
+                return self._parse(source, media_type)
+
+        return await asyncio.to_thread(parse_local)
+
+    def _parse(self, content: bytes | BinaryIO, media_type: str) -> ParsedDocument:
+        size = len(content) if isinstance(content, bytes) else os.fstat(content.fileno()).st_size
+        if size > self.max_input_bytes:
             raise DocumentParseError("RESOURCE_LIMIT_EXCEEDED", "Document byte limit exceeded.")
         # Avoid propagating provider credentials to native document libraries.
         allowed = {
@@ -217,17 +234,23 @@ class ProcessDocumentParser:
             "LD_LIBRARY_PATH",
         }
         env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-        env.update(PYTHONPATH=_PROJECT_ROOT, PYTHONNOUSERSITE="1", OMP_THREAD_LIMIT="1")
+        env.update(
+            PYTHONPATH=_PROJECT_ROOT,
+            PYTHONNOUSERSITE="1",
+            OMP_THREAD_LIMIT="1",
+            OPENBLAS_NUM_THREADS="1",
+        )
         with tempfile.TemporaryDirectory() as directory:
             input_path = Path(directory) / "document"
             result_path = Path(directory) / "result"
-            input_path.write_bytes(content)
+            if isinstance(content, bytes):
+                input_path.write_bytes(content)
             process = subprocess.Popen(
                 [
                     sys.executable,
                     "-m",
                     "packages.knowledge.parser_child",
-                    os.fspath(input_path),
+                    os.fspath(input_path) if isinstance(content, bytes) else "-",
                     os.fspath(result_path),
                     media_type,
                     str(self.max_pdf_pages),
@@ -235,22 +258,28 @@ class ProcessDocumentParser:
                     "1" if self.office_enabled else "0",
                     self.pdf_mode,
                     self.ocr_language,
+                    str(self.timeout_seconds),
+                    str(size),
                 ],
                 cwd=_PROJECT_ROOT,
                 env=env,
-                stdin=subprocess.DEVNULL,
+                start_new_session=os.name == "posix",
+                stdin=subprocess.DEVNULL if isinstance(content, bytes) else content,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             try:
                 process.wait(timeout=self.timeout_seconds)
             except subprocess.TimeoutExpired as exc:
-                process.terminate()
-                try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
+                if os.name == "posix":
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    # Closing the child's last Job handle also stops its descendants.
                     process.kill()
-                    process.wait(timeout=2)
+                process.wait(timeout=2)
                 raise DocumentParseError(
                     "PARSE_TIMEOUT", "Document parsing exceeded the time limit."
                 ) from exc

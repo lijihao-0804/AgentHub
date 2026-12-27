@@ -8,7 +8,7 @@ import tempfile
 from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 # Blocking file writes are batched and pushed to a worker thread, so a
 # near-maximum upload cannot stall the API's event loop.
@@ -112,14 +112,20 @@ class LocalBlobStore:
         if path.exists():
             path.unlink()
 
-    async def _read(self, blob_key: str) -> AsyncIterator[bytes]:
-        path = self._path_for(blob_key)
+    def open_reader(self, blob_key: str) -> BinaryIO:
+        """Blocking adapter for the parser thread. Never pass an unchecked path."""
         try:
-            with path.open("rb") as source:
-                while chunk := source.read(self.read_chunk_size):
-                    yield chunk
+            return self._path_for(blob_key).open("rb")
         except FileNotFoundError as exc:
             raise BlobStoreError("BLOB_NOT_FOUND") from exc
+
+    async def _read(self, blob_key: str) -> AsyncIterator[bytes]:
+        source = await asyncio.to_thread(self.open_reader, blob_key)
+        try:
+            while chunk := await asyncio.to_thread(source.read, self.read_chunk_size):
+                yield chunk
+        finally:
+            await asyncio.to_thread(source.close)
 
     def read(self, blob_key: str) -> AsyncIterator[bytes]:
         return self._read(blob_key)

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from functools import partial
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.api.auth_dependencies import get_current_principal
 from apps.api.dependencies import get_db_session, get_db_session_factory
 from apps.api.knowledge_dependencies import (
     get_agent_run_workspace_context,
@@ -39,7 +41,7 @@ from packages.knowledge.contracts import RetrievalQuery, RetrievalResult
 from packages.knowledge.models import DocumentChunk, KnowledgeSnapshotItem
 from packages.knowledge.queue import IngestionQueue
 from packages.knowledge.retrieval import HybridKnowledgeRetriever
-from packages.knowledge.services import KnowledgeService
+from packages.knowledge.services import KnowledgeService, release_upload_reads
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.knowledge.upload_security import (
     UploadSecurityError,
@@ -308,6 +310,13 @@ async def _validate_upload(file: UploadFile, *, office_enabled: bool) -> tuple[s
     return filename, media_type, first_chunk
 
 
+async def _fresh_upload_context(
+    request: Request, session: AsyncSession, workspace_id: UUID
+) -> WorkspaceExecutionContext:
+    principal = await get_current_principal(request, session)
+    return await get_workspace_context(workspace_id, principal, session)
+
+
 @router.post(
     "/api/v1/workspaces/{workspace_id}/knowledge-bases/{knowledge_base_id}/documents",
     response_model=DocumentUploadResponse,
@@ -323,7 +332,7 @@ async def upload_document(
     session: AsyncSession = db_session_dependency,
     queue: IngestionQueue = queue_dependency,
 ) -> DocumentUploadResponse:
-    del workspace_id
+    await release_upload_reads(session)
     settings = request.app.state.settings
     policy = UploadSecurityPolicy(max_file_size_bytes=settings.knowledge_max_upload_bytes)
     filename, media_type, first_chunk = await _validate_upload(
@@ -337,6 +346,7 @@ async def upload_document(
         filename=filename,
         media_type=media_type,
         chunks=_guarded_chunks(file, first_chunk, policy),
+        refresh_access=partial(_fresh_upload_context, request, session, workspace_id),
         chunking_strategy=chunking_strategy,
         settings=settings,
         blob_store=LocalBlobStore(settings.blob_root),
@@ -361,7 +371,7 @@ async def upload_revision(
     session: AsyncSession = db_session_dependency,
     queue: IngestionQueue = queue_dependency,
 ) -> DocumentUploadResponse:
-    del workspace_id
+    await release_upload_reads(session)
     settings = request.app.state.settings
     policy = UploadSecurityPolicy(max_file_size_bytes=settings.knowledge_max_upload_bytes)
     filename, media_type, first_chunk = await _validate_upload(
@@ -375,6 +385,7 @@ async def upload_revision(
         filename=filename,
         media_type=media_type,
         chunks=_guarded_chunks(file, first_chunk, policy),
+        refresh_access=partial(_fresh_upload_context, request, session, workspace_id),
         chunking_strategy=chunking_strategy,
         settings=settings,
         document_id=document_id,

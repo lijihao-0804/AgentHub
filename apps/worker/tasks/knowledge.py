@@ -4,12 +4,13 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, replace
-from itertools import batched
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime
@@ -43,6 +44,7 @@ from packages.knowledge.ingestion import (
     release_ingestion_for_retry,
     renew_ingestion_lease,
 )
+from packages.knowledge.ingestion_vectors import StagingUnavailable, encoded_batches
 from packages.knowledge.models import (
     DocumentChunk,
     IngestionJob,
@@ -101,22 +103,16 @@ async def _safe_trace_end(
         logger.warning("knowledge_trace_end_failed")
 
 
-async def _read_blob(store: LocalBlobStore, blob_key: str) -> bytes:
-    content = bytearray()
-    async for chunk in store.read(blob_key):
-        content.extend(chunk)
-    return bytes(content)
-
-
 class _LeaseLost(Exception):
     pass
 
 
 class _ClaimGuard:
-    def __init__(self, factory, claim: ClaimedIngestionJob):
+    def __init__(self, factory, claim: ClaimedIngestionJob, *, started: float | None = None):
         self.factory = factory
         self.claim = claim
         self.lost = asyncio.Event()
+        self.last_attempt = time.monotonic() if started is None else started
 
     async def check(self) -> None:
         if not self.lost.is_set():
@@ -124,6 +120,10 @@ class _ClaimGuard:
                 owned = await session.scalar(
                     select(IngestionJob.id).where(
                         IngestionJob.id == self.claim.id,
+                        IngestionJob.workspace_id == self.claim.workspace_id,
+                        IngestionJob.knowledge_base_id == self.claim.knowledge_base_id,
+                        IngestionJob.document_revision_id == self.claim.document_revision_id,
+                        IngestionJob.attempt_count == self.claim.attempt_count,
                         IngestionJob.status == IngestionJobStatus.PROCESSING,
                         IngestionJob.lease_token == self.claim.lease_token,
                         IngestionJob.lease_expires_at > func.clock_timestamp(),
@@ -135,18 +135,46 @@ class _ClaimGuard:
         raise _LeaseLost
 
 
-async def _renew_lease_loop(guard: _ClaimGuard, settings: Settings) -> None:
-    try:
-        while True:
-            await asyncio.sleep(settings.knowledge_ingestion_lease_renewal_seconds)
-            async with guard.factory() as session:
+async def _renew_with_retry(guard: _ClaimGuard, seconds: int) -> bool:
+    # A response can be lost after COMMIT. Retry only this owner's conditional
+    # renewal, never the external write. No retry beyond the last known lease.
+    deadline = guard.last_attempt + seconds
+    for attempt in range(3):
+        if attempt:
+            await asyncio.sleep(0.1 * attempt)
+        started = time.monotonic()
+        if guard.lost.is_set() or started >= deadline:
+            return False
+        try:
+            async with asyncio.timeout(deadline - started), guard.factory() as session:
                 renewed = await renew_ingestion_lease(
                     session,
                     job_id=guard.claim.id,
                     lease_token=guard.claim.lease_token,
-                    lease_seconds=settings.knowledge_ingestion_lease_seconds,
+                    lease_seconds=seconds,
                 )
-            if not renewed:
+        except (PoolTimeout, TimeoutError, ConnectionError):
+            continue
+        except DBAPIError as exc:
+            if not exc.connection_invalidated and getattr(exc.orig, "sqlstate", None) not in {
+                "40001",
+                "40P01",
+                "55P03",
+            }:
+                raise
+            continue
+        if renewed:
+            guard.last_attempt = started
+        return renewed
+    return False
+
+
+async def _renew_lease_loop(guard: _ClaimGuard, settings: Settings) -> None:
+    try:
+        while True:
+            due = guard.last_attempt + settings.knowledge_ingestion_lease_renewal_seconds
+            await asyncio.sleep(max(0, due - time.monotonic()))
+            if not await _renew_with_retry(guard, settings.knowledge_ingestion_lease_seconds):
                 break
     except SQLAlchemyError:
         logger.warning(
@@ -296,7 +324,8 @@ async def _index_claim(
         dense_key = await asyncio.to_thread(encoder_fingerprint, dense) if cache_enabled else None
         await guard.check()
         sparse_key = await asyncio.to_thread(encoder_fingerprint, sparse) if cache_enabled else None
-        for batch in batched(chunks, _INDEX_BATCH_SIZE):
+
+        async def encode(batch: tuple[DocumentChunk, ...]):
             texts = [chunk.text for chunk in batch]
             await guard.check()
             dense_vectors = await resolve_document_vectors(
@@ -319,29 +348,44 @@ async def _index_claim(
                 fingerprint=sparse_key,
                 check_owner=guard.check,
             )
-            records = _assemble_records(claim, batch, dense_vectors, sparse_vectors)
-            if point_count == 0:
-                if claim.stage == IngestionStage.EMBEDDING:
-                    async with factory() as session:
-                        transitioned = await advance_ingestion_stage(
-                            session,
-                            job_id=claim.id,
-                            lease_token=claim.lease_token,
-                            expected_stage=IngestionStage.EMBEDDING,
-                            next_stage=IngestionStage.INDEXING,
-                        )
-                    if not transitioned:
-                        return _IndexingOutcome(None, None, True, len(chunks), 0)
+            return dense_vectors, sparse_vectors
+
+        batches = encoded_batches(
+            chunks,
+            batch_size=_INDEX_BATCH_SIZE,
+            dimension=dense.dimension,
+            encode=encode,
+            first_pass=claim.stage == IngestionStage.EMBEDDING,
+        )
+        async with aclosing(batches):
+            async for batch, (dense_vectors, sparse_vectors) in batches:
                 await guard.check()
-                await asyncio.to_thread(index.ensure_collection)
-            # Once submitted, the external write may finish after takeover.
-            # Replay uses the same immutable revision and deterministic point ids.
-            await guard.check()
-            await asyncio.to_thread(index.upsert, records)
-            point_count += len(records)
+                records = _assemble_records(claim, batch, dense_vectors, sparse_vectors)
+                if point_count == 0:
+                    if claim.stage == IngestionStage.EMBEDDING:
+                        async with factory() as session:
+                            transitioned = await advance_ingestion_stage(
+                                session,
+                                job_id=claim.id,
+                                lease_token=claim.lease_token,
+                                expected_stage=IngestionStage.EMBEDDING,
+                                next_stage=IngestionStage.INDEXING,
+                            )
+                        if not transitioned:
+                            return _IndexingOutcome(None, None, True, len(chunks), 0)
+                    await guard.check()
+                    await asyncio.to_thread(index.ensure_collection)
+                # Once submitted, the external write may finish after takeover.
+                # Replay uses the same immutable revision and deterministic point ids.
+                await guard.check()
+                await asyncio.to_thread(index.upsert, records)
+                point_count += len(records)
         await guard.check()
     except _LeaseLost:
         return _IndexingOutcome(None, None, True, len(chunks), point_count)
+    except StagingUnavailable:
+        error = ("INDEX_STAGING_UNAVAILABLE", "Temporary vector storage is unavailable.")
+        return _IndexingOutcome(None, error, False, len(chunks), point_count)
     except KnowledgeProviderError as exc:
         error = (exc.code, exc.message)
         if provider_error_is_retryable(exc.code):
@@ -371,6 +415,7 @@ async def _process_knowledge_ingestion(
     else:
         factory = session_factory
     try:
+        claim_started = time.monotonic()
         async with factory() as session:
             claim = await claim_ingestion_job(
                 session,
@@ -398,7 +443,7 @@ async def _process_knowledge_ingestion(
         point_count = 0
         final_status = "succeeded"
         failure_code: str | None = None
-        guard = _ClaimGuard(factory, claim)
+        guard = _ClaimGuard(factory, claim, started=claim_started)
         renewal_task = asyncio.create_task(_renew_lease_loop(guard, settings))
         terminal_error: tuple[str, str] | None = None
         retryable_error: tuple[str, str] | None = None
@@ -407,11 +452,12 @@ async def _process_knowledge_ingestion(
             try:
                 if claim.stage in (IngestionStage.PARSING, IngestionStage.CHUNKING):
                     await guard.check()
-                    content = await _read_blob(LocalBlobStore(settings.blob_root), claim.blob_key)
-                    await guard.check()
-                    parsed = await document_parser_from_settings(settings).parse(
-                        content, media_type=claim.media_type
+                    parsed = await document_parser_from_settings(settings).parse_blob(
+                        LocalBlobStore(settings.blob_root),
+                        claim.blob_key,
+                        media_type=claim.media_type,
                     )
+                    await guard.check()
                     if claim.stage == IngestionStage.PARSING:
                         async with factory() as session:
                             transitioned = await advance_ingestion_stage(

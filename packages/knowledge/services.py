@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, Awaitable, Callable
 from datetime import date
 from typing import NoReturn
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,12 +23,24 @@ from packages.knowledge.models import (
     IngestionJob,
     IngestionJobStatus,
     KnowledgeBase,
+    KnowledgeSnapshotItem,
     RevisionIngestionStatus,
 )
 from packages.knowledge.queue import IngestionQueue
 from packages.knowledge.upload_security import UploadSecurityError
 
 logger = logging.getLogger(__name__)
+
+
+async def release_upload_reads(session: AsyncSession) -> bool:
+    """End the request's read-only transaction before waiting for file I/O."""
+    in_transaction = getattr(session, "in_transaction", None)
+    if in_transaction is None or not in_transaction():
+        return False
+    if session.new or session.dirty or session.deleted or session.in_nested_transaction():
+        raise RuntimeError("Uploads require a clean request session")
+    await session.rollback()
+    return True
 
 
 class KnowledgeService:
@@ -88,35 +101,25 @@ class KnowledgeService:
         queue: IngestionQueue,
         chunking_strategy: ChunkingStrategy | None = None,
         settings: Settings | None = None,
+        refresh_access: Callable[[], Awaitable[WorkspaceExecutionContext]] | None = None,
     ) -> tuple[Document, DocumentRevision, IngestionJob]:
-        self._require_permission(
-            context, "knowledge_edit" if document_id is not None else "knowledge_create"
-        )
+        permission = "knowledge_edit" if document_id is not None else "knowledge_create"
+        self._require_permission(context, permission)
         workspace_id = self._workspace_id(context)
-        knowledge_base = await session.scalar(
-            select(KnowledgeBase).where(
-                KnowledgeBase.id == knowledge_base_id,
-                KnowledgeBase.workspace_id == workspace_id,
-            )
+        base_query = select(KnowledgeBase).where(
+            KnowledgeBase.id == knowledge_base_id,
+            KnowledgeBase.workspace_id == workspace_id,
         )
-        if knowledge_base is None:
+        document_query = select(Document).where(
+            Document.id == document_id,
+            Document.workspace_id == workspace_id,
+            Document.knowledge_base_id == knowledge_base_id,
+        )
+        if await session.scalar(base_query) is None:
             self._not_found()
-        strategy = chunking_strategy or knowledge_base.chunking_strategy or ChunkingStrategy.FIXED
-        policy = ChunkingPolicy.resolve(
-            ChunkingStrategy(strategy), media_type, settings or get_settings()
-        )
-
-        document: Document | None = None
-        if document_id is not None:
-            document = await session.scalar(
-                select(Document).where(
-                    Document.id == document_id,
-                    Document.workspace_id == workspace_id,
-                    Document.knowledge_base_id == knowledge_base_id,
-                )
-            )
-            if document is None:
-                self._not_found()
+        if document_id is not None and await session.scalar(document_query) is None:
+            self._not_found()
+        ended_read = await release_upload_reads(session)
         blob_key = uuid4().hex
         try:
             stored_blob = await blob_store.put(blob_key, chunks)
@@ -128,7 +131,27 @@ class KnowledgeService:
             ) from None
 
         try:
-            if document is None:
+            if ended_read and refresh_access is not None:
+                fresh = await refresh_access()
+                if (
+                    fresh.user_id != context.user_id
+                    or fresh.workspace_id != context.workspace_id
+                    or fresh.organization.organization_id != context.organization.organization_id
+                ):
+                    self._not_found()
+                self._require_permission(fresh, permission)
+            knowledge_base = await session.scalar(
+                base_query.with_for_update(read=True).execution_options(populate_existing=True)
+            )
+            if knowledge_base is None:
+                self._not_found()
+            strategy = (
+                chunking_strategy or knowledge_base.chunking_strategy or ChunkingStrategy.FIXED
+            )
+            policy = ChunkingPolicy.resolve(
+                ChunkingStrategy(strategy), media_type, settings or get_settings()
+            )
+            if document_id is None:
                 document = Document(
                     workspace_id=workspace_id,
                     knowledge_base_id=knowledge_base_id,
@@ -139,11 +162,13 @@ class KnowledgeService:
             else:
                 # Take the per-document allocation lock after streaming the blob.
                 # The next SELECT then sees the previous uploader's committed number.
-                await session.execute(
-                    select(Document.id)
-                    .where(Document.id == document.id)
-                    .with_for_update(key_share=True)
+                document = await session.scalar(
+                    document_query.with_for_update(key_share=True).execution_options(
+                        populate_existing=True
+                    )
                 )
+                if document is None:
+                    self._not_found()
 
             latest_revision = await session.scalar(
                 select(DocumentRevision.revision_number)
@@ -192,17 +217,17 @@ class KnowledgeService:
                     "file_size": stored_blob.size_bytes,
                 },
             )
-        except IntegrityError as exc:
-            await session.rollback()
-            await blob_store.delete(stored_blob.blob_key)
-            raise AgentHubError(
-                "DOCUMENT_UPLOAD_FAILED", "The document could not be recorded.", 409
-            ) from exc
-        except Exception:
+        except (Exception, asyncio.CancelledError) as exc:
             # No COMMIT was attempted yet, so there is no durable row that can
             # refer to these bytes.
-            await session.rollback()
-            await blob_store.delete(stored_blob.blob_key)
+            try:
+                await session.rollback()
+            finally:
+                await blob_store.delete(stored_blob.blob_key)
+            if isinstance(exc, IntegrityError):
+                raise AgentHubError(
+                    "DOCUMENT_UPLOAD_FAILED", "The document could not be recorded.", 409
+                ) from exc
             raise
 
         document_id = document.id
@@ -223,6 +248,7 @@ class KnowledgeService:
             if durable is None:
                 # IntegrityError is raised by the server while applying the
                 # transaction, so this transaction definitely did not commit.
+                await release_upload_reads(session)
                 await blob_store.delete(stored_blob.blob_key)
                 raise AgentHubError(
                     "DOCUMENT_UPLOAD_FAILED", "The document could not be recorded.", 409
@@ -248,12 +274,18 @@ class KnowledgeService:
             if durable is None:
                 raise
             document, revision, job = durable
+        # Confirmation after a lost acknowledgement may have opened another
+        # read transaction. Detach the response rows before ending it.
+        if getattr(session, "in_transaction", lambda: False)():
+            for row in (document, revision, job):
+                session.expunge(row)
+            await release_upload_reads(session)
         try:
-            await queue.enqueue(job.id)
+            await queue.enqueue(job_id)
         except Exception:
             logger.warning(
                 "knowledge_ingestion_enqueue_failed",
-                extra={"job_id": str(job.id), "adapter": type(queue).__name__},
+                extra={"job_id": str(job_id), "adapter": type(queue).__name__},
             )
         return document, revision, job
 
@@ -432,16 +464,44 @@ class KnowledgeService:
         )
         if locked_knowledge_base is None:
             self._not_found()
+        # Snapshot hashes bind revision membership, not mutable Document fields.
+        # Until there are versioned lifecycle fields, permit only a no-op on a
+        # pinned document. Snapshot item inserts need an FK key-share lock.
+        pinned = (
+            select(KnowledgeSnapshotItem.snapshot_id)
+            .where(
+                KnowledgeSnapshotItem.workspace_id == workspace_id,
+                KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
+                KnowledgeSnapshotItem.document_id == document_id,
+            )
+            .exists()
+        )
+        unchanged = and_(
+            Document.effective_date.is_not_distinct_from(effective_date)
+            if set_effective_date
+            else True,
+            Document.superseded_by_document_id.is_not_distinct_from(superseded_by_document_id)
+            if set_superseded_by
+            else True,
+        )
         document = await session.scalar(
             select(Document)
             .where(
                 Document.id == document_id,
                 Document.workspace_id == workspace_id,
                 Document.knowledge_base_id == knowledge_base_id,
+                or_(~pinned, unchanged),
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if document is None:
+            if await session.scalar(select(pinned)):
+                raise AgentHubError(
+                    "DOCUMENT_LIFECYCLE_FROZEN",
+                    "A snapshot references this document. Its lifecycle is frozen.",
+                    409,
+                )
             self._not_found()
         if set_superseded_by and superseded_by_document_id is not None:
             if superseded_by_document_id == document_id:
