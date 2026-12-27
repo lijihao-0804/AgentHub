@@ -3,12 +3,14 @@
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field, replace
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from uuid import UUID
 
 from packages.agent_runtime.interactive import decode_envelope
 from packages.agent_runtime.presentation import is_interactive_choices
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.interactive import normalize_view
 from packages.core.practice_probe import PRACTICE_STEPS
@@ -53,6 +55,30 @@ class TurnMaterial:
     prefer_balanced_text: bool = field(default=False, repr=False)
     practice_step: str | None = field(default=None, repr=False)
     project_source: ProjectEvidence | None = field(default=None, repr=False)
+    # Keep init=True so dataclasses.replace carries the original binding forward.
+    # This digest is local to the runtime, never part of a request or checkpoint.
+    _project_digest: str | None = field(default=None, kw_only=True, repr=False, compare=False)
+
+    def _project_fingerprint(self) -> str:
+        if self.project_source is None:
+            return ""
+        if not isinstance(self.project_source, ProjectEvidence):
+            raise _invalid()
+        try:
+            return canonical_json_hash(
+                {
+                    "run": str(self.run_id),
+                    "source": asdict(self.project_source),
+                    "text": self.text,
+                    "task": self.model_task,
+                }
+            )
+        except (TypeError, ValueError):
+            raise _invalid() from None
+
+    def _verify_project(self) -> None:
+        if self._project_digest != self._project_fingerprint():
+            raise _invalid()
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, UUID) or not self.run_id.int:
@@ -68,9 +94,12 @@ class TurnMaterial:
             raise _invalid()
         if type(choices) is not tuple:
             raise _invalid()
+        if self._project_digest is None:
+            object.__setattr__(self, "_project_digest", self._project_fingerprint())
+        else:
+            self._verify_project()
         if self.project_source is not None and (
-            not isinstance(self.project_source, ProjectEvidence)
-            or self.text != selection_data(self.project_source)
+            self.text != selection_data(self.project_source)
             or self.model_task != selection_task(self.project_source)
             or self.practice_step is not None
             or self.redact_interactive
@@ -136,6 +165,7 @@ _material: ContextVar[TurnMaterial | None] = ContextVar("turn_material", default
 @contextmanager
 def bind_turn_material(material: TurnMaterial) -> Iterator[None]:
     """Scope only the creation of the inline run task. Never span a response yield."""
+    material._verify_project()
     token = _material.set(material)
     try:
         yield
@@ -144,7 +174,14 @@ def bind_turn_material(material: TurnMaterial) -> Iterator[None]:
 
 
 def current_turn_material() -> TurnMaterial | None:
-    return _material.get()
+    material = _material.get()
+    if material is not None:
+        # Inference holds the source across the provider await. Verify the
+        # detached snapshot it will consume, not a mutable alias to its owner.
+        if material.project_source is not None:
+            material = deepcopy(material)
+        material._verify_project()
+    return material
 
 
 def prepare_material(
@@ -153,6 +190,7 @@ def prepare_material(
     """Append before budget admission, keeping the canonical user message untouched."""
     if not isinstance(material, TurnMaterial) or material.run_id != run_id or not messages:
         raise _invalid()
+    material._verify_project()
     original = messages[-1]
     if (
         not isinstance(original, ModelMessage)
