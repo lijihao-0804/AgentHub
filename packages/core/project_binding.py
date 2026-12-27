@@ -198,6 +198,45 @@ def resolve(b: Brief, draft: str) -> tuple[str, ...] | None:
     return tuple(results)
 
 
+def _possible_gap(b: Brief, index: int, draft: str) -> bool:
+    """Ask about a potential gap. A missing model vote stays unknown."""
+    if not b.plan:
+        return False
+    refs = positions(b)
+    words = [s.strip() for s in draft.split(",")]
+    label = b.metrics[index].field
+    readings = []
+    for key, pos in enumerate(refs, 1):
+        if pos.values[index] is None:
+            continue
+        left = _BREAK.split(b.notes[pos.note][: pos.start])[-1]
+        if label not in left:
+            continue
+        before, _, after = left.rpartition(label)
+        if (
+            str(key) in words
+            or not _allowed(b, pos, index)
+            or sum(other.note == pos.note for other in refs) != 1
+            or any(m.field in left for i, m in enumerate(b.metrics) if i != index)
+            or re.search(r"部分|抽检|样本|原定|假定|可能|拟|未|预计|目标|大概|预案", left)
+        ):
+            return False
+        measured = re.search(r"(?:实际|实测|最终|核实|测得)\s*$", before)
+        if not (
+            (measured and re.fullmatch(r"\s*(?:了|为|是|=|有|:)?\s*", after))
+            or re.fullmatch(r"\s*(?:实际|实测|最终|核实|测得)\s*(?:为|是|=|有|:)?\s*", after)
+        ):
+            return False
+        readings.append(key)
+    if len(readings) != 1:
+        return False
+    # Reuse all position, uniqueness, scope, unit and direction checks.
+    # This counterfactual can never turn into a vote or a certified result.
+    words[index] = str(readings[0])
+    alternative = resolve(b, ",".join(words))
+    return alternative is not None and alternative[index] == "N"
+
+
 def next_focus(b: Brief, draft: str) -> Focus:
     if not b.notes:
         return Focus(0, "check", "A")
@@ -210,7 +249,10 @@ def next_focus(b: Brief, draft: str) -> Focus:
         if status == "N":
             return Focus(i, "compare", "A")
     if "U" in results:
-        return Focus(
-            results.index("U"), "clarify" if all(v == "U" for v in results) else "check", "A"
-        )
+        pending = results.index("U")
+        if all(v == "U" for v in results):
+            return Focus(pending, "clarify", "A")
+        if _possible_gap(b, pending, draft):
+            return Focus(pending, "verify_gap", "A")
+        return Focus(pending, "check", "A")
     return Focus(-1, "audit", "A")

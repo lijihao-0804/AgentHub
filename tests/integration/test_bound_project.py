@@ -156,7 +156,8 @@ async def test_narrative_objective_exposes_only_field_labels_and_current_signed_
     seen = "【S2】团队：周二 13:40 查验，合格的实际有二十八箱。"
     changed = "【S3】团队：同日 15:35 统计，返工了四箱。"
     unknown = "【S4】团队：上周的合格记录是二十八箱，本周尚无记录。"
-    _script(monkeypatch, model, ("A",), ("1,0",), ("1,2",), ("1,0",))
+    missed = "【S3】团队：同日 15:35 统计，实际返工了四箱。"
+    _script(monkeypatch, model, ("A",), ("1,0",), ("1,2",), ("1,0",), ("1,0",))
     secret = ("入仓", "75箱", "31箱", "16:00", "28箱", "3箱")
     async with client:
         path, thread = await _open(client, owner)
@@ -165,6 +166,7 @@ async def test_narrative_objective_exposes_only_field_labels_and_current_signed_
             ("", "第一项"),
             (seen, "第二项"),
             (seen + changed, "偏差"),
+            (seen + missed, "如果原始记录"),
             (unknown, "第一项"),
         ]:
             body = _body(owner, path, heading + extra)

@@ -133,3 +133,46 @@ def test_closed_bounds_are_checked_locally_after_model_selection(goals, rate, se
 )
 def test_imprecise_or_unimplemented_relations_are_not_equality(goal):
     assert not evidence(heading=f"项目启动。目标进件{goal}35张，发送6张。").bound
+
+
+@pytest.mark.parametrize(
+    "note,can_ask",
+    [
+        ("同日 12:25 统计，实际改派了5单。", True),
+        ("同日 12:25 统计，改派实测为5单。", True),
+        ("同日 12:25 统计，实际改派了6单。", False),
+        ("同日 12:25 统计，本次抽检实际改派了5单。", False),
+        ("同日 12:25 统计，实际改派了5单左右。", False),
+        ("同日 12:25 统计，本批预计改派了5单。", False),
+        ("同日 12:25 统计，实际改派了5单，另有2单。", False),
+        ("同日 16:02 统计，实际改派了5单。", False),
+        ("上周一 12:25 统计，实际改派了5单。", False),
+    ],
+)
+def test_missing_vote_can_only_raise_a_conditional_question(note, can_ask):
+    b = evidence(SIGN, note).measurements
+    assert b is not None
+    vote = resolve(b, "1,0")
+    assert vote == ("Y", "U")
+    focus = next_focus(b, "1,0")
+    assert focus.item == 1
+    assert focus.goal == ("verify_gap" if can_ask else "check")
+    if can_ask:
+        assert "如果" in focus.question() and "可能的偏差" in focus.question()
+    assert resolve(b, "1,0") == vote
+    assert next_focus(b, "0,0").goal == "clarify"
+    assert next_focus(b, "1,1").goal == "clarify"
+
+
+def test_ambiguous_scope_stays_outside_the_binding_path():
+    assert not evidence(SIGN, "同日 12:25 统计，抽检实际改派了5单。").bound
+
+
+def test_bound_that_is_met_or_contradictory_is_not_a_gap():
+    heading = "园区试测。目标占用率至少85%，排队时间不超过10分钟。"
+    seen = "本次占用率为91%。"
+    short = "本次实际排队时间为8分钟。"
+    long = "本次实际排队时间为11分钟。"
+    for extra, expected in [((long,), "verify_gap"), ((short,), "check"), ((short, long), "check")]:
+        b = evidence(seen, *extra, heading=heading).measurements
+        assert next_focus(b, "1,0").goal == expected
