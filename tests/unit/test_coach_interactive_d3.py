@@ -32,8 +32,9 @@ VIEW = {"v": 1, "blocks": [{"type": "example", "kind": "sliding_window", "input"
 def test_migration_and_default_reads():
     scripts = ScriptDirectory.from_config(Config("alembic.ini"))
     head = scripts.get_current_head()
-    assert head == "0111_trigger_paths"
-    assert scripts.get_revision(head).down_revision == "0110_workspace_guards"
+    assert head == "0112_knowledge_retention"
+    assert scripts.get_revision(head).down_revision == "0111_trigger_paths"
+    assert scripts.get_revision("0111_trigger_paths").down_revision == "0110_workspace_guards"
     assert scripts.get_revision("0110_workspace_guards").down_revision == "0109_org_invites"
     assert scripts.get_revision("0109_org_invites").down_revision == "0108_business_trials"
     assert scripts.get_revision("0108_business_trials").down_revision == "0107_sandbox_v2"

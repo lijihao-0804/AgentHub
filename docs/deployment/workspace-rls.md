@@ -6,7 +6,7 @@ drained cutover because old processes may lose access as soon as RLS is active.
 
 ## Scope and trust
 
-Use migrations through `0111_trigger_paths` plus the explicit checkpoint bootstrap.
+Use migrations through `0112_knowledge_retention` plus the explicit checkpoint bootstrap.
 The current model has 100 relations with a workspace column. The switch covers
 97 ordinary tables, including blind reviews, and two special bootstrapping
 tables. The hourly aggregate has its own policy tied to `agent_runs`.

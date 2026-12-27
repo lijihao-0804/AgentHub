@@ -145,7 +145,8 @@ class DocumentRevision(Base):
             ["workspace_id", "knowledge_base_id", "document_id"],
             ["documents.workspace_id", "documents.knowledge_base_id", "documents.id"],
             name="fk_document_revisions_document_workspace",
-            ondelete="CASCADE",
+            # A parent removal cannot decide retention for every historical revision.
+            ondelete="RESTRICT",
         ),
         UniqueConstraint("workspace_id", "id", name="uq_document_revisions_workspace_id"),
         UniqueConstraint(
@@ -310,7 +311,8 @@ class KnowledgeSnapshot(Base):
             ["workspace_id", "knowledge_base_id"],
             ["knowledge_bases.workspace_id", "knowledge_bases.id"],
             name="fk_knowledge_snapshots_knowledge_base_workspace",
-            ondelete="CASCADE",
+            # Even an empty snapshot has a stable identity and content hash.
+            ondelete="RESTRICT",
         ),
         UniqueConstraint("workspace_id", "id", name="uq_knowledge_snapshots_workspace_id"),
         UniqueConstraint(
@@ -351,7 +353,8 @@ class KnowledgeSnapshotItem(Base):
                 "knowledge_snapshots.id",
             ],
             name="fk_snapshot_items_snapshot_workspace_kb",
-            ondelete="CASCADE",
+            # Published versions can still pin this membership after draft edits.
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["workspace_id", "knowledge_base_id", "document_id"],
