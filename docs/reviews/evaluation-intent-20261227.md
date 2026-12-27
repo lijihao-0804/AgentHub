@@ -49,7 +49,7 @@
 
 ## 验收记录
 
-基线 `ac4bf548`，实现截至 `9db599c3`，另补 `55ac2eac` 的快照权限回归。按提交记录可以分别复核[规划与匹配](https://github.com/lijihao-0804/AgentHub/commit/482cfcca665c1d34d2f67d7edef7a04835b139a7)、[本地识别](https://github.com/lijihao-0804/AgentHub/commit/4ae40f5e0be95c9f86bedbb57ab538434415d011)、[外部结果](https://github.com/lijihao-0804/AgentHub/commit/2d9ea6a2f215b8df54eb82cc1d142947b3ef91d1)、[界面](https://github.com/lijihao-0804/AgentHub/commit/e6ea512b10ee3afafb13ff0a5d8e6b1de1ebb624)及[网关故障处理](https://github.com/lijihao-0804/AgentHub/commit/9db599c349f694e2aae61a47ddba915a4e5e2200)。
+基线 `ac4bf548`，实现截至 `9db599c3`，另补 `55ac2eac` 的快照权限回归和 `ea300c7f` 的权限刷新回归。按提交记录可以分别复核[规划与匹配](https://github.com/lijihao-0804/AgentHub/commit/482cfcca665c1d34d2f67d7edef7a04835b139a7)、[本地识别](https://github.com/lijihao-0804/AgentHub/commit/4ae40f5e0be95c9f86bedbb57ab538434415d011)、[外部结果](https://github.com/lijihao-0804/AgentHub/commit/2d9ea6a2f215b8df54eb82cc1d142947b3ef91d1)、[界面](https://github.com/lijihao-0804/AgentHub/commit/e6ea512b10ee3afafb13ff0a5d8e6b1de1ebb624)及[网关故障处理](https://github.com/lijihao-0804/AgentHub/commit/9db599c349f694e2aae61a47ddba915a4e5e2200)。
 
 ### 意图识别的负结果
 
@@ -103,5 +103,7 @@ AgentHub 联调工具同步使用独立临时服务凭据、材料证明和语�
 | 向量回收补验 | 角色组另有 5 项需独立开关。首次 4 项通过、1 项失败。旧夹具仅插入成员，没有可读修订。补齐修订并增加撤销前后、缺修订、未过滤成员哈希断言后 5 项通过，未放宽生产规则 |
 | 新结算回归 | 审批收口 3 项、语音总额与派发 32 项通过 |
 | 本机协作签名 | 25 项通过。站点独立记录 138 项测试及 166 项子测试，104 条本地意图开发样例 |
+
+首次[远端前端回归](https://github.com/lijihao-0804/AgentHub/actions/runs/52062262354)发现，管理权限检查与权限刷新失败处理合写，不符合只读页面的严格检查约定。现先丢弃失效权限，再按原契约判断。新增浏览器用例验证刷新失败后旧草稿不复活。原检查未放宽，33 组本机前端回归和 TypeScript 复测通过。
 
 以上分组有交集，不能相加。增量作业在修复后均以 0 退出。本机未跑全量 CI、压力测试、生产灾备或真人硬件延迟测试。未单独运行本机 ESLint，工作区缺少相应安装。原始输入、模拟票、授权值、测试库和浏览器日志均未加入提交。
