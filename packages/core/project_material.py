@@ -670,7 +670,11 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
     if b := evidence.measurements:
-        return labels + project_followup.next_focus(b, selection).question()
+        focus = project_followup.next_focus(b, selection)
+        # An inferred link is an interviewing hypothesis, never a certified result.
+        if focus.goal in ("check", "audit") and b.notes:
+            return labels + "先核对记录是否属于同一批次。" + focus.question()
+        return labels + focus.question()
     if check := evidence.text_check():
         if _review_link(check) and _review_only(_brief(evidence.primary)):
             return labels + check.fallback()

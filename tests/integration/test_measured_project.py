@@ -22,11 +22,19 @@ pytestmark = [
 ]
 
 
-async def test_measured_uses_only_reapproved_facts_with_immutable_replay(db_factory, monkeypatch):
+@pytest.mark.parametrize("spoken", [False, True])
+async def test_measured_uses_only_reapproved_facts_with_immutable_replay(
+    db_factory, monkeypatch, spoken
+):
     client, owner, model = await classroom(db_factory, monkeypatch)
     monkeypatch.setattr(client._transport.app.state.settings, "coach_project_strategy", "measured")
     opening = "【S6】团队：进度核查，预期导出数为26份，归档数为20份。"
-    second = opening + "【S2】团队：核查时，进度核查这边的导出数确实是26份。"
+    statement = (
+        "核查时，最终导出成功的有二十六份。"
+        if spoken
+        else "核查时，进度核查这边的导出数确实是26份。"
+    )
+    second = opening + "【S2】团队：" + statement
     third = second + "【S3】团队：进度核查的归档数为18份。"
     _script(monkeypatch, model, ("A",), ("YUA",), ("YNB",), ("UUB 试图回显26份",))
     async with client:
