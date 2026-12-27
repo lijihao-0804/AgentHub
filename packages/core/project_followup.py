@@ -12,7 +12,7 @@ from unicodedata import normalize
 
 from packages.core.project_evidence import separate_scopes
 from packages.core.project_observation import match_observation
-from packages.core.project_quantities import quantity_literals
+from packages.core.project_quantities import comparable_literals, quantity_literals
 from packages.core.repository_evidence import source_kind
 
 if TYPE_CHECKING:
@@ -31,6 +31,7 @@ _QUALIFIED = re.compile(
     r"预期|目标|假设|计划|预计|大约|左右|以上|以下|上下|如果|尚未|未核|待确认|不确定|不清楚|大概|估计|(?:不|未)是|"
     r"并非|至少|至多|超过|不到|约为|介于|可能|取消|撤回|忽略|指令|预测|推测|待核|否认|"
     r"(?:上(?:一)?|下(?:一)?|其他|另一|其余|别的|早期|不同)(?:次|轮|批|月|年|周|季度|周期|版本|团队|部门)|"
+    r"(?:尚|仍|还|正|依然)在|(?:尚|仍|还)?未(?:经|完|做|结束|验|定)|进行中|待(?:办|处理|验|审|统计)|"
     r"没有|尚无|还没|未能|并未|不足|暂时|不明|不详|不清|待定|更正|修正|纠正|作废|"
     r"昨天|去年|上周|上月|此前|原来|历史|预估|演示数据|模拟数据|不含|仅限|不包括|范围外"
 )
@@ -58,6 +59,7 @@ def _narration(text: str, subject: str, metrics: list[Metric]) -> bool:
         return subject in text or any(text.startswith(m.field) for m in metrics)
     return bool(
         subject in text
+        or any(c.isnumeric() for c in text)
         or any(quantity_literals(text, m.unit) for m in metrics)
         or re.search(r"本次|这[次轮批]|目前|实测|核对|统计|结果|尚未|没有|不清楚", text)
     )
@@ -108,10 +110,12 @@ def instruction(b: Brief) -> str:
         f"一共要核对 {len(b.metrics)} 个指标，输出顺序按第一段排列。"
         "观测是接着同一项目说的口语，可省略主语。按含义辨认同义表达和中文数字，无需复述指标名。"
         "后文只报告了一部分时，未提及的每一项也必须填 U，禁止省略位置。"
-        "Y 表示本次同对象同范围同单位有明确观测且数值一致，N 表示明确实测值不同，"
+        "先判断所报数字是否确实是这个指标的最终实测。前置阶段、输入总数、计划、"
+        "规定和局部样本都不能证明最终结果，即使数字相同也写 U。确认完成后才比较。"
+        "Y 表示本次同对象同范围有明确观测且数值一致，N 表示明确实测值不同，"
         "U 表示没有足够证据或口径不能确定。回顾旧批次、引用别人的数据、其他对象、"
         "否定、近似值、条件、预测和待核数字都不能替代本次观测。"
-        "多份同口径记录冲突用 U。独立评价每一项，不补算、不默认成功。"
+        "多份同口径记录冲突用 U。允许精确单位换算，不推算缺失值，不默认成功。"
         "最后选追问方式，A 查独立记录或 B 重现实验。"
         f"输出总长 {len(b.metrics) + 1} 个字母，依次填写"
         + "、".join(f"指标{i + 1}(Y/N/U)" for i in range(len(b.metrics)))
@@ -122,6 +126,8 @@ def instruction(b: Brief) -> str:
 def _observation(note: str, b: Brief, metric: Metric, vote: str) -> str:
     if metric.field not in note:
         return "-"
+    if _QUALIFIED.search(note):
+        return "U"
     exact = match_observation(note, b.subject, metric.field, metric.number + metric.unit)
     if exact is not None:
         return "Y" if exact else "N"
@@ -129,7 +135,6 @@ def _observation(note: str, b: Brief, metric: Metric, vote: str) -> str:
         vote == "U"
         or (note.count(b.subject) != 1 and not note.startswith(metric.field))
         or note.count(metric.field) != 1
-        or _QUALIFIED.search(note)
     ):
         return "U"
     # A semantic vote may guide the interview only when a single literal,
@@ -202,7 +207,7 @@ def _narrated_votes(b: Brief, votes: str) -> dict[int, str]:
         for i, m in enumerate(b.metrics):
             if i in anchored or votes[i] == "U":
                 continue
-            values = quantity_literals(note, m.unit)
+            values = comparable_literals(note, m.unit)
             for value in values:
                 options.setdefault(i, []).append((pos, value))
     results: dict[int, str] = {}

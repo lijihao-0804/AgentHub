@@ -158,3 +158,30 @@ def quantity_literals(text: str, unit: str) -> tuple[Decimal, ...]:
             if len(results) > _MAX_MATCHES:
                 return ()
     return tuple(results)
+
+
+# Unambiguous written units only. A precision bound avoids a rounded equality.
+_SCALES = (
+    {"毫秒": 1, "秒": 1000, "分钟": 60000, "小时": 3600000},
+    {"毫米": 1, "厘米": 10, "米": 1000, "公里": 1000000, "千米": 1000000},
+    {"毫克": 1, "克": 1000, "千克": 1000000, "公斤": 1000000},
+    {"毫升": 1, "升": 1000},
+)
+
+
+def comparable_literals(text: str, unit: str) -> tuple[Decimal, ...]:
+    """Collect directly stated values. Never add counts, infer rates or round."""
+    scale = next((s for s in _SCALES if unit in s), None)
+    if scale is None:
+        return quantity_literals(text, unit)
+    values = []
+    for other, factor in scale.items():
+        for value in quantity_literals(text, other):
+            if len(value.as_tuple().digits) > 15:
+                return ()
+            original = value * factor
+            converted = original / scale[unit]
+            if len(converted.as_tuple().digits) > 21 or converted * scale[unit] != original:
+                return ()
+            values.append(converted)
+    return tuple(values)

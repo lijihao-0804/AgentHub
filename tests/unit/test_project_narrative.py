@@ -38,6 +38,24 @@ def test_narrative_needs_an_independent_quantity(note, draft, goal, item):
     assert note not in question and "归档流程" not in question and "口令" not in question
 
 
+@pytest.mark.parametrize(
+    "note", ["清点还在继续，已收到60件。", "找到60件，交接尚未结束。", "初审录入60件，仍在复核。"]
+)
+def test_pending_results_override_positive_vote(note):
+    assert next_focus(evidence(note).measurements, "YUA").goal == "clarify"
+
+
+def test_equivalent_units_without_rounding_or_arithmetic():
+    from packages.core.project_quantities import comparable_literals
+
+    assert comparable_literals("用了1.5分钟", "秒") == (90,)
+    assert comparable_literals("累计3公里", "米") == (3000,)
+    assert not comparable_literals("每车1米/秒", "米")
+    assert not comparable_literals("耗时1秒", "分钟")
+    assert not comparable_literals("共30人次", "人")
+    assert comparable_literals("半程10公里，第二程8公里", "米") == (10000, 8000)
+
+
 def test_two_values_can_both_be_different_from_target_and_each_other():
     picked = evidence("归档流程的录入数为51件。", "归档流程的录入数为52件。")
     assert next_focus(picked.measurements, "NUA").goal == "reconcile"
