@@ -52,7 +52,8 @@ async def test_create_slot_experiment(setup_slot, monkeypatch, version, pricing)
         interactive_slot_pricing_id=snapshot.id if pricing else None,
     )
     session = MagicMock(spec=AsyncSession)
-    session.scalar.side_effect = [dataset, 1, False, False, snapshot, None, uuid4()]
+    # No scripted scenario ID and no unsupported cases in this interactive split.
+    session.scalar.side_effect = [dataset, 1, False, False, snapshot, None, False]
     build = MagicMock()
     build.get_build_sha.return_value = "a" * 40
     service = api.ExperimentService(build)
@@ -68,6 +69,8 @@ async def test_create_slot_experiment(setup_slot, monkeypatch, version, pricing)
         session.commit.assert_not_awaited()
         return
     assert await call == "ok"
+    preflight = session.scalar.await_args.args[0].compile()
+    assert "EXISTS" in str(preflight) and "FACT_VERIFICATION" in preflight.params.values()
     freeze.assert_any_await(session, context, profile_id)
     manifest = session.add.call_args.args[0].evaluator_manifest
     assert manifest[KEY] == setup_slot["config"]

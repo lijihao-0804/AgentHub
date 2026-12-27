@@ -101,8 +101,8 @@ def endpoint(monkeypatch):
     annotations = [(None, True, True)]
     session = SimpleNamespace(
         annotations=annotations,
-        # Both EXISTS checks, including execution_contract, precede the optional item ID.
-        scalar=AsyncMock(side_effect=[dataset, 1, 1, False, False, None]),
+        # The final compatibility EXISTS checks case categories, not the judge rubric.
+        scalar=AsyncMock(side_effect=[dataset, 1, 1, False, False, None, False]),
         execute=AsyncMock(side_effect=[annotations, [(workspace, version, uuid4())]]),
         add=add,
         commit=AsyncMock(),
@@ -170,6 +170,8 @@ async def test_http_freeze_metric_and_offline_replay(endpoint, decision):
     assert "count(" in sql and "jsonb_typeof" in sql and "@>" in sql
     contract = session.scalar.await_args_list[4].args[0].compile(dialect=postgresql.dialect())
     assert "EXISTS" in str(contract) and "execution_contract" in contract.params.values()
+    preflight = session.scalar.await_args_list[6].args[0].compile(dialect=postgresql.dialect())
+    assert "EXISTS" in str(preflight) and "FACT_VERIFICATION" in preflight.params.values()
     assert response.json()["dataset_content_hash"] == dataset.content_hash
     manifest = response.json()["evaluator_manifest"]
     profile = judge_profile_from_manifest(manifest)

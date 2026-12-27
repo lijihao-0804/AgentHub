@@ -236,7 +236,10 @@ async def test_no_policy_or_excluded_run_never_reads_output():
     await terminal.observe(session, row.workspace_id, row.id)
     session.scalars.assert_not_awaited()
     session.execute.return_value = NS(
-        one_or_none=lambda: NS(thread_id=uuid4(), completed_at=datetime.now(UTC))
+        one_or_none=lambda: NS(
+            thread_id=uuid4(), status="SUCCEEDED", started_at=datetime.now(UTC),
+            completed_at=datetime.now(UTC),
+        )
     )
     session.scalars.side_effect = [[], [NS(scorers={}, salt="salt", sample_rate_bps=0)]]
     for _ in range(2):

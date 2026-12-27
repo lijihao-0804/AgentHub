@@ -20,7 +20,13 @@ from packages.mcp.client import McpRemoteError, _Observation
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.gateway import ModelGatewayService
 from packages.tools.actions import ActionRuntime
-from packages.tools.contracts import ToolApprovalPolicy, ToolEffect, ToolRisk, ToolSourceKind
+from packages.tools.contracts import (
+    ToolApprovalPolicy,
+    ToolDefinition,
+    ToolEffect,
+    ToolRisk,
+    ToolSourceKind,
+)
 from packages.tools.runtime import PublishedToolResolver, ToolRuntime
 from tests.unit.test_model_gateway_service import FakeAdapter, FakeRepository, request, setup_chain
 
@@ -114,9 +120,14 @@ async def test_gateway_rechecks_every_retry_and_fallback(stream):
 async def test_lease_loss_during_policy_prevents_handler_entry(monkeypatch, write):
     fence = DispatchFence(AsyncMock(return_value=True), asyncio.Event(), None)
     context = NS(workspace_id=str(uuid4()), permissions={"tool_run"}, execution_origin="EVALUATION")
-    definition = NS(
+    definition = ToolDefinition(
         identity="lookup",
+        revision_id=uuid4(),
+        spec_hash="a" * 64,
+        description="Synthetic lookup",
         source_kind=ToolSourceKind.MCP,
+        mcp_connection_id=uuid4(),
+        mcp_tool_name="lookup",
         effect=ToolEffect.WRITE if write else ToolEffect.READ,
         input_schema={"type": "object"},
         approval_policy=ToolApprovalPolicy.NEVER,

@@ -16,6 +16,14 @@ MESSAGES = [{"role": "user", "content": "Return JSON for 合成输入"}]
 LIMIT = 256
 
 
+def wire_ledger():
+    ledger = Mock(spec_set=["reserve", "dispatch", "settle"])
+    ledger.reserve.return_value = True
+    ledger.dispatch.side_effect = lambda request_id, *, authorize: authorize()
+    ledger.settle.return_value = True
+    return ledger
+
+
 def transport(ledger, handler):
     # Supply synthetic fields directly, without the inherited configuration loader.
     client = ContextTransport.__new__(ContextTransport)
@@ -52,7 +60,8 @@ def stream(output=12):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("strict", [None, False, True])
 async def test_native_wire(strict):
-    ledger = Mock()
+    ledger = wire_ledger()
+    grant = Mock(return_value=True)
     sent = []
 
     def capture(request):
@@ -61,7 +70,9 @@ async def test_native_wire(strict):
 
     client = transport(ledger, capture)
     options = {} if strict is None else {"strict_decision": strict}
-    text, _ = await client.request("wire", MESSAGES, window=1536, reserve=LIMIT, **options)
+    text, _ = await client.request(
+        "wire", MESSAGES, window=1536, reserve=LIMIT, authorize=grant, **options
+    )
     assert text == '{"action":"unknown"}'
     (request,) = sent
     assert request.method == "POST"
@@ -94,6 +105,9 @@ async def test_native_wire(strict):
     assert type(body["temperature"]) in (float, int)
     assert body["enable_thinking"] is False
     ledger.reserve.assert_called_once_with("wire", input_bytes=size, max_tokens=LIMIT)
+    ledger.dispatch.assert_called_once()
+    assert ledger.dispatch.call_args.args == ("wire",)
+    assert grant.call_count == 2
     ledger.settle.assert_called_once_with("wire", input_tokens=33, output_tokens=12)
 
 
@@ -101,7 +115,8 @@ async def test_native_wire(strict):
 @pytest.mark.parametrize("strict", [False, True])
 @pytest.mark.parametrize("failure", ["denied", "503", "partial", "overrun"])
 async def test_failure_never_redispatched(strict, failure):
-    ledger = Mock()
+    ledger = wire_ledger()
+    grant = Mock(return_value=True)
     ledger.reserve.return_value = failure != "denied"
     sent = []
 
@@ -118,8 +133,15 @@ async def test_failure_never_redispatched(strict, failure):
     for attempt in ("first", "blocked"):
         with pytest.raises(MeteringFailure):
             await client.request(
-                attempt, MESSAGES, window=1536, reserve=LIMIT, strict_decision=strict
+                attempt,
+                MESSAGES,
+                window=1536,
+                reserve=LIMIT,
+                strict_decision=strict,
+                authorize=grant,
             )
     assert len(sent) == (0 if failure == "denied" else 1)
     ledger.reserve.assert_called_once()
+    assert ledger.dispatch.call_count == (0 if failure == "denied" else 1)
+    assert grant.call_count == (1 if failure == "denied" else 2)
     ledger.settle.assert_not_called()

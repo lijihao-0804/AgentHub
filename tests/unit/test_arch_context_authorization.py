@@ -3,7 +3,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 from uuid import uuid4
 
 import pytest
@@ -42,6 +42,7 @@ def _case():
     graph.context = SimpleNamespace(
         user_id=str(run.created_by),
         workspace_id=str(run.workspace_id),
+        execution_origin="API",
         permissions={"agent_run", "workspace_read", "tool_run"},
     )
     graph.service._authoritative_run_context = AsyncMock(return_value=graph.context)
@@ -132,7 +133,12 @@ async def test_evaluation_without_history_refreshes_before_dispatch(origin):
         )
     result = await graph.model(state)
     if origin == "EVALUATION":
-        graph.service._authoritative_run_context.assert_awaited_once()
+        # The history binding and the immediate dispatch guard independently
+        # refresh the same actor and Run, even with no prior messages.
+        assert graph.service._authoritative_run_context.await_args_list == [
+            call(graph.context, graph.run),
+            call(graph.context, graph.run),
+        ]
         assert len(requests) == 1
     else:
         assert not requests
@@ -273,6 +279,7 @@ async def test_legacy_gateway_requires_live_ordered_owned_pairs(fault):
         graph.service._authoritative_run_context.return_value = SimpleNamespace(
             user_id=graph.context.user_id,
             workspace_id=graph.context.workspace_id,
+            execution_origin=graph.context.execution_origin,
             permissions=graph.context.permissions - {"agent_run"},
         )
     elif fault == "revoked":

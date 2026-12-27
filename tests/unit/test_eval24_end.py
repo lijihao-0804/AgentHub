@@ -85,7 +85,8 @@ async def test_api_freezes_per_ref_and_separate_simulator(args, monkeypatch):
         schema_version="v1",
         content_hash="b" * 64,
     )
-    session.scalar.side_effect = [dataset, 3, False, False, None, price]
+    # Simulator pricing precedes the final unsupported-case EXISTS check.
+    session.scalar.side_effect = [dataset, 3, False, False, None, price, False]
     refs = ["ops_service", "analytics_warehouse", "support_customer"]
     session.execute.return_value = [
         (
@@ -100,6 +101,8 @@ async def test_api_freezes_per_ref_and_separate_simulator(args, monkeypatch):
         for i, ref in enumerate(refs)
     ]
     assert await api.create_experiment(price.workspace_id, payload, context, session) == "ok"
+    preflight = session.scalar.await_args.args[0].compile()
+    assert "EXISTS" in str(preflight) and "FACT_VERIFICATION" in preflight.params.values()
     manifest = session.add.call_args.args[0].evaluator_manifest
     assert manifest[KEY] == args["config"]
     assert "judge_profile" not in manifest

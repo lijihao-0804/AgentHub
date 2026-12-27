@@ -192,6 +192,7 @@ def _graph():
     state["rag_evidence_registry"] = registry
     graph.context.execution_origin = "EVALUATION"
     graph.context.user_id = str(uuid4())
+    graph.context.permissions = frozenset({"agent_run", "tool_run", "knowledge_run"})
     graph.run.workspace_id = graph.context.workspace_id
     graph.run.is_evaluation = True
     graph.run.effective_knowledge_snapshots = [dict(knowledge_base_id=KB, snapshot_id=SNAP)]
@@ -213,6 +214,9 @@ def _graph():
 
     service = object.__new__(AgentRunService)
     service.session_factory = session
+    # This projection fixture has an in-memory step writer, not a tenant DB.
+    # Provide an independent actor snapshot for the real dispatch guard.
+    service._authoritative_run_context = AsyncMock(return_value=deepcopy(graph.context))
     service.trace_sink = None
     service.run_governance = SimpleNamespace(
         model_dispatch_scope=AsyncMock(return_value="scope"), record_model_attempt=AsyncMock()
@@ -238,6 +242,7 @@ async def test_actual_graph_writes_scoped_receipt_and_public_query_excludes_it()
     )
     assert len(step.safe_metadata[KEY]["items"]) == 2
     graph.service.run_governance.record_model_attempt.assert_awaited_once()
+    graph.service._authoritative_run_context.assert_awaited_once_with(graph.context, graph.run)
     graph.service.get_run = AsyncMock(return_value=graph.run)
     async with graph.service.session_factory() as db:
         db.commit.assert_awaited_once()
@@ -337,6 +342,7 @@ async def test_no_receipt_outside_final_evaluation_answer(case, monkeypatch):
     response = gateway.generate_resolved.return_value
     if case == "api":
         graph.context.execution_origin = "API"
+        graph.service._authoritative_run_context.return_value.execution_origin = "API"
     elif case == "run_flag":
         graph.run.is_evaluation = False
     elif case == "tenant":

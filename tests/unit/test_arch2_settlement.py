@@ -108,7 +108,7 @@ async def test_cancel_second_turn_wait_once(decision, fault):
         agent_run_id=uuid4(),
         status="RUNNING",
     )
-    episode = SimpleNamespace(thread_id=thread, reserved_thread_id=thread)
+    episode = SimpleNamespace(workspace_id=ws, thread_id=thread, reserved_thread_id=thread)
     variant = SimpleNamespace(
         workspace_id=ws,
         agent_version_id=uuid4(),
@@ -158,7 +158,7 @@ async def test_cancel_second_turn_wait_once(decision, fault):
     if fault == "flush":
         # Exercise the actual Session.new / rollback boundary without a DB.
         async with AsyncSession() as outer:
-            outer.scalar = AsyncMock(side_effect=[parent, linked, agent, uuid4(), None])
+            outer.scalar = AsyncMock(side_effect=[parent, thread, linked, agent, uuid4(), None])
             outer.scalars = AsyncMock(return_value=[approval])
             outer.flush = AsyncMock(side_effect=RuntimeError("event flush failed"))
             with pytest.raises(RuntimeError, match="event flush failed"):
@@ -171,7 +171,7 @@ async def test_cancel_second_turn_wait_once(decision, fault):
             assert not outer.new and not outer.in_transaction()
         return
     if fault:
-        session.scalar.side_effect = [parent, linked, agent, None]
+        session.scalar.side_effect = [parent, thread, linked, agent, None]
         await lifecycle._recover_unbound_objects(session, case, episode, [turn])
         assert agent.status == "WAITING_APPROVAL"
         assert approval.decision_status == decision
@@ -181,7 +181,7 @@ async def test_cancel_second_turn_wait_once(decision, fault):
         return
     session.scalars.return_value = [approval]
     for _ in range(2):
-        session.scalar.side_effect = [parent, linked, agent, uuid4(), None]
+        session.scalar.side_effect = [parent, thread, linked, agent, uuid4(), None]
         await lifecycle._recover_unbound_objects(session, case, episode, [turn])
         assert agent.status == "CANCELLED"
         assert not agent.resume_pending and agent.waiting_approval_id is None

@@ -19,7 +19,12 @@ async def test_dispatch_expires_during_last_wait(monkeypatch, budgeted):
         workspace_id=uuid4(), case_id=uuid4(), run_id=uuid4(), owner="worker", generation=1
     )
     parent = Row(created_by=uuid4(), lease_expires_at=now + timedelta(seconds=1))
-    episode = Row(execution_status="PREPARING", cleanup_status="PENDING", thread_id=uuid4())
+    episode = Row(
+        workspace_id=identity.workspace_id,
+        execution_status="PREPARING",
+        cleanup_status="PENDING",
+        thread_id=uuid4(),
+    )
     episode.reserved_thread_id = episode.thread_id
     turn = Row(
         dispatch_status="BOUND",
@@ -57,6 +62,8 @@ async def test_dispatch_expires_during_last_wait(monkeypatch, budgeted):
         now += timedelta(seconds=2)
 
     async def lock(statement):
+        if statement.column_descriptions[0]["entity"] is lifecycle.AgentThread:
+            return episode.thread_id
         if statement.column_descriptions[0]["entity"] is lifecycle.ThreadTurn:
             return thread_turn
         if not budgeted:

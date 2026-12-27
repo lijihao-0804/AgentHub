@@ -115,16 +115,20 @@ def drift_alerts(current: Sample, history: list[Sample]) -> list[str]:
     return [code for code in alerts if code not in cooldown]
 
 
-def _eligible_runs(workspace_id: UUID):
-    return (*_candidates(workspace_id), *_outside_coach(workspace_id))
+def _eligible_runs(workspace_id: UUID, *, include_attention: bool = False):
+    return (
+        *_candidates(workspace_id, include_attention=include_attention),
+        *_outside_coach(workspace_id),
+    )
 
 
-def _candidates(workspace_id: UUID):
+def _candidates(workspace_id: UUID, *, include_attention: bool = False):
+    statuses = (*_FINAL_STATUSES, "NEEDS_ATTENTION") if include_attention else _FINAL_STATUSES
     return (
         *_production_origin(workspace_id),
         AgentRun.thread_id.is_not(None),
         AgentRun.completed_at.is_not(None),
-        AgentRun.status.in_(_FINAL_STATUSES),
+        AgentRun.status.in_(statuses),
     )
 
 

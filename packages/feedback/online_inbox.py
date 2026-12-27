@@ -41,7 +41,7 @@ def _hex(column):
     return func.replace(cast(column, String), "-", "")
 
 
-def _samples(workspace_id, user_id):
+def _samples(workspace_id, user_id, *, include_attention=False):
     return (
         select(
             Sample.id.label("sample_id"),
@@ -78,7 +78,7 @@ def _samples(workspace_id, user_id):
                 .exists(),
             ),
             *_active_policies(workspace_id, AgentRun.completed_at),
-            *_eligible_runs(workspace_id),
+            *_eligible_runs(workspace_id, include_attention=include_attention),
             *safe_source(workspace_id),
         )
     )
@@ -137,7 +137,9 @@ async def list_inbox(session, context, workspace_id, *, group, limit, offset):
         .exists(),
     }
     query = (
-        _samples(workspace_id, user)
+        # Surface historical SCORED receipts as risk metadata while settlement
+        # is pending. New observations, feedback and reuse still require finality.
+        _samples(workspace_id, user, include_attention=True)
         .outerjoin(
             RunFeedback,
             and_(
