@@ -2,10 +2,13 @@
 
 import asyncio
 import os
+from importlib import import_module
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.agent_runtime.models import AgentVersion
@@ -164,6 +167,62 @@ def _state(db, version, action):
         )
 
 
+def _check_isolated_schema(conn):
+    """Replay the original FK definitions while public is already at 0112."""
+    revision = import_module(f"migrations.versions.{NEW}")
+    names = {key[1] for key in revision._KEYS}
+
+    def constraint_ids(namespace, action):
+        rows = conn.execute(
+            sa.text("""
+                SELECT fk.oid, fk.conname, fk.confdeltype::text, fk.convalidated,
+                       parent.relnamespace = ns.oid
+                FROM pg_catalog.pg_constraint fk
+                JOIN pg_catalog.pg_namespace ns ON ns.oid = fk.connamespace
+                JOIN pg_catalog.pg_class parent ON parent.oid = fk.confrelid
+                WHERE ns.nspname = :namespace AND (
+                    fk.conname::text = ANY(CAST(:names AS text[]))
+                    OR fk.conname LIKE 'stage_0112_%')
+            """),
+            {"namespace": namespace, "names": sorted(names)},
+        ).all()
+        assert {row[1] for row in rows} == names and len(rows) == 3
+        assert all(row[2:] == (action, True, True) for row in rows)
+        return {row[1]: row[0] for row in rows}
+
+    original = constraint_ids("public", "r")
+    schema = """Review "M1".O'Brien"""
+    conn.execute(sa.schema.CreateSchema(schema))
+    conn.execute(
+        sa.text("""
+            SELECT pg_catalog.set_config(
+                'search_path', pg_catalog.quote_ident(:schema) || ', public', true)
+        """),
+        {"schema": schema},
+    )
+    assert conn.scalar(sa.text("SELECT pg_catalog.current_schema()")) == schema
+    conn.exec_driver_sql("CREATE TABLE workspaces (id uuid PRIMARY KEY)")
+    with Operations.context(MigrationContext.configure(conn)):
+        import_module("migrations.versions.0004_m3_knowledge_hub").upgrade()
+        import_module("migrations.versions.0005_m3f_snapshot_integrity").upgrade()
+        constraint_ids(schema, "c")
+        for change, action in (
+            (revision.upgrade, "r"),
+            (revision.downgrade, "c"),
+            (revision.upgrade, "r"),
+        ):
+            change()
+            constraint_ids(schema, action)
+            assert constraint_ids("public", "r") == original
+
+        # An already-RESTRICT target is still drift, even in a private schema.
+        with pytest.raises(sa.exc.DBAPIError, match="Unexpected knowledge retention constraint"):
+            with conn.begin_nested():
+                revision.upgrade()
+        constraint_ids(schema, "r")
+        assert constraint_ids("public", "r") == original
+
+
 @pytest.mark.skipif(not ADMIN, reason="Isolated loopback migration admin URL required")
 def test_upgrade_rollback_preserve_seed_and_reject_unexpected_constraint():
     with private_postgres(ADMIN) as url:
@@ -187,6 +246,8 @@ def test_upgrade_rollback_preserve_seed_and_reject_unexpected_constraint():
             assert _state(db, OLD, "c") == before
             _migrate(url, NEW)
             assert _state(db, NEW, "r") == before
+            with db.connect() as conn:
+                _check_isolated_schema(conn)
             _migrate(url, OLD, downgrade=True)
             assert _state(db, OLD, "c") == before
             _migrate(url, NEW)

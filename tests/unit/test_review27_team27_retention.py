@@ -27,6 +27,7 @@ def _ddl(operation):
     output = StringIO()
     context = MigrationContext.configure(
         dialect_name="postgresql",
+        dialect_opts={"paramstyle": "named"},  # Match migrations/env.py offline SQL.
         opts={"as_sql": True, "literal_binds": True, "output_buffer": output},
     )
     with Operations.context(context):
@@ -76,25 +77,43 @@ def test_retention_changes_only_three_history_edges_and_preserves_identity():
     )
 
 
+def test_historical_fks_start_as_cascades_independently_of_current_models():
+    hub = _ddl(import_module("migrations.versions.0004_m3_knowledge_hub").upgrade)
+    integrity = _ddl(import_module("migrations.versions.0005_m3f_snapshot_integrity").upgrade)
+    for child, name, columns, parent, target in migration._KEYS:
+        sql = integrity if child == "knowledge_snapshot_items" else hub
+        assert (
+            f"CONSTRAINT {name} FOREIGN KEY({', '.join(columns)}) "
+            f"REFERENCES {parent} ({', '.join(target)}) ON DELETE CASCADE"
+        ) in sql
+
+
 @pytest.mark.parametrize(
     ("operation", "expected", "action"),
     [(migration.upgrade, "c", "RESTRICT"), (migration.downgrade, "r", "CASCADE")],
 )
 def test_postgres_ddl_validates_all_replacements_before_swap(operation, expected, action):
     sql = _ddl(operation)
+    assert sql.count("pg_catalog.current_schema()") == 1
+    assert "target_schema CONSTANT pg_catalog.name := pg_catalog.current_schema()" in sql
+    assert "IF target_schema IS NULL THEN RAISE EXCEPTION" in sql
+    assert "public." not in sql and "%%1$I" not in sql
+    assert sql.count("EXECUTE pg_catalog.format('ALTER TABLE %1$I.") == 12
+    assert sql.count("', target_schema);") == 12
     assert sql.count("ADD CONSTRAINT") == sql.count("DROP CONSTRAINT") == 3
     assert sql.count("VALIDATE CONSTRAINT") == sql.count("RENAME CONSTRAINT") == 3
     assert sql.rindex("VALIDATE CONSTRAINT") < sql.index("DROP CONSTRAINT")
     assert sql.count(f"src.confdeltype='{expected}'") == 3
-    assert not any(
-        word in sql for word in ("DELETE FROM", "UPDATE public.", "TRUNCATE", "DROP TABLE")
-    )
+    assert not any(word in sql for word in ("DELETE FROM", "UPDATE ", "TRUNCATE", "DROP TABLE"))
     for child, name, columns, parent, target in migration._KEYS:
         assert (
-            f"ALTER TABLE public.{child} ADD CONSTRAINT stage_0112_{name} "
-            f"FOREIGN KEY({', '.join(columns)}) REFERENCES public.{parent} ({', '.join(target)}) "
+            f"ALTER TABLE %1$I.{child} ADD CONSTRAINT stage_0112_{name} "
+            f"FOREIGN KEY({', '.join(columns)}) REFERENCES %1$I.{parent} ({', '.join(target)}) "
             f"ON DELETE {action} NOT VALID"
         ) in sql
+        assert f"src.conrelid=pg_catalog.format('%1$I.{child}', target_schema)" in sql
+        assert f"ALTER TABLE %1$I.{child} VALIDATE CONSTRAINT stage_0112_{name}" in sql
+        assert f"ALTER TABLE %1$I.{child} DROP CONSTRAINT {name}" in sql
         assert f"RENAME CONSTRAINT stage_0112_{name} TO {name}" in sql
 
 
