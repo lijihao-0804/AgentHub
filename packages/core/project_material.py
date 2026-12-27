@@ -551,6 +551,10 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
 
 def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> ProjectEvidence:
     """One server-selected strategy. Repository projections retain stricter source contracts."""
+    if strategy == "night_oral" and sources:
+        from packages.core.project_oral import oral_evidence
+
+        return oral_evidence(sources)
     if strategy in ("measured", "bound") and sources:
         if project_followup.brief(sources, clauses=strategy == "bound") is not None:
             return ProjectEvidence(*sources, measured=True, bound=strategy == "bound")

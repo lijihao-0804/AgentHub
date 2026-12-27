@@ -98,6 +98,8 @@ _EXPLICIT = re.compile(rf"\s*(?:{_PREDICATE}\s*(?:为|是|:|=)?|为|是|:|=)\s*$
 
 
 def _in_scope(b: Brief, ref: Position, field: int) -> bool:
+    if b.anchors is not None and (ref.note, ref.start, field) not in b.anchors:
+        return False
     if ref.values[field] is None:
         return False
     note = b.notes[ref.note]
@@ -148,7 +150,7 @@ def _assignments(b: Brief, refs: tuple[Position, ...], field: int) -> set[Decima
             continue
         prefix = b.notes[candidate.note][: candidate.start]
         _, match, tail = prefix.rpartition(label)
-        if match and _EXPLICIT.fullmatch(tail):
+        if (b.anchors is not None and b.plan) or (match and _EXPLICIT.fullmatch(tail)):
             direct.add(value)
     return direct
 

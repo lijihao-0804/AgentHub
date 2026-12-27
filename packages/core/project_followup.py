@@ -52,6 +52,8 @@ class Brief:
     metrics: tuple[Metric, ...]
     notes: tuple[str, ...]
     plan: GoalList | None = None
+    # Optional (note, literal start, field) links from the experimental oral parser.
+    anchors: frozenset[tuple[int, int, int]] | None = None
 
 
 def _narration(text: str, subject: str, metrics: list[Metric]) -> bool:
