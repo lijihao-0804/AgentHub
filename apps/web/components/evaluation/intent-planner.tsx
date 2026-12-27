@@ -75,6 +75,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   const [model, setModel] = useState("");
   const [phase, setPhase] = useState<"models" | "planning" | null>(null);
   const [plan, setPlan] = useState<EvaluationIntentPlan | null>(null);
+  const canHandOff = plan?.source === "local" && plan.status === "CLARIFY" && !!previous;
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const box = useRef<HTMLInputElement>(null);
@@ -98,6 +99,26 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
 
   function newChat() {
     exitModel(); setGoal(""); setModels(null); composing.current = false;
+    box.current?.focus();
+  }
+
+  function changeModel(value: string) {
+    if (value === model) return;
+    // Move visible local context into the editable draft. Never retain a hidden
+    // copy that could return after removal, or transfer context between models.
+    if (value && canHandOff) setGoal(previous);
+    else if (value && !model && previous && line) setGoal(combined);
+    exitModel();
+    setModel(value);
+    if (value) box.current?.focus();
+  }
+
+  function revise() {
+    reset();
+    if (!model && previous) {
+      setGoal(previous);
+      setPrevious("");
+    }
     box.current?.focus();
   }
 
@@ -128,9 +149,14 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
       ]);
       if (request.current !== controller) return;
       const active = new Map(credentials.filter(c => c.enabled && c.workspace_id === scope.workspaceId).map(c => [c.id, c.name]));
-      setModels(profiles.filter(p => p.enabled && p.workspace_id === scope.workspaceId &&
+      const choices = profiles.filter(p => p.enabled && p.workspace_id === scope.workspaceId &&
         active.has(p.provider_credential_id) && (p.capabilities?.max_context_tokens ?? 0) > 0)
-        .map(p => ({ value: p.id, label: p.model + " · " + active.get(p.provider_credential_id) })));
+        .map(p => ({ value: p.id, label: p.model + " · " + active.get(p.provider_credential_id) }));
+      setModels(choices);
+      if (canHandOff && choices.length === 1) {
+        request.current = null;
+        changeModel(choices[0].value);
+      }
     } catch {
       if (request.current === controller) setError(zh ? "暂时无法读取模型。仍可在本地规划。" : "Models unavailable. You can still plan locally.");
     } finally {
@@ -191,18 +217,23 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
         <bdi>{previous}</bdi>
       </div>}
       <div className="intent-controls">
-        {!models ? <button type="button" className="intent-switch" onClick={showModels} disabled={!!phase}>
-          {phase === "models" ? (zh ? "读取中…" : "Loading…") : (zh ? "本地规划 · 选择模型 ⌄" : "Local · Choose a model ⌄")}
+        {!models || (canHandOff && models.length === 1) ? <button type="button" className="intent-switch"
+          onClick={models ? () => changeModel(models[0].value) : showModels} disabled={!!phase}>
+          {phase === "models" ? (zh ? "读取中…" : "Loading…") : canHandOff
+            ? (zh ? "交给模型规划" : "Review with a model")
+            : (zh ? "本地规划 · 选择模型 ⌄" : "Local · Choose a model ⌄")}
         </button> : models.length
           ? <Select ariaLabel={zh ? "规划方式" : "Planner"} value={model} disabled={!!phase}
-              options={[{ value: "", label: zh ? "本地规划" : "Local" }, ...models]}
-              onChange={value => { if (value !== model) { exitModel(); setModel(value); } }} />
+              options={[{ value: "", label: canHandOff ? (zh ? "选择模型接手" : "Choose a model to continue") : (zh ? "本地规划" : "Local") }, ...models]}
+              onChange={changeModel} />
           : <span>{zh ? "本地规划 · 暂无可用模型" : "Local · No models available"}</span>}
         {model && <button type="button" className="intent-switch" onClick={exitModel}>
           {zh ? "切回本地" : "Switch to local"}</button>}
         <span id="intent-notice" className={model ? "intent-fees" : undefined} aria-live="polite">{model
           ? (zh ? "本会话沿用所选模型，每次发送目标都可能计费。请勿填写隐私信息。" : "This chat keeps your model. Each goal you send may incur charges. Omit personal data.")
-          : (zh ? "不调用模型，仅匹配开发数据，不启动实验。" : "No model calls. Preview development data without starting a run.")}</span>
+          : canHandOff && models?.length !== 0
+            ? (zh ? "选好模型后可编辑原话，确认前不会发送或计费。" : "Edit your goal after selecting a model. Nothing is sent or charged until you agree.")
+            : (zh ? "不调用模型，仅匹配开发数据，不启动实验。" : "No model calls. Preview development data without starting a run.")}</span>
       </div>
       <div className="intent-line">
         <input ref={box} value={goal} readOnly={phase === "planning"} aria-invalid={length > 400}
@@ -236,8 +267,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
     </div>}
     {error && <p role="alert">{error}</p>}
     <div aria-live="polite" aria-busy={!!phase}>
-      {plan && <Recommendation scope={scope} plan={plan} zh={zh} choose={k => void ask(k)}
-        revise={() => { reset(); box.current?.focus(); box.current?.select(); }} />}
+      {plan && <Recommendation scope={scope} plan={plan} zh={zh} choose={k => void ask(k)} revise={revise} />}
     </div>
   </section>;
 }

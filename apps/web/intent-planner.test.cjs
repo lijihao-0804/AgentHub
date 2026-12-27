@@ -13,7 +13,7 @@ function harness(locale = "zh-CN") {
   const calls = [], slots = [];
   let cursor, cleanup, key, tree;
   const state = {
-    session, calls, win,
+    session, calls, win, models: ["a", "b"], reads: [],
     reply: () => Response.json({ source: "model", task: "CLARIFY", options: [], status: "CLARIFY" }),
   };
   const imports = {
@@ -31,11 +31,6 @@ function harness(locale = "zh-CN") {
     "@/lib/evaluation-intent-handoff": {},
     "@/components/providers/session-provider": { useFrontendSession: () => session },
     "@/i18n/provider": { useI18n: () => ({ locale }) },
-    "@/lib/api/models": {
-      listProviderCredentials: async () => [{ workspace_id: "w", enabled: true, id: "c", name: "Demo" }],
-      listModelProfiles: async () => ["a", "b"].map(id => ({ workspace_id: "w", enabled: true, id,
-        model: id, provider_credential_id: "c", capabilities: { max_context_tokens: 1000 } })),
-    },
   };
   function load(file) {
     const exports = {};
@@ -45,6 +40,17 @@ function harness(locale = "zh-CN") {
     }).outputText;
     new Function("exports", "require", "window", "fetch", source)(exports,
       id => imports[id] ?? require(id), win, async (url, init) => {
+        if (url.endsWith("/model-profiles") || url.endsWith("/provider-credentials")) {
+          state.reads.push({ url, method: init.method, signal: init.signal });
+          if (state.pause) await state.pause;
+          if (url.endsWith("/provider-credentials")) {
+            return Response.json([{ workspace_id: "w", enabled: true, id: "c", name: "Demo" }]);
+          }
+          return Response.json([...state.models, "disabled", "foreign"].map(id => ({
+            workspace_id: id === "foreign" ? "other" : "w", enabled: id !== "disabled", id,
+            model: id, provider_credential_id: "c", capabilities: { max_context_tokens: 1000 },
+          })));
+        }
         calls.push({ url, body: init.body && JSON.parse(init.body), signal: init.signal, redirect: init.redirect });
         return state.reply();
       });
@@ -53,6 +59,8 @@ function harness(locale = "zh-CN") {
   const client = imports["@/lib/api/client"] = load("lib/api/client.ts");
   state.client = client;
   state.api = imports["@/lib/api/evaluation"] = load("lib/api/evaluation.ts");
+  imports["@/lib/api/tenancy"] = load("lib/api/tenancy.ts");
+  imports["@/lib/api/models"] = load("lib/api/models.ts");
   state.refreshes = 0;
   client.setTokenRefresher(async () => { state.refreshes++; return "renewed"; });
   const Planner = load("components/evaluation/intent-planner.tsx").default;
@@ -73,14 +81,126 @@ function harness(locale = "zh-CN") {
   const click = label => nodes(render()).find(el => el.type === "button" && el.props.children === label).props.onClick();
   const type = value => get("input").onChange({ target: { value } });
   const send = () => get("form").onSubmit({ preventDefault() {} });
+  const controls = () => nodes(render()).find(el => el.props.className === "intent-controls").props.children[0].props;
+  const recommendation = () => nodes(render()).find(el => el.props.revise)?.props;
   async function select() {
-    await nodes(render()).find(el => el.props.className === "intent-controls").props.children[0].props.onClick();
+    await controls().onClick();
     get("select").onChange("a");
   }
   const tick = () => new Promise(resolve => setImmediate(resolve));
-  return Object.assign(state, { get, click, type, send, select, tick, render,
+  return Object.assign(state, { get, click, type, send, select, tick, render, controls, recommendation,
     submit: () => nodes(render()).find(el => el.props.type === "submit").props });
 }
+
+async function localClarify(h, goal) {
+  const reply = h.reply;
+  h.reply = () => Response.json({ source: "local", task: "CLARIFY", status: "CLARIFY", options: [] });
+  h.type(goal); h.send(); await h.tick();
+  h.reply = reply;
+  assert.deepEqual(h.calls.at(-1).body, { goal });
+  assert.equal(h.get("bdi").children, goal);
+  assert.equal(h.get("input").value, "");
+}
+
+test("local clarification hands the original goal to one model only after separate consent", async () => {
+  const h = harness();
+  h.models = ["a"];
+  const goal = "回复质量怎么样？";
+  await localClarify(h, goal);
+  await h.click("交给模型规划");
+  assert.deepEqual(h.reads.map(r => r.method), ["GET", "GET"]);
+  assert.equal(h.get("select").value, "a");
+  assert.equal(h.get("input").value, goal);
+  assert.equal(h.get("bdi"), undefined);
+  assert.equal(h.submit().children[0], "同意并用模型规划");
+  let prevented = false;
+  h.get("input").onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() { prevented = true; } });
+  assert.ok(prevented);
+  assert.equal(h.calls.length, 1);
+  h.send(); h.send(); await h.tick();
+  assert.deepEqual(h.calls.map(c => c.body), [{ goal }, { goal, model_profile_id: "a", model_consent: true }]);
+  assert.equal(h.submit().children[0], "用模型规划");
+  h.type("只看引用"); h.send(); await h.tick();
+  assert.equal(h.calls[2].body.goal, goal + " — 只看引用");
+});
+
+test("a late model list cannot hand off after new chat, pagehide, account switch or a changed draft", async () => {
+  for (const change of [h => h.click("新会话"), h => h.win.dispatchEvent(new Event("pagehide")),
+    h => h.session.userId = "other", h => h.type("新的补充")]) {
+    const h = harness();
+    h.models = ["a"];
+    await localClarify(h, "之前的目标");
+    let finish;
+    h.pause = new Promise(resolve => { finish = resolve; });
+    const loading = h.click("交给模型规划");
+    change(h); h.render();
+    finish(); await loading;
+    assert.equal(h.reads.length, 2);
+    assert.ok(h.reads.every(r => r.signal.aborted));
+    assert.equal(h.get("select"), undefined);
+    assert.equal(h.submit().children[0], "生成计划");
+    assert.notEqual(h.get("input").value, "之前的目标");
+    assert.equal(h.calls.length, 1);
+  }
+});
+
+test("no eligible model leaves the local clarification editable without another request", async () => {
+  const h = harness();
+  h.models = [];
+  await localClarify(h, "仍可修改");
+  await h.click("交给模型规划");
+  assert.equal(h.get("select"), undefined);
+  h.recommendation().revise();
+  assert.equal(h.get("input").value, "仍可修改");
+  assert.equal(h.calls.length, 1);
+});
+
+test("a cached single model still needs handoff and fresh consent after returning to local", async () => {
+  const h = harness();
+  h.models = ["a"];
+  await h.select();
+  h.click("切回本地");
+  await localClarify(h, "只检查拒绝审批");
+  h.click("交给模型规划");
+  assert.equal(h.reads.length, 2);
+  assert.equal(h.get("input").value, "只检查拒绝审批");
+  assert.equal(h.submit().children[0], "同意并用模型规划");
+  h.type("");
+  h.click("切回本地");
+  h.get("select").onChange("a");
+  assert.equal(h.get("input").value, "");
+  assert.equal(h.submit().disabled, true);
+  assert.equal(h.calls.length, 1);
+});
+
+test("multiple models require selection, editing the draft replaces the original exactly once", async () => {
+  const h = harness("en");
+  await localClarify(h, "Review replies");
+  await h.controls().onClick();
+  assert.equal(h.get("select").value, "");
+  assert.equal(h.get("bdi").children, "Review replies");
+  h.get("select").onChange("b");
+  assert.equal(h.get("input").value, "Review replies");
+  assert.equal(h.calls.length, 1);
+  h.type("Review replies for omissions"); h.send(); await h.tick();
+  assert.deepEqual(h.calls[1].body, { goal: "Review replies for omissions", model_profile_id: "b", model_consent: true });
+});
+
+test("local edit restores a single editable copy, and removal never resurrects the goal", async () => {
+  const h = harness();
+  await localClarify(h, "原话");
+  h.recommendation().revise();
+  assert.equal(h.get("input").value, "原话");
+  assert.equal(h.get("bdi"), undefined);
+  await localClarify(h, "原话改写");
+  h.click("移除");
+  h.recommendation().revise();
+  await h.select();
+  assert.equal(h.get("input").value, "");
+  assert.equal(h.submit().disabled, true);
+  h.send(); await h.tick();
+  assert.equal(h.calls.length, 2);
+});
 
 test("planEvaluation is single-attempt for all bodies, but ordinary requests still renew and replay", async () => {
   const h = harness();
