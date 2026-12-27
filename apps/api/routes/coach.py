@@ -243,12 +243,15 @@ async def stream_turn(
         # Bind every signed source to the retry. Project only the current
         # selection, without any history from previous grants.
         settings = getattr(request.app.state, "settings", None) if request is not None else None
-        source = interview_evidence(
-            parse_material(project["material"]),
-            strategy=settings.coach_project_strategy
-            if isinstance(settings, Settings)
-            else "current",
-        )
+        try:
+            source = interview_evidence(
+                parse_material(project["material"]),
+                strategy=settings.coach_project_strategy
+                if isinstance(settings, Settings)
+                else "current",
+            )
+        except ValueError:
+            raise AgentHubError("VALIDATION_ERROR", "Invalid project material.", 422) from None
         await reserve_request(
             factory,
             access.context,

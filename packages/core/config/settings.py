@@ -27,7 +27,9 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "agenthub-api"
-    coach_project_strategy: Literal["current", "progressive", "measured", "bound"] = "current"
+    coach_project_strategy: Literal[
+        "current", "progressive", "measured", "bound", "scoped_oral"
+    ] = "current"
     environment: str = "local"
     log_level: str = "INFO"
     otlp_traces_endpoint: str = ""

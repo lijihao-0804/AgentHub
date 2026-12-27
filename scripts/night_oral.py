@@ -33,7 +33,7 @@ def evaluate(
     """Synthetic snapshots only. Recheck authorization externally before both calls."""
     if authorized is not True:
         return {"entered": False, "reason": "revoked"}
-    if arm in ("E", "F"):
+    if arm in ("E", "F", "G"):
         from packages.core.project_oral_index import parse_snapshot
 
         sources = parse_snapshot(material)
@@ -42,10 +42,12 @@ def evaluate(
     snapshot = hashlib.sha256(material.encode()).hexdigest()
     if expected_snapshot is not None and snapshot != expected_snapshot:
         return {"entered": False, "reason": "snapshot_changed"}
-    if arm in ("D", "E", "F"):
+    if arm in ("D", "E", "F", "G"):
         from packages.core.project_oral_generalization import Clarification
 
-        if arm == "F":
+        if arm == "G":
+            from packages.core.project_restatement import prepare
+        elif arm in ("F", "G"):
             from packages.core.project_oral_index import prepare_confirmed as prepare
         elif arm == "E":
             from packages.core.project_oral_index import prepare
@@ -93,13 +95,13 @@ def evaluate(
         focus=None,
         reply=None,
     )
-    if arm in ("D", "E", "F"):
+    if arm in ("D", "E", "F", "G"):
         out["snapshot"] = snapshot
         out["note_labels"] = [s.label for s in ev.sources[len(ev.sources) - len(b.notes) :]]
-        if arm in ("E", "F"):
+        if arm in ("E", "F", "G"):
             assert isinstance(b, project_binding.IndexedBrief)
             out["attribution"] = "unconfirmed" if b.unconfirmed_owner else "team"
-    if arm == "F":
+    if arm in ("F", "G"):
         from packages.core.project_oral_observations import confirmed_vote
 
         if draft is not None and not isinstance(draft, str):
@@ -120,7 +122,7 @@ def evaluate(
             # The rubric consumes JSON arrays. Keep live and persisted scores identical.
             status = project_binding.resolve(b, draft)
             out["status"] = list(status) if status is not None else None
-            if arm in ("E", "F") and status is not None:
+            if arm in ("E", "F", "G") and status is not None:
                 out["selected"] = []
                 for token in draft.strip().split(","):
                     if token.strip() in ("0", "X"):
@@ -137,7 +139,7 @@ def evaluate(
                     )
         out["focus"] = asdict(selector.next_focus(b, draft))
         out["reply"] = cited_probe(ev, draft)
-        if arm == "F" and out["status"] and "X" in out["status"]:
+        if arm in ("F", "G") and out["status"] and "X" in out["status"]:
             # A conflict must be reconciled before diagnosing a target miss.
             conflict = project_binding.Focus(out["status"].index("X"), "reconcile", "A")
             out["focus"] = asdict(conflict)
@@ -147,13 +149,13 @@ def evaluate(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", required=True, choices=("B", "C", "D", "E", "F"))
+    parser.add_argument("--arm", required=True, choices=("B", "C", "D", "E", "F", "G"))
     arm = parser.parse_args().arm
     for line in sys.stdin.buffer:
         try:
             row = json.loads(line.decode("utf-8-sig"))
             keys = {"material", "draft"}
-            if arm in ("D", "E", "F"):
+            if arm in ("D", "E", "F", "G"):
                 keys.update(("authorized", "expected_snapshot"))
             if not isinstance(row, dict) or set(row) - keys:
                 raise ValueError("Unexpected request")

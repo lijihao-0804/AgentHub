@@ -507,6 +507,21 @@ class ProjectEvidence:
         )
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class ClarifyingEvidence(ProjectEvidence):
+    """The model may see the type of missing information, never an unbound number."""
+
+    reason: str = "scope"
+
+    def text_check(self) -> None:
+        return None
+
+    def question(self, *, variant: int = 0) -> str:
+        from packages.core.project_restatement import clarification
+
+        return clarification(self.reason, variant)
+
+
 def _review_link(check: Verification | None) -> bool:
     """A review may question a link only with a separate rule, input and assertion."""
     return bool(
@@ -551,6 +566,12 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
 
 def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> ProjectEvidence:
     """One server-selected strategy. Repository projections retain stricter source contracts."""
+    if strategy == "scoped_oral" and sources:
+        if any(source_kind(record) for record in sources):
+            return select_evidence(sources)
+        from packages.core.project_restatement import project
+
+        return project(sources)
     if strategy == "night_oral" and sources:
         from packages.core.project_oral import oral_evidence
 
@@ -580,6 +601,12 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
 
 
 def selection_task(source: ProjectEvidence) -> str:
+    if isinstance(source, ClarifyingEvidence):
+        return (
+            f"{PROJECT_REQUEST}\n"
+            "只选择能澄清材料缺口的追问。不要归因，不要推测数字。只输出 A 或 B。\n"
+            f"A {source.question()}\nB {source.question(variant=1)}"
+        )
     if b := source.measurements:
         task = (
             project_binding.prompt(b)
@@ -610,6 +637,8 @@ def selection_task(source: ProjectEvidence) -> str:
 
 
 def selection_data(source: ProjectEvidence) -> str:
+    if isinstance(source, ClarifyingEvidence):
+        return json.dumps({"clarify": source.reason})
     # Keep source mapping and all other material outside the model request.
     if b := source.measurements:
         if source.bound:
@@ -685,6 +714,11 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
         if isinstance(b, project_binding.IndexedBrief) and b.unconfirmed_owner:
             labels += "项目归属尚待核实。"
         selector = project_binding if evidence.bound and b.notes else project_followup
+        if isinstance(b, project_binding.IndexedBrief):
+            from packages.core.project_restatement import ScopedBrief, focus_for
+
+            if isinstance(evidence, ScopedBrief):
+                return labels + focus_for(b, selection).question()
         focus = selector.next_focus(b, selection)
         # An inferred link is an interviewing hypothesis, never a certified result.
         if focus.goal in ("check", "audit") and b.notes:
