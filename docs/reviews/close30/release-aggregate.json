@@ -1,0 +1,138 @@
+{
+  "scope": "Synthetic acceptance on the live application. No user traffic. Mobile viewport only.",
+  "build": {
+    "platform": "fc3e82db553768f374a3180000040bfcc17ecb53",
+    "site": "82c6b9dda062ce335daf48cad377be8ffce2f3cf"
+  },
+  "plan_sha256": "a3f9fa75ed65dc1af288f805cdf74370d96e4eb1a17ae3087c10c8b17006164b",
+  "primary": {
+    "first_exact_fields": 7,
+    "plan_denominator": 8,
+    "visible_proposal": 4,
+    "direct_destinations": 4,
+    "shortcut_hits": 4,
+    "shortcut_eligible": 5,
+    "all_navigation_hits": 5,
+    "all_navigation_eligible": 6,
+    "wrong_preview": 1,
+    "wrong_destination_opened": 0,
+    "ordinary_chat_completed": 2,
+    "ordinary_chat_assigned": 2,
+    "extra_model_calls": 0,
+    "automatic_authorizations": 0,
+    "upload": 0,
+    "recording": 0,
+    "third_party_sync": 0
+  },
+  "by_width": [
+    {
+      "width": 1280,
+      "plans": 4,
+      "exact": 3,
+      "nav_denominator": 3,
+      "nav_reached": 2,
+      "direct_count": 1,
+      "visible_preview": 3,
+      "chat_final": 1
+    },
+    {
+      "width": 390,
+      "plans": 4,
+      "exact": 4,
+      "nav_denominator": 3,
+      "nav_reached": 3,
+      "direct_count": 3,
+      "visible_preview": 1,
+      "chat_final": 1
+    }
+  ],
+  "first_visible_ms_sorted": [
+    828,
+    938,
+    969,
+    1016,
+    1328,
+    1375,
+    1406,
+    2969
+  ],
+  "latency": {
+    "first_destination_or_preview": {
+      "n": 8,
+      "min": 828,
+      "median": 1172,
+      "max": 2969
+    },
+    "chat_visible_body": [
+      1540,
+      1117
+    ],
+    "chat_final_frame": [
+      3056,
+      1934
+    ]
+  },
+  "clicks": {
+    "matched_shortcuts_count": 4,
+    "matched_shortcuts_total": 8,
+    "old_route_reference_local": 12,
+    "savings_on_matched_only": 4,
+    "manual_pdf": 3,
+    "to_review_draft": 3,
+    "per_explicit_chat_send": 1,
+    "manual_experiment_button_clicks": 9,
+    "manual_experiment_selections": 1
+  },
+  "chat_user_echo_ms": [
+    9,
+    8
+  ],
+  "meter": {
+    "provider": "Existing site service. Separate from the Aliyun ledger.",
+    "planning": {
+      "input_tokens": 2758,
+      "output_tokens": 143
+    },
+    "chat": {
+      "input_tokens": 1379,
+      "output_tokens": 362
+    },
+    "invoice": null
+  },
+  "recovery": {
+    "automatic_success": 0,
+    "manual_success": 1,
+    "extra_model_calls": 0,
+    "counted_in_primary": false
+  },
+  "backup": {
+    "site_dbs": [
+      104,
+      106
+    ],
+    "platform": [
+      {
+        "tables": 113,
+        "rows": 33614,
+        "policy_count": 207,
+        "key_count": 507,
+        "managed_trigger_functions": 30,
+        "membership_replayed": true,
+        "restore_compared": true,
+        "canonical_verified": true,
+        "workspace_rls_active": false
+      },
+      {
+        "tables": 113,
+        "rows": 33762,
+        "policy_count": 207,
+        "key_count": 507,
+        "managed_trigger_functions": 30,
+        "membership_replayed": true,
+        "restore_compared": true,
+        "canonical_verified": true,
+        "workspace_rls_active": false
+      }
+    ]
+  }
+}
