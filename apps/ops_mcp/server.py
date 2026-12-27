@@ -37,6 +37,7 @@ from apps.ops_mcp.incident_data import (
     query_logs,
     query_metrics,
 )
+from packages.mcp.local_access import LocalMcpAccess
 
 logger = logging.getLogger(__name__)
 
@@ -597,15 +598,19 @@ def create_app(
     host: str | None = None,
     rollback_mode: str | None = None,
     path: str | None = None,
+    context_secret: str | None = None,
 ) -> Any:
     """Build the Starlette app serving this server over Streamable HTTP."""
 
     server = build_server(
         rollback_mode=rollback_mode if rollback_mode is not None else _env_rollback_mode()
     )
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         streamable_http_path=path or DEFAULT_PATH,
         host=host or _env_host(),
+    )
+    return LocalMcpAccess(
+        app, SERVER_NAME, host or _env_host(), _env_port(), path or DEFAULT_PATH, context_secret
     )
 
 

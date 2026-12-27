@@ -209,6 +209,7 @@ async def test_admin_patch_persists_json_and_can_disable(setup):
     context = Obj(workspace_id=str(WS), permissions={WORKSPACE_ADMIN})
     session = setup.session
     session.commit = AsyncMock()
+    session.add = MagicMock()
     setup.result.first.return_value = Obj(_mapping={})
     service = McpConnectionService()
     for policy in (POLICY, {}):

@@ -15,8 +15,6 @@ as indeterminate and a human is asked to reconcile it.
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
 import os
 import re
 from collections.abc import Mapping
@@ -30,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from packages.core.config.settings import Settings, get_settings
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.mcp.auth import McpContextPolicy, auth_header_name, signed_headers
+from packages.mcp.auth import McpContextPolicy, auth_header_name, legacy_headers, signed_headers
 from packages.mcp.client import (
     MCP_CONNECT_FAILED,
     MCP_CONNECT_TIMEOUT,
@@ -260,10 +258,10 @@ class McpToolExecutor:
             return _not_dispatched(MCP_CONNECTION_RESOLUTION_FAILED), None
 
         settings = self.settings
-        ctx_headers: dict[str, str] | None = None
+        ctx_headers: Mapping[str, str] | None = None
         signed = getattr(target, "signed_context", None)
         if signed is not None:
-            ctx_headers = dict(signed) or None
+            ctx_headers = signed or None
         elif (
             target.connection_id == settings.mcp_context_trusted_connection_id
             and settings.mcp_context_trusted_endpoint_url
@@ -274,18 +272,15 @@ class McpToolExecutor:
                 or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
             )
             if ctx_secret:
-                sig = hmac.new(
-                    ctx_secret.encode("utf-8"),
-                    f"{LITERATURE_MCP_CONTEXT_AUDIENCE}:{workspace_id}".encode(),
-                    hashlib.sha256,
-                ).hexdigest()
-                ctx_headers = {
-                    "X-AgentHub-Workspace-Id": str(workspace_id),
-                    "X-AgentHub-Context-Signature": sig,
-                }
-                profile = getattr(context, "research_profile", None)
-                if profile:
-                    ctx_headers["X-AgentHub-Research-Profile"] = str(profile)
+                try:
+                    ctx_headers = legacy_headers(
+                        str(workspace_id),
+                        ctx_secret,
+                        audience=LITERATURE_MCP_CONTEXT_AUDIENCE,
+                        profile=getattr(context, "research_profile", None),
+                    )
+                except ValueError:
+                    return _not_dispatched("MCP_AUTH_POLICY_INVALID"), None
         remaining = deadline - asyncio.get_running_loop().time()
         if remaining <= 0:
             return _not_dispatched(MCP_CONNECT_TIMEOUT), None

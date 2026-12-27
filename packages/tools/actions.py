@@ -156,6 +156,8 @@ class CreateTicketActionExecutor:
             and isinstance(subject, str)
             and 0 < len(subject) <= 500
             and subject.strip()
+            and isinstance(priority, str)
+            and priority in {"LOW", "MEDIUM", "HIGH"}
             and "\x00" not in customer_ref
             and "\x00" not in subject
         ):

@@ -18,6 +18,9 @@ visible and fixable, unlike a test that quietly stops meaning anything.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 SOURCE = "commerce"
@@ -201,12 +204,25 @@ REFUNDS: dict[str, tuple[dict[str, Any], ...]] = {
     # agent is most tempted to paper over.
 }
 
-# Refunds this process has issued through ``issue_refund``, keyed by order_ref.
-# A demo server that forgot its own writes would let an agent issue the same
-# refund twice and be told nothing, so the write is recorded and shows up in the
-# next get_refund_status. It is in-memory and dies with the process, which is
-# the honest scope for scripted data.
-_ISSUED: dict[str, list[dict[str, Any]]] = {}
+# Each HTTP server supplies one ledger per verified workspace. The offline
+# refund lab patches _ISSUED directly. No HTTP request uses that fallback.
+type Refunds = dict[str, list[dict[str, Any]]]
+_ISSUED: Refunds = {}
+_ledger: ContextVar[Refunds | None] = ContextVar("commerce_refunds", default=None)
+
+
+@contextmanager
+def refund_scope(ledger: Refunds) -> Iterator[None]:
+    token = _ledger.set(ledger)
+    try:
+        yield
+    finally:
+        _ledger.reset(token)
+
+
+def _issued() -> Refunds:
+    ledger = _ledger.get()
+    return _ISSUED if ledger is None else ledger
 
 
 class CommerceError(Exception):
@@ -218,13 +234,8 @@ class CommerceError(Exception):
 
 
 def reset_issued_refunds() -> None:
-    """Drop everything ``issue_refund`` recorded in this process.
-
-    Exists for tests. Process-wide mutable state shared between test cases is a
-    source of order-dependent failures, and a demo server is not worth one.
-    """
-
-    _ISSUED.clear()
+    """Reset this fixture context only."""
+    _issued().clear()
 
 
 def find_order(order_ref: str) -> dict[str, Any]:
@@ -276,7 +287,7 @@ def find_refunds(order_ref: str) -> list[dict[str, Any]]:
 
     order = find_order(order_ref)
     seeded = REFUNDS.get(order["order_ref"], ())
-    issued = _ISSUED.get(order["order_ref"], [])
+    issued = _issued().get(order["order_ref"], [])
     records = [dict(refund) for refund in (*seeded, *issued)]
     records.sort(key=lambda refund: refund["requested_at"])
     return records
@@ -358,7 +369,7 @@ def record_issued_refund(
             f"{order['currency']} {outstanding:.2f} outstanding on {order['order_ref']}."
         )
 
-    issued = _ISSUED.setdefault(order["order_ref"], [])
+    issued = _issued().setdefault(order["order_ref"], [])
     record = {
         "refund_ref": f"REF-{order['order_ref'].split('-')[-1]}-{len(issued) + 1}",
         "requested_at": issued_at,

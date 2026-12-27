@@ -1,10 +1,13 @@
 """Deployment grants bound to an exact MCP destination. Keys never enter connection rows."""
 
-import hashlib
 import hmac
 import json
 import os
 import re
+import secrets
+import threading
+import time
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -31,6 +34,8 @@ CONTEXT_HEADERS = {
     "audience": "X-AgentHub-Context-Audience",
     "key_version": "X-AgentHub-Context-Key-Version",
     "connection_id": "X-AgentHub-Context-Connection-Id",
+    "timestamp": "X-AgentHub-Context-Timestamp",
+    "nonce": "X-AgentHub-Context-Nonce",
 }
 SIGNATURE = "X-AgentHub-Context-Signature"
 ALLOWED_HEADERS = {name.lower() for name in (*CONTEXT_HEADERS.values(), SIGNATURE)}
@@ -112,13 +117,137 @@ def signed_headers(
                 if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value):
                     raise ValueError("Invalid context field")
                 claims[name] = value
-    payload = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()
     key = matches[0].secret.get_secret_value()
     if len(key.strip()) < 32:
         raise ValueError("Empty signing key")
-    headers = {CONTEXT_HEADERS[k]: v for k, v in claims.items()}
-    headers[SIGNATURE] = hmac.new(key.encode(), payload, hashlib.sha256).hexdigest()
-    return headers
+    return SignedContext(claims, key)
+
+
+def _mac(claims: Mapping[str, str], key: str) -> str:
+    payload = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()
+    return hmac.digest(key.encode(), payload, "sha256").hex()
+
+
+class SignedContext(dict[str, str]):
+    """One lease's signing material. Each HTTP message needs its own nonce."""
+
+    def __init__(self, claims: dict[str, str], key: str, *, legacy: bool = False):
+        self._claims = dict(claims)
+        self._key = SecretStr(key)
+        self._legacy = legacy
+        super().__init__(self.fresh())
+
+    def fresh(self) -> dict[str, str]:
+        claims = dict(self._claims, timestamp=str(int(time.time())), nonce=secrets.token_hex(16))
+        signature = _mac(claims, self._key.get_secret_value())
+        if self._legacy:
+            # Preserve the two-header local contract. A bare timeless digest
+            # is never accepted. Profile, audience and freshness are all signed.
+            signature = f"v2.{claims.pop('timestamp')}.{claims.pop('nonce')}.{signature}"
+            claims.pop("audience")
+        return {**{CONTEXT_HEADERS[k]: v for k, v in claims.items()}, SIGNATURE: signature}
+
+    def pool_identity(self) -> str:
+        # Keep the pool stable across nonces, but retire it on a key/claim change.
+        return _mac(
+            {"format": "legacy" if self._legacy else "standard", **self._claims},
+            self._key.get_secret_value(),
+        )
+
+
+def legacy_headers(
+    workspace: str, key: str, *, audience: str = "literature-mcp", profile: str | None = None
+) -> SignedContext:
+    claims = {"workspace_id": workspace, "audience": audience}
+    if profile:
+        claims["research_profile"] = profile
+    if not key.strip() or not all(_FIELD.fullmatch(v) for v in claims.values()):
+        raise ValueError("Invalid signed context")
+    return SignedContext(claims, key, legacy=True)
+
+
+_FIELD = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+_HEADER_FIELDS = {value.lower(): name for name, value in CONTEXT_HEADERS.items()}
+
+
+class ContextVerifier:
+    """Receiver for a single local MCP app. Nonce consumption is process-local."""
+
+    def __init__(self, audience: str):
+        self.audience = audience
+        self._seen: dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def verify(
+        self, headers: Iterable[tuple[bytes, bytes]], *, legacy_secret: str = ""
+    ) -> dict[str, str] | None:
+        try:
+            values: dict[str, str] = {}
+            for raw_name, raw_value in headers:
+                name = raw_name.decode("ascii").lower()
+                if name not in ALLOWED_HEADERS:
+                    continue
+                if name in values:
+                    return None
+                values[name] = raw_value.decode("ascii")
+            signature = values.pop(SIGNATURE.lower(), "")
+            if not signature:
+                return None
+            claims = {_HEADER_FIELDS[k]: v for k, v in values.items()}
+            if not claims.get("workspace_id") or not all(
+                _FIELD.fullmatch(v) for v in claims.values()
+            ):
+                return None
+            if signature.startswith("v2."):
+                if not legacy_secret or set(claims) - {"workspace_id", "research_profile"}:
+                    return None
+                _, timestamp, nonce, signature = signature.split(".")
+                claims.update(audience=self.audience, timestamp=timestamp, nonce=nonce)
+                key = legacy_secret
+            else:
+                key = self._grant_key(claims)
+            now = int(time.time())
+            if not re.fullmatch(r"[0-9]{10}", claims["timestamp"]):
+                return None
+            issued = int(claims["timestamp"])
+            nonce = claims["nonce"]
+            if (
+                not key
+                or not now - 60 <= issued <= now + 5
+                or not re.fullmatch(r"[a-f0-9]{32}", nonce)
+                or not hmac.compare_digest(_mac(claims, key), signature)
+            ):
+                return None
+        except (ValueError, KeyError):
+            return None
+
+        # Do not consume capacity for unauthenticated requests. Keep live
+        # entries through the last admissible second, even under pressure.
+        with self._lock:
+            if len(self._seen) >= 8192:
+                self._seen = {n: expiry for n, expiry in self._seen.items() if expiry >= now}
+            if nonce in self._seen or len(self._seen) >= 8192:
+                return None
+            self._seen[nonce] = issued + 60
+        return claims
+
+    def _grant_key(self, claims: dict[str, str]) -> str | None:
+        if claims.get("audience") != self.audience:
+            return None
+        grants = _GRANTS.validate_json(os.environ.get("AGENTHUB_MCP_CONTEXT_GRANTS", "[]"))
+        matches = [
+            grant
+            for grant in grants
+            if str(grant.workspace_id) == claims["workspace_id"]
+            and str(grant.connection_id) == claims["connection_id"]
+            and grant.audience == self.audience
+            and grant.key_version == claims["key_version"]
+        ]
+        fields = set(claims) - {"timestamp", "nonce", "audience", "key_version", "connection_id"}
+        if len(matches) != 1 or not fields <= set(matches[0].fields):
+            return None
+        key = matches[0].secret.get_secret_value()
+        return key if len(key.strip()) >= 32 else None
 
 
 def valid_oauth_token(token: str) -> bool:

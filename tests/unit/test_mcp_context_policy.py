@@ -141,10 +141,12 @@ async def test_wire_signature_auth_and_cleanup(monkeypatch, binding, kind, name,
         user_id="alice",
         audience="ops",
         key_version="v2",
+        timestamp=headers["X-AgentHub-Context-Timestamp"],
+        nonce=headers["X-AgentHub-Context-Nonce"],
     )
     payload = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()
     assert headers[SIGNATURE] == hmac.new(KEY.encode(), payload, hashlib.sha256).hexdigest()
-    assert len(headers) == 6
+    assert len(headers) == 8
     assert "X-AgentHub-Research-Profile" not in headers
     assert "X-AgentHub-Organization-Id" not in headers
     settings = declared_settings(testing=True, environment="test")
@@ -163,7 +165,16 @@ async def test_wire_signature_auth_and_cleanup(monkeypatch, binding, kind, name,
         if name:
             assert "Authorization" not in request.headers
         for key, value in headers.items():
-            assert request.headers[key] == value
+            if key not in (SIGNATURE, "X-AgentHub-Context-Nonce", "X-AgentHub-Context-Timestamp"):
+                assert request.headers[key] == value
+        wire = dict(
+            claims,
+            nonce=request.headers["X-AgentHub-Context-Nonce"],
+            timestamp=request.headers["X-AgentHub-Context-Timestamp"],
+        )
+        assert wire["nonce"] != claims["nonce"]
+        raw = json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()
+        assert request.headers[SIGNATURE] == hmac.digest(KEY.encode(), raw, "sha256").hex()
         return httpx2.Response(204)
 
     transport = GuardedAsyncTransport(
@@ -244,8 +255,15 @@ async def test_catalog_requires_exact_grant_and_sends_scoped_claims(monkeypatch,
         endpoint_url=URL,
         context_policy=POLICY.model_dump(),
     )
-    ctx = SimpleNamespace(workspace_id=str(workspace), user_id="alice", permissions={"tool_edit"})
-    session = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(first=lambda: row)))
+    ctx = SimpleNamespace(
+        workspace_id=str(workspace), user_id=str(uuid4()), permissions={"tool_edit"}
+    )
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(first=lambda: row)),
+        rollback=AsyncMock(),
+        commit=AsyncMock(),
+        add=MagicMock(),
+    )
     opened = []
 
     @asynccontextmanager
@@ -262,7 +280,16 @@ async def test_catalog_requires_exact_grant_and_sends_scoped_claims(monkeypatch,
     monkeypatch.setenv("AGENTHUB_MCP_CONTEXT_GRANTS", json.dumps([binding]))
     await service.test_connection(session, ctx, connection)
     await service.discover_tools(session, ctx, connection)
-    assert opened == [signed_headers(POLICY, workspace, connection, URL, ctx)] * 2
+    from packages.mcp.auth import ContextVerifier
+
+    verifier = ContextVerifier("ops")
+    assert len(opened) == 2
+    for headers in opened:
+        verified = verifier.verify([(k.encode(), v.encode()) for k, v in headers.items()])
+        assert verified is not None
+        assert verified["workspace_id"] == str(workspace)
+        assert verified["connection_id"] == str(connection)
+        assert verified["user_id"] == ctx.user_id
     # A second key for the same version is ambiguous even if its field set differs.
     conflicting = {**binding, "fields": ["workspace_id"], "secret": "other-" * 7}
     monkeypatch.setenv("AGENTHUB_MCP_CONTEXT_GRANTS", json.dumps([binding, conflicting]))

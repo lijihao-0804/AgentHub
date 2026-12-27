@@ -14,6 +14,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import tempfile
 import urllib.parse
@@ -127,6 +128,63 @@ CROSSREF_WORKS_URL = "https://api.crossref.org/works"
 UNPAYWALL_API_URL = "https://api.unpaywall.org/v2"
 MAX_PDF_BYTES = 50 * 1024 * 1024  # 50 MiB hard cap
 DEFAULT_DOWNLOAD_DIR = ".agenthub/papers"
+MAX_WORKSPACE_PDF_BYTES = 512 * 1024 * 1024
+MAX_WORKSPACE_PDF_FILES = 256
+
+
+def workspace_download_dir(workspace: str) -> Path:
+    """Only a trusted workspace can select a namespace under the configured root."""
+    if not workspace.strip() or workspace.lower() == "default":
+        raise OpenAlexError("Trusted workspace required for PDF downloads.")
+    root = Path(os.environ.get("LITERATURE_MCP_DOWNLOAD_DIR", "").strip() or DEFAULT_DOWNLOAD_DIR)
+    return root.resolve() / hashlib.sha256(workspace.encode()).hexdigest()
+
+
+def _save_pdf(directory: Path, filename: str, data: bytes) -> Path:
+    # The deployment owns the root. Never resolve the destination through
+    # an existing link, nor follow a workspace junction to a different store.
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or directory.is_junction() or directory.resolve() != directory:
+        raise OpenAlexError("Invalid PDF storage directory.")
+    dest = directory / filename
+    lock = directory / ".quota.lock"
+    if dest.is_symlink() or lock.is_symlink():
+        raise OpenAlexError("Invalid PDF storage target.")
+    # Serialize the byte/file budget check and atomic rename across workers.
+    # Closing the descriptor releases the lock even on a failed write.
+    with lock.open("a+b") as guard:
+        if os.name == "nt":
+            import msvcrt
+
+            guard.seek(0)
+            msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        used, count = len(data), 1
+        for entry in directory.iterdir():
+            if entry in (lock, dest):
+                continue
+            used += entry.lstat().st_size
+            count += 1
+        if (
+            len(data) > MAX_PDF_BYTES
+            or used > MAX_WORKSPACE_PDF_BYTES
+            or count > MAX_WORKSPACE_PDF_FILES
+            or shutil.disk_usage(directory).free < len(data) + MAX_PDF_BYTES
+        ):
+            raise OpenAlexError("PDF storage quota exceeded.")
+        tmp_fd, tmp_name = tempfile.mkstemp(prefix=".pdf_", suffix=".tmp", dir=directory)
+        try:
+            with os.fdopen(tmp_fd, "wb") as handle:
+                handle.write(data)
+            os.replace(tmp_name, dest)
+        finally:
+            Path(tmp_name).unlink(missing_ok=True)
+    return dest
+
+
 _IEEE_ARNUMBER_RE = re.compile(r"/document/(\d+)")
 
 
@@ -1087,12 +1145,11 @@ class ExternalScholarlySources:
     ) -> dict[str, Any]:
         """Resolve a paper by DOI/title/paper_id and download its PDF via OA or campus IP."""
 
-        target_dir = Path(
-            download_dir
-            or os.environ.get("LITERATURE_MCP_DOWNLOAD_DIR", "").strip()
-            or DEFAULT_DOWNLOAD_DIR
-        )
-        target_dir.mkdir(parents=True, exist_ok=True)
+        # A caller must explicitly supply the destination. The MCP server
+        # derives it exclusively from its authenticated execution context.
+        if download_dir is None:
+            raise OpenAlexError("A workspace PDF directory is required.")
+        target_dir = Path(download_dir).absolute()
 
         resolved_title = (title or "").strip()
         resolved_doi = normalize_doi(doi) if doi else None
@@ -1268,20 +1325,10 @@ class ExternalScholarlySources:
                 paper_id=paper_id,
                 content_sha256=content_sha,
             )
-            dest = (target_dir / filename).resolve()
-            tmp_fd, tmp_name = tempfile.mkstemp(
-                prefix=".pdf_", suffix=".tmp", dir=str(target_dir)
-            )
             try:
-                with os.fdopen(tmp_fd, "wb") as handle:
-                    handle.write(data)
-                os.replace(tmp_name, dest)
-            except Exception:
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
-                raise
+                dest = _save_pdf(target_dir, filename, data)
+            except OSError:
+                raise OpenAlexError("PDF storage is unavailable.") from None
             return {
                 "status": "DOWNLOADED",
                 "title": resolved_title or filename,

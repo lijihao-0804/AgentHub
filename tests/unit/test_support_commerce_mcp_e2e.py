@@ -14,6 +14,7 @@ import uvicorn
 from apps.commerce_mcp.commerce_data import reset_issued_refunds
 from apps.commerce_mcp.server import create_app
 from packages.core.config.settings import Settings
+from packages.mcp.auth import legacy_headers
 from packages.mcp.client import McpClientAdapter, McpConnectionTarget
 from packages.mcp.models import McpAuthType
 from scripts.bootstrap_local_mcp import (
@@ -36,7 +37,7 @@ def _free_port() -> int:
 async def _running_commerce_mcp() -> AsyncIterator[str]:
     reset_issued_refunds()
     port = _free_port()
-    app = create_app()
+    app = create_app(context_secret="offline-commerce-fixture")
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
     server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
@@ -70,6 +71,9 @@ async def test_support_commerce_mcp_live_http_full_workflow() -> None:
             connection_id=uuid4(),
             endpoint_url=endpoint_url,
             auth_type=McpAuthType.NONE,
+            signed_context=legacy_headers(
+                "fixture", "offline-commerce-fixture", audience="commerce-mcp"
+            ),
         )
 
         # 1. Real MCP tools/list discovery

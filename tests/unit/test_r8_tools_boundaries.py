@@ -45,6 +45,10 @@ def test_http_receipts_follow_call_not_session(monkeypatch):
                 body = {"jsonrpc": "2.0", "method": method, "params": params}
                 if number is not None:
                     body["id"] = number
+                if "x-agenthub-context-signature" in client.headers:
+                    client.headers["x-agenthub-context-signature"] = server.sign_workspace_context(
+                        "alpha", "s"
+                    )
                 response = client.post("/mcp", json=body)
                 response.raise_for_status()
                 return response

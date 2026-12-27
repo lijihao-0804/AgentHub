@@ -49,7 +49,8 @@ from packages.core.execution_context.dispatch import (
     check_dispatch,
     current_dispatch_fence,
 )
-from packages.mcp.auth import ALLOWED_HEADERS, auth_header_name, valid_oauth_token
+from packages.mcp.auth import ALLOWED_HEADERS, SignedContext, auth_header_name, valid_oauth_token
+from packages.mcp.local_access import local_demo_headers
 from packages.mcp.managed_stdio import ManagedSessions
 from packages.mcp.models import McpAuthType
 from packages.mcp.pool import McpSessionPool, SessionKey
@@ -236,7 +237,7 @@ class _Observation:
     in_call_phase: bool = False
     dispatch_fence: DispatchFence | None = field(default=None, repr=False)
     call_dispatched: bool = False
-    context_headers: dict[str, str] = field(default_factory=dict, repr=False)
+    context_headers: Mapping[str, str] = field(default_factory=dict, repr=False)
     authorization: str | None = field(default=None, repr=False)
     credential_header: str = "Authorization"
     idempotency_key: str | None = field(default=None, repr=False)
@@ -390,7 +391,10 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
         credential_header = self._observation.credential_header
         if self._observation.authorization:
             request.headers[credential_header] = self._observation.authorization
-        for name, value in self._observation.context_headers.items():
+        context_headers = self._observation.context_headers
+        if isinstance(context_headers, SignedContext):
+            context_headers = context_headers.fresh()
+        for name, value in context_headers.items():
             if name.lower() in ALLOWED_HEADERS:
                 request.headers[name] = value
         if is_call:
@@ -841,13 +845,10 @@ class McpClientAdapter:
             return McpCallOutcome(
                 McpCallStatus.FAILED, DispatchState.NOT_DISPATCHED, failure_code=MCP_PROTOCOL_ERROR
             )
+        headers = target.signed_context if target.signed_context is not None else context_headers
         observation = _Observation(
             idempotency_key=idempotency_key,
-            context_headers=dict(
-                target.signed_context
-                if target.signed_context is not None
-                else context_headers or {}
-            ),
+            context_headers=headers or self._demo_context(target),
             response_max_bytes=self.settings.mcp_discovery_max_payload_bytes,
             call_response_max_bytes=max_result_bytes + _CALL_FRAMING_BYTES,
         )
@@ -1069,7 +1070,9 @@ class McpClientAdapter:
                     target.auth_header,
                     secret,
                     self.settings.mcp_allow_private_targets,
-                    observation.context_headers,
+                    observation.context_headers.pool_identity()
+                    if isinstance(observation.context_headers, SignedContext)
+                    else observation.context_headers,
                 ],
                 sort_keys=True,
             ).encode()
@@ -1120,11 +1123,24 @@ class McpClientAdapter:
             secret if target.auth_type is McpAuthType.CUSTOM_HEADER else f"Bearer {secret}"
         )
 
+    def _demo_context(self, target: McpConnectionTarget) -> Mapping[str, str]:
+        if (
+            getattr(self.settings, "environment", None) in ("local", "test")
+            and self.settings.mcp_allow_private_targets
+            and target.auth_type is McpAuthType.NONE
+        ):
+            return local_demo_headers(
+                target.endpoint_url, target.workspace_id or target.connection_id
+            )
+        return {}
+
     def _open(
         self, target: McpConnectionTarget, secret: str | None, observation: _Observation
     ) -> AbstractAsyncContextManager[Client]:
-        if target.signed_context is not None:
-            observation.context_headers = dict(target.signed_context)
+        if target.signed_context:
+            observation.context_headers = target.signed_context
+        elif not observation.context_headers:
+            observation.context_headers = self._demo_context(target)
         if target.endpoint_url.startswith("stdio:"):
             return self.managed.open(
                 target,

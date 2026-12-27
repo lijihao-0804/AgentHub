@@ -4,13 +4,13 @@ from uuid import UUID
 
 import pytest
 
-from apps.literature_mcp.server import sign_workspace_context
 from packages.core.config.settings import Settings
 from packages.core.execution_context.models import (
     OrganizationContext,
     PrincipalContext,
     WorkspaceExecutionContext,
 )
+from packages.mcp.auth import ContextVerifier
 from packages.mcp.client import DispatchState, McpCallOutcome, McpCallStatus, McpClientAdapter
 from packages.mcp.models import McpAuthType
 from packages.mcp.runtime import McpToolExecutor
@@ -96,6 +96,7 @@ async def test_literature_context_signing_requires_deployment_binding(
                 org_role="member",
             ),
             workspace_id=str(WORKSPACE_ID),
+            research_profile="cs_ai",
         ),
         agent_version_id=UUID(int=4),
         tool_call_id="call",
@@ -118,11 +119,12 @@ async def test_literature_context_signing_requires_deployment_binding(
     assert await executor.execute_read(context, definition, {}) == {"ok": True}
     adapter.call_tool.assert_awaited_once()
     if signed:
-        assert adapter.call_tool.call_args.kwargs["context_headers"] == {
-            "X-AgentHub-Workspace-Id": str(WORKSPACE_ID),
-            "X-AgentHub-Context-Signature": sign_workspace_context(
-                str(WORKSPACE_ID), CONTEXT_SECRET, audience="literature-mcp"
-            ),
-        }
+        headers = adapter.call_tool.call_args.kwargs["context_headers"]
+        claims = ContextVerifier("literature-mcp").verify(
+            [(k.encode(), v.encode()) for k, v in headers.items()], legacy_secret=CONTEXT_SECRET
+        )
+        assert claims and claims["workspace_id"] == str(WORKSPACE_ID)
+        assert claims["audience"] == "literature-mcp"
+        assert claims["research_profile"] == "cs_ai"
     else:
         assert "context_headers" not in adapter.call_tool.call_args.kwargs

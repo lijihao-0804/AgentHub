@@ -33,12 +33,15 @@ from apps.commerce_mcp.commerce_data import (
     ORDER_STATUSES,
     REFUND_STATUSES,
     CommerceError,
+    Refunds,
     find_customer_order,
     find_customer_orders,
     find_order,
     find_refunds,
     record_issued_refund,
+    refund_scope,
 )
+from packages.mcp.local_access import LocalMcpAccess, local_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -269,6 +272,7 @@ def build_server(refund_mode: str = DEFAULT_REFUND_MODE) -> Server[Any]:
     """Wire the three tools onto a low-level MCP server."""
 
     mode = _validate_refund_mode(refund_mode)
+    ledgers: dict[str, Refunds] = {}
 
     async def on_list_tools(
         _ctx: ServerRequestContext[Any], _params: mcp_types.PaginatedRequestParams | None
@@ -278,7 +282,9 @@ def build_server(refund_mode: str = DEFAULT_REFUND_MODE) -> Server[Any]:
     async def on_call_tool(
         _ctx: ServerRequestContext[Any], params: mcp_types.CallToolRequestParams
     ) -> mcp_types.CallToolResult:
-        return await call_tool(params.name, dict(params.arguments or {}), refund_mode=mode)
+        workspace = local_workspace()
+        with refund_scope(ledgers.setdefault(workspace, {})):
+            return await call_tool(params.name, dict(params.arguments or {}), refund_mode=mode)
 
     return Server(
         SERVER_NAME,
@@ -434,13 +440,17 @@ def create_app(
     host: str | None = None,
     path: str | None = None,
     refund_mode: str | None = None,
+    context_secret: str | None = None,
 ) -> Any:
     """Build the Starlette app serving this server over Streamable HTTP."""
 
     mode = refund_mode if refund_mode is not None else _env_refund_mode()
-    return build_server(mode).streamable_http_app(
+    app = build_server(mode).streamable_http_app(
         streamable_http_path=path or DEFAULT_PATH,
         host=host or _env_host(),
+    )
+    return LocalMcpAccess(
+        app, SERVER_NAME, host or _env_host(), _env_port(), path or DEFAULT_PATH, context_secret
     )
 
 

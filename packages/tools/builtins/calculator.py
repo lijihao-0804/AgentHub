@@ -100,7 +100,13 @@ async def calculate(
         raise ToolHandlerError(
             "CALCULATOR_INVALID_ARGUMENT", "The expression is invalid."
         ) from None
-    return {"expression": expression, "value": _evaluate(tree.body)}
+    try:
+        value = _evaluate(tree.body)
+    except ArithmeticError:
+        raise ToolHandlerError(
+            "CALCULATOR_INVALID_ARGUMENT", "The result is outside the safe bound."
+        ) from None
+    return {"expression": expression, "value": value}
 
 
 __all__ = ["calculate"]

@@ -8,15 +8,16 @@ values and stable failure codes.
 
 from __future__ import annotations
 
-from typing import Any, NoReturn
-from uuid import UUID
+from typing import Any, Literal, NoReturn
+from uuid import UUID, uuid4
 
 from sqlalchemy import Row, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.agent_runtime.models import Tool, ToolRevision
 from packages.agent_runtime.tool_revisions import validate_tool_spec
+from packages.control_plane.audit import append_audit
 from packages.control_plane.rbac import WORKSPACE_ADMIN, WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
@@ -78,6 +79,31 @@ def _require(context: WorkspaceExecutionContext, permission: str) -> UUID:
     if permission not in context.permissions:
         raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
     return _workspace_id(context)
+
+
+def _audit(
+    session: AsyncSession,
+    context: WorkspaceExecutionContext,
+    operation: str,
+    connection_id: UUID | None = None,
+    **metadata: Any,
+) -> None:
+    # Closed call sites pass only flags, counts, identifiers and policy enums.
+    # Never copy endpoint URLs, arguments, credentials or remote descriptions.
+    organization = getattr(context, "organization", None)
+    org_id = getattr(organization, "organization_id", None)
+    user_id = getattr(context, "user_id", None)
+    append_audit(
+        session,
+        action=f"mcp.connection.{operation}",
+        resource_type="mcp_connection",
+        resource_id=str(connection_id) if connection_id else None,
+        workspace_id=_workspace_id(context),
+        actor_user_id=UUID(str(user_id)) if user_id else None,
+        organization_id=UUID(str(org_id)) if org_id else None,
+        request_id=getattr(context, "request_id", None),
+        safe_metadata=metadata,
+    )
 
 
 def _not_found() -> NoReturn:
@@ -155,17 +181,8 @@ def _validated_governance(
             "A high-risk remote tool must always require approval.",
             422,
         )
-    if effect == ToolEffect.READ.value and approval_policy != ToolApprovalPolicy.NEVER.value:
-        # An approved call is executed through the action runtime, which serves
-        # WRITEs only. Rather than build a second execution path for a case no
-        # one has asked for, this release states plainly that a remote READ is
-        # unattended or not importable at all. HIGH still demands approval, so
-        # this also means a HIGH remote READ cannot be imported.
-        raise AgentHubError(
-            "MCP_TOOL_GOVERNANCE_INVALID",
-            "A remote READ tool must run without approval.",
-            422,
-        )
+    # Governed reads use ToolRuntime's verified CLAIMED read fence. They
+    # remain reads, and never enter the remote WRITE executor.
     return {
         "effect": effect,
         "risk_level": risk_level,
@@ -300,7 +317,10 @@ class McpConnectionService:
             .where(McpConnection.workspace_id == workspace_id)
             .order_by(McpConnection.created_at, McpConnection.id)
         )
-        return [dict(row._mapping) for row in result]
+        rows = [dict(row._mapping) for row in result]
+        _audit(session, context, "list", count=len(rows))
+        await session.commit()
+        return rows
 
     async def get_connection(
         self, session: AsyncSession, context: WorkspaceExecutionContext, connection_id: UUID
@@ -309,6 +329,8 @@ class McpConnectionService:
         row = await self._safe_row(session, workspace_id, connection_id)
         if row is None:
             _not_found()
+        _audit(session, context, "get", connection_id)
+        await session.commit()
         return row
 
     # -- writes ------------------------------------------------------------
@@ -366,11 +388,11 @@ class McpConnectionService:
             enabled=enabled,
             created_by=created_by,
         )
-        if pin is not None:
-            connection.id = pin.connection_id
+        connection.id = pin.connection_id if pin is not None else uuid4()
         if strategy.reconcile_tools:
             raise AgentHubError("MCP_STRATEGY_INVALID", "Register receipt tools after import.", 422)
         connection.write_strategy = strategy.model_dump(mode="json")
+        _audit(session, context, "create", connection.id, enabled=enabled, auth=resolved_auth.value)
         session.add(connection)
         try:
             await session.commit()
@@ -437,6 +459,7 @@ class McpConnectionService:
                 await validate_registration(session, workspace_id, connection_id, strategy)
                 value = strategy.model_dump(mode="json")
             setattr(connection, key, _validated_name(value) if key == "name" else value)
+        _audit(session, context, "patch", connection_id, fields=sorted(values))
         try:
             await session.commit()
         except IntegrityError as exc:
@@ -465,6 +488,7 @@ class McpConnectionService:
             )
         connection.secret_ciphertext = self._secret_for(_auth_type(connection.auth_type), secret)
         connection.secret_version = (connection.secret_version or 0) + 1
+        _audit(session, context, "rotate", connection_id, version=connection.secret_version)
         try:
             await session.commit()
         except IntegrityError as exc:
@@ -497,6 +521,8 @@ class McpConnectionService:
         target, secret = await self._outbound(session, workspace_id, connection_id, context)
         await self._admit_remote(workspace_id, connection_id)
         outcome = await self.adapter.test_connection(target, secret)
+        _audit(session, context, "test", connection_id, status=outcome.status)
+        await session.commit()
         return {
             "connection_id": connection_id,
             "status": outcome.status,
@@ -507,9 +533,14 @@ class McpConnectionService:
         }
 
     async def discover_tools(
-        self, session: AsyncSession, context: WorkspaceExecutionContext, connection_id: UUID
+        self,
+        session: AsyncSession,
+        context: WorkspaceExecutionContext,
+        connection_id: UUID,
+        *,
+        _operation: Literal["discover", "diff", "sync"] = "discover",
     ) -> dict[str, Any]:
-        """Read the remote's tool catalog. Imports nothing and persists nothing.
+        """Read the remote's tool catalog. No tools are imported.
 
         The result describes only what the server declared. Nothing here is an
         AgentHub Tool, and no effect, risk level, approval policy or execution
@@ -523,10 +554,15 @@ class McpConnectionService:
         try:
             outcome = await self.adapter.discover_tools(target, secret)
         except McpRemoteError as exc:
+            _audit(session, context, _operation, connection_id, status="failed")
+            await session.commit()
             # A failure must not look like "this server has no tools".
             raise AgentHubError(
                 exc.failure_code, "Tool discovery against the remote MCP server failed.", 502
             ) from None
+        if _operation != "sync":
+            _audit(session, context, _operation, connection_id, count=len(outcome.tools))
+            await session.commit()
         return {
             "connection_id": connection_id,
             "protocol_version": outcome.server.protocol_version if outcome.server else None,
@@ -639,6 +675,16 @@ class McpConnectionService:
                 created_by=created_by,
             )
             session.add(revision)
+            _audit(
+                session,
+                context,
+                "import",
+                connection_id,
+                tool_id=str(tool.id),
+                effect=spec["effect"],
+                risk=spec["risk_level"],
+                approval=spec["approval_policy"],
+            )
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -654,7 +700,7 @@ class McpConnectionService:
         self, session: AsyncSession, context: WorkspaceExecutionContext, connection_id: UUID
     ) -> list[dict[str, Any]]:
         workspace_id = _require(context, TOOL_EDIT)
-        catalog = await self.discover_tools(session, context, connection_id)
+        catalog = await self.discover_tools(session, context, connection_id, _operation="diff")
         remote = {entry["name"]: _contract(entry) for entry in catalog["tools"]}
         imported = set()
         rows = []
@@ -705,7 +751,7 @@ class McpConnectionService:
         if not 1 <= len(selections) <= 100 or len(expected) != len(selections):
             raise AgentHubError("MCP_SYNC_INVALID", "Select 1-100 distinct tools.", 422)
         state = await _discovery_state(session, workspace_id, connection_id)
-        catalog = await self.discover_tools(session, context, connection_id)
+        catalog = await self.discover_tools(session, context, connection_id, _operation="sync")
         remote = {entry["name"]: _contract(entry) for entry in catalog["tools"]}
         stale = AgentHubError("MCP_SYNC_CONFLICT", "Refresh the tool comparison and retry.", 409)
         try:
@@ -713,14 +759,21 @@ class McpConnectionService:
                 session, workspace_id, connection_id, lock=True
             ):
                 raise stale
-            # Same parent locks as ToolRevisionService, in deterministic order.
-            ids = list(expected)
-            await session.execute(
-                select(Tool.id)
-                .where(Tool.workspace_id == workspace_id, Tool.id.in_(ids))
-                .order_by(Tool.id)
-                .with_for_update()
-            )
+            # Connection first, then ordered parents. Release can already
+            # hold a SHARE lock on a parent while checking the connection.
+            # Never wait on that reverse edge or apply a partial selection.
+            ids = sorted(expected)
+            try:
+                await session.execute(
+                    select(Tool.id)
+                    .where(Tool.workspace_id == workspace_id, Tool.id.in_(ids))
+                    .order_by(Tool.id)
+                    .with_for_update(nowait=True)
+                )
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) == "55P03":
+                    raise stale from None
+                raise
             heads = await _latest_imports(session, workspace_id, connection_id, ids)
             if len(heads) != len(ids):
                 raise stale
@@ -757,6 +810,7 @@ class McpConnectionService:
                         created_by=actor,
                     )
                 )
+            _audit(session, context, "sync", connection_id, selected=len(ids), changed=len(pending))
             session.add_all(pending)
             await session.flush()
             result = [
@@ -909,6 +963,10 @@ class McpConnectionService:
             signed_context=signed,
             workspace_id=workspace_id,
         )
+        # Only scalar data escapes the management read phase. Release the
+        # connection before remote admission (possibly Redis) and MCP I/O.
+        # Import/sync acquire a fresh lock and compare the pre-I/O snapshot.
+        await session.rollback()
         return target, secret
 
     def _secret_for(self, auth_type: McpAuthType, secret: str | None) -> str | None:

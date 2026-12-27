@@ -20,7 +20,6 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import hashlib
-import hmac
 import json
 import logging
 import os
@@ -61,6 +60,7 @@ from apps.literature_mcp.sources import (
     format_bibtex,
     parse_arxiv_id,
     verify_single_citation,
+    workspace_download_dir,
 )
 from packages.knowledge.literature_library import (
     ALLOWED_READING_STATUSES,
@@ -69,6 +69,7 @@ from packages.knowledge.literature_library import (
     SaveOutcomeUnknown,
     SaveRejected,
 )
+from packages.mcp.auth import SIGNATURE, ContextVerifier, legacy_headers
 
 logger = logging.getLogger(__name__)
 
@@ -1158,14 +1159,12 @@ def sign_workspace_context(
     secret: str,
     *,
     audience: str = SERVER_NAME,
+    research_profile: str | None = None,
 ) -> str:
-    """Compute audience-bound HMAC-SHA256 caller signature for a workspace header."""
-    payload = f"{audience.strip()}:{workspace_id.strip()}".encode()
-    return hmac.new(
-        secret.encode("utf-8"),
-        payload,
-        hashlib.sha256,
-    ).hexdigest()
+    """Issue a one-use local signature for a single HTTP message."""
+    return legacy_headers(
+        workspace_id.strip(), secret, audience=audience.strip(), profile=research_profile
+    )[SIGNATURE]
 
 
 @contextlib.contextmanager
@@ -1350,6 +1349,7 @@ def _order_one_click_links(
 
 
 async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    workspace = _resolve_trusted_workspace(arguments)
     doi = arguments.get("doi")
     title = arguments.get("title")
     paper_id = arguments.get("paper_id")
@@ -1364,6 +1364,7 @@ async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) ->
         doi = rec.get("doi")
         title = title or rec.get("title")
     result = await sources.download_paper_pdf(
+        download_dir=workspace_download_dir(workspace),
         doi=doi.strip() if isinstance(doi, str) and doi.strip() else None,
         title=title.strip() if isinstance(title, str) and title.strip() else None,
         paper_id=paper_id.strip() if isinstance(paper_id, str) and paper_id.strip() else None,
@@ -1372,6 +1373,14 @@ async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) ->
         arguments.get("research_profile") or _trusted_research_profile()
     ).key
     if isinstance(result, dict):
+        # The local source API knows its filesystem. Neither the structured
+        # return value nor the companion text may expose that path.
+        result = dict(result)
+        path = result.pop("saved_path", None)
+        if path and result.get("status") == "DOWNLOADED":
+            result["file_id"] = hashlib.sha256(
+                f"{workspace}:{os.path.basename(path)}".encode()
+            ).hexdigest()
         links = result.get("one_click_links")
         if isinstance(links, list) and links:
             result["one_click_links"] = _order_one_click_links(links, profile_key)
@@ -1436,9 +1445,7 @@ def _summary(tool_name: str, payload: dict[str, Any]) -> str:
         )
     if tool_name == DOWNLOAD_PAPER_PDF:
         if payload.get("status") == "DOWNLOADED":
-            return (
-                f"Downloaded PDF ({payload['size_bytes']} bytes) to {payload['saved_path']}."
-            )
+            return f"Downloaded PDF ({payload['size_bytes']} bytes) to the workspace library."
         return f"PDF requires institutional/manual access for DOI={payload.get('doi')!r}."
     return "Literature tool completed."
 
@@ -1453,6 +1460,7 @@ class _TrustedWorkspaceMiddleware:
     def __init__(self, app: Any, *, context_secret: str | None = None) -> None:
         self._app = app
         self._context_secret = (context_secret or "").strip()
+        self._verifier = ContextVerifier(SERVER_NAME)
 
     def _effective_secret(self) -> str:
         return (
@@ -1465,30 +1473,16 @@ class _TrustedWorkspaceMiddleware:
         if scope.get("type") != "http":
             await self._app(scope, receive, send)
             return
-        raw_ws: str | None = None
-        raw_sig: str | None = None
-        operation_id = None
-        raw_profile: str | None = None
-        for raw_name, raw_value in scope.get("headers") or ():
-            name = raw_name.decode("latin-1").lower()
-            if name == WORKSPACE_CONTEXT_HEADER:
-                raw_ws = raw_value.decode("latin-1").strip() or None
-            elif name == WORKSPACE_CONTEXT_SIGNATURE_HEADER:
-                raw_sig = raw_value.decode("latin-1").strip() or None
-            elif name == "x-agenthub-idempotency-key":
-                operation_id = raw_value.decode("latin-1") if operation_id is None else ""
-            elif name == RESEARCH_PROFILE_HEADER:
-                raw_profile = raw_value.decode("latin-1").strip() or None
-
-        secret = self._effective_secret()
-        verified_ws: str | None = None
-        if raw_ws and secret and raw_sig:
-            expected = sign_workspace_context(raw_ws, secret)
-            if hmac.compare_digest(raw_sig.lower(), expected.lower()):
-                verified_ws = raw_ws
-        # The profile header is only honoured inside an authenticated workspace
-        # channel; outside it, it is ignored (never trusted from an open caller).
-        profile = raw_profile if verified_ws else None
+        headers = scope.get("headers") or ()
+        claims = self._verifier.verify(headers, legacy_secret=self._effective_secret()) or {}
+        verified_ws = claims.get("workspace_id")
+        profile = claims.get("research_profile")
+        operations = [
+            value.decode("latin-1")
+            for key, value in headers
+            if key.lower() == b"x-agenthub-idempotency-key"
+        ]
+        operation_id = operations[0] if len(operations) == 1 else "" if operations else None
         with bind_trusted_workspace(verified_ws):
             with bind_research_profile(profile):
                 token = _SAVE_OPERATION_ID.set(operation_id if verified_ws else None)

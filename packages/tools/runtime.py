@@ -13,6 +13,7 @@ from threading import RLock
 from typing import Any
 from uuid import UUID
 
+import anyio
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
 from referencing import Registry
 from referencing.exceptions import Unresolvable
@@ -512,22 +513,24 @@ class ToolRuntime(DispatchEnforcement):
         version_uuid = _uuid(agent_version_id, field="agent_version_id")
         started = time.perf_counter()
         argument_keys = safe_argument_keys(arguments) if isinstance(arguments, Mapping) else []
-        span = await _safe_span_start(
-            self.trace_sink,
-            {
-                "workspace_id": context.workspace_id,
-                "agent_version_id": str(version_uuid),
-                "tool_identity": tool_identity,
-                "argument_keys": argument_keys,
-            },
-        )
+        span = None
         definition: ToolDefinition | None = None
         decision: ToolPolicyDecision | None = None
         result: ToolResult | None = None
         request = None
         simulated = None
         claimed_read_key = None
+        cancelled = None
         try:
+            span = await _safe_span_start(
+                self.trace_sink,
+                {
+                    "workspace_id": context.workspace_id,
+                    "agent_version_id": str(version_uuid),
+                    "tool_identity": tool_identity,
+                    "argument_keys": argument_keys,
+                },
+            )
             if not isinstance(arguments, Mapping):
                 result = ToolResult.failure(
                     "TOOL_ARGUMENT_INVALID", "The tool arguments are invalid."
@@ -668,6 +671,9 @@ class ToolRuntime(DispatchEnforcement):
                                 result = ToolResult.failure(
                                     "TOOL_EXECUTION_FAILED", "The tool execution failed."
                                 )
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+            result = ToolResult.failure("CANCELLED", "Tool execution was cancelled.")
         except AgentHubError as exc:
             result = ToolResult.failure(exc.code, exc.message)
         except Exception:
@@ -692,17 +698,6 @@ class ToolRuntime(DispatchEnforcement):
             duration_ms=duration_ms,
             evidence_refs=evidence_refs(result.data) if knowledge_tool else (),
         )
-        if request is not None and decision is not None:
-            await self._record_result(
-                request,
-                result.status.value,
-                simulated=simulated is not None,
-                knowledge_count=len(result.evidence_refs)
-                if knowledge_tool
-                and result.status is ToolResultStatus.SUCCESS
-                and simulated is None
-                else None,
-            )
         audit = ToolAudit(
             tool_identity=tool_identity,
             source_kind=definition.source_kind if definition else None,
@@ -715,29 +710,59 @@ class ToolRuntime(DispatchEnforcement):
             argument_keys=tuple(argument_keys),
         )
         metadata = assert_safe_metadata(audit.metadata(), resource_type="tool")
-        await record_tool_audit(
-            self.audit_sink,
-            context,
-            agent_version_id=version_uuid,
-            tool_call_id=tool_call_id,
-            metadata=metadata,
-        )
-        await _safe_span_end(
-            span,
-            attributes={
-                "workspace_id": context.workspace_id,
-                "agent_version_id": str(version_uuid),
-                "tool_identity": tool_identity,
-                "tool_revision_id": str(definition.revision_id) if definition else None,
-                "decision": decision.value if decision else None,
-                "status": result.status.value,
-                "error_code": result.error_code,
-                "duration_ms": duration_ms,
-                "argument_keys": metadata["argument_keys"],
-            },
-            status="ok" if result.status is ToolResultStatus.SUCCESS else "error",
-            failure_code=result.error_code,
-        )
+        try:
+            if cancelled is None and request is not None and decision is not None:
+                await self._record_result(
+                    request,
+                    result.status.value,
+                    simulated=simulated is not None,
+                    knowledge_count=len(result.evidence_refs)
+                    if knowledge_tool
+                    and result.status is ToolResultStatus.SUCCESS
+                    and simulated is None
+                    else None,
+                )
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+            metadata.update(status=ToolResultStatus.ERROR.value, error_code="CANCELLED")
+        finally:
+            # Keep request-local trace context. Bound each cleanup independently
+            # so a stalled audit sink cannot prevent span closure on cancellation.
+            cleanup_timeout = 2 if cancelled is not None else None
+            try:
+                with anyio.move_on_after(cleanup_timeout, shield=True):
+                    await record_tool_audit(
+                        self.audit_sink,
+                        context,
+                        agent_version_id=version_uuid,
+                        tool_call_id=tool_call_id,
+                        metadata=metadata,
+                    )
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+                metadata.update(status=ToolResultStatus.ERROR.value, error_code="CANCELLED")
+            finally:
+                with anyio.move_on_after(2 if cancelled is not None else None, shield=True):
+                    await _safe_span_end(
+                        span,
+                        attributes={
+                            "workspace_id": context.workspace_id,
+                            "agent_version_id": str(version_uuid),
+                            "tool_identity": tool_identity,
+                            "tool_revision_id": str(definition.revision_id) if definition else None,
+                            "decision": decision.value if decision else None,
+                            "status": metadata["status"],
+                            "error_code": metadata["error_code"],
+                            "duration_ms": duration_ms,
+                            "argument_keys": metadata["argument_keys"],
+                        },
+                        status="ok"
+                        if metadata["status"] == ToolResultStatus.SUCCESS.value
+                        else "error",
+                        failure_code=metadata["error_code"],
+                    )
+        if cancelled is not None:
+            raise cancelled
         return result
 
 

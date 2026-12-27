@@ -160,7 +160,7 @@ def test_pure_literature_utilities_and_institutional_access() -> None:
 
 @pytest.mark.asyncio
 async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
-    from apps.literature_mcp.server import sign_workspace_context
+    from packages.mcp.auth import legacy_headers
 
     test_secret = "test-literature-context-secret"
     app = create_app(client=FixtureOpenAlexClient(), context_secret=test_secret)
@@ -288,10 +288,7 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
         assert r_epmc.data["structured_content"]["papers"][0]["paper_id"] == "epmc:PMC11023456"
 
         # 7. Governed library save -> list -> RAG ingest -> section-grounded query
-        ws1_headers = {
-            "X-AgentHub-Workspace-Id": "ws-nju-1",
-            "X-AgentHub-Context-Signature": sign_workspace_context("ws-nju-1", test_secret),
-        }
+        ws1_headers = legacy_headers("ws-nju-1", test_secret)
         r_save = await adapter.call_tool(
             target,
             None,
@@ -319,10 +316,7 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
             arguments={},
             timeout_seconds=10.0,
             max_result_bytes=65536,
-            context_headers={
-                "X-AgentHub-Workspace-Id": "ws-other",
-                "X-AgentHub-Context-Signature": sign_workspace_context("ws-other", test_secret),
-            },
+            context_headers=legacy_headers("ws-other", test_secret),
         )
         assert r_other.data["structured_content"]["total"] == 0
 
@@ -361,13 +355,15 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
             target,
             None,
             tool_name="download_paper_pdf",
+            context_headers=ws1_headers,
             arguments={"paper_id": "arxiv:2406.12045"},
             timeout_seconds=10.0,
             max_result_bytes=65536,
         )
         assert r_dl.status == McpCallStatus.OK
         assert r_dl.data["structured_content"]["status"] == "DOWNLOADED"
-        assert r_dl.data["structured_content"]["saved_path"].endswith(".pdf")
+        assert "saved_path" not in r_dl.data["structured_content"]
+        assert len(r_dl.data["structured_content"]["file_id"]) == 64
 
 
 @pytest.mark.asyncio

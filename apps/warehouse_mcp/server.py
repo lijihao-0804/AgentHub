@@ -26,6 +26,7 @@ from mcp.server.lowlevel.server import Server
 from apps.warehouse_mcp.sql_guard import MAX_ROW_CAP, SqlGuardError
 from apps.warehouse_mcp.warehouse import METRICS, TABLE_NAMES, Warehouse, WarehouseError
 from apps.warehouse_mcp.warehouse import metric_definition as lookup_metric
+from packages.mcp.local_access import LocalMcpAccess
 
 logger = logging.getLogger(__name__)
 
@@ -512,7 +513,11 @@ def _tool_error(message: str) -> mcp_types.CallToolResult:
 
 
 def create_app(
-    *, host: str | None = None, database_path: str | None = None, path: str | None = None
+    *,
+    host: str | None = None,
+    database_path: str | None = None,
+    path: str | None = None,
+    context_secret: str | None = None,
 ) -> Any:
     """Build the Starlette app serving this server over Streamable HTTP.
 
@@ -522,9 +527,12 @@ def create_app(
 
     warehouse = Warehouse(database_path or _env_database_path())
     warehouse.build()
-    return build_server(warehouse).streamable_http_app(
+    app = build_server(warehouse).streamable_http_app(
         streamable_http_path=path or DEFAULT_PATH,
         host=host or _env_host(),
+    )
+    return LocalMcpAccess(
+        app, SERVER_NAME, host or _env_host(), _env_port(), path or DEFAULT_PATH, context_secret
     )
 
 

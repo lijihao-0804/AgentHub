@@ -261,7 +261,8 @@ async def test_admin_creation_uses_reserved_id(rig, monkeypatch):
     monkeypatch.delenv(FLAG)
     with pytest.raises(AgentHubError):
         await service.create_connection(session, ctx, **args)
-    session.add.assert_called_once()
+    assert session.add.call_count == 2
+    assert session.add.call_args_list[0].args[0].action == "mcp.connection.create"
 
 
 async def test_handshake_limit_precedes_dispatch(rig):
