@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+import logging
 import os
 from contextlib import aclosing, suppress
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
+from decimal import Decimal
 from time import perf_counter, time
 from uuid import UUID
 
@@ -12,6 +14,7 @@ from anyio import CancelScope
 from fastapi import APIRouter, Response, WebSocket, WebSocketDisconnect
 
 from apps.api.coach_privacy import check_private_input
+from apps.api.coach_revocation import DeliveryWindow
 from apps.api.voice_access import (
     VoiceGrant,
     VoiceStop,
@@ -21,7 +24,8 @@ from apps.api.voice_access import (
     watch_voice,
 )
 from apps.api.voice_grant import accepted_brief
-from apps.api.voice_interview import questions
+from apps.api.voice_interview import InterviewQuestions, questions
+from apps.api.voice_quota import VoiceQuota
 from apps.api.voice_service import AuthorizedProvider, caps, get_provider, lifetime_cap
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.workspace_rls import workspace_scope
@@ -32,10 +36,17 @@ from packages.voice.grounding import lookup_verified
 from packages.voice.ledger import RUNTIME_TIMES, VoiceLedger, safe_metrics
 from packages.voice.practice import report
 from packages.voice.practice_turn import PracticeTurn
-from packages.voice.profile import RESERVATION, estimate, voice_profile_hash
+from packages.voice.profile import (
+    FOREGROUND_TIER,
+    RESERVATION,
+    estimate,
+    observed_cost,
+    voice_profile_hash,
+)
 from packages.voice.runtime import run_turn
 
 router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
+_log = logging.getLogger(__name__)
 
 # ASR connects after ready. Allow eight seconds at the usual 20 ms cadence,
 # bounded separately by PCM duration for large frames and count for tiny ones.
@@ -95,6 +106,9 @@ class Media:
         self.delivery = {}
         self.played = asyncio.Event()
         self.denied = asyncio.Event()
+        self._upload = DeliveryWindow()
+        self._playback = DeliveryWindow()
+        self.quota: VoiceQuota | None = None
         self.terminal = False
         self.reader = self.revoked = None
         self.stats = TurnStats()
@@ -137,7 +151,7 @@ class Media:
                 brief = accepted_brief(
                     obj,
                     self.grant,
-                    required=os.getenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF", "0") != "0",
+                    required=os.getenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF", "1") != "0",
                 )
                 # Compare only verified scope, never the expiring signature. A new
                 # repository, revision or signature downgrade requires a fresh panel.
@@ -215,7 +229,10 @@ class Media:
             while True:
                 frame = await anext(source, None)
                 try:
-                    await recheck_voice(self.ws, self.grant, True)
+                    if frame is None or not isinstance(self.stop, VoiceStop):
+                        await recheck_voice(self.ws, self.grant, True)
+                    else:
+                        await self._pcm_check(self._upload, upload=True)
                 except Exception:
                     self.denied.set()
                     raise
@@ -223,6 +240,20 @@ class Media:
                 if frame is None:
                     return
                 yield frame
+
+    async def _pcm_check(self, window: DeliveryWindow, *, upload: bool = False):
+        async def check():
+            if upload:
+                await recheck_voice(self.ws, self.grant, True)
+            else:
+                await recheck_delivery(self.ws, self.grant)
+
+        # Only the subscribed socket may reuse a verdict. Authorization for
+        # standalone delivery, dispatch, ASR commit and final text stays fresh.
+        self.check_input()
+        if not await window.verify(check, self.denied, continuous=True):
+            raise AgentHubError("FORBIDDEN", "Speech delivery denied.", 403)
+        self.check_input()
 
     def closed(self):
         # Also cover a forward wall clock adjustment before the scheduled callback.
@@ -338,13 +369,14 @@ class Media:
     async def emit(self, item):
         if self.closed():
             raise VoiceError("revoked")
-        # Check the durable binding before *every* delivery. Re-resolve the
-        # full privilege/snapshot at stream boundaries and on the idle timer.
+        # Re-resolve privilege/snapshot at stream boundaries and on the idle timer.
         try:
             if (isinstance(item, bytes) and not self.output_size) or (
                 isinstance(item, dict) and item["type"] == "transcript"
             ):
                 await recheck_voice(self.ws, self.grant)
+            elif isinstance(item, bytes) and isinstance(self.stop, VoiceStop):
+                await self._pcm_check(self._playback)
             else:
                 await recheck_delivery(self.ws, self.grant)
         except Exception:
@@ -390,6 +422,7 @@ class Media:
                 self.closed,
                 self.denied,
                 synthesis_window=self.synthesis_window,
+                quota=self.quota,
             ),
             frames=self._authorized_frames(),
             emit=self.emit,
@@ -464,6 +497,14 @@ class Media:
             "fact_corrected": stats.fact_corrected,
             "usage_complete": amount is not None,
         }
+        if usage.foreground_in > FOREGROUND_TIER:
+            metrics["unpriced_usage"] = True
+        if amount is None:
+            # Lost tails and cancelled deliveries may still contain more
+            # observed billable usage than the original reservation.
+            floor = observed_cost(usage)
+            if floor is not None and floor > RESERVATION:
+                amount = floor
         if reason != "cancelled":
             # An unsolicited mute report on a successful turn is not a barge-in.
             metrics.pop("local_silence_ms", None)
@@ -507,12 +548,46 @@ class Media:
         return safe_metrics(metrics), amount
 
 
-async def _serve(ws, grant, provider, ledger, turn_id):
+@dataclass
+class _Reservation:
+    """Recover exactly this ledger entry, never replay external work."""
+
+    dispatched: bool = False
+    settled: bool = False
+    amount: Decimal | None = None
+    unpriced: bool = False
+    quota: VoiceQuota | None = None
+
+    async def recover(self, ledger, turn_id):
+        if self.settled:
+            return
+        try:
+            if self.dispatched:
+                await ledger.finish(
+                    turn_id,
+                    status="UNKNOWN_OUTCOME",
+                    metrics={
+                        "failure_code": "internal",
+                        "usage_complete": False,
+                        "unpriced_usage": self.unpriced,
+                    },
+                    estimated_cny=self.amount,
+                )
+            else:
+                await ledger.abort_setup(turn_id)
+        except Exception:
+            # Do not leak database exception strings or provider data.
+            _log.error("Voice accounting requires reconciliation for turn %s", turn_id)
+
+
+async def _serve(ws, grant, provider, ledger, turn_id, reservation=None):
+    reservation = reservation or _Reservation()
     reason = "internal"
     failure_stage = None
     tts_wait = None
     answer = None
     async with watch_voice(ws, grant) as stop, aclosing(Media(ws, grant, stop)) as media:
+        media.quota = reservation.quota
         history = questions(ws.app)
         panel, previous = history.begin(grant)
         media.panel = panel
@@ -528,6 +603,7 @@ async def _serve(ws, grant, provider, ledger, turn_id):
         try:
             if stop.is_set():
                 raise VoiceError("revoked")
+            reservation.dispatched = True
             async with asyncio.timeout(90):
                 answer = await media.run(provider, previous)
             reason = None
@@ -548,7 +624,18 @@ async def _serve(ws, grant, provider, ledger, turn_id):
             else:
                 reason = code if code in ("protocol", "revoked", "cancelled") else "upstream"
         finally:
+            reservation.amount = observed_cost(media.stats.usage)
+            reservation.unpriced = media.stats.usage.foreground_in > FOREGROUND_TIER
             metrics, amount = media.receipt(reason, answer)
+            if not reason and (
+                (media.exercise.result is not None and not media.exercise.result.finished)
+                or (
+                    media.exercise.result is None
+                    and answer
+                    and InterviewQuestions.next_cue(media.stats, answer) is not None
+                )
+            ):
+                metrics["panel_active"] = True
             if failure_stage is not None:
                 metrics["failure_stage"] = failure_stage
                 if tts_wait:
@@ -563,10 +650,14 @@ async def _serve(ws, grant, provider, ledger, turn_id):
             )
             try:
                 actual = await asyncio.shield(settlement)
+                reservation.settled = True
             except asyncio.CancelledError:
                 # Retain ownership of this single write across ASGI cancellation.
                 with CancelScope(shield=True):
                     await asyncio.gather(settlement, return_exceptions=True)
+                    reservation.settled = (
+                        not settlement.cancelled() and settlement.exception() is None
+                    )
                 raise
             if actual != status:
                 reason = "revoked" if actual == "CANCELLED" else "unconfirmed"
@@ -580,6 +671,7 @@ async def _serve(ws, grant, provider, ledger, turn_id):
             if not reason:
                 await media.guarded(media.deliver_done(answer))
                 media.check_input()
+                panel.delivered_turn = turn_id
                 state = media.exercise.result
                 if state is not None:
                     history.finish_practice(grant.thread_id, panel, state)
@@ -604,11 +696,28 @@ async def _notice(ws, reason):
                 await ws.send_json({"type": "error", "code": "VOICE_UNAVAILABLE"})
 
 
+async def _reserve(ledger: VoiceLedger, **values) -> UUID:
+    # If ASGI is cancelled at commit, wait for the reservation result so a
+    # successful insert can be released before any possible provider dispatch.
+    pending = asyncio.create_task(ledger.reserve(**values))
+    try:
+        return await asyncio.shield(pending)
+    except asyncio.CancelledError:
+        with CancelScope(shield=True):
+            await asyncio.gather(pending, return_exceptions=True)
+            if not pending.cancelled() and pending.exception() is None:
+                await _Reservation().recover(ledger, pending.result())
+        raise
+
+
 @router.websocket("/{conversation_id}/voice")
 async def voice(ws: WebSocket, conversation_id: UUID):
     accepted = False
     try:
+        if getattr(ws.app.state, "dedicated_coach", False) is not True:
+            raise AgentHubError("COACH_NOT_CONFIGURED", "Voice is unavailable.", 503)
         grant = await authorize_voice(ws, conversation_id)
+        quota = VoiceQuota(ws.app.state, grant.access.context)
         provider = get_provider(ws)
         global_cap, user_cap = caps()
         overall = lifetime_cap()
@@ -616,7 +725,8 @@ async def voice(ws: WebSocket, conversation_id: UUID):
         ledger = VoiceLedger(factory)
         with workspace_scope(grant.access.context):
             try:
-                turn_id = await ledger.reserve(
+                turn_id = await _reserve(
+                    ledger,
                     workspace_id=UUID(grant.access.context.workspace_id),
                     subject_id=grant.access.subject_id,
                     conversation_id=conversation_id,
@@ -628,6 +738,7 @@ async def voice(ws: WebSocket, conversation_id: UUID):
                     subject_cap_cny=user_cap,
                     lifetime_cap_cny=overall,
                     reserve_cny=RESERVATION,
+                    panel_turn=questions(ws.app).delivered_turn(grant.thread_id),
                 )
             except AgentHubError as exc:
                 # Only the authenticated site may distinguish exhausted admission
@@ -642,16 +753,24 @@ async def voice(ws: WebSocket, conversation_id: UUID):
                     )
                     return
                 raise
+            reservation = _Reservation(quota=quota)
             try:
-                await ws.accept()
-            except BaseException:
-                # This code path precedes watch, ready, ASR and TTS setup.
-                await asyncio.shield(ledger.abort_setup(turn_id))
-                raise
-            accepted = True
-            await _serve(ws, grant, provider, ledger, turn_id)
-    except Exception:
+                async with quota.execution(turn_id):
+                    await ws.accept()
+                    accepted = True
+                    await _serve(ws, grant, provider, ledger, turn_id, reservation)
+            finally:
+                if not reservation.settled:
+                    with CancelScope(shield=True):
+                        await asyncio.shield(reservation.recover(ledger, turn_id))
+    except Exception as exc:
         # No provider, database, prompt or credential details in ASGI errors.
+        if (
+            not isinstance(exc, (AgentHubError, WebSocketDisconnect))
+            or accepted
+            or (isinstance(exc, AgentHubError) and exc.status_code >= 500)
+        ):
+            _log.warning("Voice transport closed (%s)", type(exc).__name__)
         if accepted:
             await _notice(ws, "internal")
     finally:

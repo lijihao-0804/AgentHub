@@ -22,8 +22,8 @@ __all__ = ["lab", "panel"]
 
 
 def test_voice_site_proof_is_one_request_only_and_not_model_material(panel, monkeypatch):
-    monkeypatch.setenv("AGENTHUB_COACH_TOKEN", TOKEN)
-    monkeypatch.setenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF", "1")
+    monkeypatch.setenv("AGENTHUB_VOICE_SOURCE_KEY", TOKEN)
+    monkeypatch.delenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF", raising=False)
     _rejected(panel, FRAME)
     scope = "fe" * 32
     now = int(time.time())
@@ -58,7 +58,7 @@ def test_voice_site_proof_is_one_request_only_and_not_model_material(panel, monk
         second = until(ws, "done")
     assert second["practice"]["round"] > done["practice"]["round"]
     # Even a relay in compatibility mode may not replay a signed packet on another turn.
-    monkeypatch.delenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF")
+    monkeypatch.setenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF", "0")
     # Identical source text signed for a *different* repository must not
     # inherit the last answer. The new signature and request are valid.
     next_grant = replace(grant, request_key=uuid4().hex)

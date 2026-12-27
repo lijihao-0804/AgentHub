@@ -21,6 +21,7 @@ from packages.voice.contracts import VoiceError
 
 NOW = 1_800_000_000
 TOKEN = "synthetic-voice-test-" * 3
+LEARNING_KEY = "synthetic-learning-test-" * 3
 FRAME = dict(
     type="interview",
     consent=True,
@@ -32,7 +33,7 @@ FRAME = dict(
 
 @pytest.fixture
 def grant(monkeypatch):
-    env = {"AGENTHUB_COACH_TOKEN": TOKEN}
+    env = {"AGENTHUB_VOICE_SOURCE_KEY": TOKEN, "AGENTHUB_COACH_LEARNING_KEY": LEARNING_KEY}
     for module in (coach_grant, voice_grant):
         monkeypatch.setattr(module, "time", SimpleNamespace(time=lambda: NOW))
         monkeypatch.setattr(module, "os", SimpleNamespace(environ=env))
@@ -46,7 +47,8 @@ def _sign(prefix, payload):
     encoded = json.dumps(
         payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
     ).encode()
-    return hmac.new(TOKEN.encode(), prefix + b"\n" + encoded, hashlib.sha256).hexdigest()
+    key = LEARNING_KEY if prefix == b"coach-learning-v1" else TOKEN
+    return hmac.new(key.encode(), prefix + b"\n" + encoded, hashlib.sha256).hexdigest()
 
 
 def _proof(

@@ -22,6 +22,11 @@ tls = base.tls
 pytestmark = pytest.mark.asyncio
 
 
+def _begin_panel(grant):
+    timer = SimpleNamespace(cancelled=lambda: False)
+    return SimpleNamespace(timer=timer, running=None, practice=None), None
+
+
 @pytest.fixture
 def channel(monkeypatch):
     for module in (voice, voice_service):
@@ -114,7 +119,7 @@ async def test_late_stop_suppresses_done(channel, monkeypatch, cause, window):
     async def watch(ws, grant):
         yield channel.stop
 
-    history = SimpleNamespace(begin=lambda grant: (None, None), finish=Mock())
+    history = SimpleNamespace(begin=_begin_panel, finish=Mock())
     monkeypatch.setattr(voice, "watch_voice", watch)
     monkeypatch.setattr(voice, "questions", lambda app: history)
 
@@ -156,7 +161,7 @@ async def test_asgi_cancellation_drains_one_settlement(channel, monkeypatch):
         committed.set()
         return fields["status"]
 
-    history = SimpleNamespace(begin=lambda grant: (None, None), finish=Mock())
+    history = SimpleNamespace(begin=_begin_panel, finish=Mock())
     monkeypatch.setattr(voice, "watch_voice", watch)
     monkeypatch.setattr(voice, "questions", lambda app: history)
     ledger = SimpleNamespace(finish=AsyncMock(side_effect=settle))
@@ -204,9 +209,10 @@ async def test_outlier_receipt_cannot_release_reservation(channel):
     usage = channel.stats.usage
     usage.asr_seconds = 30
     usage.tts_characters = 6000  # synthetic receipt outlier, not a provider price claim
-    assert estimate(usage, classifier=False, expert=False) is None
+    observed = estimate(usage, classifier=False, expert=False)
+    assert observed > 0.60
     metrics, amount = channel.receipt("cancelled", None)
-    assert amount is None and not metrics["usage_complete"]
+    assert amount == observed and not metrics["usage_complete"]
     assert metrics["tts_characters"] == 6000
 
 
@@ -272,9 +278,7 @@ async def test_interrupt_while_ready_blocked(channel, monkeypatch, cause):
             await release.wait()
 
     monkeypatch.setattr(voice, "watch_voice", watch)
-    monkeypatch.setattr(
-        voice, "questions", lambda app: SimpleNamespace(begin=lambda g: (None, None))
-    )
+    monkeypatch.setattr(voice, "questions", lambda app: SimpleNamespace(begin=_begin_panel))
     channel.ws.send_json = send
     ledger = SimpleNamespace(finish=AsyncMock(return_value="CANCELLED"))
     provider = FakeProvider()

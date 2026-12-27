@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import os
 import time
 from uuid import uuid4
 
@@ -46,7 +47,7 @@ def _signed(headers, path, token, **changes):
         **changes,
     }
     canonical = json.dumps(unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    key = headers["Authorization"].removeprefix("Bearer ").encode()
+    key = os.environ["AGENTHUB_COACH_LEARNING_KEY"].encode()
     mac = hmac.new(key, b"coach-learning-v1\n" + canonical.encode(), hashlib.sha256)
     return {**unsigned, "signature": mac.hexdigest()}
 

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from apps.api.voice_access import VoiceGrant
-from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewCue, TurnStats
+from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewCue, TurnStats, VoiceError
 
 if TYPE_CHECKING:
     from packages.voice.practice import PracticeState
@@ -26,6 +26,7 @@ class _Panel:
     # None is unsigned. A signed brief without repository binding has an empty scope.
     site_scope: str | None = field(default=None, repr=False)
     running: asyncio.Event | None = field(default=None, repr=False)
+    delivered_turn: UUID | None = None
 
 
 class InterviewQuestions:
@@ -70,6 +71,12 @@ class InterviewQuestions:
         panel.timer.cancel()
         panel.timer = asyncio.get_running_loop().call_later(_IDLE_SECONDS, self.discard, thread)
 
+    def delivered_turn(self, thread: UUID) -> UUID | None:
+        panel = self._slots.get(thread)
+        if panel and self._current(thread, panel):
+            return panel.delivered_turn
+        return None
+
     def begin(self, grant: VoiceGrant) -> tuple[_Panel, InterviewCue | None]:
         access = grant.access
         owner = (
@@ -82,6 +89,8 @@ class InterviewQuestions:
         )
         thread = grant.thread_id
         prior = self._slots.get(thread)
+        if prior and prior.running is not None and prior.owner != owner:
+            raise VoiceError("voice_busy")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _IDLE_SECONDS
         cue = None
@@ -94,21 +103,29 @@ class InterviewQuestions:
                 # attempt must not extend the last delivered practice state.
                 deadline = prior.timer.when()
         site_scope = prior.site_scope if practice is not None else None
+        delivered_turn = prior.delivered_turn if practice is not None else None
         self.discard(thread)
         if len(self._slots) >= _MAX_PANELS:
-            self.discard(next(iter(self._slots)))
+            # Only evict this subject's idle state. Capacity cannot be used
+            # to interrupt another owner's socket or erase their consent.
+            for candidate, slot in self._slots.items():
+                if slot.running is None and slot.owner[:3] == owner[:3]:
+                    self.discard(candidate)
+                    break
+            else:
+                raise VoiceError("voice_busy")
         panel = _Panel(
             owner,
             loop.call_at(deadline, self.discard, thread),
             practice=practice,
             site_scope=site_scope,
+            delivered_turn=delivered_turn,
         )
         self._slots[thread] = panel
         return panel, cue
 
-    def finish(self, thread: UUID, panel: _Panel, stats: TurnStats, answer: str) -> None:
-        if not self._current(thread, panel):
-            return
+    @staticmethod
+    def next_cue(stats: TurnStats, answer: str) -> InterviewCue | None:
         mode = stats.interview_mode
         if stats.intent == "control" and answer.startswith("下一题"):
             mode = "interview"
@@ -118,9 +135,17 @@ class InterviewQuestions:
             or answer.count("？") + answer.count("?") != 1
             or not 1 <= len(answer) <= MAX_SPEECH_CHARS
         ):
+            return None
+        return InterviewCue(mode, answer)
+
+    def finish(self, thread: UUID, panel: _Panel, stats: TurnStats, answer: str) -> None:
+        if not self._current(thread, panel):
+            return
+        cue = self.next_cue(stats, answer)
+        if cue is None:
             self.discard(thread)
             return
-        panel.cue = InterviewCue(mode, answer)
+        panel.cue = cue
         panel.practice = None
         panel.site_scope = None
         self._refresh(thread, panel)

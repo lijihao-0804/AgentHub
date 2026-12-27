@@ -19,7 +19,7 @@ QUEUE = {"date": "2027-01-15", "overdue": 1, "due_today": 1, "problem_ids": [146
 
 @pytest.fixture
 def scope(monkeypatch):
-    monkeypatch.setenv("AGENTHUB_COACH_TOKEN", KEY)
+    monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", KEY)
     monkeypatch.setattr("apps.api.coach_grant.time.time", lambda: NOW)
     return {
         "subject_id": uuid4(),
@@ -123,7 +123,7 @@ def test_reject_modified_facts_time_signature_and_domain(scope):
 def test_reject_missing_empty_or_rotated_key(scope, monkeypatch, token):
     grant = _signed(scope)
     if token is None:
-        monkeypatch.delenv("AGENTHUB_COACH_TOKEN")
+        monkeypatch.delenv("AGENTHUB_COACH_LEARNING_KEY")
     else:
-        monkeypatch.setenv("AGENTHUB_COACH_TOKEN", token)
+        monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", token)
     _assert_denied(grant, scope)

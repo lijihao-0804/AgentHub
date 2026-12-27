@@ -44,7 +44,6 @@ async def invoke(boundary, method="GET", path=HEALTH, **extra):
     [
         ("GET", HEALTH),
         ("GET", "/api/v1/ready"),
-        ("POST", "/api/v1/auth/login"),
         ("POST", RUN),
         ("PUT", CONVERSATION),
         ("DELETE", CONVERSATION),
@@ -66,6 +65,7 @@ async def test_passes_only_exact_routes(boundary, method, path):
         ("HEAD", HEALTH),
         ("OPTIONS", CONVERSATION),
         ("GET", "/api/v1/auth/login"),
+        ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/auth/register"),
         ("GET", "/metrics"),
         ("GET", "/openapi.json"),

@@ -16,6 +16,7 @@ from apps.api.coach_boundary import CoachBoundary
 from apps.api.coach_revocation import revoke_subscribers
 from apps.api.coach_version import require_coach_version
 from packages.control_plane.enums import OrganizationRole, WorkspaceRole
+from packages.control_plane.models import OrganizationMembership, User, WorkspaceMembership
 from packages.control_plane.repositories import SqlAlchemyTenantRepository, SqlAlchemyUserRepository
 from packages.core.errors.exceptions import AgentHubError
 
@@ -48,6 +49,18 @@ def case(monkeypatch):
     session.get.return_value = binding
     actor = SimpleNamespace(is_active=True)
     member = SimpleNamespace(role=WorkspaceRole.DEVELOPER)
+
+    def scalar(stmt):
+        model = stmt.column_descriptions[0]["entity"]
+        if model is User:
+            return actor.is_active
+        if model is OrganizationMembership:
+            return OrganizationRole.MEMBER
+        if model is WorkspaceMembership:
+            return member.role
+        return session.scalar.return_value
+
+    session.scalar.side_effect = scalar
     monkeypatch.setattr(SqlAlchemyUserRepository, "get_by_id", AsyncMock(return_value=actor))
     for method, result in {
         "get_workspace": SimpleNamespace(id=WORKSPACE, organization_id=uuid4()),
@@ -60,7 +73,7 @@ def case(monkeypatch):
     monkeypatch.setattr(
         voice, "coach_threads", lambda factory: SimpleNamespace(resolve_agent_version=resolver)
     )
-    check = AsyncMock()
+    check = AsyncMock(return_value=SimpleNamespace(runtime={}))
     monkeypatch.setattr(voice, "require_coach_version", check)
     app = SimpleNamespace(state=SimpleNamespace(db_session_factory=factory))
     ws = WebSocket(
@@ -214,7 +227,12 @@ async def test_missing_version_pin_and_db_failure_are_sanitized(case, monkeypatc
 
 async def test_delete_during_version_check_and_before_subscription(case):
     grant = await voice.authorize_voice(case.ws, CONV)
-    case.check.side_effect = lambda *_: setattr(case.binding, "revoked_at", datetime.now(UTC))
+
+    def revoke(*_):
+        case.binding.revoked_at = datetime.now(UTC)
+        return case.check.return_value
+
+    case.check.side_effect = revoke
     with pytest.raises(AgentHubError):
         await voice.authorize_voice(case.ws, CONV)
     async with voice.watch_voice(case.ws, grant) as event:

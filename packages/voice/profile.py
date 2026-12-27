@@ -2,9 +2,6 @@
 
 from dataclasses import asdict
 from decimal import Decimal
-from functools import lru_cache
-from hashlib import sha256
-from pathlib import Path
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.voice.contracts import (
@@ -30,47 +27,29 @@ PRICES = {
     "foreground_output_million": "1.5",
 }
 RESERVATION = Decimal("0.60")
+FOREGROUND_TIER = 128_000
+MAX_PROMPT_BYTES = 32_768
+MAX_GENERATION_TOKENS = 2048
+POLICY_VERSION = "voice-c-v7"
 
 
-@lru_cache(maxsize=1)
 def voice_profile_hash() -> str:
-    folder = Path(__file__).parent
+    # Bump POLICY_VERSION for semantic changes. Source provenance belongs to
+    # the build, not a per-worker dependency on readable Python source files.
     return canonical_json_hash(
         {
-            "schema": "voice-c-v6",
+            "schema": POLICY_VERSION,
             "models": [ASR, EXPERT, FOREGROUND, TTS, VOICE],
             "rates": PRICES,
-            "limits": [MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_SPEECH_CHARS],
-            "source_sha256": {
-                name: sha256((folder / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-                for name in (
-                    "../core/definition_intent.py",
-                    "../core/project_assertions.py",
-                    "../core/project_checks.py",
-                    "../core/project_evidence.py",
-                    "../core/project_material.py",
-                    "../core/repository_evidence.py",
-                    "public_cards.py",
-                    "interview_cards.py",
-                    "policy.py",
-                    "practice.py",
-                    "brief.py",
-                    "practice_turn.py",
-                    "project_probes.py",
-                    "coaching_signals.py",
-                    "lexicon.py",
-                    "ambiguity.py",
-                    "grounding.py",
-                    "verification.py",
-                    "fact_guard.py",
-                    "provider.py",
-                    "foreground.py",
-                    "duplex.py",
-                    "profile.py",
-                    "runtime.py",
-                    "contracts.py",
-                )
-            },
+            "limits": [
+                MAX_INPUT_BYTES,
+                MAX_OUTPUT_BYTES,
+                MAX_SPEECH_CHARS,
+                MAX_PROMPT_BYTES,
+                MAX_GENERATION_TOKENS,
+                FOREGROUND_TIER,
+                str(RESERVATION),
+            ],
         }
     )
 
@@ -90,27 +69,34 @@ def estimate(
         )
     ):
         return None
+    if type(usage.foreground_in) is not int or usage.foreground_in > FOREGROUND_TIER:
+        return None
+    return observed_cost(usage)
+
+
+def observed_cost(usage: Usage) -> Decimal | None:
+    """Known components only. An unpriced tier cannot release a reservation."""
     if any(
-        type(v) is not int or not 0 <= v < 10**8
+        type(v) is not int or not 0 <= v < 2**40
         for k, v in asdict(usage).items()
         if k != "complete"
     ):
         return None
-    # Outside the verified price tier, retain the reservation instead of extrapolating.
-    if usage.foreground_in > 128_000:
-        return None
-    amount = (
+    return (
         usage.asr_seconds * Decimal(PRICES["asr_second"])
         + usage.tts_characters * Decimal(PRICES["tts_character"])
         + (
             (usage.expert_in + usage.classifier_in) * Decimal(PRICES["input_million"])
             + (usage.expert_out + usage.classifier_out) * Decimal(PRICES["output_million"])
-            + usage.foreground_in * Decimal(PRICES["foreground_input_million"])
-            + usage.foreground_out * Decimal(PRICES["foreground_output_million"])
+            + (
+                usage.foreground_in * Decimal(PRICES["foreground_input_million"])
+                + usage.foreground_out * Decimal(PRICES["foreground_output_million"])
+                if usage.foreground_in <= FOREGROUND_TIER
+                else Decimal(0)
+            )
         )
         / 1_000_000
     )
-    return amount if amount <= RESERVATION else None
 
 
 if __name__ == "__main__":

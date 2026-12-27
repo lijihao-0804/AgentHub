@@ -153,7 +153,7 @@ async def test_valid_signature_cannot_survive_revocation_or_move_to_new_binding(
     fresh = uuid4()
     await bindings.reserve(context, **(original | {"conversation_id": fresh}))
     secret = uuid4().hex
-    monkeypatch.setenv("AGENTHUB_COACH_TOKEN", secret)
+    monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", secret)
     facts = {"progress": {"problem_id": 146, "rounds": 1, "submits": 2, "ac_submits": 1}}
     body = {"client_token": uuid4().hex, "input_text": "Review my progress"}
     signed = _signed(secret, str(access.subject_id), str(old), body, facts)

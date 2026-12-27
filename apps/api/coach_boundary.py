@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from apps.api.coach_revocation import allowed, revoke_subscribers
+from apps.api.coach_revocation import DeliveryWindow, allowed, revoke_subscribers
 from packages.core.errors.handlers import error_response
 from packages.threads.coach_binding import notify_on_revoke
 
@@ -53,7 +53,6 @@ class CoachBoundary:
         self.allowed = {
             ("GET", "/api/v1/health"),
             ("GET", "/api/v1/ready"),
-            ("POST", "/api/v1/auth/login"),
         }
         workspace = os.getenv("AGENTHUB_COACH_WORKSPACE_ID", "")
         version = os.getenv("AGENTHUB_COACH_LEGACY_VERSION_ID", "")
@@ -102,6 +101,7 @@ class CoachBoundary:
             scope["agenthub.coach.pending"] = pending
         denied = False
         protected = False
+        deltas = DeliveryWindow()
 
         async def deliver(message: Message) -> None:
             nonlocal denied, protected
@@ -109,10 +109,16 @@ class CoachBoundary:
                 return
             check = scope.get("agenthub.coach.check")
             if protected and message["type"] == "http.response.body" and message.get("body"):
-                # Header backpressure, framing and middleware queues may all
-                # cross a remote commit. Never reuse a prior frame's verdict.
+                # Only consecutive model deltas on this subscribed SSE response
+                # share a short read window. JSON, first body after headers,
+                # transitions and terminal frames always consult durable state.
                 if check is not None:
-                    await allowed(check, revoked)
+                    await deltas.verify(
+                        check,
+                        revoked,
+                        continuous=scope["path"].endswith("/stream")
+                        and message["body"].startswith(b"event: message.delta\n"),
+                    )
                 if revoked.is_set():
                     denied = True
                     await send({"type": "http.response.body", "body": b""})

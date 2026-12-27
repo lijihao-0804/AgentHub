@@ -3,17 +3,18 @@
 import asyncio
 import os
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from decimal import Decimal, InvalidOperation
 
 from fastapi import WebSocket
 
 from apps.api.coach_privacy import check_private_input
 from apps.api.voice_access import VoiceGrant, recheck_voice
+from apps.api.voice_quota import VoiceQuota
 from packages.core.errors.exceptions import AgentHubError
-from packages.voice.contracts import VoiceError, VoiceProvider
+from packages.voice.contracts import ASR, EXPERT, FOREGROUND, TTS, VoiceError, VoiceProvider
 from packages.voice.policy import normalize
-from packages.voice.profile import RESERVATION, voice_profile_hash
+from packages.voice.profile import FOREGROUND_TIER, RESERVATION, observed_cost, voice_profile_hash
 
 
 def caps() -> tuple[Decimal, Decimal]:
@@ -50,12 +51,12 @@ def get_provider(ws: WebSocket) -> VoiceProvider:
     factory = getattr(ws.app.state, "voice_provider_factory", None)
     if factory is not None:
         return factory()
+    if os.getenv("AGENTHUB_VOICE_PROFILE_HASH") != voice_profile_hash():
+        raise AgentHubError("VOICE_NOT_CONFIGURED", "Voice profile unavailable.", 503)
     cached = getattr(ws.app.state, "voice_provider", None)
     if cached is None:
         from packages.voice.provider import AliyunVoiceProvider
 
-        if os.getenv("AGENTHUB_VOICE_PROFILE_HASH") != voice_profile_hash():
-            raise AgentHubError("VOICE_NOT_CONFIGURED", "Voice profile unavailable.", 503)
         try:
             cached = AliyunVoiceProvider(
                 os.environ["AGENTHUB_VOICE_HOST"], os.environ["AGENTHUB_VOICE_KEY"]
@@ -79,6 +80,7 @@ class AuthorizedProvider:
         denied: asyncio.Event | None = None,
         *,
         synthesis_window: asyncio.Event | None = None,
+        quota: VoiceQuota | None = None,
     ):
         self.provider = provider
         self.ws = ws
@@ -87,6 +89,23 @@ class AuthorizedProvider:
         self.closed = closed
         self.synthesis_window = synthesis_window
         self.denied = denied if denied is not None else asyncio.Event()
+        self.quota = quota
+        self.attempts = set()
+
+    def dispatch(self, model, usage, *, purpose=None):
+        # A voice turn has one ASR and TTS session, at most one classifier,
+        # one foreground and one expert (including reasoning) dispatch.
+        key = "classifier" if purpose == "classifier" else model
+        amount = observed_cost(usage)
+        if (
+            key in self.attempts
+            or amount is None
+            or amount >= RESERVATION
+            or usage.foreground_in > FOREGROUND_TIER
+        ):
+            raise VoiceError("voice_budget")
+        self.attempts.add(key)
+        return self.quota.dispatch(model) if self.quota else nullcontext()
 
     async def check(self):
         self.ensure_open()
@@ -108,7 +127,11 @@ class AuthorizedProvider:
             raise VoiceError("revoked")
 
     async def recognize(self, frames, usage):
-        await self.check()
+        async with self.dispatch(ASR, usage):
+            await self.check()
+            return await self._recognize(frames, usage)
+
+    async def _recognize(self, frames, usage):
         # Overlap a credential-free connection probe with the user's speech.
         # Neither ASR completion nor a cancelled turn may leave a background dial.
         warm = getattr(self.provider, "prewarm", None)
@@ -152,12 +175,21 @@ class AuthorizedProvider:
         # Overlap its handshake with the ASR final and the expert's first tokens.
         if self.synthesis_window is not None:
             await self.synthesis_window.wait()
-        await self.check()
+        async with self.dispatch(TTS, usage):
+            await self.check()
+            async with self._speaker(usage) as speak:
+                yield speak
+
+    @asynccontextmanager
+    async def _speaker(self, usage):
         async with self.provider.speaker(usage) as speech:
 
             async def expose(text):
                 check_private_input(text, {})
                 await self.check()
+                amount = observed_cost(usage)
+                if amount is None or amount >= RESERVATION or usage.foreground_in > FOREGROUND_TIER:
+                    raise VoiceError("voice_budget")
                 async with _closing(speech(text)) as pcm:
                     async for data in pcm:
                         self.ensure_open()
@@ -166,13 +198,17 @@ class AuthorizedProvider:
             yield expose
 
     async def generate(self, messages, *, purpose, max_tokens, usage):
-        await self.check()
-        async with _closing(
-            self.provider.generate(messages, purpose=purpose, max_tokens=max_tokens, usage=usage)
-        ) as stream:
-            async for chunk in stream:
-                self.ensure_open()
-                yield chunk
+        model = FOREGROUND if purpose == "foreground" else EXPERT
+        async with self.dispatch(model, usage, purpose=purpose):
+            await self.check()
+            async with _closing(
+                self.provider.generate(
+                    messages, purpose=purpose, max_tokens=max_tokens, usage=usage
+                )
+            ) as stream:
+                async for chunk in stream:
+                    self.ensure_open()
+                    yield chunk
 
 
 @asynccontextmanager

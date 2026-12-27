@@ -40,6 +40,7 @@ async def coach_app(factory, monkeypatch):
     token = uuid4().hex
     for key, value in {
         "TOKEN": token,
+        "LEARNING_KEY": uuid4().hex,
         "WORKSPACE_ID": base["workspace_id"],
         "ACTOR_ID": base["user"].id,
         "AGENT_ID": base["version"].agent_id,

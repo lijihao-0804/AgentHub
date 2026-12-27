@@ -30,6 +30,7 @@ from .contracts import (
     Usage,
     VoiceError,
 )
+from .profile import MAX_GENERATION_TOKENS, MAX_PROMPT_BYTES
 
 # Frame-level debug logging can include both Authorization and speech.
 _SILENT = logging.Logger("voice.transport", level=logging.CRITICAL + 1)
@@ -526,14 +527,15 @@ class AliyunVoiceProvider:
             type(purpose) is not str
             or purpose not in ("classifier", "expert", "reasoning", "foreground")
             or type(max_tokens) is not int
-            or not 1 <= max_tokens <= 2048
+            or not 1 <= max_tokens <= MAX_GENERATION_TOKENS
             or (purpose == "reasoning" and max_tokens != 2048)
             or (purpose == "foreground" and max_tokens != 80)
         ):
             raise VoiceError("voice_generation")
         foreground = purpose == "foreground"
-        if foreground and (
+        if (
             type(messages) is not list
+            or len(messages) > 64
             or any(
                 type(m) is not dict
                 or m.keys() != {"role", "content"}
@@ -541,6 +543,7 @@ class AliyunVoiceProvider:
                 or type(m["content"]) is not str
                 for m in messages
             )
+            or len(json.dumps(messages, ensure_ascii=False).encode()) > MAX_PROMPT_BYTES
         ):
             raise VoiceError("voice_generation")
         model = FOREGROUND if foreground else EXPERT
@@ -623,17 +626,15 @@ class AliyunVoiceProvider:
                             if _count(event["usage"], "total_tokens", usage) != incoming + outgoing:
                                 usage.complete = False
                         valid_counts = incoming > 0 and 1 <= outgoing <= max_tokens
-                        if not foreground and not valid_counts:
-                            raise VoiceError("voice_receipt")
                         if foreground:
+                            usage.foreground_in += incoming
+                            usage.foreground_out += outgoing
                             details = event["usage"].get("completion_tokens_details")
                             if isinstance(details, dict) and "reasoning_tokens" in details:
                                 if _count(details, "reasoning_tokens", usage):
                                     raise VoiceError("voice_model")
                             if not valid_counts:
                                 usage.complete = False
-                            usage.foreground_in += incoming
-                            usage.foreground_out += outgoing
                         elif purpose != "classifier":
                             usage.expert_in += incoming
                             usage.expert_out += outgoing
@@ -646,6 +647,9 @@ class AliyunVoiceProvider:
                         else:
                             usage.classifier_in += incoming
                             usage.classifier_out += outgoing
+                        if not foreground and not valid_counts:
+                            usage.complete = False
+                            raise VoiceError("voice_receipt")
                     if truncated:
                         raise VoiceError("voice_incomplete")
                     if not event.get("choices"):

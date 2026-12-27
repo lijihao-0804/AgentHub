@@ -1,13 +1,12 @@
 """Backend-only Coach authentication, independent of browser login sessions."""
 
 import os
-import re
 from dataclasses import dataclass
-from secrets import compare_digest
 from uuid import UUID
 
 from fastapi import Request
 
+from apps.api.coach_keys import BEARER, keys, matches
 from apps.api.dependencies import get_db_session_factory
 from packages.control_plane.repositories import SqlAlchemyUserRepository
 from packages.control_plane.services import TenantService
@@ -36,8 +35,8 @@ def _single_header(request: Request, name: bytes) -> str:
 
 async def coach_access(request: Request) -> CoachAccess:
     try:
-        token = os.environ["AGENTHUB_COACH_TOKEN"]
-        if len(token) < 32 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        tokens = keys(os.environ, BEARER)
+        if not tokens:
             raise ValueError
         workspace_id = _uuid(os.environ["AGENTHUB_COACH_WORKSPACE_ID"])
         actor_id = _uuid(os.environ["AGENTHUB_COACH_ACTOR_ID"])
@@ -51,8 +50,7 @@ async def coach_access(request: Request) -> CoachAccess:
         # even if a relay has also supplied valid Coach headers.
         any(key.lower() in (b"cookie", b"origin") for key, _ in request.headers.raw)
         or scheme.lower() != "bearer"
-        or not credential.isascii()
-        or not compare_digest(credential, token)
+        or not matches(credential, tokens)
     ):
         raise AgentHubError("AUTHENTICATION_REQUIRED", "Authentication is required.", 401)
     try:

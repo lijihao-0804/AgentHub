@@ -38,7 +38,9 @@ pytestmark = pytest.mark.asyncio
 async def test_project_retry_binds_even_unselected_sources_and_scope(store, monkeypatch):
     key, token, conversation = uuid4().hex, uuid4().hex, uuid4()
     access = SimpleNamespace(context=store.context, subject_id=uuid4(), agent_id=uuid4())
-    monkeypatch.setattr(coach_grant, "os", SimpleNamespace(environ={"AGENTHUB_COACH_TOKEN": key}))
+    monkeypatch.setattr(
+        coach_grant, "os", SimpleNamespace(environ={"AGENTHUB_COACH_LEARNING_KEY": key})
+    )
     monkeypatch.setattr(coach_grant, "time", SimpleNamespace(time=lambda: 100))
     monkeypatch.setattr(coach, "get_db_session_factory", lambda _: store.factory)
     bound = AsyncMock(return_value=store.keys["thread_id"])

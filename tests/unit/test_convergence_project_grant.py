@@ -58,7 +58,7 @@ async def test_fresh_signature_cannot_adopt_another_users_or_revoked_thread(
     context, keys = identity
     service = CoachBindings(factory)
     await service.reserve(context, **keys)
-    monkeypatch.setenv("AGENTHUB_COACH_TOKEN", KEY)
+    monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", KEY)
     monkeypatch.setattr("apps.api.coach_grant.time.time", lambda: NOW)
     monkeypatch.setattr(coach, "get_db_session_factory", lambda _: factory)
     reserve, submit = AsyncMock(), AsyncMock()

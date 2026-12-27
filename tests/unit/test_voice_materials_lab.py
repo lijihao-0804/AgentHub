@@ -20,7 +20,9 @@ from tests.voice_collab_fake import (
 
 def test_local_site_request_and_three_deliveries(panel, monkeypatch):
     key = "synthetic-project-site-" + uuid4().hex
-    monkeypatch.setenv("AGENTHUB_COACH_TOKEN", key)
+    monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", key)
+    # This offline scenario exercises the explicitly selected unsigned relay.
+    monkeypatch.setenv("AGENTHUB_VOICE_REQUIRE_SOURCE_PROOF", "0")
     subject, conversation = panel.grant.access.subject_id, panel.grant.conversation_id
     body = CoachTurn.model_validate(_project_request(key, str(subject), str(conversation)))
     facts = verify_learning(

@@ -84,7 +84,7 @@ def test_hint_omits_automatic_solution_notes_without_altering_retry_evidence():
 
 @pytest.fixture
 def route(monkeypatch):
-    monkeypatch.setenv("AGENTHUB_COACH_TOKEN", KEY)
+    monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", KEY)
     monkeypatch.setattr("apps.api.coach_grant.time.time", lambda: NOW)
     monkeypatch.setattr(coach, "get_db_session_factory", Mock())
     monkeypatch.setattr(coach, "CoachBindings", Mock(return_value=AsyncMock()))

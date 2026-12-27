@@ -133,6 +133,7 @@ async def test_settlement_keeps_stage_only_for_final_timeout(monkeypatch, revoke
     binding = SimpleNamespace(
         thread_id=turn.thread_id, subject_id=turn.subject_id, revoked_at=now if revoked else None
     )
+    key.subject_id = turn.subject_id
 
     @asynccontextmanager
     async def begin():

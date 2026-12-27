@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.coach_auth import coach_access
 from packages.control_plane.enums import OrganizationRole, WorkspaceRole
+from packages.control_plane.models import OrganizationMembership, User, WorkspaceMembership
 from packages.control_plane.repositories import SqlAlchemyTenantRepository, SqlAlchemyUserRepository
 from packages.core.errors.exceptions import AgentHubError
 
@@ -124,6 +125,7 @@ async def test_service_identity_and_live_permissions(request_factory, monkeypatc
         (b"x-coach-agent-id", SUB[1]),
     )
     session = MagicMock(spec=AsyncSession)
+    session.sync_session = SimpleNamespace(bind=None)
     factory = request.app.state.db_session_factory
     factory.return_value.__aenter__.return_value = session
     user = AsyncMock(return_value=SimpleNamespace(is_active=True))
@@ -134,6 +136,21 @@ async def test_service_identity_and_live_permissions(request_factory, monkeypatc
     monkeypatch.setattr(SqlAlchemyTenantRepository, "get_workspace", workspace)
     monkeypatch.setattr(SqlAlchemyTenantRepository, "get_organization_membership", org)
     monkeypatch.setattr(SqlAlchemyTenantRepository, "get_workspace_membership", member)
+
+    async def scalar(stmt):
+        model = stmt.column_descriptions[0]["entity"]
+        params = set(stmt.compile().params.values())
+        assert ACTOR in params
+        if model is User:
+            return user.return_value.is_active
+        if model is OrganizationMembership:
+            assert workspace.return_value.organization_id in params
+            return org.return_value.role
+        assert model is WorkspaceMembership and WORKSPACE in params
+        row = await member(WORKSPACE, ACTOR)
+        return row.role if row is not None else None
+
+    session.scalar.side_effect = scalar
 
     access = await coach_access(request)
     assert access.subject_id == SUBJECT

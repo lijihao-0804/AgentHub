@@ -2,7 +2,7 @@
 
 The existing five-field interview frame stays intact. A site signer signs
 b"coach-voice-material-v1\\n" followed by UTF-8 canonical JSON of the fields
-below, using the Coach transport secret. The proof contains issued_at,
+below, using the independent voice source key. The proof contains issued_at,
 expires_at, signature and optionally scope_digest, signed alongside frame.
 Subject, conversation and request
 come from the authenticated socket. No repository locator or text grant.
@@ -11,14 +11,13 @@ This check does not replace live voice authorization, dispatch checks or
 ledger replay protection. Recheck on use, regardless of the panel lifetime.
 """
 
-import hashlib
-import hmac
 import os
 import re
 import time
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from apps.api.coach_keys import VOICE, signed
 from apps.api.coach_privacy import check_private_input
 from packages.core.canonical.json_hash import canonical_json
 from packages.core.errors.exceptions import AgentHubError
@@ -47,12 +46,9 @@ def accepted_brief(obj: dict, grant: "VoiceGrant", *, required: bool) -> Brief:
 
 def verify_voice_grant(proof: object, *, grant: "VoiceGrant", frame: dict) -> Brief:
     """Verify against an admitted VoiceGrant. Return only the validated brief."""
-    token = os.environ.get("AGENTHUB_COACH_TOKEN", "")
-    if (
-        type(proof) is not dict
-        or proof.keys() not in (_PROOF_FIELDS, _PROOF_FIELDS | {"scope_digest"})
-        or len(token) < 32
-        or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token)
+    if type(proof) is not dict or proof.keys() not in (
+        _PROOF_FIELDS,
+        _PROOF_FIELDS | {"scope_digest"},
     ):
         raise VoiceError("protocol")
     issued, expires, signature = proof["issued_at"], proof["expires_at"], proof["signature"]
@@ -92,8 +88,7 @@ def verify_voice_grant(proof: object, *, grant: "VoiceGrant", frame: dict) -> Br
             raise VoiceError("protocol")
         payload["scope_digest"] = digest
     message = b"coach-voice-material-v1\n" + canonical_json(payload).encode("utf-8")
-    expected = hmac.new(token.encode(), message, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, signature):
+    if not signed(os.environ, VOICE, message, signature):
         raise VoiceError("protocol")
     try:
         check_private_input(brief.role, {"material": brief.material})

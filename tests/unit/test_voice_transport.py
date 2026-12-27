@@ -40,6 +40,7 @@ def lab(monkeypatch):
         abort_setup=AsyncMock(),
     )
     app = FastAPI()
+    app.state.dedicated_coach = True
     app.include_router(voice.router)
     app.state.db_session_factory = object()
     provider = FakeProvider()
@@ -259,7 +260,9 @@ def test_settlement_revocation_suppresses_done(lab):
 @pytest.mark.asyncio
 async def test_handshake_failure_only_releases_pre_dispatch_reservation(lab):
     ws = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(db_session_factory=object())),
+        app=SimpleNamespace(
+            state=SimpleNamespace(db_session_factory=object(), dedicated_coach=True)
+        ),
         accept=AsyncMock(side_effect=OSError("gone")),
         close=AsyncMock(),
     )

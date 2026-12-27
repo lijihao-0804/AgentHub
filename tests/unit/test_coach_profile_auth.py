@@ -145,7 +145,7 @@ def test_grant_window_and_protocol_domain_are_authenticated(profile_scope):
 def test_grant_does_not_authorize_without_current_site_key(profile_scope, monkeypatch, token):
     grant = _signed(profile_scope, facts=FACTS)
     if token is None:
-        monkeypatch.delenv("AGENTHUB_COACH_TOKEN")
+        monkeypatch.delenv("AGENTHUB_COACH_LEARNING_KEY")
     else:
-        monkeypatch.setenv("AGENTHUB_COACH_TOKEN", token)
+        monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", token)
     _assert_denied(grant, profile_scope)

@@ -58,7 +58,7 @@ def test_github_lab_does_not_publish_a_management_listener_or_administrator():
 @pytest.mark.asyncio
 async def test_github_signed_brief_uses_the_existing_synthetic_selector(monkeypatch):
     key = uuid4().hex
-    monkeypatch.setenv("AGENTHUB_COACH_TOKEN", key)
+    monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", key)
     subject, conversation = uuid4(), uuid4()
     args = key, str(subject), str(conversation)
     assert _project_request(*args)["learning_context"]["facts"]["project"]["material"] == _BRIEF

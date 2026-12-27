@@ -283,10 +283,15 @@ class PracticeTurn:
                 alternatives[step.focus] = "如果两份记录对不上，你依据什么判定哪份可信？"
             elif re.search(r"抽检|抽查|抽样|测量|复测", claim):
                 alternatives[step.focus] = "如果换一批样本，怎样检验结论是否稳定？"
+        # PracticeState currently retains at most three questions. Keep the
+        # already validated answer if a future history length exhausts the set.
         return next(
-            q
-            for q in (alternatives[step.focus], *alternatives.values())
-            if normalized(q) not in asked
+            (
+                q
+                for q in (alternatives.get(step.focus), *alternatives.values())
+                if q and normalized(q) not in asked
+            ),
+            answer,
         )
 
     def messages(

@@ -5,6 +5,7 @@ import re
 from collections.abc import Mapping
 
 from apps.api.coach_input import _PAGE_REFERENCE, scan_variants
+from apps.api.coach_keys import SECRET_NAMES
 from packages.core.errors.exceptions import AgentHubError
 
 # Adapt the value signatures from core.redaction and memory.admission. Their full
@@ -51,24 +52,33 @@ _ASSIGNMENT = re.compile(
 )
 
 
-def _unsafe(value: object, coach_token: str, *, page: bool = False) -> bool:
+def _unsafe(value: object, secrets: tuple[str, ...], *, page: bool = False) -> bool:
     if isinstance(value, Mapping):
         for key, item in value.items():
-            if _unsafe(key, coach_token, page=page):
+            if _unsafe(key, secrets, page=page):
                 return True
-            if isinstance(item, str) and _ASSIGNMENT.match(f'{key}="{item}"'):
+            # Match the field name independently. A JSON value may contain
+            # arbitrary quotes or newlines and must never act as a delimiter.
+            if (
+                isinstance(item, str)
+                and item
+                and isinstance(key, str)
+                and any(
+                    _ASSIGNMENT.fullmatch(f'{name.strip()}="value"') for name in scan_variants(key)
+                )
+            ):
                 return True
             if _unsafe(
-                item, coach_token, page=page or key in {"page_context", "selected_state", "project"}
+                item, secrets, page=page or key in {"page_context", "selected_state", "project"}
             ):
                 return True
         return False
     if isinstance(value, (list, tuple)):
-        return any(_unsafe(item, coach_token, page=page) for item in value)
+        return any(_unsafe(item, secrets, page=page) for item in value)
     if not isinstance(value, str):
         return False
     return any(
-        (coach_token and coach_token in text)
+        any(secret in text for secret in secrets)
         or _CREDENTIAL.search(text)
         or _ASSIGNMENT.search(text)
         or (page and _PAGE_REFERENCE.search(text))
@@ -78,8 +88,8 @@ def _unsafe(value: object, coach_token: str, *, page: bool = False) -> bool:
 
 def check_private_input(input_text: str, evidence: dict) -> None:
     """Check the validated JSON payload without modifying or logging its contents."""
-    token = os.getenv("AGENTHUB_COACH_TOKEN", "")
-    if _unsafe(input_text, token) or _unsafe(evidence, token):
+    secrets = tuple(value for key in SECRET_NAMES if (value := os.getenv(key)))
+    if _unsafe(input_text, secrets) or _unsafe(evidence, secrets):
         raise AgentHubError(
             "COACH_PRIVATE_INPUT", "Remove sensitive information before submitting.", 422
         )

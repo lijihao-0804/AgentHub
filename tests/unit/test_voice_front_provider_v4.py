@@ -143,17 +143,18 @@ def test_reservation_and_legacy_estimate():
     assert profile.estimate(usage, classifier=False, expert=False, foreground=True) is None
     usage.foreground_in = 1
     usage.tts_characters = 6000
-    assert profile.estimate(usage, classifier=False, expert=False, foreground=True) is None
+    assert profile.estimate(usage, classifier=False, expert=False, foreground=True) == Decimal(
+        "0.60033165"
+    )
 
 
-def test_profile_freezes_both_sources_and_price(monkeypatch):
-    source = {}
-    monkeypatch.setattr(Path, "read_bytes", lambda path: source.get(path.name, b"base"))
-    digest = profile.voice_profile_hash.__wrapped__
+def test_profile_freezes_semantic_version_and_price_without_disk(monkeypatch):
+    monkeypatch.setattr(Path, "read_bytes", lambda path: pytest.fail("runtime source read"))
+    digest = profile.voice_profile_hash
     original = digest()
-    for name in ("foreground.py", "duplex.py", "provider.py", "runtime.py"):
-        source[name] = b"changed"
+    with monkeypatch.context() as patch:
+        patch.setattr(profile, "POLICY_VERSION", "different")
         assert digest() != original
-        source.clear()
+    assert digest() == original
     monkeypatch.setitem(profile.PRICES, "foreground_input_million", "0.16")
     assert digest() != original

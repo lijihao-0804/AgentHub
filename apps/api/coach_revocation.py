@@ -4,6 +4,7 @@ import asyncio
 from asyncio import Event
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
+from time import monotonic
 from uuid import UUID
 
 from anyio import CancelScope
@@ -31,6 +32,29 @@ from packages.threads.models import AgentThread, ThreadTurn
 
 _Check = Callable[[], Awaitable[None]]
 IDLE_CHECK_SECONDS = 1.0
+DELIVERY_TTL_SECONDS = 0.2
+
+
+class DeliveryWindow:
+    """A single subscribed stream's positive verdict. Never shared across requests."""
+
+    def __init__(self) -> None:
+        self._until = 0.0
+
+    async def verify(self, check: _Check, stop: Event, *, continuous: bool) -> bool:
+        # A local commit is authoritative even when a fresh SQL read is in flight.
+        if stop.is_set():
+            return False
+        started = monotonic()
+        if continuous and started < self._until:
+            return True
+        self._until = 0.0
+        if not await allowed(check, stop):
+            return False
+        # Never extend a window on hits, or by the duration of a slow query.
+        if continuous:
+            self._until = started + DELIVERY_TTL_SECONDS
+        return True
 
 
 def pin_delivery(
@@ -43,7 +67,7 @@ def pin_delivery(
     turn_id: UUID | None = None,
     version_id: UUID | None = None,
 ) -> None:
-    """Pin the resolved identities, never a positive authorization result."""
+    """Pin the resolved identities for this request's fresh delivery reads."""
     if not getattr(request.app.state, "dedicated_coach", False):
         return
     factory = get_db_session_factory(request)
@@ -51,7 +75,7 @@ def pin_delivery(
     workspace = UUID(context.workspace_id)
     actor = UUID(context.user_id or "")
     org = UUID(context.organization.organization_id)
-    # A single indexed statement per handoff, including fresh RBAC. Neither
+    # A single indexed statement per refresh, including fresh RBAC. Neither
     # Run text nor the view/step projection is loaded on the hot path.
     stmt = (
         select(OrganizationMembership.role, WorkspaceMembership.role)

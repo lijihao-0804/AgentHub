@@ -45,7 +45,7 @@ def book():
     )
     db.scalar = AsyncMock(return_value=now)
     db.scalars = AsyncMock(return_value=SimpleNamespace(one=lambda: total))
-    db.execute = AsyncMock()
+    db.execute = AsyncMock(return_value=SimpleNamespace(one_or_none=lambda: None))
     db.get = AsyncMock(
         return_value=SimpleNamespace(
             thread_id=args["thread_id"],
@@ -55,7 +55,16 @@ def book():
     )
 
     async def reserve(*, duplicate=None, active=None, subject=D(0), lifetime=D(".2")):
-        db.scalar.side_effect = [args["thread_id"], now, now, duplicate, active, subject, lifetime]
+        db.scalar.side_effect = [
+            args["thread_id"],
+            now,
+            duplicate,
+            active,
+            subject,
+            now,
+            lifetime,
+            None,
+        ]
         try:
             key = await ledger.reserve(**args)
         finally:

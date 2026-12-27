@@ -12,7 +12,6 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from secrets import compare_digest
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
@@ -22,6 +21,7 @@ from sqlalchemy.orm import with_loader_criteria
 
 from apps.api.coach_auth import CoachAccess, _single_header, coach_access
 from apps.api.coach_boundary import voice_conversation
+from apps.api.coach_keys import BEARER, keys, matches
 from apps.api.coach_revocation import _subscriptions
 from apps.api.coach_turns import coach_threads
 from apps.api.coach_version import require_coach_version
@@ -105,7 +105,11 @@ async def _resolve(ws: WebSocket, conversation_id: UUID) -> VoiceGrant:
             or thread.workspace_id != UUID(context.workspace_id)
         ):
             raise _denied()
-        await require_coach_version(factory, access, version)
+        spec = await require_coach_version(factory, access, version)
+        # VoiceTurn has no AgentRun account or verified CNY/USD conversion.
+        # Never let this adapter silently bypass a frozen USD run ceiling.
+        if spec.runtime.get("max_cost_micro_usd") is not None:
+            raise AgentHubError("VOICE_NOT_CONFIGURED", "Voice budget unavailable.", 503)
     grant = VoiceGrant(access, conversation_id, thread_id, key, version)
     # A DELETE or a role change can commit during publication resolution.
     await _bound_read(ws, grant)
@@ -200,8 +204,7 @@ async def _bound_read(ws: WebSocket, grant: VoiceGrant) -> None:
                 voice_conversation(ws.scope) != grant.conversation_id
                 or scheme.lower() != "bearer"
                 or not token
-                or not token.isascii()
-                or not compare_digest(token, os.getenv("AGENTHUB_COACH_TOKEN", ""))
+                or not matches(token, keys(os.environ, BEARER))
                 or os.getenv("AGENTHUB_COACH_ACTOR_ID", "").lower() != access.context.user_id
                 or os.getenv("AGENTHUB_COACH_AGENT_ID", "").lower() != str(access.agent_id)
                 or os.getenv("AGENTHUB_COACH_WORKSPACE_ID", "").lower()

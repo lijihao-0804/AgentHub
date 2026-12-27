@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.models import AgentVersion
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.workspace_rls import checkpoint_workspace
 from packages.threads.coach_models import CoachBinding
 from packages.voice.models import VoiceDailyTotal, VoiceTurn
 
@@ -26,6 +27,8 @@ _LEASE = timedelta(minutes=5)
 _UNIT = Decimal("0.0000000001")
 _FINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"}
 _FLAGS = {
+    "panel_active",
+    "unpriced_usage",
     "foreground_called",
     "foreground_used",
     "expert_called",
@@ -144,18 +147,39 @@ def _amount(value: Decimal) -> Decimal:
     return rounded
 
 
+async def _lock_subject(session: AsyncSession, workspace: UUID, subject: UUID) -> None:
+    # Serialize one owner's expiry, duplicate detection and balance across days.
+    # Never hold the shared day row while doing those checks.
+    name = f"voice:{workspace}:{subject}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(name, 0))))
+
+
 async def _lock_day(session: AsyncSession, day: date) -> VoiceDailyTotal:
-    # Serialize all writers, including settlements for a prior UTC day and the
-    # first admission after midnight. A day row alone cannot protect the sum.
-    # Read totals in subsequent READ COMMITTED statements after the lock wait.
-    await session.execute(
-        select(func.pg_advisory_xact_lock(func.hashtextextended("voice_daily_totals", 0)))
-    )
     return (
         await session.scalars(
             select(VoiceDailyTotal).where(VoiceDailyTotal.budget_day == day).with_for_update()
         )
     ).one()
+
+
+async def _lifetime(session: AsyncSession, day: date) -> Decimal:
+    # Only admission with an installation-wide ceiling needs previous days.
+    # Lock newest first (today already held), then sum the locked versions.
+    # A prior-day settlement takes only its original day row.
+    # Wait for any first insert just before midnight, also newest first.
+    await session.execute(
+        insert(VoiceDailyTotal)
+        .values(budget_day=day - timedelta(days=1), charged_cny=0)
+        .on_conflict_do_nothing()
+    )
+    days = (
+        select(VoiceDailyTotal.charged_cny)
+        .where(VoiceDailyTotal.budget_day <= day)
+        .order_by(VoiceDailyTotal.budget_day.desc())
+        .with_for_update()
+        .subquery()
+    )
+    return await session.scalar(select(func.sum(days.c.charged_cny)))
 
 
 def _unavailable() -> AgentHubError:
@@ -180,8 +204,11 @@ class VoiceLedger:
         subject_cap_cny: Decimal,
         reserve_cny: Decimal,
         lifetime_cap_cny: Decimal | None = None,
+        panel_turn: UUID | None = None,
     ) -> UUID:
         ids = (workspace_id, subject_id, conversation_id, thread_id, agent_version_id)
+        if (workspace := checkpoint_workspace()) is not None and workspace != workspace_id:
+            raise AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
         if (
             not all(isinstance(v, UUID) and v.int for v in ids)
             or type(request_key) is not str
@@ -220,18 +247,11 @@ class VoiceLedger:
                 )
                 if binding is None:
                     raise AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
-                day = (await session.scalar(select(func.clock_timestamp()))).astimezone(UTC).date()
-                await session.execute(
-                    insert(VoiceDailyTotal)
-                    .values(budget_day=day, charged_cny=0)
-                    .on_conflict_do_nothing()
-                )
-                total = await _lock_day(session, day)
+                await _lock_subject(session, workspace_id, subject_id)
                 now: datetime = (await session.scalar(select(func.clock_timestamp()))).astimezone(
                     UTC
                 )
-                if now.date() != day:
-                    raise _unavailable()
+                day = now.date()
                 active = (*owner, VoiceTurn.status == "RESERVED")
                 await session.execute(
                     update(VoiceTurn)
@@ -249,31 +269,64 @@ class VoiceLedger:
                 elif await session.scalar(select(VoiceTurn.id).where(*active)):
                     denial = AgentHubError("VOICE_BUSY", "Voice request in progress.", 409)
                 elif (
-                    total.charged_cny + reserve_cny > cap_cny
-                    or (
-                        await session.scalar(
-                            select(func.sum(VoiceTurn.charged_cny)).where(
-                                *owner, VoiceTurn.budget_day == day
-                            )
+                    await session.scalar(
+                        select(func.sum(VoiceTurn.charged_cny)).where(
+                            *owner, VoiceTurn.budget_day == day
                         )
-                        or Decimal(0)
                     )
-                    + reserve_cny
-                    > subject_cap_cny
-                ):
+                    or Decimal(0)
+                ) + reserve_cny > subject_cap_cny:
                     denial = AgentHubError(
                         "VOICE_BUDGET_EXCEEDED", "Voice daily limit reached.", 429
                     )
-                elif lifetime_cap_cny is not None and (
-                    # Daily totals already include reservations, uncertain outcomes
-                    # and any one-time settlement adjustment. Never net them twice.
-                    await session.scalar(select(func.sum(VoiceDailyTotal.charged_cny)))
-                    > lifetime_cap_cny - reserve_cny
-                ):
-                    denial = AgentHubError(
-                        "VOICE_BUDGET_EXCEEDED", "Voice total limit reached.", 429
+                if denial is None:
+                    # Continuity is deliberately ephemeral. A different process
+                    # must not silently reopen an active panel without its state.
+                    previous = (
+                        await session.execute(
+                            select(VoiceTurn.id, VoiceTurn.metrics["panel_active"].as_boolean())
+                            .where(
+                                *owner,
+                                VoiceTurn.thread_id == thread_id,
+                                VoiceTurn.conversation_id == conversation_id,
+                                VoiceTurn.status == "SUCCEEDED",
+                                VoiceTurn.finished_at > now - timedelta(seconds=180),
+                            )
+                            .order_by(VoiceTurn.finished_at.desc(), VoiceTurn.id.desc())
+                            .limit(1)
+                        )
+                    ).one_or_none()
+                    expected = previous[0] if previous and previous[1] else None
+                    if expected != panel_turn:
+                        denial = AgentHubError(
+                            "VOICE_PANEL_UNAVAILABLE", "Reopen the voice panel.", 409
+                        )
+                if denial is None:
+                    await session.execute(
+                        insert(VoiceDailyTotal)
+                        .values(budget_day=day, charged_cny=0)
+                        .on_conflict_do_nothing()
                     )
-                else:
+                    total = await _lock_day(session, day)
+                    now = (await session.scalar(select(func.clock_timestamp()))).astimezone(UTC)
+                    if now.date() != day:
+                        raise _unavailable()
+                    if total.charged_cny + reserve_cny > cap_cny or (
+                        lifetime_cap_cny is not None
+                        and await _lifetime(session, day) > lifetime_cap_cny - reserve_cny
+                    ):
+                        denial = AgentHubError("VOICE_BUDGET_EXCEEDED", "Voice limit reached.", 429)
+                    elif await session.scalar(
+                        select(VoiceTurn.id)
+                        .where(
+                            VoiceTurn.workspace_id == workspace_id,
+                            VoiceTurn.status == "UNKNOWN_OUTCOME",
+                            VoiceTurn.metrics["unpriced_usage"].as_boolean().is_(True),
+                        )
+                        .limit(1)
+                    ):
+                        denial = _unavailable()
+                if denial is None:
                     total.charged_cny += reserve_cny
                     session.add(
                         VoiceTurn(
@@ -348,13 +401,19 @@ class VoiceLedger:
     ) -> str:
         try:
             async with self._factory.begin() as session:
-                # Lock binding -> global budget -> original day -> turn,
+                # Lock binding -> workspace subject -> original day -> turn,
                 # never cache the status before a competing settlement has committed.
+                scope = [VoiceTurn.id == turn_id]
+                if (workspace := checkpoint_workspace()) is not None:
+                    scope.append(VoiceTurn.workspace_id == workspace)
                 key = (
                     await session.execute(
                         select(
-                            VoiceTurn.workspace_id, VoiceTurn.conversation_id, VoiceTurn.budget_day
-                        ).where(VoiceTurn.id == turn_id)
+                            VoiceTurn.workspace_id,
+                            VoiceTurn.conversation_id,
+                            VoiceTurn.budget_day,
+                            VoiceTurn.subject_id,
+                        ).where(*scope)
                     )
                 ).one_or_none()
                 if key is None:
@@ -364,17 +423,19 @@ class VoiceLedger:
                     (key.workspace_id, key.conversation_id),
                     with_for_update={"read": True},
                 )
+                await _lock_subject(session, key.workspace_id, key.subject_id)
                 total = await _lock_day(session, key.budget_day)
                 turn = (
-                    await session.scalars(
-                        select(VoiceTurn).where(VoiceTurn.id == turn_id).with_for_update()
-                    )
+                    await session.scalars(select(VoiceTurn).where(*scope).with_for_update())
                 ).one()
                 if turn.status != "RESERVED":
                     return turn.status
                 now = await session.scalar(select(func.clock_timestamp()))
                 charge = max(turn.reserved_cny, estimate or Decimal(0))
-                if now >= turn.expires_at:
+                if safe.get("unpriced_usage"):
+                    status = "UNKNOWN_OUTCOME"
+                    safe["usage_complete"] = False
+                elif now >= turn.expires_at:
                     status = "UNKNOWN_OUTCOME"
                     if setup:
                         safe, estimate = {}, None

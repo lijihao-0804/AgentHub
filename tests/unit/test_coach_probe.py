@@ -50,6 +50,11 @@ def test_rejects_invalid_configuration(monkeypatch, capsys, value):
 def _simulate(monkeypatch, capsys, fault=None):
     from uuid import UUID
 
+    # Supply the probe's existing signer with a separate synthetic site key.
+    learning = uuid4().hex
+    monkeypatch.setenv("AGENTHUB_COACH_LEARNING_KEY", learning)
+    signer = probe._signed
+    monkeypatch.setattr(probe, "_signed", lambda key, *a, **kw: signer(learning, *a, **kw))
     calls, denials, subjects, secrets = [], [], set(), set()
     version = str(uuid4())
     session = {}
