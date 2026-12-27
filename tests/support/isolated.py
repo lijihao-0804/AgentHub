@@ -61,7 +61,28 @@ def container(name, service, image, port, data, *, variables=None, flags=()):
             raise RuntimeError("not a private loopback port")
         yield endpoint
     finally:
-        docker("stop", "--time", "3", ident)
+        _stop_owned(ident)
+
+
+def _stop_owned(ident: str) -> None:
+    """Allow for a slow Docker desktop daemon, never target a reusable name."""
+    if not re.fullmatch("[a-f0-9]{64}", ident):
+        raise RuntimeError("unverified container id")
+    for attempt in range(3):
+        try:
+            docker("stop", "--timeout", "10", ident)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            # --rm can finish after a client-side timeout. Only an exact
+            # daemon readback can turn an ambiguous stop into success.
+            rows = docker(
+                "ps", "--all", "--no-trunc", "--filter", f"id={ident}", "--format", "{{.ID}}"
+            ).splitlines()
+            if not rows:
+                return
+            if rows != [ident] or attempt == 2:
+                raise
+            time.sleep(1 + attempt)
 
 
 @contextmanager
