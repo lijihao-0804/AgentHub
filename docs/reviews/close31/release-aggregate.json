@@ -1,0 +1,153 @@
+{
+  "scope": "synthetic, repeated conditions on desktop and mobile viewport",
+  "builds": {
+    "site_generation": "cb3fd10aede83548efdabb2dd420a6a03c49ea96",
+    "platform": "c8a486b7c533434ec90b4ecab257ca33cf448561"
+  },
+  "site": {
+    "widths": [
+      1280,
+      390
+    ],
+    "independent_conditions": 4,
+    "checks": {
+      "semantics_passed": 8,
+      "semantics_total": 8,
+      "all_first_attempts_uninterrupted": false,
+      "first_pass_continuous_screens": 1,
+      "after_reentry_screens_completed": 2,
+      "active_conversations": 0,
+      "exact_history": 8,
+      "fresh_approval_sent": 8,
+      "original_value_echo": 0,
+      "missing_outcome_controls": 2,
+      "controls_not_marked_passed": 2,
+      "restored_unarmed": 2,
+      "pre_send_cancellations": 4,
+      "pre_send_cancel_dispatches": 0,
+      "peer_denied_history_distinct": 4,
+      "peer_denied_receipts": 8,
+      "source_control_visible": 8,
+      "voice": 0,
+      "planning": 0,
+      "real_user_data": false,
+      "external_sync": 0
+    },
+    "counts": {
+      "new_generations": 8,
+      "max_generations": 12,
+      "used_per_account": [
+        4,
+        4
+      ],
+      "successful_replays": 2,
+      "additional_generations": 0,
+      "retried_models": 0,
+      "input_tokens": 7378,
+      "output_tokens": 870
+    },
+    "timing_ms": {
+      "echoFrame": {
+        "n": 8,
+        "min": 2,
+        "median": 2.5,
+        "p95_nearest_rank": 111,
+        "max": 111
+      },
+      "answerFrame": {
+        "n": 8,
+        "min": 1032,
+        "median": 1583.5,
+        "p95_nearest_rank": 4190,
+        "max": 4190
+      },
+      "finalFrame": {
+        "n": 8,
+        "min": 1105,
+        "median": 1718.5,
+        "p95_nearest_rank": 4359,
+        "max": 4359
+      },
+      "firstDelta": {
+        "n": 8,
+        "min": 1028,
+        "median": 1569.5,
+        "p95_nearest_rank": 4180,
+        "max": 4180
+      },
+      "click_to_observed_controls": {
+        "n": 8,
+        "min": 2235,
+        "median": 2633.0,
+        "p95_nearest_rank": 6109,
+        "max": 6109
+      }
+    },
+    "replays": [
+      {
+        "width": 1280,
+        "same_key_read": true,
+        "final_equal": true,
+        "incremental_charge": 0,
+        "new_run": 0,
+        "new_assistant_messages": 0
+      },
+      {
+        "width": 390,
+        "same_key_read": true,
+        "final_equal": true,
+        "incremental_charge": 0,
+        "new_run": 0,
+        "new_assistant_messages": 0
+      }
+    ],
+    "retired": {
+      "passed": true,
+      "ready_for_platform_backup": true,
+      "accounts": 2,
+      "bindings": 0,
+      "detached": 4,
+      "delivered": 4,
+      "active_sessions": 0,
+      "pending_revocations": 0,
+      "credentials_cleared": true,
+      "active_voice_panels": 0,
+      "temporary_grants": 0,
+      "revoked_histories": {
+        "404": 4
+      },
+      "revoked_plans_404": 4,
+      "anonymous_401": 6,
+      "disabled_accounts": 2,
+      "old_login_401": 14
+    }
+  },
+  "platform": {
+    "joined": 8,
+    "runs": 8,
+    "turns": 8,
+    "requests": 8,
+    "subjects": 2,
+    "threads": 4,
+    "revoked": 8,
+    "success": 8,
+    "expected_version": 8,
+    "one_step": 8,
+    "tools": 0,
+    "inputs": 7378,
+    "outputs": 870,
+    "usage": 8,
+    "median_ms": 1014,
+    "p95_ms": 2473
+  },
+  "dry_followup": {
+    "total_scenarios": 5,
+    "scenarios_checked": 5,
+    "continuous_flows_passed": 3,
+    "continuous_flows_tested": 3,
+    "successful_turns_in_continuous_flows": 9,
+    "negative_controls_passed": 2,
+    "negative_second_dispatches": 0,
+    "final_script_exit": 0
+  }
+}

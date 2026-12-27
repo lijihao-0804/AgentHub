@@ -1,0 +1,665 @@
+{
+  "dataset": "MuSiQue-Ans v1.0 dev",
+  "dev_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+  "candidate": "packages.knowledge.chain_rank.rank_chains",
+  "policy": {
+    "slots": 4,
+    "utf8_cap": 4000,
+    "weights": {
+      "bm25": 0.0,
+      "bridge": 0.8
+    },
+    "chain": {
+      "limit": 4,
+      "max_hops": 4,
+      "max_bytes": 4000
+    },
+    "chain_budget_aware_ranking": true
+  },
+  "bootstrap": {
+    "seed": 20261023,
+    "samples": 5000,
+    "confidence": 0.95
+  },
+  "all": {
+    "n": 2417,
+    "pool_sizes": {
+      "17": 2,
+      "18": 5,
+      "19": 9,
+      "20": 2401
+    },
+    "paired": {
+      "bridge_vs_bm25": {
+        "complete": {
+          "wins": 261,
+          "losses": 55,
+          "ties": 2101,
+          "groups": 528,
+          "inference_valid": true,
+          "delta": 0.085229624,
+          "ci95": [
+            0.06461322,
+            0.107755002
+          ]
+        },
+        "support_f1": {
+          "wins": 472,
+          "losses": 220,
+          "ties": 1725,
+          "groups": 528,
+          "inference_valid": true,
+          "delta": 0.027150935,
+          "ci95": [
+            0.012266143,
+            0.040855431
+          ]
+        }
+      },
+      "chain_vs_bm25": {
+        "complete": {
+          "wins": 542,
+          "losses": 163,
+          "ties": 1712,
+          "groups": 528,
+          "inference_valid": true,
+          "delta": 0.156805958,
+          "ci95": [
+            0.126445826,
+            0.188477998
+          ]
+        },
+        "support_f1": {
+          "wins": 892,
+          "losses": 620,
+          "ties": 905,
+          "groups": 528,
+          "inference_valid": true,
+          "delta": 0.045266663,
+          "ci95": [
+            0.02266198,
+            0.067277712
+          ]
+        }
+      },
+      "chain_vs_bridge": {
+        "complete": {
+          "wins": 369,
+          "losses": 196,
+          "ties": 1852,
+          "groups": 528,
+          "inference_valid": true,
+          "delta": 0.071576334,
+          "ci95": [
+            0.04885262,
+            0.0966062
+          ]
+        },
+        "support_f1": {
+          "wins": 720,
+          "losses": 623,
+          "ties": 1074,
+          "groups": 528,
+          "inference_valid": true,
+          "delta": 0.018115728,
+          "ci95": [
+            -0.000211278,
+            0.036998975
+          ]
+        }
+      }
+    },
+    "bm25": {
+      "pre_complete": 359,
+      "complete": 348,
+      "support_em": 3,
+      "ranking_miss": 2058,
+      "budget_loss": 11,
+      "support_f1": 0.391358827,
+      "precision": 0.329402841,
+      "recall": 0.504585574,
+      "bytes": 2385.799338022,
+      "pre_bytes": 2439.256516343,
+      "delivered": 3.955316508,
+      "selected": 4.0,
+      "pre_precision": 0.327058337,
+      "pre_recall": 0.508274721,
+      "pre_support_f1": 0.391285931,
+      "complete_rate": 0.1439801406702524,
+      "max_bytes": 4000,
+      "rank_us": {
+        "mean": 69.775,
+        "p50": 63.8,
+        "p95": 117.2
+      }
+    },
+    "bridge": {
+      "pre_complete": 564,
+      "complete": 554,
+      "support_em": 18,
+      "ranking_miss": 1853,
+      "budget_loss": 10,
+      "support_f1": 0.418509762,
+      "precision": 0.351365329,
+      "recall": 0.54230451,
+      "bytes": 2408.500206868,
+      "pre_bytes": 2466.677699628,
+      "delivered": 3.947455523,
+      "selected": 4.0,
+      "pre_precision": 0.349089781,
+      "pre_recall": 0.546648738,
+      "pre_support_f1": 0.418824005,
+      "complete_rate": 0.22920976417045924,
+      "max_bytes": 4000,
+      "rank_us": {
+        "mean": 638.273,
+        "p50": 612.5,
+        "p95": 924.2
+      }
+    },
+    "chain": {
+      "pre_complete": 727,
+      "complete": 727,
+      "support_em": 39,
+      "ranking_miss": 1690,
+      "budget_loss": 0,
+      "support_f1": 0.43662549,
+      "precision": 0.364156668,
+      "recall": 0.570369604,
+      "bytes": 2640.815059992,
+      "pre_bytes": 2640.815059992,
+      "delivered": 3.996276376,
+      "selected": 3.996276376,
+      "pre_precision": 0.364156668,
+      "pre_recall": 0.570369604,
+      "pre_support_f1": 0.43662549,
+      "complete_rate": 0.30078609846917664,
+      "max_bytes": 3998,
+      "rank_us": {
+        "mean": 2395.103,
+        "p50": 2322.4,
+        "p95": 3302.7
+      }
+    }
+  },
+  "by_hops": {
+    "2": {
+      "n": 1252,
+      "pool_sizes": {
+        "19": 2,
+        "20": 1250
+      },
+      "paired": {
+        "bridge_vs_bm25": {
+          "complete": {
+            "wins": 208,
+            "losses": 43,
+            "ties": 1001,
+            "groups": 477,
+            "inference_valid": true,
+            "delta": 0.131789137,
+            "ci95": [
+              0.098725859,
+              0.16611091
+            ]
+          },
+          "support_f1": {
+            "wins": 245,
+            "losses": 80,
+            "ties": 927,
+            "groups": 477,
+            "inference_valid": true,
+            "delta": 0.040202343,
+            "ci95": [
+              0.027142281,
+              0.05322802
+            ]
+          }
+        },
+        "chain_vs_bm25": {
+          "complete": {
+            "wins": 413,
+            "losses": 124,
+            "ties": 715,
+            "groups": 477,
+            "inference_valid": true,
+            "delta": 0.230830671,
+            "ci95": [
+              0.185298121,
+              0.275173227
+            ]
+          },
+          "support_f1": {
+            "wins": 480,
+            "losses": 255,
+            "ties": 517,
+            "groups": 477,
+            "inference_valid": true,
+            "delta": 0.067172524,
+            "ci95": [
+              0.045926725,
+              0.088086947
+            ]
+          }
+        },
+        "chain_vs_bridge": {
+          "complete": {
+            "wins": 264,
+            "losses": 140,
+            "ties": 848,
+            "groups": 477,
+            "inference_valid": true,
+            "delta": 0.099041534,
+            "ci95": [
+              0.063068555,
+              0.136705645
+            ]
+          },
+          "support_f1": {
+            "wins": 336,
+            "losses": 266,
+            "ties": 650,
+            "groups": 477,
+            "inference_valid": true,
+            "delta": 0.026970181,
+            "ci95": [
+              0.0084932,
+              0.045726729
+            ]
+          }
+        }
+      },
+      "bm25": {
+        "pre_complete": 307,
+        "complete": 302,
+        "support_em": 1,
+        "ranking_miss": 945,
+        "budget_loss": 5,
+        "support_f1": 0.363977636,
+        "precision": 0.274294462,
+        "recall": 0.542332268,
+        "bytes": 2309.876198083,
+        "pre_bytes": 2352.857028754,
+        "delivered": 3.966453674,
+        "selected": 4.0,
+        "pre_precision": 0.272364217,
+        "pre_recall": 0.544728435,
+        "pre_support_f1": 0.36315229,
+        "complete_rate": 0.24121405750798722,
+        "max_bytes": 4000,
+        "rank_us": {
+          "mean": 64.465,
+          "p50": 58.8,
+          "p95": 106.7
+        }
+      },
+      "bridge": {
+        "pre_complete": 471,
+        "complete": 467,
+        "support_em": 0,
+        "ranking_miss": 781,
+        "budget_loss": 4,
+        "support_f1": 0.404179979,
+        "precision": 0.304113419,
+        "recall": 0.603434505,
+        "bytes": 2322.656549521,
+        "pre_bytes": 2361.496805112,
+        "delivered": 3.968051118,
+        "selected": 4.0,
+        "pre_precision": 0.302715655,
+        "pre_recall": 0.60543131,
+        "pre_support_f1": 0.403620873,
+        "complete_rate": 0.3730031948881789,
+        "max_bytes": 4000,
+        "rank_us": {
+          "mean": 610.161,
+          "p50": 589.1,
+          "p95": 862.3
+        }
+      },
+      "chain": {
+        "pre_complete": 591,
+        "complete": 591,
+        "support_em": 1,
+        "ranking_miss": 661,
+        "budget_loss": 0,
+        "support_f1": 0.43115016,
+        "precision": 0.323615548,
+        "recall": 0.646166134,
+        "bytes": 2561.085463259,
+        "pre_bytes": 2561.085463259,
+        "delivered": 3.99600639,
+        "selected": 3.99600639,
+        "pre_precision": 0.323615548,
+        "pre_recall": 0.646166134,
+        "pre_support_f1": 0.43115016,
+        "complete_rate": 0.4720447284345048,
+        "max_bytes": 3998,
+        "rank_us": {
+          "mean": 2327.022,
+          "p50": 2275.3,
+          "p95": 3222.1
+        }
+      }
+    },
+    "3": {
+      "n": 760,
+      "pool_sizes": {
+        "17": 2,
+        "18": 5,
+        "19": 7,
+        "20": 746
+      },
+      "paired": {
+        "bridge_vs_bm25": {
+          "complete": {
+            "wins": 40,
+            "losses": 12,
+            "ties": 708,
+            "groups": 65,
+            "inference_valid": true,
+            "delta": 0.036842105,
+            "ci95": [
+              0.005426494,
+              0.071191182
+            ]
+          },
+          "support_f1": {
+            "wins": 139,
+            "losses": 95,
+            "ties": 526,
+            "groups": 65,
+            "inference_valid": true,
+            "delta": 0.005551378,
+            "ci95": [
+              -0.034308192,
+              0.041012672
+            ]
+          }
+        },
+        "chain_vs_bm25": {
+          "complete": {
+            "wins": 91,
+            "losses": 38,
+            "ties": 631,
+            "groups": 65,
+            "inference_valid": true,
+            "delta": 0.069736842,
+            "ci95": [
+              0.00817137,
+              0.122241828
+            ]
+          },
+          "support_f1": {
+            "wins": 231,
+            "losses": 264,
+            "ties": 265,
+            "groups": 65,
+            "inference_valid": true,
+            "delta": -0.007393484,
+            "ci95": [
+              -0.063868838,
+              0.044440952
+            ]
+          }
+        },
+        "chain_vs_bridge": {
+          "complete": {
+            "wins": 73,
+            "losses": 48,
+            "ties": 639,
+            "groups": 65,
+            "inference_valid": true,
+            "delta": 0.032894737,
+            "ci95": [
+              -0.013627942,
+              0.071923724
+            ]
+          },
+          "support_f1": {
+            "wins": 224,
+            "losses": 251,
+            "ties": 285,
+            "groups": 65,
+            "inference_valid": true,
+            "delta": -0.012944862,
+            "ci95": [
+              -0.061827434,
+              0.029850214
+            ]
+          }
+        }
+      },
+      "bm25": {
+        "pre_complete": 51,
+        "complete": 45,
+        "support_em": 1,
+        "ranking_miss": 709,
+        "budget_loss": 6,
+        "support_f1": 0.436654135,
+        "precision": 0.387171053,
+        "recall": 0.503070175,
+        "bytes": 2519.276315789,
+        "pre_bytes": 2611.246052632,
+        "delivered": 3.921052632,
+        "selected": 4.0,
+        "pre_precision": 0.382894737,
+        "pre_recall": 0.510526316,
+        "pre_support_f1": 0.437593985,
+        "complete_rate": 0.05921052631578947,
+        "max_bytes": 3992,
+        "rank_us": {
+          "mean": 74.689,
+          "p50": 67.4,
+          "p95": 127.6
+        }
+      },
+      "bridge": {
+        "pre_complete": 79,
+        "complete": 73,
+        "support_em": 4,
+        "ranking_miss": 681,
+        "budget_loss": 6,
+        "support_f1": 0.442205514,
+        "precision": 0.393201754,
+        "recall": 0.507894737,
+        "bytes": 2551.55,
+        "pre_bytes": 2666.288157895,
+        "delivered": 3.890789474,
+        "selected": 4.0,
+        "pre_precision": 0.388815789,
+        "pre_recall": 0.518421053,
+        "pre_support_f1": 0.444360902,
+        "complete_rate": 0.09605263157894736,
+        "max_bytes": 3985,
+        "rank_us": {
+          "mean": 672.91,
+          "p50": 638.6,
+          "p95": 987.8
+        }
+      },
+      "chain": {
+        "pre_complete": 98,
+        "complete": 98,
+        "support_em": 0,
+        "ranking_miss": 662,
+        "budget_loss": 0,
+        "support_f1": 0.429260652,
+        "precision": 0.375877193,
+        "recall": 0.500438596,
+        "bytes": 2737.340789474,
+        "pre_bytes": 2737.340789474,
+        "delivered": 3.996052632,
+        "selected": 3.996052632,
+        "pre_precision": 0.375877193,
+        "pre_recall": 0.500438596,
+        "pre_support_f1": 0.429260652,
+        "complete_rate": 0.12894736842105264,
+        "max_bytes": 3996,
+        "rank_us": {
+          "mean": 2488.43,
+          "p50": 2371.3,
+          "p95": 3502.5
+        }
+      }
+    },
+    "4": {
+      "n": 405,
+      "pool_sizes": {
+        "20": 405
+      },
+      "paired": {
+        "bridge_vs_bm25": {
+          "complete": {
+            "wins": 13,
+            "losses": 0,
+            "ties": 392,
+            "groups": 29,
+            "inference_valid": true,
+            "delta": 0.032098765,
+            "ci95": [
+              0.011363636,
+              0.061094034
+            ]
+          },
+          "support_f1": {
+            "wins": 88,
+            "losses": 45,
+            "ties": 272,
+            "groups": 29,
+            "inference_valid": true,
+            "delta": 0.027336861,
+            "ci95": [
+              0.002586565,
+              0.052896537
+            ]
+          }
+        },
+        "chain_vs_bm25": {
+          "complete": {
+            "wins": 38,
+            "losses": 1,
+            "ties": 366,
+            "groups": 29,
+            "inference_valid": true,
+            "delta": 0.091358025,
+            "ci95": [
+              0.024154173,
+              0.174936358
+            ]
+          },
+          "support_f1": {
+            "wins": 181,
+            "losses": 101,
+            "ties": 123,
+            "groups": 29,
+            "inference_valid": true,
+            "delta": 0.076366843,
+            "ci95": [
+              0.001320568,
+              0.14256199
+            ]
+          }
+        },
+        "chain_vs_bridge": {
+          "complete": {
+            "wins": 32,
+            "losses": 8,
+            "ties": 365,
+            "groups": 29,
+            "inference_valid": true,
+            "delta": 0.059259259,
+            "ci95": [
+              0.003400786,
+              0.123737999
+            ]
+          },
+          "support_f1": {
+            "wins": 160,
+            "losses": 106,
+            "ties": 139,
+            "groups": 29,
+            "inference_valid": true,
+            "delta": 0.049029982,
+            "ci95": [
+              -0.016127476,
+              0.107142857
+            ]
+          }
+        }
+      },
+      "bm25": {
+        "pre_complete": 1,
+        "complete": 1,
+        "support_em": 1,
+        "ranking_miss": 404,
+        "budget_loss": 0,
+        "support_f1": 0.391005291,
+        "precision": 0.391358025,
+        "recall": 0.390740741,
+        "bytes": 2370.02962963,
+        "pre_bytes": 2383.602469136,
+        "delivered": 3.985185185,
+        "selected": 4.0,
+        "pre_precision": 0.391358025,
+        "pre_recall": 0.391358025,
+        "pre_support_f1": 0.391358025,
+        "complete_rate": 0.0024691358024691358,
+        "max_bytes": 3996,
+        "rank_us": {
+          "mean": 76.968,
+          "p50": 71.1,
+          "p95": 128.3
+        }
+      },
+      "bridge": {
+        "pre_complete": 14,
+        "complete": 14,
+        "support_em": 14,
+        "ranking_miss": 391,
+        "budget_loss": 0,
+        "support_f1": 0.418342152,
+        "precision": 0.418930041,
+        "recall": 0.417901235,
+        "bytes": 2405.434567901,
+        "pre_bytes": 2417.251851852,
+        "delivered": 3.990123457,
+        "selected": 4.0,
+        "pre_precision": 0.417901235,
+        "pre_recall": 0.417901235,
+        "pre_support_f1": 0.417901235,
+        "complete_rate": 0.0345679012345679,
+        "max_bytes": 3933,
+        "rank_us": {
+          "mean": 660.178,
+          "p50": 640.7,
+          "p95": 952.7
+        }
+      },
+      "chain": {
+        "pre_complete": 38,
+        "complete": 38,
+        "support_em": 38,
+        "ranking_miss": 367,
+        "budget_loss": 0,
+        "support_f1": 0.467372134,
+        "precision": 0.467489712,
+        "recall": 0.467283951,
+        "bytes": 2706.15308642,
+        "pre_bytes": 2706.15308642,
+        "delivered": 3.997530864,
+        "selected": 3.997530864,
+        "pre_precision": 0.467489712,
+        "pre_recall": 0.467283951,
+        "pre_support_f1": 0.467372134,
+        "complete_rate": 0.09382716049382717,
+        "max_bytes": 3997,
+        "rank_us": {
+          "mean": 2430.431,
+          "p50": 2368.5,
+          "p95": 3185.0
+        }
+      }
+    }
+  }
+}

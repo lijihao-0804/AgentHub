@@ -1,0 +1,196 @@
+{
+  "dataset": "SciFact TRAIN, previously exposed 553",
+  "sha256": {
+    "questions.jsonl": "7e532d02c35a5cd9530ecd2072f106c247c18f23fd67905b4d181b65ca91785f",
+    "train.tsv": "a53f2114831916c096b6c37d9e54da68cef4efdcdbd5ed46533601af972acf1d",
+    "corpus.jsonl": "dec31c8182f3d744c7d2c09423756fd1d17cbef75808db13ba01cc0aab4d1ac6"
+  },
+  "selected_queries_sha256": "6d2a210adce22b064044f2b72aa44f8ef0450417acbc4efaf623bf9117bae346",
+  "policy": {
+    "unit": "whole title and abstract",
+    "pool": "corpus WordBM25",
+    "depth": 20,
+    "slots": 4,
+    "utf8_cap": 4000,
+    "weights": {
+      "bm25": 0.0,
+      "bridge": 0.8
+    },
+    "chain": {
+      "limit": 4,
+      "max_hops": 4,
+      "max_bytes": 4000
+    },
+    "rank_us": "excludes shortlist, index construction and common admission",
+    "ranking_miss": "pool complete but top-k incomplete, including chain internal budget",
+    "budget_loss": "complete top-k lost at common admission only",
+    "complete": "all positive TRAIN sources, not historical top-five chunk rationales"
+  },
+  "bootstrap": {
+    "seed": 20261023,
+    "samples": 5000,
+    "groups": "shared positive"
+  },
+  "all": {
+    "n": 553,
+    "pool_sizes": {
+      "20": 553
+    },
+    "paired": {
+      "bridge_vs_bm25": {
+        "complete": {
+          "wins": 1,
+          "losses": 0,
+          "ties": 552,
+          "groups": 367,
+          "inference_valid": true,
+          "delta": 0.001808318,
+          "ci95": [
+            0.0,
+            0.005628518
+          ]
+        },
+        "support_f1": {
+          "wins": 1,
+          "losses": 0,
+          "ties": 552,
+          "groups": 367,
+          "inference_valid": true,
+          "delta": 0.001205546,
+          "ci95": [
+            0.0,
+            0.003752345
+          ]
+        }
+      },
+      "chain_vs_bm25": {
+        "complete": {
+          "wins": 13,
+          "losses": 186,
+          "ties": 354,
+          "groups": 367,
+          "inference_valid": true,
+          "delta": -0.31283906,
+          "ci95": [
+            -0.364584273,
+            -0.261902597
+          ]
+        },
+        "support_f1": {
+          "wins": 16,
+          "losses": 248,
+          "ties": 289,
+          "groups": 367,
+          "inference_valid": true,
+          "delta": -0.23732455,
+          "ci95": [
+            -0.274462206,
+            -0.202349277
+          ]
+        }
+      },
+      "chain_vs_bridge": {
+        "complete": {
+          "wins": 12,
+          "losses": 186,
+          "ties": 355,
+          "groups": 367,
+          "inference_valid": true,
+          "delta": -0.314647378,
+          "ci95": [
+            -0.366415442,
+            -0.263525305
+          ]
+        },
+        "support_f1": {
+          "wins": 15,
+          "losses": 248,
+          "ties": 290,
+          "groups": 367,
+          "inference_valid": true,
+          "delta": -0.238530096,
+          "ci95": [
+            -0.274863531,
+            -0.203527949
+          ]
+        }
+      }
+    },
+    "bm25": {
+      "pre_complete": 352,
+      "complete": 308,
+      "support_em": 35,
+      "ranking_miss": 101,
+      "budget_loss": 44,
+      "support_f1": 0.375359511,
+      "precision": 0.296112116,
+      "recall": 0.569981917,
+      "bytes": 3362.226039783,
+      "pre_bytes": 6700.605786618,
+      "delivered": 2.215189873,
+      "selected": 4.0,
+      "pre_precision": 0.175858951,
+      "pre_recall": 0.648342375,
+      "pre_support_f1": 0.272304027,
+      "complete_rate": 0.5569620253164557,
+      "max_bytes": 3999,
+      "rank_us": {
+        "mean": 94.61,
+        "p50": 81.9,
+        "p95": 174.4
+      }
+    },
+    "bridge": {
+      "pre_complete": 352,
+      "complete": 309,
+      "support_em": 35,
+      "ranking_miss": 101,
+      "budget_loss": 43,
+      "support_f1": 0.376565056,
+      "precision": 0.297016275,
+      "recall": 0.571790235,
+      "bytes": 3362.238698011,
+      "pre_bytes": 6699.580470163,
+      "delivered": 2.215189873,
+      "selected": 4.0,
+      "pre_precision": 0.175858951,
+      "pre_recall": 0.648342375,
+      "pre_support_f1": 0.272304027,
+      "complete_rate": 0.5587703435804702,
+      "max_bytes": 3999,
+      "rank_us": {
+        "mean": 1791.051,
+        "p50": 1643.5,
+        "p95": 2865.9
+      }
+    },
+    "chain": {
+      "pre_complete": 135,
+      "complete": 135,
+      "support_em": 0,
+      "ranking_miss": 318,
+      "budget_loss": 0,
+      "support_f1": 0.138034961,
+      "precision": 0.0973478,
+      "recall": 0.252411091,
+      "bytes": 3671.410488246,
+      "pre_bytes": 3671.410488246,
+      "delivered": 2.748643761,
+      "selected": 2.748643761,
+      "pre_precision": 0.0973478,
+      "pre_recall": 0.252411091,
+      "pre_support_f1": 0.138034961,
+      "complete_rate": 0.244122965641953,
+      "max_bytes": 3998,
+      "rank_us": {
+        "mean": 5703.256,
+        "p50": 5160.4,
+        "p95": 7822.1
+      }
+    },
+    "positives": 625,
+    "pool_hits": 516,
+    "pool_complete": 453,
+    "pool_miss": 100
+  }
+}
