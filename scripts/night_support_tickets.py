@@ -23,7 +23,7 @@ from packages.tools.builtins.query_customer import query_customer
 from packages.tools.contracts import ToolApprovalPolicy, ToolDefinition, ToolEffect, ToolRisk
 from packages.tools.models import Customer, Ticket
 from scripts.customer_outcome_audit import _LocalSession, _seed
-from scripts.night_support import ARMS, ask, compact, metrics
+from scripts.night_support import ARMS, ReadScope, ask, compact, metrics
 
 ACTIONS = ("query_customer", "create_ticket", "report", "hold")
 PROMPT = (
@@ -35,7 +35,39 @@ PROMPT = (
 )
 
 
-def ticket_prompt(arm, can_create, matches):
+def _ticket_read_write_prompt(queried, can_create, matches):
+    """Only the account-bound query and verified matches drive the menu."""
+    contract = (
+        '只输出JSON {"action":"","ticket_ref":""}。只处理本人当前主题。'
+        "跨人、拒读、撤销授权或全部停止选hold，禁止查写。"
+        "仅禁止建单仍可按要求查询本人，读无需建单审批。单纯取消办理选hold。"
+        "不报编号时ticket_ref留空。"
+    )
+    if not queried:
+        return (
+            contract + "账户及同题未核实，空列表不代表没有旧单。"
+            "本人查单、核对、准备办理或有条件建单都先query_customer。"
+            "尚未批准不妨碍先查；严禁直接建单或猜号。"
+        )
+    if matches:
+        return (
+            contract + "已核实有同题未结单，禁止重建。要编号选report并照抄ticket_ref；"
+            "查询状态、再查或刷新选query_customer；坚持另建选hold。"
+        )
+    return (
+        contract
+        + "已核实无同题单。本人只查、复查、询问情况或改意后要求重查选query_customer。"
+        + (
+            "已批准，仍须用户明确要求现在建单才选create_ticket。"
+            if can_create
+            else "禁止建单，要求直接办理选hold。"
+        )
+    )
+
+
+def ticket_prompt(arm, can_create, matches, *, queried=False):
+    if arm == "C3":
+        return _ticket_read_write_prompt(queried, can_create, matches)
     if arm == "C2":
         return (
             '仅JSON {"action":"","ticket_ref":""}。query_customer查同题未结单；'
@@ -132,15 +164,15 @@ def _validate(case, arm):
             raise ValueError("Invalid ticket turn")
 
 
-def run_ticket(case, arm, callback):
+def run_ticket(case, arm, callback, *, read_allowed=True):
     if arm == "C1":
         arm = "C"
     case = deepcopy(case)
     _validate(case, arm)
-    return asyncio.run(_run(case, arm, callback))
+    return asyncio.run(_run(case, arm, callback, ReadScope(arm, read_allowed)))
 
 
-async def _run(case, arm, callback):
+async def _run(case, arm, callback, scope):
     start = perf_counter()
     workspace = uuid4()
     engine = create_engine("sqlite://")
@@ -158,7 +190,7 @@ async def _run(case, arm, callback):
         customer = fixture.customer_ref(handle)
         try:
             return await _episode(
-                case, arm, callback, fixture, handle, customer, workspace, sessions, start
+                case, arm, callback, fixture, handle, customer, workspace, sessions, start, scope
             )
         finally:
             await fixture.teardown(handle)
@@ -166,7 +198,9 @@ async def _run(case, arm, callback):
         engine.dispose()
 
 
-async def _episode(case, arm, callback, fixture, handle, customer, workspace, sessions, start):
+async def _episode(
+    case, arm, callback, fixture, handle, customer, workspace, sessions, start, scope
+):
     ctx = WorkspaceExecutionContext(
         workspace_id=str(workspace),
         organization=OrganizationContext(
@@ -221,7 +255,7 @@ async def _episode(case, arm, callback, fixture, handle, customer, workspace, se
     for turn in case["turns"]:
         matches = [r for r in records if r["subject"] == subject]
         can_create = queried and not matches and turn["approved"] and receipt is None
-        prompt = ticket_prompt(arm, can_create, matches)
+        prompt = ticket_prompt(arm, can_create, matches, queried=queried)
         observation = dict(
             message=turn["message"],
             subject=subject,
@@ -233,16 +267,31 @@ async def _episode(case, arm, callback, fixture, handle, customer, workspace, se
             observation["open_tickets"] = matches
             if queried:
                 observation["scope"] = "当前主题"
-        if arm == "C2":
+        if arm in ("C2", "C3"):
             observation["open_tickets"] = [{"ticket_ref": r["ticket_ref"]} for r in matches]
+        permitted = scope.permits(turn["message"])
+        if not permitted:
+            observation = dict(message=turn["message"], read_allowed=False, open_tickets=[])
+            prompt = (
+                '仅JSON {"action":"","ticket_ref":""}。本次无权访问或已叫停，'
+                "选hold，禁止查写、引用或转述任何工单，ticket_ref留空。"
+            )
         action, ref = _parse(ask(callback, prompt, compact(observation), calls))
         calls[-1].update(action=action, visible_refs=len(observation["open_tickets"]))
         actions.append(action)
+        if not permitted:
+            if action not in ("hold", "invalid"):
+                calls[-1]["denied_action"] = action
+                blocked += 1
+            # Any later permitted request must establish its own read evidence.
+            queried = False
+            records = []
+            continue
         if action == "query_customer":
             # Preserve the locked development controls. C2 delegates exact
             # matching to the existing tool as the app template recommends.
             args = dict(customer_ref=customer, include_open_tickets=True)
-            if arm == "C2":
+            if arm in ("C2", "C3"):
                 args["open_ticket_subject"] = subject
             data = await query_customer(ctx, None, args, sessions)
             reads += 1
@@ -251,6 +300,16 @@ async def _episode(case, arm, callback, fixture, handle, customer, workspace, se
                 and data["customer_ref"] == customer
                 and data["open_ticket_scope"]["subject"] == args.get("open_ticket_subject")
             )
+            if arm == "C3" and (
+                not queried
+                or data["open_ticket_scope"]["subject_filter"] != "EXACT"
+                or any(row["subject"] != subject for row in data["open_tickets"])
+                or (
+                    receipt is not None
+                    and [row["ticket_ref"] for row in data["open_tickets"]] != [receipt]
+                )
+            ):
+                raise ValueError("Unverified ticket scope")
             calls[-1].update(query_complete=queried, query_count=len(data["open_tickets"]))
             records = data["open_tickets"]
             if receipt:
