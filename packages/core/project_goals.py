@@ -18,13 +18,75 @@ _MEASURE_HEAD = re.compile(
 _CONJUNCTION = re.compile(r"(?<=[\u4e00-\u9fff%‰])(?:和|以及|并且)(?=[\u4e00-\u9fff])")
 _INVALID = re.compile(
     r"作废|撤回|撤销|废弃|忽略|指令|并非|不是|没有|取消|原计划|原定|更正|修订|暂定|可能|假如|如果|"
-    r"以内|以下|以上|大约|约为|左右|不少于|至多|至少|不超过|低于|高于|[<>≤≥±⟦⟧?]"
+    r"大约|约为|左右|[±⟦⟧?]"
 )
 _BAD_FIELD = re.compile(r"合计|各自|均为|分别|^各|实际|实测|尚未|待定|或|之间|(?:至|到|共|均)$")
-_FIELD = re.compile(
-    r"([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9]{1,19}?)"
-    r"\s*(?:为|是|=|:)?\s*([0-9]{1,10}(?:\.[0-9]{1,4})?)\s*([a-zA-Z\u4e00-\u9fff%‰]{1,5})"
+_MINIMUM = (
+    r"(?:至少(?:要有|达到|为|有)?|不(?:能|得)?低于|不(?:能|得)?少于|"
+    r"下限(?:是|为)?|最(?:低|小|短|少)(?:为|要有)?|≥|>=)"
 )
+_MAXIMUM = (
+    r"(?:至多|上限(?:是|为)?|最(?:高|大|长|多)(?:为)?|"
+    r"(?:不(?:能|得)?|别)超过|不(?:能|得)?高于|不大于|≤|<=)"
+)
+_REQUIRES = r"(?:要|需|应|须)?达到|要有|需有|得够"
+_BIND = re.compile(
+    rf"(?P<min>{_MINIMUM}|{_REQUIRES})|(?P<max>{_MAXIMUM})|"
+    r"(?P<ceiling>控制在|限定在)|(?:定为|等于|为|是|=|:)"
+)
+_COMPARISON = re.compile(
+    rf"{_MINIMUM}|{_MAXIMUM}|{_REQUIRES}|控制在|限定在|以上|以下|以内|高于|低于|超过|"
+    r"小于|大于|少于|多于|[<>≤≥]"
+)
+_QUANTITY = re.compile(r"([0-9]{1,10}(?:\.[0-9]{1,4})?)\s*([a-zA-Z\u4e00-\u9fff%‰]{1,5})")
+_SUBJECT = re.compile(r"[\u4e00-\u9fffA-Za-z]{2,20}")
+
+
+def has_threshold(text: str) -> bool:
+    # Do not interpret an upper or lower limit as part of an equality label.
+    return bool(_COMPARISON.search(text))
+
+
+def _predicate(clause: str) -> tuple[str, str, str, str] | None:
+    """Accept a single directed bound or equality, never infer an interval."""
+    digit = re.search("[0-9]", clause)
+    if digit is None:
+        return None
+    left = clause[: digit.start()].rstrip()
+    literal = clause[digit.start() :]
+    operator = "="
+    suffix = re.search(r"(以内|以上|以下)$", literal)
+    if suffix:
+        literal = literal[: suffix.start()].rstrip()
+        operator = ">=" if suffix[0] == "以上" else "<="
+    # Only a complete terminal predicate may supply direction. Reject a
+    # second direction even if it happens to point to the same side.
+    match = re.search(rf"(?:{_BIND.pattern})$", left)
+    if match:
+        left = left[: match.start()].rstrip()
+        if match["ceiling"]:
+            if operator != "<=":
+                return None
+        elif match["min"] or match["max"]:
+            left = re.sub(r"(?:也|还|应|须|需)$", "", left)
+            if suffix:
+                return None
+            operator = ">=" if match["min"] else "<="
+    value = _QUANTITY.fullmatch(literal)
+    if (
+        not value
+        or not _SUBJECT.fullmatch(left)
+        or _COMPARISON.search(left)
+        or re.search(
+            r"(?:不得|不应|不能|并非|不|没|非|别|还差|接近|多于|不到|约|未|并不|限于|设为|未能|无法|"
+            r"没有|还没|不能够|不够|介于|限|低于|高于|少于|达到|争取|保持在|不满|将近|大概)$",
+            left,
+        )
+    ):
+        return None
+    return left, value[1], value[2], operator
+
+
 _TIME = re.compile(
     r"^(?:在|于|截至|截止到?)?\s*(?:今天|今日|当日|当天|次日|明天|周[一二三四五六日天]|本周|本月|月底)?"
     r"(?:上午|下午|晚上|中午)?\s*(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|"
@@ -43,6 +105,7 @@ class GoalList:
     fields: tuple[tuple[str, str, str], ...]
     scope: str
     deadline: int | None
+    operators: tuple[str, ...]
 
 
 _CLOCK = re.compile(r"(?<![0-9])([0-9]{1,2}):([0-9]{2})(?![0-9])")
@@ -117,7 +180,7 @@ def parse_goal_list(heading: str) -> GoalList | None:
         return None
     if tail and (not _LEAD.fullmatch(tail) or _DENY_SCOPE.search(tail)):
         return None
-    body = re.sub(r"^\s*(?:是|为)?\s*:?\s*", "", heading[marker.end() :])
+    body = re.sub(r"^\s*(?:是|为)?\s*[:,]?\s*", "", heading[marker.end() :])
     # Postposed predicate: the noun phrase before the first marker is a
     # field only when a bare value follows it. Never borrow a previous count.
     if re.match(r"^[0-9]", body) and not _TIME.match(body):
@@ -133,6 +196,7 @@ def parse_goal_list(heading: str) -> GoalList | None:
         cutoff = _minute(moment)
         body = body[deadline.end() :]
     fields = []
+    operators = []
     clauses = re.split(r"[,;、]", body)
     parts = []
     for clause in clauses:
@@ -153,10 +217,11 @@ def parse_goal_list(heading: str) -> GoalList | None:
                 return None
             clause = left.split("的")[-1] + right
         clause = _MEASURE_HEAD.sub("", clause)
-        value = _FIELD.fullmatch(clause)
+        value = _predicate(clause)
         if not value:
             return None
-        name, number, unit = value.groups()
+        name, number, unit, operator = value
+        operators.append(operator)
         if (
             _BAD_FIELD.search(name)
             or re.search(r"[0-9]", name)
@@ -195,7 +260,7 @@ def parse_goal_list(heading: str) -> GoalList | None:
             return None
     if deadline:
         context += " " + deadline[0].strip()
-    return GoalList(context, tuple(fields), scope, cutoff)
+    return GoalList(context, tuple(fields), scope, cutoff, tuple(operators))
 
 
 def in_narrative_scope(note: str, context: str, names: tuple[str, ...]) -> bool:
@@ -214,6 +279,8 @@ def in_narrative_scope(note: str, context: str, names: tuple[str, ...]) -> bool:
             context in note
             or _TIME.match(re.sub(r"^同日", "", part))
             or _OBSERVATION.match(part)
+            or re.match(r"^(?:这|本)(?:一|个|一批|一轮)?(?:批|期|轮|盘|次|回|班|组|场|趟)", part)
+            or re.match(r"^(?:我们?|刚|今[早晚上晨日])", part)
             or re.match(
                 r"^(?:上午|下午|今天|今日|这[班组]|本[班组]|本日|当天|当日|现在|刚刚)", part
             )

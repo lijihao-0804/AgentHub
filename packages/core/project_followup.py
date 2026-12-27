@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from unicodedata import normalize
 
 from packages.core.project_evidence import separate_scopes
-from packages.core.project_goals import GoalList, in_narrative_scope, parse_goal_list
+from packages.core.project_goals import GoalList, has_threshold, in_narrative_scope, parse_goal_list
 from packages.core.project_observation import match_observation
 from packages.core.project_quantities import comparable_literals, quantity_literals
 from packages.core.repository_evidence import source_kind
@@ -87,7 +87,7 @@ def brief(records: tuple["Source", ...], *, clauses: bool = False) -> Brief | No
     plan = None
     goal = _HEADER.fullmatch(heading)
     metrics = []
-    if goal:
+    if goal and not (clauses and has_threshold(goal[2])):
         subject, body = goal.groups()
         for part in re.split("[,、;]", body):
             if not (match := _COUNT.fullmatch(part.strip())) or _QUALIFIED.search(match[3]):

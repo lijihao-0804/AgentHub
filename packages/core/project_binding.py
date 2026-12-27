@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from packages.core.project_evidence import separate_scopes
 from packages.core.project_followup import _QUALIFIED, Brief, Focus
-from packages.core.project_goals import current_observation
+from packages.core.project_goals import current_observation, has_threshold
 from packages.core.project_spans import spans
 
 _MAX_REFERENCES = 24
@@ -108,7 +108,11 @@ def _in_scope(b: Brief, ref: Position, field: int) -> bool:
     right = _BREAK.split(note[ref.end :])[0].lstrip()
     # A lexical adjective ending in 正 followed by the locative 在 does not
     # necessarily mean work is in progress. Preserve all other qualifiers.
-    if b.plan and re.match(r"\s*(?:排除|不包括|不含|不是|并非)", left):
+    if b.plan and (
+        re.match(r"\s*(?:排除|不包括|不含|不是|并非)", left)
+        or has_threshold(left)
+        or re.match(r"(?:以下|至多|以内|以上)", right)
+    ):
         return False
     qualified = any(
         not (m.group() == "正在" and left[: m.start()].endswith("真"))
@@ -179,7 +183,18 @@ def resolve(b: Brief, draft: str) -> tuple[str, ...] | None:
         value = ref.values[i]
         if value is None or not _allowed(b, ref, i):
             return None
-        results.append("Y" if value == Decimal(metric.number) else "N")
+        # The model selects a position, never the operator or target value.
+        operator = b.plan.operators[i] if b.plan else "="
+        target = Decimal(metric.number)
+        if operator == ">=":
+            satisfied = value >= target
+        elif operator == "<=":
+            satisfied = value <= target
+        elif operator == "=":
+            satisfied = value == target
+        else:
+            return None
+        results.append("Y" if satisfied else "N")
     return tuple(results)
 
 
