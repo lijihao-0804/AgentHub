@@ -29,6 +29,7 @@ from packages.evaluation.queue import EXPERIMENT_RUN_TASK_NAME
 from packages.evaluation.runner import ExperimentRunner
 from packages.evaluation.scoring.dispatch import RESCORE_TASK, dispatch
 from packages.threads.models import AgentThread
+from scripts.bootstrap_checkpoint import bootstrap
 from tests.integration.test_eval07_runner import (
     CaseStatus,
     Run,
@@ -375,6 +376,9 @@ def rls_env(isolated_pg):
                 "TO agenthub_workspace, agenthub_worker"
             )
             set_enforcement(conn, enabled=True)
+        # Worker role checks also require the three framework checkpoint guards.
+        # Bootstrap uses its own connection after the public DDL has committed.
+        bootstrap(isolated_pg.database_url)
     finally:
         engine.dispose()
     return dict(
