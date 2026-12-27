@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # row answered 4/4 of these cases that the ranking layer could not.
     knowledge_superseded_rank_penalty: float = Field(default=0.0, ge=0, le=100)
     receipt_endpoints: dict[UUID, str] = Field(default_factory=dict)
+    # Explicit assertion that the workspace's HTTPS ledger is unique per action/key
+    # and serves only the ticket_ref protocol. No automatic action reconciliation.
+    adaptive_ticket_workspaces: frozenset[UUID] = frozenset()
     mcp_receipt_workspaces: frozenset[UUID] = frozenset()
     blob_root: str = "data/blobs"
     knowledge_max_upload_bytes: int = Field(default=10 * 1024 * 1024, ge=1)

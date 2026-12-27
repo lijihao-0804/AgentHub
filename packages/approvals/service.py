@@ -16,6 +16,7 @@ from packages.agent_runtime.coach_scope import ordinary_run
 from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
+from packages.agent_runtime.night_recovery import verify_ticket_adaptive
 from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
 from packages.agent_runtime.run_transitions import (
     apply_approval_state,
@@ -1037,11 +1038,40 @@ class ApprovalService:
         *,
         receipt_connector: ReceiptConnector | None = None,
     ) -> ReceiptEvidence:
-        """Read one external receipt without holding membership locks over remote I/O."""
+        """Read evidence without holding membership locks over remote I/O."""
 
-        _, workspace_id, logical_action_id, idempotency_key = await self._receipt_query_details(
-            context, approval_id
-        )
+        details = await self._receipt_query_details(context, approval_id)
+        status, workspace_id, logical_action_id, idempotency_key = details
+        if (
+            status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
+            and self.settings is not None
+            and workspace_id in self.settings.adaptive_ticket_workspaces
+        ):
+
+            async def permitted() -> bool:
+                return await self._ticket_claim_current(context, approval_id, details)
+
+            probe = await verify_ticket_adaptive(
+                receipt_connector,
+                workspace_id=workspace_id,
+                logical_action_id=logical_action_id,
+                idempotency_key=idempotency_key,
+                permitted=permitted,
+            )
+            if probe.evidence is not None:
+                return probe.evidence
+            # Do not wait for another DB lock if the budget expired during authorization.
+            if probe.reason == "deadline":
+                raise AgentHubError("RECEIPT_LOOKUP_TIMEOUT", "Receipt lookup timed out.", 504)
+            if probe.reason == "denied":
+                raise AgentHubError("ACTION_CLAIM_CHANGED", "Action claim changed.", 409)
+            # The last completed probe already revalidated access under shared locks.
+            return await query_action_receipt(
+                None,
+                workspace_id=workspace_id,
+                logical_action_id=logical_action_id,
+                idempotency_key=idempotency_key,
+            )
         evidence = await query_action_receipt(
             receipt_connector,
             workspace_id=workspace_id,
@@ -1051,6 +1081,47 @@ class ApprovalService:
         async with self.session_factory() as session:
             await self._require_locked_reconcile_permission(context, session)
         return evidence
+
+    async def _ticket_claim_current(
+        self,
+        context: WorkspaceExecutionContext,
+        approval_id: UUID,
+        details: tuple[ApprovalExecutionStatus, UUID, str, str],
+    ) -> bool:
+        """Short shared locks, in reconciliation order. No remote I/O here."""
+        _, workspace_id, action, key = details
+        async with self.session_factory() as session:
+            run = await session.scalar(
+                select(AgentRun)
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.is_evaluation.is_(False),
+                    AgentRun.id
+                    == select(Approval.run_id)
+                    .where(Approval.workspace_id == workspace_id, Approval.id == approval_id)
+                    .scalar_subquery(),
+                )
+                .with_for_update(read=True)
+            )
+            row = await session.scalar(
+                select(Approval)
+                .where(Approval.workspace_id == workspace_id, Approval.id == approval_id)
+                .with_for_update(read=True)
+            )
+            permissions = await locked_actor_permissions(session, context)
+            if not {WORKSPACE_READ, RECONCILE_ACTION} <= permissions:
+                raise AgentHubError("FORBIDDEN", "Approval access is required.", 403)
+            return (
+                run is not None
+                and run.status == "NEEDS_ATTENTION"
+                and row is not None
+                and row.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
+                and row.tool_identity == "create_ticket"
+                and row.logical_action_id == action
+                and row.idempotency_key == key
+                and row.dispatch_started_at is not None
+                and _has_claim_evidence(run, row, workspace_id)
+            )
 
     async def _receipt_query_details(
         self,

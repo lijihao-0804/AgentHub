@@ -60,6 +60,10 @@ class ReceiptConnector(Protocol):
     ) -> ReceiptEvidence: ...
 
 
+class LedgerTemporarilyUnavailable(ValueError):
+    """Only a pinned GET returning 503 without Retry-After may signal this."""
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -69,6 +73,10 @@ class WorkspaceReceiptConnector:
 
     def __init__(self, readers: Mapping[UUID, ReceiptConnector]) -> None:
         self._readers = dict(readers)
+
+    def ticket_reader(self, workspace_id: UUID) -> ReceiptConnector | None:
+        """Pin one registered adapter for the entire verification window."""
+        return self._readers.get(workspace_id)
 
     async def query(
         self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
@@ -82,13 +90,27 @@ class WorkspaceReceiptConnector:
 
 
 def ledger_evidence(
-    body: dict[str, Any] | None, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
+    body: dict[str, Any] | None,
+    *,
+    workspace_id: UUID,
+    logical_action_id: str,
+    idempotency_key: str,
+    strict_ticket: bool = False,
 ) -> ReceiptEvidence:
     """A 404 (None) means absence of evidence, never proof of non-execution."""
     if body is None:
         return ReceiptEvidence(
             logical_action_id, idempotency_key, False, "NOT_FOUND", None, "https-ledger", _now()
         )
+    if strict_ticket and set(body) != {
+        "workspace_id",
+        "logical_action_id",
+        "idempotency_key",
+        "found",
+        "status",
+        "receipt",
+    }:
+        raise ValueError("Ambiguous ticket envelope")
     if (
         body.get("workspace_id") != str(workspace_id)
         or body.get("logical_action_id") != logical_action_id
@@ -129,10 +151,14 @@ async def query_action_receipt(
     workspace_id: UUID,
     logical_action_id: str,
     idempotency_key: str,
+    ticket_probe: bool = False,
 ) -> ReceiptEvidence:
     if connector is not None:
         try:
-            evidence = await connector.query(
+            query = connector.query
+            if ticket_probe:
+                query = getattr(connector, "query_ticket", query)
+            evidence = await query(
                 workspace_id=workspace_id,
                 logical_action_id=logical_action_id,
                 idempotency_key=idempotency_key,
@@ -151,6 +177,9 @@ async def query_action_receipt(
                 if evidence.receipt is not None:
                     canonical_json_hash(evidence.receipt)
                 return evidence
+        except LedgerTemporarilyUnavailable:
+            if ticket_probe:
+                raise
         except Exception:
             # A failed or invalid lookup leaves the action pending reconciliation.
             pass
@@ -224,7 +253,9 @@ class HttpReceiptConnector:
         self._base_url = base_url
         self._timeout = timeout
 
-    async def _read(self, workspace_id: UUID, logical_id: str, key: str):
+    async def _read(
+        self, workspace_id: UUID, logical_id: str, key: str, *, revalidate: bool = False
+    ):
         from packages.mcp.client import _Observation, _PinnedAsyncHTTPTransport
 
         if not re.fullmatch(
@@ -242,6 +273,7 @@ class HttpReceiptConnector:
                 "Accept-Encoding": "identity",
                 "X-AgentHub-Workspace-Id": str(workspace_id),
                 "X-AgentHub-Logical-Action-Id": logical_id,
+                **({"Cache-Control": "no-cache, no-store"} if revalidate else {}),
             },
         )
         async with _PinnedAsyncHTTPTransport(
@@ -251,6 +283,8 @@ class HttpReceiptConnector:
             try:
                 if response.status_code == 404:
                     return None
+                if response.status_code == 503 and "retry-after" not in response.headers:
+                    raise LedgerTemporarilyUnavailable
                 if (
                     response.status_code != 200
                     or response.headers.get("content-encoding", "identity").lower() != "identity"
@@ -270,6 +304,21 @@ class HttpReceiptConnector:
                 return body
             finally:
                 await response.aclose()
+
+    async def query_ticket(
+        self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
+    ) -> ReceiptEvidence:
+        async with asyncio.timeout(self._timeout):
+            body = await self._read(
+                workspace_id, logical_action_id, idempotency_key, revalidate=True
+            )
+        return ledger_evidence(
+            body,
+            workspace_id=workspace_id,
+            logical_action_id=logical_action_id,
+            idempotency_key=idempotency_key,
+            strict_ticket=True,
+        )
 
     async def query(
         self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str

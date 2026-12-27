@@ -14,6 +14,7 @@ import httpx
 from fastapi import FastAPI
 
 from packages.approvals.receipt_connector import (
+    LedgerTemporarilyUnavailable,
     ReceiptConnector,
     ReceiptEvidence,
     WorkspaceReceiptConnector,
@@ -50,9 +51,14 @@ class HttpsReceiptConnector:
                 raise ValueError("Forbidden receipt endpoint")
         self._endpoint = endpoint
 
-    async def query(
-        self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
-    ) -> ReceiptEvidence:
+    async def _read(
+        self,
+        workspace_id: UUID,
+        logical_action_id: str,
+        idempotency_key: str,
+        *,
+        revalidate: bool = False,
+    ):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", idempotency_key):
             raise ValueError("Invalid receipt key")
         async with asyncio.timeout(5):
@@ -66,10 +72,28 @@ class HttpsReceiptConnector:
                     "Host": url.netloc.decode("ascii"),
                     "Accept": "application/json",
                     "Accept-Encoding": "identity",
+                    **({"Cache-Control": "no-cache, no-store"} if revalidate else {}),
                 },
                 extensions={"sni_hostname": self._endpoint.host},
             )
-            body = await _read_receipt(request)
+            return await _read_receipt(request)
+
+    async def query_ticket(
+        self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
+    ) -> ReceiptEvidence:
+        body = await self._read(workspace_id, logical_action_id, idempotency_key, revalidate=True)
+        return ledger_evidence(
+            body,
+            workspace_id=workspace_id,
+            logical_action_id=logical_action_id,
+            idempotency_key=idempotency_key,
+            strict_ticket=True,
+        )
+
+    async def query(
+        self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
+    ) -> ReceiptEvidence:
+        body = await self._read(workspace_id, logical_action_id, idempotency_key)
         return ledger_evidence(
             body,
             workspace_id=workspace_id,
@@ -85,6 +109,8 @@ async def _read_receipt(request: httpx.Request) -> dict[str, Any] | None:
         try:
             if response.status_code == 404:
                 return None
+            if response.status_code == 503 and "retry-after" not in response.headers:
+                raise LedgerTemporarilyUnavailable
             if (
                 response.status_code != 200
                 or response.headers.get("content-encoding", "identity").lower() != "identity"
@@ -110,7 +136,13 @@ def configure_receipt_connectors(
 ) -> None:
     """Optional MCP readers must be explicitly authorized read-only adapters."""
     readers = dict(mcp_readers or {})
-    for workspace_id, url in getattr(app.state.settings, "receipt_endpoints", {}).items():
+    endpoints = getattr(app.state.settings, "receipt_endpoints", {})
+    if (
+        not getattr(app.state.settings, "adaptive_ticket_workspaces", frozenset())
+        <= endpoints.keys()
+    ):
+        raise ValueError("Adaptive ticket lookup requires a workspace HTTPS ledger")
+    for workspace_id, url in endpoints.items():
         if workspace_id in readers:
             raise ValueError("Multiple receipt readers for workspace")
         readers[workspace_id] = HttpsReceiptConnector(url)

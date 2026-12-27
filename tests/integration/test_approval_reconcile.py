@@ -158,6 +158,76 @@ async def _workspace_context(factory, user_id, workspace_id):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["stable", "revoked", "operator", "no_dispatch"])
+async def test_bound_ticket_probe_rechecks_live_grants_and_claim(db_factory, mode):
+    from types import SimpleNamespace
+
+    from tests.unit.test_adaptive_recovery import Ledger
+
+    base, _, service, run_id, approval = await _approved_action(db_factory)
+    # The waiting fixture intentionally narrows away run_action. Resolve the
+    # dispatch owner's effective permissions from the actual database.
+    context = await _workspace_context(db_factory, base["user"].id, base["workspace_id"])
+    assert "run_action" in context.permissions
+    claimed = await service.claim_execution(context, approval.id)
+    assert claimed is not None
+    async with db_factory() as session:
+        run = await session.get(AgentRun, run_id)
+        run.status = "RUNNING"
+        run.completed_at = None
+        run.execution_owner = "lost-worker"
+        run.execution_lease_expires_at = datetime.now(UTC) + timedelta(seconds=30)
+        await session.commit()
+    if mode != "no_dispatch":
+        assert await service.authorize_dispatch(
+            context, claimed, run_id=run_id, owner="lost-worker", consume=True
+        )
+    await _recover_expired_worker(db_factory, context, run_id)
+    service.settings = SimpleNamespace(adaptive_ticket_workspaces=[base["workspace_id"]])
+
+    class ChangingLedger(Ledger):
+        async def query(self, **identity):
+            answer = await super().query(**identity)
+            if self.calls == 2 and mode == "revoked":
+                async with db_factory() as session:
+                    member = await session.get(
+                        OrganizationMembership, (base["organization_id"], base["user"].id)
+                    )
+                    await session.delete(member)
+                    await session.commit()
+            if self.calls == 2 and mode == "operator":
+                await service.reconcile(
+                    context,
+                    approval.id,
+                    conclusion=ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+                    manual=True,
+                    note="Independent operator confirmation",
+                    receipt={"external_receipt_id": "R-1", "status": "succeeded"},
+                )
+            return answer
+
+    ledger = ChangingLedger("missing", "success", "success")
+    if mode == "stable":
+        evidence = await service.query_external_receipt(
+            context, approval.id, receipt_connector=ledger
+        )
+        assert evidence.verified_conclusion == ApprovalExecutionStatus.CONFIRMED_SUCCEEDED
+    else:
+        with pytest.raises(AgentHubError) as denied:
+            await service.query_external_receipt(context, approval.id, receipt_connector=ledger)
+        assert denied.value.code == (
+            "FORBIDDEN" if mode == "revoked" else "ACTION_CLAIM_CHANGED"
+        )
+    assert ledger.calls == {"stable": 3, "no_dispatch": 0}.get(mode, 2)
+    stored, _, tickets, audits = await _read(db_factory, approval.id, run_id, base["workspace_id"])
+    assert stored.execution_attempt_count == 1 and not tickets
+    assert len(audits) == int(mode == "operator")
+    assert stored.execution_status == (
+        "CONFIRMED_SUCCEEDED" if mode == "operator" else "UNKNOWN_OUTCOME"
+    )
+
+
+@pytest.mark.asyncio
 async def test_reconcile_confirmed_succeeded_requires_final_output(db_factory) -> None:
     base, context, svc, waiting, approval = await _unknown_outcome(db_factory)
     async with db_factory() as s:
