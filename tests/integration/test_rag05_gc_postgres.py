@@ -234,11 +234,33 @@ async def test_pinned_title_filter_validates_unfiltered_membership(database):
                 reranker=None,
                 vector_index=None,
             )
+            # Frozen membership alone does not grant read access to a missing revision.
+            assert (await reader._snapshot_scope(session, context, query))[2] == ()
+            for (doc, rev), lifecycle in zip(pairs, ("RETIRED", "ACTIVE"), strict=True):
+                await session.execute(
+                    tables["document_revisions"]
+                    .insert()
+                    .values(
+                        **scope,
+                        id=rev,
+                        document_id=doc,
+                        ingestion_status="READY",
+                        lifecycle_status=lifecycle,
+                    )
+                )
             assert len((await reader._snapshot_scope(session, context, query))[2]) == 2
             filtered = replace(query, document_title="a_b")
             assert (await reader._snapshot_scope(session, context, filtered))[2] == (
                 str(pairs[0][1]),
             )
+            await session.execute(
+                tables["wiki_source_revocations"]
+                .insert()
+                .values(**scope, document_revision_id=pairs[0][1])
+            )
+            assert (await reader._snapshot_scope(session, context, filtered))[2] == ()
+            assert (await reader._snapshot_scope(session, context, query))[2] == (str(pairs[1][1]),)
+            # Even if no title is now readable, still check the entire unfiltered pin.
             items = tables["knowledge_snapshot_items"]
             await session.execute(
                 items.update()
