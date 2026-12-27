@@ -96,7 +96,14 @@ def select(question, pool, baseline, *, limit=4, cap=4000):
     return _choose(question, pool, baseline, limit, cap)
 
 
-def _choose(question, pool, baseline, limit, cap):
+def select_references(question, pool, baseline, *, limit=4, cap=4000):
+    """Research variant: prefer exact typed joins in an already authorized pool."""
+    if limit != 4 or cap != 4000:
+        raise ValueError("Only the four-record, 4000-byte comparison is defined")
+    return _choose(question, pool, baseline, limit, cap, reference_links=True)
+
+
+def _choose(question, pool, baseline, limit, cap, *, reference_links=False):
     if not 1 <= len(pool) <= 64 or len(question) > 4096:
         raise ValueError("Invalid input bounds")
     members = {id(p) for p in pool}
@@ -118,7 +125,7 @@ def _choose(question, pool, baseline, limit, cap):
     ):
         return base
     q = _words(question, set())
-    if not q:
+    if not q and not reference_links:
         return base
     rows = sorted(pool, key=lambda p: (p.title, p.body))
     capitals = [set() for _ in rows]
@@ -127,6 +134,13 @@ def _choose(question, pool, baseline, limit, cap):
     titles = list(map(set, heads))
     terms = [set(h + b) for h, b in zip(heads, bodies, strict=True)]
     query = set(q)
+    if reference_links:
+        from packages.knowledge.reference_keys import references
+
+        refs = references(question, [(p.title, p.body) for p in rows])
+        query.update(refs.query)
+        for bag, tokens in zip(terms, refs.records, strict=True):
+            bag.update(tokens)
     hits = [bag & query for bag in terms]
     if not any(hits):
         return base
@@ -145,6 +159,7 @@ def _choose(question, pool, baseline, limit, cap):
         + min(6, 3 * len(pairs[i] & qp))
         + min(5, mass(titles[i] & query))
         + 0.2 * mass(hits[i])
+        + min(9, 6 * sum(":" in w for w in hits[i])) * int(reference_links)
         + prior.get(p.key, 0)
         - costs[i] / 500
         for i, p in enumerate(rows)
@@ -155,6 +170,13 @@ def _choose(question, pool, baseline, limit, cap):
         rare = {w for w in (terms[i] & terms[j]) - query if freq[w] <= 6 and not w.isnumeric()}
         if not rare:
             return 0, rare
+        symbol = {t for t in rare if reference_links and t.startswith(("id:", "file:", "word:"))}
+        if symbol:
+            # Table keys are stronger than equal header names. Discount an
+            # ambiguous key reused by several records.
+            hard = any(t.startswith("id:") for t in symbol)
+            weight = (15 if hard else 9) * 2 / min(freq[t] for t in symbol)
+            return weight, symbol
         proper = rare & capitals[i] & capitals[j]
         shared = proper or rare
         named = bool(shared & (titles[i] | titles[j]))

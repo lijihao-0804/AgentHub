@@ -236,6 +236,15 @@ def test_same_render_and_old_scoring_contract():
     msg, ids = er.build_request(row, "E", retrieval="protected")
     assert ids == visible and msg[1] == old[1] and msg[0] != old[0]
     assert er.with_policy(old) == msg
+    for rerank in (False, True):
+        ref, refs = er.reference_request(
+            dict(row, gold="not part of the projection"), rerank=rerank
+        )
+        assert refs == visible and ref[1] == old[1]
+        assert ref[0] == {"role": "system", "content": er.REFERENCE_POLICY}
+        assert er.ABSTAIN in ref[0]["content"] and ref[0] != old[0]
+    with pytest.raises(ValueError):
+        er.reference_request(row, rerank=1)
     for p in row["paragraphs"]:
         p["is_supporting"] = True
     row["answer"] = "Lima"
