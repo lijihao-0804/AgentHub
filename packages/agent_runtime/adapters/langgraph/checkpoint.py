@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any, Protocol
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -34,6 +34,8 @@ _CHECKPOINT_MSGPACK_ALLOWLIST = (
     ("packages.tools.contracts", "ToolApprovalPolicy"),
     ("packages.tools.contracts", "ToolDefinition"),
     ("packages.tools.contracts", "ToolEffect"),
+    ("packages.tools.contracts", "ToolResult"),
+    ("packages.tools.contracts", "ToolResultStatus"),
     ("packages.tools.contracts", "ToolRisk"),
     ("packages.tools.contracts", "ToolSourceKind"),
 )
@@ -86,8 +88,16 @@ def checkpoint_dsn(database_url: str) -> str:
     sync_url = sync_url.replace("postgresql+psycopg://", "postgresql://", 1)
     parts = urlsplit(sync_url)
     query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    from packages.core.workspace_rls import checkpoint_workspace
+
     query["options"] = "-csearch_path=langgraph_checkpoint,public"
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    # PostgresSaver uses its own short-lived psycopg connection, not the ORM
+    # connection. Autocommit means SET LOCAL in a separate transaction is lost.
+    if (workspace := checkpoint_workspace()) is not None:
+        query["options"] += f" -capp.workspace_id={workspace}"
+    # libpq does not decode application/x-www-form-urlencoded '+' as a space.
+    encoded = urlencode(query, quote_via=quote)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, encoded, parts.fragment))
 
 
 class LangGraphCheckpointAdapter:

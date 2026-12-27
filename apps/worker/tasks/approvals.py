@@ -32,12 +32,21 @@ def reconcile_approval_runs(_task) -> None:
 
 async def _reconcile_approval_runs(settings: Settings, *, session_factory=None) -> None:
     engine = None
+    url = settings.database_url
+    if settings.workspace_rls_enabled:
+        if settings.rls_worker_database_url is None:
+            raise RuntimeError("Approval reconciliation requires the maintenance login")
+        url = settings.rls_worker_database_url.get_secret_value()
     if session_factory is None:
-        engine, factory = create_database(settings.database_url)
+        engine, factory = create_database(url)
+        if settings.workspace_rls_enabled:
+            from packages.core.workspace_rls import enforce_database_role
+
+            enforce_database_role(engine, "agenthub_worker")
     else:
         factory = session_factory
     try:
-        adapter = LangGraphCheckpointAdapter(settings.database_url)
+        adapter = LangGraphCheckpointAdapter(url)
 
         async def dispatch(run, approval):
             from apps.worker.tasks.agent_runs import resume_agent_run

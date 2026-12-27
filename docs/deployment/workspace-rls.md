@@ -6,33 +6,38 @@ drained cutover because old processes may lose access as soon as RLS is active.
 
 ## Scope and trust
 
-The protected tables are `agent_runs`, `approvals`, `documents`,
-`workspace_memories`, the 34 `evaluation_*` tables listed in 0091,
-`coach_bindings` from 0102, `coach_requests` from 0103 and `voice_turns`
-from 0105. All three Coach tables
-inherit enforcement at migration time. Grant the runtime roles access to the new
-tables before cutover. Coach also checks the learner within each workspace.
+Use migrations through `0111_trigger_paths` plus the explicit checkpoint bootstrap.
+The current model has 100 relations with a workspace column. The switch covers
+97 ordinary tables, including blind reviews, and two special bootstrapping
+tables. The hourly aggregate has its own policy tied to `agent_runs`.
+The three checkpoint tables use a separate restrictive guard tied to that
+same switch. A dedicated owner installs the guards in the public and
+langgraph_checkpoint schemas. Other schema layouts need a separate review.
+Coach still verifies individual learners within a workspace.
 The identity-free `voice_daily_totals` row serializes UTC-day reservations
 across workspaces. Only the trusted gateway needs read, insert and update
 access to this counter. No report endpoint returns it. See [voice](voice.md).
-Continue application filters and permission checks everywhere. Other tables,
-checkpoint data, vector indexes and object storage need their own access controls.
+Continue application filters and permission checks everywhere. Vector indexes,
+object storage and organization-only tables need separate controls.
 The custom setting protects against missing SQL predicates. A client allowed
 to run arbitrary SQL can change its own setting. Protect the broker and DSNs.
 
 FastAPI resolves existing principal and membership dependencies first. The
 shared authorization transaction is rebound immediately. Streams and new
 sessions inherit the verified workspace. Each top-level transaction uses
-parameterized `set_config('app.workspace_id', ..., true)`. Without scope the
-workspace role sees no protected rows and cannot insert them.
+parameterized `set_config('app.workspace_id', ..., true)`. Before workspace
+selection, authenticated actors can read their own membership. Management
+operations must bind a verified membership scope. Audit append has a separate
+bootstrap path. Neither grants access to ordinary tenant rows.
 
 Worker tasks resolve durable ownership through fixed ID lookups. A supplied
 workspace must match the result. Resume also verifies the approval/run pair.
 The task's existing RBAC and lease checks still apply. Retention and vector GC
-require operator opt-in and a persisted workspace. Only the explicit maintenance
-list in `apps/worker/workspace_rls.py` receives cross-workspace access, covering
-reconciliation, approval notifications and judge drift. Register new job kinds
-there before rollout. Unknown tasks, absent ownership and failed queries stop
+require operator opt-in and a persisted workspace. Notifications resolve a
+single configured destination per task. Judge drift verifies its workspace
+list. Only explicitly registered maintenance jobs may use broader authority.
+Vector previews require the additional visibility checks in the worker.
+Register new job kinds before rollout. Unknown tasks and failed queries stop
 execution. Never pass a raw message UUID as trusted scope.
 
 ## Provisioning
@@ -45,8 +50,8 @@ PUBLIC privileges and keep search_path on trusted schemas. Allow CONNECT and
 schema USAGE as needed. Neither migration nor application creates logins.
 
 * `agenthub_workspace` needs ordinary application DML, including authorization,
-  audit inserts and SELECT on audit_logs.created_at for RETURNING. Include the
-  checkpoint adapter's runtime grants. Keep DDL with the deployment owner.
+  invitation and audit writes. Grant access to the checkpoint tables according
+  to the adapter's read and write operations. Keep DDL with the deployment owner.
 * `agenthub_worker` needs only the DML required by enabled maintenance jobs.
   Its policy permits access across workspaces. Keep its credential off API hosts.
 * `agenthub_control` is solely for worker ownership resolution. Its policy can
@@ -59,6 +64,21 @@ GRANT SELECT (id, workspace_id) ON agent_runs, evaluation_experiment_runs,
 GRANT SELECT (id, workspace_id, run_id) ON approvals TO agenthub_control;
 GRANT SELECT (id) ON workspaces TO agenthub_control;
 ```
+
+The hourly invalidation trigger runs with the caller's privileges, even
+when periodic aggregation is off. Every role that updates the tracked Run
+columns must be able to invalidate stale hours. On an installation with both
+runtime writers, include these grants alongside the ordinary application grants.
+The second grant supports exclusion of Coach threads from aggregates.
+
+```sql
+GRANT SELECT, DELETE ON public.run_metrics_hourly TO agenthub_workspace, agenthub_worker;
+GRANT SELECT(thread_id, workspace_id) ON public.coach_bindings, public.coach_requests
+  TO agenthub_workspace, agenthub_worker;
+```
+
+Only enable the periodic writer after granting INSERT on the hourly table.
+Review the actual scheduled jobs before provisioning the worker.
 
 ## Online sample recovery
 
@@ -96,15 +116,17 @@ The page size limits candidates returned, not PostgreSQL rows scanned.
 ## Cutover
 
 1. Rehearse on a disposable database. With runtime opt-in off, use the owner
-   DSN for `alembic upgrade head`. Confirm the staged policies
-   and existing grants. The revision rejects pre-existing RLS on target tables.
+   DSN for `alembic upgrade head`, then run `python -m scripts.bootstrap_checkpoint`.
+   Bootstrap is required on existing installations too. Verify the three
+   checkpoint guards and application role grants before switching traffic.
+   Never grant the application role ownership or write access to the schemas.
 2. Drain API requests, streams and worker jobs. Pause producers and beat.
    Activate from the repository root in the deployment environment using the
    owner URL, with `AGENTHUB_WORKSPACE_RLS_ENABLED=false` for that process.
    For a first upgrade directly from 0090, the equivalent one-step command is
    `alembic -x workspace_rls=enable upgrade head`. Repeating an
    already-applied upgrade does not activate staged policies. Use this helper
-   for the staged case, with a trusted search path and 0102 already installed.
+   for the staged case with a trusted search path and all migrations applied.
 
 ```python
 from sqlalchemy import create_engine
@@ -130,9 +152,10 @@ finally:
 4. Start a canary API and worker. Check startup and readiness, confirm both
    workspaces return only their own datasets, test a denied request, a scoped
    job and a reconciliation. Verify no missing grants, then resume traffic.
-   Production transactions validate the login, ENABLE/FORCE and restrictive
-   guard presence. This is a catalog check, not a proof of policy expressions.
-   Review the actual predicates after any DBA changes.
+   Production transactions check actual role, table visibility and policy
+   generations. Each pool connection validates guard expressions again if the
+   policy rows change. Verify predicates and permissions after PostgreSQL
+   upgrades or operator DDL.
 
 ## Rollback
 

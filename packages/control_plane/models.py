@@ -161,6 +161,9 @@ class WorkspaceMembership(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
+    # Authentication denials append before tenant admission. Avoid an implicit
+    # INSERT RETURNING of created_at that would also require row read access.
+    __mapper_args__ = {"eager_defaults": False}
     __table_args__ = (
         Index("ix_audit_logs_organization_id_created_at", "organization_id", "created_at"),
         Index("ix_audit_logs_workspace_id_created_at", "workspace_id", "created_at"),

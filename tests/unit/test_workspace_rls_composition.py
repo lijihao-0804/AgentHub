@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
-from packages.core.workspace_rls import PROTECTED_TABLES, set_enforcement
+from packages.core.workspace_rls import BOOTSTRAP_TABLES, PROTECTED_TABLES, set_enforcement
 
 URL = "postgresql+asyncpg://agenthub_workspace:test@localhost/tenant"
 CONTROL = URL.replace("agenthub_workspace", "agenthub_control")
@@ -23,12 +23,23 @@ def test_current_enforcement_covers_guarded_tables(enabled, actions):
     coach = import_module("migrations.versions.0102_coach_bindings")
     requests = import_module("migrations.versions.0103_coach_requests")
     voice = import_module("migrations.versions.0105_voice_turns")
-    assert PROTECTED_TABLES == (*original.TABLES, coach.TABLE, requests.TABLE, voice.TABLE)
+    blind = import_module("migrations.versions.0098_eval_run_blind_reviews")
+    expanded = import_module("migrations.versions.0110_workspace_guards")
+    assert PROTECTED_TABLES == (
+        *original.TABLES,
+        coach.TABLE,
+        requests.TABLE,
+        voice.TABLE,
+        blind.TABLE,
+        *expanded.EXTRA,
+    )
+    assert BOOTSTRAP_TABLES == expanded.BOOTSTRAP
+    assert len(set(PROTECTED_TABLES)) == len(PROTECTED_TABLES)
     connection = Mock()
     set_enforcement(connection, enabled=enabled)
     assert [str(call.args[0]) for call in connection.execute.call_args_list] == [
         f"ALTER TABLE {table} {action} ROW LEVEL SECURITY"
-        for table in PROTECTED_TABLES
+        for table in (*PROTECTED_TABLES, *BOOTSTRAP_TABLES)
         for action in actions
     ]
 
@@ -96,12 +107,15 @@ def test_registered_worker_roles_match_real_celery_signatures():
     scheduled = {
         "agenthub.archive_run_history",
         "agenthub.gc_knowledge_vectors",
+        "agenthub.notify_workspace_approvals",
         "agenthub.govern_workspace_memories",
         "agenthub.refresh_run_metrics_hourly",
     }
     server_only = {"agenthub.monitor_judge_drift", "agenthub.notify_pending_approvals"}
     assert not (_MAINTENANCE & (scheduled | server_only | _JOBS.keys()))
-    assert all(name.startswith("agenthub.reconcile_") for name in _MAINTENANCE)
+    recovery = "agenthub.recover_summary_leases"
+    assert recovery in _MAINTENANCE
+    assert all(name.startswith("agenthub.reconcile_") for name in _MAINTENANCE - {recovery})
     assert set(tasks) == (
         _JOBS.keys() | scheduled | server_only | _MAINTENANCE | {"agenthub.resume_agent_run"}
     )

@@ -118,7 +118,8 @@ def cluster():
                     f"VALUES ('{uuid4()}','{wid}','{number}','{USER}')"
                 )
             conn.exec_driver_sql(
-                "GRANT SELECT ON workspaces, organization_memberships, workspace_memberships,"
+                "GRANT SELECT ON users, workspaces, organization_memberships,"
+                "workspace_memberships,"
                 "evaluation_datasets TO agenthub_workspace"
             )
             conn.exec_driver_sql(
@@ -145,6 +146,9 @@ def cluster():
         # Keep the activation/rollback assertions specific to 0091, then
         # exercise API and worker roles on the schema actually deployed today.
         migrate("upgrade", "head")
+        from scripts.bootstrap_checkpoint import bootstrap
+
+        bootstrap(url)
         try:
             yield engine, url.replace("//postgres:", "//agenthub_workspace:")
         finally:
@@ -365,6 +369,86 @@ async def test_untrusted_role_membership(cluster):
         await engine.dispose()
 
 
+def test_all_workspace_columns_and_membership_bootstrap(cluster):
+    from packages.core.workspace_rls import BOOTSTRAP_TABLES, PROTECTED_TABLES
+
+    engine, _ = cluster
+    with engine.connect() as conn:
+        tables = set(
+            conn.scalars(
+                sa.text("""
+            SELECT table_name FROM information_schema.columns
+            WHERE table_schema='public' AND column_name='workspace_id'
+        """)
+            )
+        )
+        assert tables == {*PROTECTED_TABLES, *BOOTSTRAP_TABLES, "run_metrics_hourly"}
+        conn.exec_driver_sql("SET LOCAL ROLE agenthub_workspace")
+        for table in sorted(tables):
+            assert conn.scalar(sa.text("SELECT row_security_active(:n)"), {"n": table}), table
+        assert not conn.scalar(sa.text("SELECT count(*) FROM workspace_memberships"))
+        conn.execute(sa.text("SELECT set_config('app.principal_id',:id,true)"), {"id": str(USER)})
+        assert set(conn.scalars(sa.text("SELECT workspace_id FROM workspace_memberships"))) == {
+            A,
+            B,
+        }
+        conn.execute(sa.text("SELECT set_config('app.workspace_id',:id,true)"), {"id": str(A)})
+        assert set(conn.scalars(sa.text("SELECT workspace_id FROM workspace_memberships"))) == {A}
+
+
+def test_checkpoint_partition_follows_role_and_scope(cluster):
+    import psycopg
+
+    from scripts.bootstrap_checkpoint import bootstrap, checkpoint_dsn
+
+    engine, url = cluster
+    owner = url.replace("//agenthub_workspace:", "//postgres:")
+    bootstrap(owner)
+    bootstrap(owner)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "GRANT USAGE ON SCHEMA langgraph_checkpoint TO agenthub_workspace,agenthub_worker"
+        )
+        conn.exec_driver_sql(
+            "GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA langgraph_checkpoint TO "
+            "agenthub_workspace,agenthub_worker"
+        )
+        for wid in (A, B):
+            conn.execute(
+                sa.text("""
+                INSERT INTO langgraph_checkpoint.checkpoints
+                  (thread_id, checkpoint_ns, checkpoint_id, checkpoint)
+                VALUES (:tid,'','one','{}'::jsonb)
+            """),
+                {"tid": f"agenthub:{wid}:{uuid4()}"},
+            )
+    for role, workspace, count in (
+        ("workspace", None, 0),
+        ("workspace", A, 1),
+        ("worker", None, 2),
+    ):
+        from packages.agent_runtime.adapters.langgraph.checkpoint import (
+            checkpoint_dsn as runtime_dsn,
+        )
+
+        target = url.replace("agenthub_workspace:", f"agenthub_{role}:")
+        dsn = checkpoint_dsn(target)
+        if workspace:
+            with workspace_scope(verified(workspace)):
+                dsn = runtime_dsn(target)
+        with psycopg.connect(dsn) as db:
+            if workspace:
+                assert db.execute("SHOW app.workspace_id").fetchone()[0] == str(workspace)
+            assert db.execute("SELECT count(*) FROM checkpoints").fetchone()[0] == count
+            if role == "workspace":
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    db.execute(
+                        "INSERT INTO checkpoints(thread_id,checkpoint_ns,checkpoint_id,checkpoint)"
+                        " VALUES (%s,'','two','{}'::jsonb)",
+                        (f"agenthub:{B}:{uuid4()}",),
+                    )
+
+
 def test_staged_switch(cluster):
     engine, _ = cluster
     with engine.connect() as conn:
@@ -375,11 +459,15 @@ def test_staged_switch(cluster):
         conn.exec_driver_sql("SET LOCAL ROLE agenthub_workspace")
         assert not conn.scalar(active)
         assert not conn.scalar(coach_active)
+        assert not conn.scalar(
+            sa.text("SELECT row_security_active('evaluation_run_blind_reviews')")
+        )
         conn.exec_driver_sql("RESET ROLE")
         set_enforcement(conn, enabled=True)
         conn.exec_driver_sql("SET LOCAL ROLE agenthub_workspace")
         assert conn.scalar(active)
         assert conn.scalar(coach_active)
+        assert conn.scalar(sa.text("SELECT row_security_active('evaluation_run_blind_reviews')"))
         assert not conn.scalar(sa.text("SELECT count(*) FROM evaluation_datasets"))
 
 
@@ -427,7 +515,9 @@ async def test_production_app(cluster):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("table", ["approvals", "coach_bindings"])
+@pytest.mark.parametrize(
+    "table", ["approvals", "coach_bindings", "langgraph_checkpoint.checkpoint_writes"]
+)
 async def test_missing_enforcement_blocks_startup(cluster, table):
     from apps.api.app import create_app
 
@@ -736,6 +826,12 @@ async def test_hourly_update_guard_under_verified_workspace_login(cluster):
                 workspaces.append(base["workspace_id"])
         with admin.begin() as conn:
             conn.exec_driver_sql("GRANT SELECT, UPDATE ON agent_runs TO agenthub_workspace")
+            # Aggregates must prove a thread is not a reserved Coach thread,
+            # including after revocation. No grant on chat content is needed.
+            for table in ("coach_bindings", "coach_requests"):
+                conn.exec_driver_sql(
+                    f"GRANT SELECT(thread_id, workspace_id) ON {table} TO agenthub_workspace"
+                )
             conn.exec_driver_sql(
                 "GRANT SELECT, INSERT, DELETE ON run_metrics_hourly TO agenthub_workspace"
             )
