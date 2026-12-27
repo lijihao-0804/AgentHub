@@ -18,6 +18,11 @@ Receipt must reference the external three-turn artifact via evidence_hash.
 await ingest(factory, identity, binding, receipts) accepts batches. The last
 receipt closes the run. Persist await archive(factory, identity, run_id) privately.
 Native check verdicts are not the business rubric or a release decision.
+
+An explicit paired=PairedDesign(...) uses the same text collector with a distinct
+protocol. Each digested item is one independent family. The balanced order,
+sample count, turn count and repetitions are frozen before a single exposure.
+A public subset is tagged as such; its text and labels remain external.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ import json
 import re
 from collections import Counter
 from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import permutations
 from uuid import UUID, uuid4
@@ -79,8 +85,36 @@ def _check(value, message="Business HOLDOUT binding mismatch"):
         raise ValueError(message)
 
 
-def _samples(rows):
-    _check(type(rows) is list and len(rows) == 120, "Expected 120 sealed cases")
+_PAIRED = "business-paired-v1"
+
+
+@dataclass(frozen=True)
+class PairedDesign:
+    cases: int
+    repetitions: int
+    turns: int
+    source: str = "synthetic"
+
+    def __post_init__(self):
+        _check(all(type(n) is int for n in (self.cases, self.repetitions, self.turns)))
+        _check(2 <= self.cases <= 120 and self.cases % 2 == 0)
+        _check(1 <= self.repetitions <= 5 and 1 <= self.turns <= 12)
+        _check(self.source in ("synthetic", "public"))
+
+
+def _design(frozen):
+    if frozen.get("study") == _STUDY:
+        _check("paired" not in frozen and frozen["turns"] == 3)
+        return None
+    _check(frozen.get("study") == _PAIRED and type(frozen.get("paired")) is dict)
+    spec = PairedDesign(**frozen["paired"])
+    _check(frozen["paired"] == asdict(spec) and spec.turns == frozen["turns"])
+    return spec
+
+
+def _samples(rows, paired=None):
+    count = paired.cases if paired else 120
+    _check(type(rows) is list and len(rows) == count, "Wrong number of sealed cases")
     families, domains, ids, hashes = {}, {}, set(), set()
     for row in rows:
         _check(type(row) is dict and row.keys() == {"id", "family", "domain", "sha256"})
@@ -92,7 +126,11 @@ def _samples(rows):
         family, domain = row["family"], row["domain"]
         families.setdefault(family, []).append(domain)
         domains.setdefault(domain, set()).add(family)
-    _check(len(ids) == len(hashes) == 120, "Duplicate sample identity or digest")
+    _check(len(ids) == len(hashes) == count, "Duplicate sample identity or digest")
+    if paired:
+        _check(len(set(map(normalized_identity, families))) == count)
+        _check(len(set(map(normalized_identity, domains))) == len(domains))
+        return sorted(rows, key=lambda row: row["id"])
     _check(len(set(map(normalized_identity, families))) == len(families) == 60)
     _check(len(set(map(normalized_identity, domains))) == len(domains) == 6)
     _check(all(len(group) == 10 for group in domains.values()))
@@ -100,7 +138,9 @@ def _samples(rows):
     return sorted(rows, key=lambda row: row["id"])
 
 
-def _order(rows, seed, order):
+def _order(rows, seed, order, paired=None):
+    if paired:
+        return _balanced_pairs(rows, seed, order, paired)
     if order is None:
         ranked = sorted(rows, key=lambda row: digest([seed, row["id"]]))
         order = [
@@ -120,15 +160,42 @@ def _order(rows, seed, order):
     return order
 
 
-def freeze(rows, *, build, model, pricing, method, seed, max_cost_cny, order=None):
+def _balanced_pairs(rows, seed, order, paired):
+    if order is None:
+        ranked = sorted(rows, key=lambda row: digest([seed, row["id"]]))
+        order = [
+            {"id": row["id"], "repetition_index": rep, "order": ("BC", "CB")[(i + rep) % 2]}
+            for rep in range(paired.repetitions)
+            for i, row in enumerate(ranked)
+        ]
+    _check(type(order) is list and len(order) == paired.cases * paired.repetitions)
+    pending = {row["id"] for row in rows}
+    for rep in range(paired.repetitions):
+        part = order[rep * paired.cases : (rep + 1) * paired.cases]
+        for block in part:
+            _check(type(block) is dict and block.keys() == {"id", "repetition_index", "order"})
+            _check(type(block["repetition_index"]) is int and block["repetition_index"] == rep)
+            _check(type(block["id"]) is str and block["order"] in ("BC", "CB"))
+        _check({x["id"] for x in part} == pending)
+        _check(sum(x["order"] == "BC" for x in part) * 2 == paired.cases)
+    return order
+
+
+def freeze(rows, *, build, model, pricing, method, seed, max_cost_cny, order=None, paired=None):
     """Prepare a deterministic, JSON-only commitment. No database or filesystem I/O."""
-    rows = _samples(rows)
+    _check(paired is None or type(paired) is PairedDesign)
+    rows = _samples(rows, paired)
     _check(type(build) is str and re.fullmatch("[0-9a-f]{40}", build))
     _check(type(model) is str and model.strip() and type(seed) is int)
     _check(type(method) is dict)
     arms = method.get("arms", method)
-    _check(type(arms) is dict and all(arms.get(k) for k in _ARMS))
-    _check(len({digest(arms[k]) for k in _ARMS}) == 3, "Expected distinct arm definitions")
+    labels = "BC" if paired else _ARMS
+    _check(type(arms) is dict and all(arms.get(k) for k in labels))
+    if paired:
+        _check(arms.keys() == set(labels))
+    _check(
+        len({digest(arms[k]) for k in labels}) == len(labels), "Expected distinct arm definitions"
+    )
     required = {"input_price_per_1m", "output_price_per_1m"}
     _check(type(pricing) is dict and required <= pricing.keys())
     _check(pricing.keys() <= required | {"cached_input_price_per_1m", "currency"})
@@ -141,7 +208,7 @@ def freeze(rows, *, build, model, pricing, method, seed, max_cost_cny, order=Non
             continue
         _check(type(value) in (str, int) and re.fullmatch(r"\d{1,12}(?:\.\d{1,8})?", str(value)))
         rates[k] = str(value)
-    order = _order(rows, seed, order)
+    order = _order(rows, seed, order, paired)
     frozen = dict(
         study=_STUDY,
         build=build,
@@ -155,6 +222,8 @@ def freeze(rows, *, build, model, pricing, method, seed, max_cost_cny, order=Non
         order_hash=digest(order),
         turns=3,
     )
+    if paired:
+        frozen.update(study=_PAIRED, paired=asdict(paired), turns=paired.turns)
     frozen = json.loads(canonical_json(validate_variant_metadata(frozen)))
     _plan(frozen)
     return frozen
@@ -172,7 +241,10 @@ def _plan(frozen):
     )
 
 
-def _items(rows):
+def _items(rows, paired=None):
+    source = paired.source if paired else "synthetic"
+    study = _PAIRED if paired else _STUDY
+    prefix = "external-pair:" if paired else "external-three-turn:"
     items = validate_dataset_items(
         [
             dict(
@@ -180,11 +252,11 @@ def _items(rows):
                 case_key=r["id"],
                 category="KNOWLEDGE_QA",
                 split="HOLDOUT",
-                input={"question": "external-three-turn:" + r["sha256"]},
+                input={"question": prefix + r["sha256"]},
                 expected={"answer": "external-rubric:" + r["sha256"], "citations": []},
-                tags=["synthetic", _STUDY],
+                tags=[source, study],
                 source_provenance=dict(
-                    source_kind="synthetic",
+                    source_kind=source,
                     source_id=r["id"],
                     family_id=r["family"],
                     source_group_id=r["family"],
@@ -226,7 +298,8 @@ async def _session(factory, identity):
 
 async def bind(factory, identity, rows, **kwargs):
     frozen = freeze(rows, **kwargs)
-    items = _items(_samples(rows))
+    paired = _design(frozen)
+    items = _items(_samples(rows, paired), paired)
     async with _session(factory, identity) as (db, ctx, ws):
         # Keep this lock across the service commits (savepoints). A new method,
         # request id or relabelled dataset cannot reset the workspace allowance.
@@ -252,8 +325,9 @@ async def _publish(db, ctx, ws, identity, frozen, items):
     )
     _check(agent and agent.resolved_spec_hash == identity["spec_hash"])
     parent = agent.resolved_spec["model"]
+    paired = _design(frozen)
     datasets = EvaluationDatasetService()
-    dataset = await datasets.create_dataset(db, context=ctx, name=_STUDY)
+    dataset = await datasets.create_dataset(db, context=ctx, name=frozen["study"])
     version = await datasets.create_version(db, context=ctx, dataset_id=dataset.id, items=items)
     version = await datasets.publish_version(
         db, context=ctx, dataset_id=dataset.id, version_id=version.id, strict=True
@@ -261,7 +335,7 @@ async def _publish(db, ctx, ws, identity, frozen, items):
     price = await datasets.create_pricing_snapshot(
         db,
         context=ctx,
-        name=_STUDY,
+        name=frozen["study"],
         provider=parent["provider"],
         model=parent["model"],
         effective_at=datetime.now(UTC),
@@ -272,15 +346,17 @@ async def _publish(db, ctx, ws, identity, frozen, items):
     exp = await service.create_experiment(
         db,
         context=ctx,
-        name=_STUDY,
-        description="External synthetic three-turn comparison",
+        name=frozen["study"],
+        description="External paired text comparison"
+        if paired
+        else "External synthetic three-turn comparison",
         dataset_version_id=version.id,
         split="HOLDOUT",
         purpose="HOLDOUT_VALIDATION",
-        repetitions=2,
+        repetitions=paired.repetitions if paired else 2,
         budget_policy={"holdout_max_exposures": 1},
     )
-    for i, arm in enumerate(_ARMS):
+    for i, arm in enumerate("BC" if paired else _ARMS):
         await service.add_variant(
             db,
             context=ctx,
@@ -297,7 +373,7 @@ async def _publish(db, ctx, ws, identity, frozen, items):
     return UUID(manifest["run_id"])
 
 
-def _schedule(order, variants, rows):
+def _schedule(order, variants, rows, paired=None):
     by_id = {str(v.id): v for v in variants}
     slots = {}
     for row in rows:
@@ -314,7 +390,8 @@ def _schedule(order, variants, rows):
             resolved_spec_hash=variant.resolved_spec_hash,
             case_execution_key=row["case_execution_key"],
         )
-    _check(len(slots) == len({r["case_execution_key"] for r in rows}) == 720)
+    expected_count = paired.cases * paired.repetitions * 2 if paired else 720
+    _check(len(slots) == len({r["case_execution_key"] for r in rows}) == expected_count)
     schedule = []
     for block in order:
         for arm in block["order"]:
@@ -330,16 +407,19 @@ async def _read(db, ctx, ws, identity, run_id):
     report = await external.report(db, ctx, run_id)
     run = await db.get(Run, run_id)
     _check(run.workspace_id == ws and str(run.created_by) == str(identity["actor_id"]))
-    _check(run.purpose == "HOLDOUT_VALIDATION" and run.split == "HOLDOUT" and run.repetitions == 2)
+    _check(run.purpose == "HOLDOUT_VALIDATION" and run.split == "HOLDOUT")
     service = ExperimentService()
     exp = await service.get_experiment(db, context=ctx, experiment_id=run.experiment_id)
     variants = await service.list_variants(db, context=ctx, experiment_id=exp.id)
-    _check([v.label for v in variants] == list(_ARMS))
+    _check(len(variants) in (2, 3))
     _check(exp.spec_hash == experiment_spec_hash(exp.spec_json) == run.experiment_spec_hash)
     await service.verify_ready_bindings(db, exp, variants=variants, run=run)
     frozen = variants[0].variant_metadata["frozen"]
     plan = _plan(frozen).model_dump(mode="json")
-    _check(frozen["study"] == _STUDY and frozen["build"] == run.git_commit == exp.build_sha)
+    paired = _design(frozen)
+    _check(run.repetitions == (paired.repetitions if paired else 2))
+    _check([v.label for v in variants] == list("BC" if paired else _ARMS))
+    _check(frozen["build"] == run.git_commit == exp.build_sha)
     _check(all(run.external_execution[k] == v for k, v in plan.items()))
     for v in variants:
         _check(v.variant_metadata["arm"] == v.label and v.variant_metadata["frozen"] == frozen)
@@ -368,9 +448,12 @@ async def _read(db, ctx, ws, identity, run_id):
                 sha256=item.source_provenance["sha256"],
             )
             for item in items
-        ]
+        ],
+        paired,
     )
-    expected = _items(samples)
+    if paired:
+        _balanced_pairs(samples, frozen["seed"], frozen["order"], paired)
+    expected = _items(samples, paired)
     _check(
         all(
             {k: getattr(item, k) for k in fields} == fields
@@ -406,7 +489,7 @@ async def _read(db, ctx, ws, identity, run_id):
         == run.external_execution["exposure_index"]
         == 1
     )
-    schedule = _schedule(frozen["order"], variants, report["rows"])
+    schedule = _schedule(frozen["order"], variants, report["rows"], paired)
     return dict(
         **run.external_execution,
         run_id=str(run.id),
@@ -431,7 +514,7 @@ async def _read(db, ctx, ws, identity, run_id):
         frozen=frozen,
         samples=samples,
         schedule=schedule,
-        planned_turns=2160,
+        planned_turns=len(schedule) * frozen["turns"],
         report=json.loads(json.dumps(report, default=str)),
     )
 
@@ -451,7 +534,8 @@ async def ingest(factory, identity, binding, receipts):
         receipts=receipts,
     )
     frozen = binding["frozen"]
-    _check(frozen.get("study") == _STUDY and digest(frozen) == payload.method_hash)
+    _check(digest(frozen) == payload.method_hash)
+    paired = _design(frozen)
     _check(frozen["build"] == payload.client_build)
     _check(binding["workspace_id"] == str(identity["workspace_id"]))
     _check(binding["used_exposures"] == binding["max_exposures"] == 1)
@@ -465,7 +549,11 @@ async def ingest(factory, identity, binding, receipts):
         _check(run.experiment_spec_hash == binding["experiment_hash"])
         _check(run.dataset_hash == binding["dataset_hash"])
         _check(run.external_execution["channel"] == "COACH" and run.split == "HOLDOUT")
-        _check(run.external_execution["planned"] == 720 and run.repetitions == 2)
+        _check(
+            run.external_execution["planned"]
+            == (paired.cases * paired.repetitions * 2 if paired else 720)
+        )
+        _check(run.repetitions == (paired.repetitions if paired else 2))
         _check(
             all(
                 str(r.agent_version_id) == str(identity["version_id"])
