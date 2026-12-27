@@ -178,6 +178,8 @@ PLATFORM_EVALUATION = (
     "project_narrative",
     "project_observation",
     "project_quantities",
+    "project_spans",
+    "project_binding",
     "eval_recovery_plan",
     "intent_effort30",
     "action_completion",

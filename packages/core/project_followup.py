@@ -65,7 +65,19 @@ def _narration(text: str, subject: str, metrics: list[Metric]) -> bool:
     )
 
 
-def brief(records: tuple["Source", ...]) -> Brief | None:
+def _implicit_report(text: str, metrics: list[Metric]) -> bool:
+    """A clause boundary may precede an exact field name in a spoken report."""
+    return any(
+        re.search(
+            r"(?:^|[,;。])\s*(?:本[批次轮]|这[批次轮]|当[批次轮]|实测|最终|累计|确认|经复核)?"
+            + re.escape(m.field),
+            text,
+        )
+        for m in metrics
+    )
+
+
+def brief(records: tuple["Source", ...], *, clauses: bool = False) -> Brief | None:
     """Only compare a single team's target with scoped, explicitly shared notes."""
     if not 1 <= len(records) <= 4 or any(r.ownership != "团队" or source_kind(r) for r in records):
         return None
@@ -92,7 +104,9 @@ def brief(records: tuple["Source", ...]) -> Brief | None:
             not note
             or len(note) > 420
             or separate_scopes(heading, rec.fact)
-            or not _narration(note, subject, metrics)
+            or not (
+                _narration(note, subject, metrics) or (clauses and _implicit_report(note, metrics))
+            )
         ):
             return None
         notes.append(note)

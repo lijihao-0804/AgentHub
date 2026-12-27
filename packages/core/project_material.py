@@ -5,7 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from packages.core import project_followup
+from packages.core import project_binding, project_followup
 from packages.core.project_checks import Verification, find_verification, verification
 from packages.core.project_evidence import comparison, denies_role, effective_fact, separate_scopes
 from packages.core.redaction import redact_value
@@ -421,12 +421,13 @@ class ProjectEvidence:
     summary_only: bool = False
     progressive: bool = False
     measured: bool = False
+    bound: bool = False
 
     @property
     def measurements(self) -> project_followup.Brief | None:
         if not self.measured:
             return None
-        b = project_followup.brief(self.sources)
+        b = project_followup.brief(self.sources, clauses=self.bound)
         if (
             b is None
             or self.progressive
@@ -550,9 +551,9 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
 
 def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> ProjectEvidence:
     """One server-selected strategy. Repository projections retain stricter source contracts."""
-    if strategy == "measured" and sources:
-        if project_followup.brief(sources) is not None:
-            return ProjectEvidence(*sources, measured=True)
+    if strategy in ("measured", "bound") and sources:
+        if project_followup.brief(sources, clauses=strategy == "bound") is not None:
+            return ProjectEvidence(*sources, measured=True, bound=strategy == "bound")
         return select_evidence(sources)
     if strategy == "current":
         return select_evidence(sources)
@@ -576,7 +577,12 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
 
 def selection_task(source: ProjectEvidence) -> str:
     if b := source.measurements:
-        return f"{PROJECT_REQUEST}\n{project_followup.instruction(b)}"
+        task = (
+            project_binding.prompt(b)
+            if source.bound and b.notes
+            else project_followup.instruction(b)
+        )
+        return f"{PROJECT_REQUEST}\n{task}"
     if check := source.text_check():
         return f"{PROJECT_REQUEST}\n{check.task()}"
     if source.progressive:
@@ -602,6 +608,8 @@ def selection_task(source: ProjectEvidence) -> str:
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
     if b := source.measurements:
+        if source.bound and b.notes:
+            return project_binding.projection(b)
         return json.dumps(
             {
                 "第一段": {
@@ -670,7 +678,8 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
     if b := evidence.measurements:
-        focus = project_followup.next_focus(b, selection)
+        selector = project_binding if evidence.bound and b.notes else project_followup
+        focus = selector.next_focus(b, selection)
         # An inferred link is an interviewing hypothesis, never a certified result.
         if focus.goal in ("check", "audit") and b.notes:
             return labels + "先核对记录是否属于同一批次。" + focus.question()
