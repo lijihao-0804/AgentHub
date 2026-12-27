@@ -7,8 +7,10 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.sql.selectable import CompoundSelect
 
 from apps.api.schemas.agents import AgentCreateRequest
+from packages.agent_runtime import runtime_service
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.publish import AgentPublishService, _resolved_spec
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
@@ -19,6 +21,8 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.core.tool_input_schema import effective_input_schema
 from packages.evaluation.experiments import ExperimentService
+from packages.evaluation.policy.models import EvaluationRunBinding
+from packages.evaluation.run_adapter import RunGovernance
 from packages.knowledge.snapshots import KNOWLEDGE_SNAPSHOT_SCHEMA_VERSION, _content_hash
 from packages.tools.registry import ToolRegistry
 from packages.tools.runtime import ToolRuntime
@@ -170,8 +174,39 @@ async def publication():
     return ctx, version, revision
 
 
+def published_run_session(monkeypatch, session, access, version):
+    """Supply current membership and SQL rows for an ordinary published Run."""
+
+    async def workspace_access(db, *, principal, workspace_id):
+        assert db is session
+        assert workspace_id == version.workspace_id == UUID(access.workspace_id)
+        assert principal.user_id == access.user_id
+        return SimpleNamespace(context=access)
+
+    def scalar(statement):
+        if statement.is_update:
+            return 1
+        if isinstance(statement, CompoundSelect):
+            # No evaluation marker on this Run or its PREPARE step.
+            return None
+        entity = statement.column_descriptions[0]["entity"]
+        if entity is runtime_service.User:
+            return True
+        if entity is EvaluationRunBinding:
+            return None
+        assert entity is runtime_service.AgentVersion
+        return version
+
+    monkeypatch.setattr(
+        runtime_service.TenantService, "get_workspace_access", staticmethod(workspace_access)
+    )
+    session.scalar.side_effect = scalar
+    # Case links use all(), tool revisions use scalars().all().
+    session.execute.return_value.all.return_value = []
+
+
 @pytest.mark.asyncio
-async def test_published_inputs_survive_experiment_freeze_and_worker_replay():
+async def test_published_inputs_survive_experiment_freeze_and_worker_replay(monkeypatch):
     ctx, version, revision = await publication()
     raw = version.resolved_spec
     original = deepcopy(raw)
@@ -202,9 +237,7 @@ async def test_published_inputs_survive_experiment_freeze_and_worker_replay():
     overrides = AgentRunExecutionOverrides.for_evaluation(records)
     rows = Mock()
     rows.scalars.return_value.all.return_value = [revision]
-    session = MagicMock(
-        scalar=AsyncMock(return_value=version), execute=AsyncMock(return_value=rows)
-    )
+    session = MagicMock(scalar=AsyncMock(), execute=AsyncMock(return_value=rows))
     session.__aenter__.return_value = session
     factory = Mock(return_value=session)
     handler = AsyncMock(return_value={"results": []})
@@ -212,7 +245,9 @@ async def test_published_inputs_survive_experiment_freeze_and_worker_replay():
         session_factory=factory,
         registry=ToolRegistry(handler_overrides={"search_knowledge": handler}),
     )
-    runtime = AgentRunService(factory, tool_runtime=tools, summary_request_counter=None)
+    runtime = AgentRunService(
+        factory, tool_runtime=tools, run_governance=RunGovernance(), summary_request_counter=None
+    )
     for _ in range(2):
         refs = await runtime._validate_frozen_execution_snapshots(replay, ctx, frozen, overrides)
         assert refs == [
@@ -227,6 +262,9 @@ async def test_published_inputs_survive_experiment_freeze_and_worker_replay():
     run = SimpleNamespace(
         id=uuid4(),
         agent_version_id=version.id,
+        workspace_id=version.workspace_id,
+        created_by=UUID(ctx.user_id),
+        is_evaluation=False,
         research_profile="physics",
         thread_id=None,
         input_text="test",
@@ -235,9 +273,10 @@ async def test_published_inputs_survive_experiment_freeze_and_worker_replay():
     access = ctx.model_copy(
         update={
             "research_profile": "other",
-            "permissions": frozenset({"tool_run", "knowledge_run"}),
+            "permissions": frozenset({"agent_run", "tool_run", "knowledge_run"}),
         }
     )
+    published_run_session(monkeypatch, session, access, version)
     actor = with_run_research_profile(access, run)
     assert (
         actor.permissions == access.permissions and actor.research_profile == run.research_profile

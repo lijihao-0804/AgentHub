@@ -20,6 +20,7 @@ from packages.agent_runtime.context_budget import ContextBudgetConfig
 from packages.agent_runtime.deferred_tools import is_tool_search, search_catalog
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIES
+from packages.agent_runtime.graph.dispatch_guard import cancellable_dispatch, verify_actor
 from packages.agent_runtime.mcp_hooks import mcp_call_scope
 from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH, is_thread_history_search
 from packages.agent_runtime.read_budget import read_budget
@@ -122,11 +123,13 @@ class _RuntimeGraphReadsMixin:
         )
         if approval_claim is None:
             # Automatic reads and Workers already acquired their shared slot.
-            return await execute()
+            async with cancellable_dispatch(self):
+                return await execute()
         async with read_budget(self, state).admit(self, state) as refusal:
             if refusal is not None:
                 return refusal
-            return await execute()
+            async with cancellable_dispatch(self, claimed_read=True):
+                return await execute()
 
     @staticmethod
     def _is_artifact_reader(state: AgentRunState, name: str) -> bool:
@@ -277,6 +280,12 @@ class _RuntimeGraphReadsMixin:
                     return call["tool_call_id"], ToolResult.failure(
                         "RUN_CANCELLED", "The run was cancelled before tool execution."
                     )
+                if (
+                    local
+                    or (trusted_history and call["name"] == THREAD_HISTORY_SEARCH)
+                    or self._is_artifact_reader(state, call["name"])
+                ):
+                    await verify_actor(self)
                 started = time.perf_counter()
                 await self._emit(
                     AgentEventType.TOOL_STARTED,
@@ -350,6 +359,12 @@ class _RuntimeGraphReadsMixin:
                         if result.status is ToolResultStatus.SUCCESS:
                             mcp_manifests.update(attachments)
                 except AgentHubError as error:
+                    if error.code in {
+                        "RUN_ACTOR_ACCESS_REVOKED",
+                        "RUN_CANCELLED",
+                        "RUN_EXECUTION_LEASE_LOST",
+                    }:
+                        raise
                     result = ToolResult.failure(error.code, error.message)
                 except Exception:
                     result = ToolResult.failure(
@@ -381,22 +396,25 @@ class _RuntimeGraphReadsMixin:
                 return call["tool_call_id"], result
 
         model_step = await self._auxiliary_receipt_step(state, calls)
-        with capture_auxiliary_model_calls(
-            allow_unpriced=state["runtime"].get("max_cost_micro_usd") is None
-        ) as auxiliary:
-            tasks = [asyncio.create_task(execute_one(call)) for call in calls]
-            try:
-                pairs = await asyncio.gather(*tasks)
-            except BaseException:
-                # No sibling may keep making unaccounted model calls after
-                # this execution segment has released its lease and ledger.
-                for task in tasks:
-                    if not task.done():
-                        task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                raise
-            finally:
-                self.usage_records = [*state.get("usage_records", []), *auxiliary.records]
+        # Bound the whole batch, including tasks queued behind a read slot.
+        # A refusal joins all siblings before the lease can be released.
+        async with cancellable_dispatch(self):
+            with capture_auxiliary_model_calls(
+                allow_unpriced=state["runtime"].get("max_cost_micro_usd") is None
+            ) as auxiliary:
+                tasks = [asyncio.create_task(execute_one(call)) for call in calls]
+                try:
+                    pairs = await asyncio.gather(*tasks)
+                except BaseException:
+                    # No sibling may keep making unaccounted model calls after
+                    # this execution segment has released its lease and ledger.
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    raise
+                finally:
+                    self.usage_records = [*state.get("usage_records", []), *auxiliary.records]
         definitions = state.get("tool_definitions", {})
         for call, (_, result) in zip(calls, pairs, strict=True):
             definition = definitions.get(call["name"])

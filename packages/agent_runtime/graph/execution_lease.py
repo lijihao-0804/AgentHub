@@ -29,6 +29,7 @@ from packages.core.errors.exceptions import AgentHubError
 
 LEASE_SECONDS = 180
 RENEW_SECONDS = 30
+RENEW_RETRY_SECONDS = (0.25, 1.0)
 
 
 # Remember whether a persisted pointer was authoritative or belonged to
@@ -79,7 +80,7 @@ def fence_approval_recovery(run: AgentRun, approvals) -> bool:
 
 
 def _renew_locked(run: AgentRun, token: str, now: datetime) -> bool:
-    if run.status not in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}:
+    if run.status not in {"RUNNING", "WAITING_APPROVAL"}:
         return False
     if not owns_execution(run, token, now):
         return False
@@ -183,7 +184,9 @@ async def _release_locked(
 
 
 @asynccontextmanager
-async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses, case_id=None):
+async def run_execution_lease(
+    factory, workspace_id, run_id, *, allowed_statuses, case_id=None, evaluation_actor=None
+):
     token = uuid4().hex
     claimed = False
     original_wait = None
@@ -198,7 +201,7 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
         if run is None:
             raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
         if run.status in allowed_statuses:
-            if run.thread_id is not None or case_id is not None:
+            if run.thread_id is not None or case_id is not None or run.is_evaluation:
                 linked_case = await session.scalar(
                     select(RunBudgetAccount.case_id).where(
                         RunBudgetAccount.workspace_id == workspace_id,
@@ -211,6 +214,19 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
                         "This Run requires its bound case budget executor.",
                         409,
                     )
+            # A production queue delivery cannot assume evaluation authority
+            # merely by looking up a valid evaluation Run. Check *before*
+            # ownership, including recovery of a stale approval interrupt.
+            # The actor marker is only a veto. The service also validates
+            # the durable experiment binding before invoking the graph.
+            if run.is_evaluation and (
+                evaluation_actor is None or run.created_by != evaluation_actor
+            ):
+                raise AgentHubError(
+                    "EVALUATION_EXECUTOR_REQUIRED",
+                    "This Run requires its evaluation executor.",
+                    409,
+                )
             now = datetime.now(UTC)
             if run.execution_owner is not None:
                 if not owns_execution(run, run.execution_owner, now):
@@ -237,20 +253,41 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
     lost = False
     owned_run = locked_run.where(AgentRun.execution_owner == token)
 
+    async def renew_once() -> str:
+        # A pool timeout or transient disconnect is not evidence of lost
+        # ownership. Each retry has a fresh transaction and rechecks expiry.
+        for delay in (0, *RENEW_RETRY_SECONDS):
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                async with factory() as session:
+                    run = await session.scalar(owned_run)
+                    now = datetime.now(UTC)
+                    if run is None or not owns_execution(run, token, now):
+                        return "lost"
+                    if run.status == "CANCEL_REQUESTED":
+                        # The dispatch guard interrupts cancellable I/O. Do
+                        # not tear down an action receipt or its reconciliation.
+                        return "stopping"
+                    if run.status in {"CANCELLED", "FAILED", "SUCCEEDED", "NEEDS_ATTENTION"}:
+                        return "stopping"
+                    if not _renew_locked(run, token, now):
+                        return "lost"
+                    await session.commit()
+                    return "renewed"
+            except Exception:
+                continue
+        return "lost"
+
     async def renew():
         nonlocal lost
         while True:
             await asyncio.sleep(RENEW_SECONDS)
-            try:
-                async with factory() as session:
-                    # Sample time after the lock wait, not at transaction start.
-                    run = await session.scalar(owned_run)
-                    renewed = run is not None and _renew_locked(run, token, datetime.now(UTC))
-                    await session.commit()
-                    if renewed:
-                        continue
-            except Exception:
-                pass
+            result = await renew_once()
+            if result == "renewed":
+                continue
+            if result == "stopping":
+                return
             lost = True
             try:
                 async with factory() as session:

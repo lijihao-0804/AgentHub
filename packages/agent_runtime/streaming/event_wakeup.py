@@ -126,6 +126,33 @@ class RedisRunEventWakeup:
         self._pub_loop = current_loop
         return self._pub_client
 
+    @staticmethod
+    def _idle_key(workspace_id: UUID, run_id: UUID) -> str:
+        return f"agenthub:sse_idle:v1:{workspace_id.hex}:{run_id.hex}"
+
+    async def record_idle(self, workspace_id: UUID, run_id: UUID, generation: str) -> None:
+        """One opaque witness per Run, never input, user identity or owner token."""
+        client = self._get_publisher()
+        if client is not None:
+            await asyncio.wait_for(
+                client.set(self._idle_key(workspace_id, run_id), generation, ex=7200),
+                timeout=self._publish_timeout_seconds,
+            )
+
+    async def read_idle(self, workspace_id: UUID, run_id: UUID) -> str | None:
+        client = self._get_publisher()
+        if client is None:
+            return None
+        value = await asyncio.wait_for(
+            client.get(self._idle_key(workspace_id, run_id)),
+            timeout=self._publish_timeout_seconds,
+        )
+        if not isinstance(value, str) or len(value) != 32 or not value.isascii():
+            return None
+        if any(char not in "0123456789abcdef" for char in value):
+            return None
+        return value
+
     async def notify(self, run_id: UUID, *, sequence: int | None = None) -> bool:
         client = self._get_publisher()
         if client is None:

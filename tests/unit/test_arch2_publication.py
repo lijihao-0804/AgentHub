@@ -19,7 +19,7 @@ from packages.evaluation.experiments import ExperimentService
 from packages.knowledge.snapshots import _content_hash
 from packages.tools.registry import ToolRegistry
 from tests.unit.test_agent_publish import _agent, _spec
-from tests.unit.test_arch_frozen_contract import context, publication
+from tests.unit.test_arch_frozen_contract import context, publication, published_run_session
 from tests.unit.test_arch_run_composition import ordinary as ordinary
 from tests.unit.test_mem08_extractor import snapshot
 
@@ -57,7 +57,7 @@ async def test_wiki_schema_requires_integer_version(bad_version):
 
 
 @pytest.mark.asyncio
-async def test_v1_pinned_search_through_preparation_and_dispatch(ordinary):
+async def test_v1_pinned_search_through_preparation_and_dispatch(ordinary, monkeypatch):
     ctx, version, revision = await publication()
     raw = _spec(_agent(workspace_id=version.workspace_id))
     raw["tools"] = version.resolved_spec["tools"]
@@ -91,7 +91,7 @@ async def test_v1_pinned_search_through_preparation_and_dispatch(ordinary):
     rows = Mock()
     rows.scalars.return_value.all.return_value = [revision]
     session = MagicMock(
-        scalar=AsyncMock(side_effect=lambda stmt: 1 if stmt.is_update else version),
+        scalar=AsyncMock(),
         execute=AsyncMock(return_value=rows),
     )
     session.__aenter__.return_value = session
@@ -105,6 +105,7 @@ async def test_v1_pinned_search_through_preparation_and_dispatch(ordinary):
     runtime.tool_runtime.audit_sink = AsyncMock()
     runtime.tool_runtime.trace_sink = None
     ctx = ctx.model_copy(update={"permissions": ctx.permissions | {"agent_run"}})
+    published_run_session(monkeypatch, session, ctx, version)
     run = await runtime.prepare_run(ctx, agent_version_id=version.id, input_text="test")
     assert run.effective_knowledge_snapshots == raw["retrieval"]["knowledge_snapshots"]
     graph = _AgentRunGraph(runtime, ctx, run)

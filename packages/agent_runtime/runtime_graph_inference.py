@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import logging
@@ -30,6 +31,7 @@ from packages.agent_runtime.context_calibration import (
 from packages.agent_runtime.evaluation_evidence import binding_key, visible_receipt
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
+from packages.agent_runtime.graph.dispatch_guard import cancellable_dispatch
 from packages.agent_runtime.interactive import delivery_status, resolve_delivery
 from packages.agent_runtime.micro_compact import micro_compact_tool_observations
 from packages.agent_runtime.models import AgentRun
@@ -70,6 +72,7 @@ from packages.agent_runtime.turn_material import (
 from packages.agent_runtime.working_state import build_handoff, note_message, transcript_assistant
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import current_dispatch_fence
 from packages.core.practice_probe import guard_practice_output
 from packages.core.project_material import cited_probe
 from packages.model_gateway.contracts import (
@@ -751,16 +754,17 @@ class _RuntimeGraphInferenceMixin:
                             await self._touch_admitted_memories(state, admission)
                         if state["runtime"].get("summary_policy", {}).get("enabled") is True:
                             await self._assert_summary_run_lease(lock=True)
-                        if use_stream:
-                            return await self._stream_model(
-                                prepared_gateway,
-                                state,
-                                model_request,
-                                buffer_text=bool(quotes or target or practice_step or project),
+                        async with cancellable_dispatch(self):
+                            if use_stream:
+                                return await self._stream_model(
+                                    prepared_gateway,
+                                    state,
+                                    model_request,
+                                    buffer_text=bool(quotes or target or practice_step or project),
+                                )
+                            return await prepared_gateway.generate_resolved(
+                                self.context, state["spec"].model_plan, model_request
                             )
-                        return await prepared_gateway.generate_resolved(
-                            self.context, state["spec"].model_plan, model_request
-                        )
 
                     try:
                         with capture_model_stage_timing() as gateway_stage:
@@ -1617,7 +1621,12 @@ class _RuntimeGraphInferenceMixin:
         usage = None
         response: ModelResponse | None = None
 
+        dispatch = current_dispatch_fence()
+
         async def emit_text(delta: str) -> None:
+            if dispatch is not None and not dispatch.live():
+                # A closing adapter may still yield a buffered final chunk.
+                raise asyncio.CancelledError
             if delta and not table_only and not buffer_text:
                 self._model_visible_text_emitted = True
                 await self._emit(AgentEventType.MESSAGE_DELTA, {"delta": delta})

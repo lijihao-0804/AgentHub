@@ -8,7 +8,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
-from contextlib import nullcontext
+from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime
 from types import EllipsisType
 from typing import Any
@@ -88,6 +88,7 @@ from packages.agent_runtime.runtime_projection import (
     _safe_start_span,
 )
 from packages.agent_runtime.stream_hub import RunStreamHub, RunStreamRegistry
+from packages.agent_runtime.streaming import subscriptions
 from packages.agent_runtime.summary_pricing import SnapshotPricingReader
 from packages.agent_runtime.work_layer import (
     RunArtifactRecorder,
@@ -1274,7 +1275,13 @@ class AgentRunService:
             except Exception:
                 logger.warning("online_evaluation_enqueue_failed")
 
-    async def cancel(self, context: WorkspaceExecutionContext, *, run_id: UUID) -> AgentRunResult:
+    async def cancel(
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        run_id: UUID,
+        idle_proof: subscriptions.IdleProof | None = None,
+    ) -> AgentRunResult:
         self._require_permission(context, "agent_run")
         async with self.session_factory() as session:
             run = await session.scalar(
@@ -1299,6 +1306,10 @@ class AgentRunService:
                 )
                 .limit(1)
             )
+            if idle_proof is not None and not await subscriptions.confirmed_locked(
+                session, run, idle_proof
+            ):
+                return _run_result(run)
             request_cancel(
                 run, claimed=isinstance(claimed_action, UUID), force=False, now=datetime.now(UTC)
             )
@@ -1599,25 +1610,35 @@ class AgentRunService:
         """Run the same LangGraph execution path while publishing AgentHub events.
 
         Direct callers receive deterministic cancellation when their consumer
-        closes. HTTP connections are replaceable across replicas, so those
-        runs continue until explicit cancellation or a normal execution bound.
+        closes. Reconnectable HTTP consumers register before reading so a
+        different replica's last-leave decision cannot miss this subscription.
         """
 
-        hub = await self.open_stream(
-            context,
-            agent_version_id=agent_version_id,
-            input_text=input_text,
-            prepared_run=prepared_run,
-            detached=graceful_disconnect,
-        )
-        subscription = hub.subscribe()
+        self._require_permission(context, "agent_run")
+        hub = None
         try:
-            async for event in subscription:
-                yield event
+            async with subscriptions.subscription(
+                self, prepared_run if graceful_disconnect else None
+            ):
+                hub = await self.open_stream(
+                    context,
+                    agent_version_id=agent_version_id,
+                    input_text=input_text,
+                    prepared_run=prepared_run,
+                    detached=graceful_disconnect,
+                )
+                subscription = hub.subscribe()
+                try:
+                    async for event in subscription:
+                        yield event
+                finally:
+                    await subscription.aclose()
+                    if not graceful_disconnect:
+                        await hub.abort_if_unwatched()
         finally:
-            await subscription.aclose()
-            if not graceful_disconnect:
-                await hub.abort_if_unwatched()
+            if hub is None and graceful_disconnect and prepared_run is not None:
+                # A failed or interrupted enrollment precedes producer creation.
+                await asyncio.shield(self.close_unstarted_stream(context, run_id=prepared_run.id))
 
     async def prepare_attach_stream(
         self,
@@ -1650,11 +1671,37 @@ class AgentRunService:
         """
 
         self._require_permission(context, "agent_run")
-        workspace_id = UUID(context.workspace_id)
         # Reuse the read path so a run in another workspace 404s rather than
         # revealing that the id exists.
         run = prepared_run if prepared_run is not None else await self.get_run(context, run_id)
-        agent_version_id = run.agent_version_id
+        async with (
+            # A public GET supplies the authorized preflight Run, even if this
+            # replica follows by DB polling without its own Redis connection.
+            subscriptions.subscription(self, run, public_follow=prepared_run is not None),
+            aclosing(
+                self._follow_stream(
+                    context,
+                    run_id,
+                    run.agent_version_id,
+                    after_sequence,
+                    poll_seconds,
+                    wakeup_fallback_seconds,
+                )
+            ) as events,
+        ):
+            async for event in events:
+                yield event
+
+    async def _follow_stream(
+        self,
+        context: WorkspaceExecutionContext,
+        run_id: UUID,
+        agent_version_id: UUID,
+        after_sequence: int,
+        poll_seconds: float,
+        wakeup_fallback_seconds: float,
+    ) -> AsyncIterator[AgentEvent]:
+        workspace_id = UUID(context.workspace_id)
         cursor = after_sequence
 
         async def replay() -> AsyncIterator[AgentEvent]:
@@ -1799,15 +1846,16 @@ class AgentRunService:
                 entered = True
                 if owner is None:
                     return
-                await self._produce_stream_owned(
-                    context,
-                    run,
-                    agent_version_id,
-                    queue,
-                    emitter,
-                    graph_holder,
-                    execution_owner_token=owner,
-                )
+                async with subscriptions.monitor(self, context, run, owner):
+                    await self._produce_stream_owned(
+                        context,
+                        run,
+                        agent_version_id,
+                        queue,
+                        emitter,
+                        graph_holder,
+                        execution_owner_token=owner,
+                    )
         except asyncio.CancelledError:
             if not entered:
                 await asyncio.shield(self.close_unstarted_stream(context, run_id=run.id))
@@ -2034,6 +2082,7 @@ class AgentRunService:
         input_text: str,
         thread_id: UUID | None = None,
         thread_turn_id: UUID | None = None,
+        reconnectable: bool = False,
     ) -> AgentRun:
         """Validate and persist the Run before the HTTP streaming response starts."""
 
@@ -2044,6 +2093,7 @@ class AgentRunService:
             input_text,
             thread_id=thread_id,
             thread_turn_id=thread_turn_id,
+            reconnectable=reconnectable,
         )
 
     async def list_steps(self, context: WorkspaceExecutionContext, run_id: UUID) -> list[RunStep]:
@@ -2066,6 +2116,8 @@ class AgentRunService:
                 .where(
                     RunStep.workspace_id == UUID(context.workspace_id),
                     RunStep.agent_run_id == run_id,
+                    # Internal subscription state is not a graph step.
+                    ~((RunStep.sequence_number == 0) & (RunStep.kind == "GUARD")),
                 )
                 .order_by(RunStep.sequence_number)
             )
@@ -2081,6 +2133,7 @@ class AgentRunService:
         thread_id: UUID | None = None,
         thread_turn_id: UUID | None = None,
         turn_session: AsyncSession | None = None,
+        reconnectable: bool = False,
     ) -> AgentRun:
         try:
             workspace_id = UUID(context.workspace_id)
@@ -2280,6 +2333,14 @@ class AgentRunService:
             turn_agent_run_id = turn.agent_run_id if turn is not None else None
             session.add(run)
             try:
+                if (
+                    reconnectable
+                    and thread_id is None
+                    and not run.is_evaluation
+                    and callable(getattr(self.event_wakeup, "record_idle", None))
+                ):
+                    await session.flush()
+                    session.add(subscriptions.admission_guard(run))
                 if (
                     execution_overrides is None
                     and not run.is_evaluation

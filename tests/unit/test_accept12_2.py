@@ -21,6 +21,9 @@ pytestmark = pytest.mark.asyncio
 @pytest.mark.parametrize("lost", [True, False])
 async def test_read_rechecks_after_connection_setup(lost):
     graph, state, row = _case(read=True)
+    graph.run.created_by = uuid4()
+    graph.context.user_id = str(graph.run.created_by)
+    graph.context.execution_origin = "API"
     obs = _Observation(in_call_phase=True)
     authorize = graph.service.approval_service.authorize_dispatch
 

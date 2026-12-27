@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -67,6 +68,29 @@ def _approval_service(request: Request):
     return service.approval_service
 
 
+async def _enqueue_run(service, queue, context, run_id: UUID) -> None:
+    try:
+        await queue.enqueue(
+            workspace_id=UUID(context.workspace_id),
+            run_id=run_id,
+            request_id=context.request_id,
+        )
+    except (Exception, asyncio.CancelledError) as error:
+        # A lost acknowledgement can race a successful delivery. The cleanup
+        # must win the same execution lease before it can settle the Run.
+        closed = await asyncio.shield(
+            service.close_unstarted_stream(
+                context, run_id=run_id, failure_code="RUN_DISPATCH_UNAVAILABLE"
+            )
+        )
+        if isinstance(error, asyncio.CancelledError):
+            raise
+        if closed:
+            raise AgentHubError(
+                "RUN_DISPATCH_UNAVAILABLE", "The run could not be queued.", 503
+            ) from error
+
+
 @router.post(
     "/agent-versions/{agent_version_id}/runs",
     dependencies=[run_admission],
@@ -79,9 +103,16 @@ async def create_agent_run(
     payload: AgentRunCreateRequest,
     request: Request,
     context: WorkspaceExecutionContext = run_context_dependency,
+    queue: AgentRunQueue = agent_run_queue_dependency,
 ) -> AgentRunResponse:
     del workspace_id
     service = _service(request)
+    if request.app.state.settings.run_execution_in_worker:
+        prepared = await service.prepare_run(
+            context, agent_version_id=agent_version_id, input_text=payload.input_text
+        )
+        await _enqueue_run(service, queue, context, prepared.id)
+        return _run_response(context, await service.get_run(context, prepared.id))
     run = await service.run(
         context,
         agent_version_id=agent_version_id,
@@ -106,7 +137,10 @@ async def stream_agent_run(
     del workspace_id
     service = _service(request)
     prepared_run = await service.prepare_stream(
-        context, agent_version_id=agent_version_id, input_text=payload.input_text
+        context,
+        agent_version_id=agent_version_id,
+        input_text=payload.input_text,
+        reconnectable=True,
     )
 
     on_unstarted = None
@@ -114,11 +148,7 @@ async def stream_agent_run(
         # The run is handed to the worker and this request becomes just another
         # follower of it -- so the response it serves is the same replayable
         # stream a reconnecting client would get, not a privileged one.
-        await queue.enqueue(
-            workspace_id=UUID(context.workspace_id),
-            run_id=prepared_run.id,
-            request_id=context.request_id,
-        )
+        await _enqueue_run(service, queue, context, prepared_run.id)
         stream = service.attach_stream(context, run_id=prepared_run.id)
     else:
         stream = service.stream(

@@ -49,6 +49,7 @@ async def test_live_search_result_cannot_disguise_itself_as_another_tool():
 @pytest.mark.asyncio
 async def test_compressed_search_can_resume_without_repeating_lookup():
     graph, state, prior, provider, session, requests = _case()
+    graph.context.execution_origin = "API"
     graph.service.artifact_recorder = None
     graph.service.tool_artifact_store = None
     provider.search.return_value[0].final_output = "文" * 799 + "…"
@@ -115,6 +116,7 @@ async def test_old_search_error_cannot_replay_an_unverified_preview():
 @pytest.mark.asyncio
 async def test_bounded_zero_hits_do_not_require_a_nonexistent_source():
     graph, state, _, provider, _, requests = _case()
+    graph.context.execution_origin = "API"
     graph.service.artifact_recorder = None
     graph.service.tool_artifact_store = None
     provider.search.return_value = ()
@@ -249,8 +251,10 @@ async def test_default_read_completion_cannot_replay_answer_after_revocation(mon
     key = tuple(UUID(ref[k]) for k in ("knowledge_base_id", "snapshot_id", "document_revision_id"))
     row = (*key, ref["chunk_id"], uuid4(), "evidence", "ACTIVE", False, {})
     session.execute.side_effect = [
-        [(turn, run)], [row],
-        [(turn, run)], [(*row[:7], True, {})],
+        [(turn, run)],
+        [row],
+        [(turn, run)],
+        [(*row[:7], True, {})],
         [(turn, run)],
     ]
     inherited = {}

@@ -102,6 +102,7 @@ def request_cancel(run: AgentRun, *, claimed: bool, force: bool, now: datetime) 
     """Cancellation never resolves an already uncertain action or delegation."""
     if run.status == "NEEDS_ATTENTION":
         return
+    waiting = run.status == "WAITING_APPROVAL"
     if claimed and (force or run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}):
         mark_terminal(run, "NEEDS_ATTENTION", "ACTION_RECONCILIATION_REQUIRED", now)
     elif run.status in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}:
@@ -109,3 +110,9 @@ def request_cancel(run: AgentRun, *, claimed: bool, force: bool, now: datetime) 
             mark_terminal(run, "CANCELLED", None, now)
         else:
             run.status = "CANCEL_REQUESTED"
+    elif has_unknown_delegation(run):
+        mark_terminal(run, "NEEDS_ATTENTION", "UNKNOWN_OUTCOME", now)
+    if waiting and run.status in {"CANCELLED", "NEEDS_ATTENTION"}:
+        # No resumer may consume a retired interrupt, even before its own finally.
+        run.execution_owner = None
+        run.execution_lease_expires_at = None
