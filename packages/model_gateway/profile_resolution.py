@@ -11,6 +11,7 @@ from packages.model_gateway.capabilities import validate_capabilities
 from packages.model_gateway.contracts import CapabilityRequirements, ModelCapabilities
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile
+from packages.model_gateway.profile_timeout import model_timeout_seconds
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 
 
@@ -28,13 +29,22 @@ class ResolvedModelProfile:
     fallback_profile_id: UUID | None
     capabilities: ModelCapabilities
 
+    def __post_init__(self) -> None:
+        # A prepared frozen plan can enter the adapter path without going
+        # through the live resolver (e.g. Wiki replay). Guard that path too.
+        try:
+            model_timeout_seconds(self.timeout_seconds)
+        except ValueError:
+            raise ModelGatewayError(
+                ModelGatewayErrorCode.AGENT_VERSION_MODEL_BINDING_INVALID
+            ) from None
+
 
 def _to_resolved(profile: ModelProfile) -> ResolvedModelProfile:
     try:
         if profile.max_tokens <= 0:
             raise ValueError("max_tokens must be positive")
-        if profile.timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be positive")
+        timeout = model_timeout_seconds(profile.timeout_seconds)
         if profile.temperature < 0:
             raise ValueError("temperature must be non-negative")
         capabilities = validate_capabilities(profile.capabilities, CapabilityRequirements())
@@ -49,7 +59,7 @@ def _to_resolved(profile: ModelProfile) -> ResolvedModelProfile:
         model=profile.model,
         temperature=profile.temperature,
         max_tokens=profile.max_tokens,
-        timeout_seconds=profile.timeout_seconds,
+        timeout_seconds=timeout,
         fallback_profile_id=profile.fallback_profile_id,
         capabilities=capabilities,
     )

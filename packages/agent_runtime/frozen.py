@@ -38,6 +38,7 @@ from packages.model_gateway.contracts import (
     RetryPolicy,
 )
 from packages.model_gateway.errors import ModelGatewayError
+from packages.model_gateway.profile_timeout import model_timeout_seconds
 from packages.model_gateway.provider_policy import validate_profile_policy
 from packages.model_gateway.repositories import ProviderRoute
 
@@ -680,7 +681,7 @@ def _parse_profile(
         # snapshots from a live registry, including during evaluation replay.
         capabilities = capabilities_from_mapping(value["capabilities"])
         temperature = Decimal(str(value["temperature"]))
-        timeout_seconds = Decimal(str(value["timeout_seconds"]))
+        timeout_seconds = model_timeout_seconds(value["timeout_seconds"])
         max_tokens = value["max_tokens"]
         provider = value["provider"]
         model = value["model"]
@@ -709,7 +710,6 @@ def _parse_profile(
             or not isinstance(max_tokens, int)
             or max_tokens <= 0
             or temperature < 0
-            or timeout_seconds <= 0
         ):
             raise ValueError
     except (ArithmeticError, KeyError, TypeError, ValueError):

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from hashlib import blake2s
+from secrets import token_bytes
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -11,12 +13,30 @@ from apps.api.dependencies import get_db_session
 from apps.api.schemas.auth import AuthResponse, CredentialsRequest, LogoutResponse
 from packages.control_plane.auth import build_auth_service
 from packages.core.auth.limits import MinuteBudget, throttled
+from packages.core.auth.security import normalize_email
 from packages.core.auth.service import AuthenticationResult
 from packages.core.config.settings import DEVELOPMENT_ENVIRONMENTS, Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
 
 _PER_MINUTE = {"register": 12, "login": 20, "refresh": 60, "logout": 30, "logout-all": 15}
+_REGISTRATIONS_PER_ADDRESS = 4
+_REGISTRATIONS_PER_APP = 120
+_REGISTRATION_KEY = token_bytes(32)
+
+
+def _admit_registration(request: Request, email: str) -> None:
+    # Charge all attempts equally, before checking the user or hashing the
+    # password. Keep this budget independent of login and session renewal.
+    state = request.app.state
+    if not hasattr(state, "registration_budget"):
+        state.registration_budget = MinuteBudget()
+    budget = state.registration_budget
+    address = blake2s(normalize_email(email).encode(), key=_REGISTRATION_KEY).digest()
+    if not budget.allow(address, _REGISTRATIONS_PER_ADDRESS) or not budget.allow(
+        "all", _REGISTRATIONS_PER_APP
+    ):
+        raise throttled()
 
 
 def _origin(value: str) -> tuple[str, str, int] | None:
@@ -114,6 +134,7 @@ async def register(
     response: Response,
     session: AsyncSession = db_session_dependency,
 ) -> AuthResponse:
+    _admit_registration(request, payload.email)
     settings: Settings = request.app.state.settings
     result = await build_auth_service(settings).register(
         session,

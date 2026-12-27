@@ -51,6 +51,7 @@ from packages.model_gateway.contracts import (
     ResolvedModelExecutionProfile,
     RetryPolicy,
 )
+from packages.model_gateway.profile_timeout import MAX_PROFILE_TIMEOUT, MIN_PROFILE_TIMEOUT
 
 
 def frozen_summary_model_spec(
@@ -146,12 +147,11 @@ class SummaryWorker:
         if primary.workspace_id != claimed.key.workspace_id:
             raise SummaryServiceError("SUMMARY_WORKER_SCOPE_INVALID", "Model scope differs.")
         timeout = primary.timeout_seconds
-        # Published profiles use NUMERIC(8, 3); reject malformed frozen values
-        # before obtaining a lease or crossing a provider boundary.
+        # Validate before deriving a lease or crossing a provider boundary.
         if (
             not isinstance(timeout, Decimal)
             or not timeout.is_finite()
-            or not Decimal(0) < timeout <= Decimal("99999.999")
+            or not MIN_PROFILE_TIMEOUT <= timeout <= MAX_PROFILE_TIMEOUT
         ):
             raise SummaryServiceError(
                 "SUMMARY_WORKER_POLICY_INVALID", "Model timeout is unavailable."

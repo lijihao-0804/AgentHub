@@ -49,6 +49,7 @@ from packages.model_gateway.egress import ProviderEgressError, normalize_provide
 from packages.model_gateway.errors import ModelGatewayError
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.profile_timeout import model_timeout_seconds
 from packages.model_gateway.provider_policy import validate_profile_policy
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.tools.validation import validate_executable_tool_spec
@@ -800,8 +801,7 @@ class ProductControlPlaneService:
                 raise ValueError
             if type(values["max_tokens"]) is not int or values["max_tokens"] <= 0:
                 raise ValueError
-            if Decimal(str(values["timeout_seconds"])) <= 0:
-                raise ValueError
+            model_timeout_seconds(values["timeout_seconds"])
             # Validate the proposed post-PATCH combination. The workspace projection
             # contains no secret, and the candidate is never attached to the session.
             validate_profile_policy(

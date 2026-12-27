@@ -2,13 +2,18 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator, with_config
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, with_config
 from typing_extensions import TypedDict
 
 from packages.model_gateway.capabilities import capabilities_from_mapping
+from packages.model_gateway.profile_timeout import MAX_PROFILE_TIMEOUT, MIN_PROFILE_TIMEOUT
+
+_ProfileTimeout = Annotated[
+    Decimal, Field(ge=MIN_PROFILE_TIMEOUT, le=MAX_PROFILE_TIMEOUT, allow_inf_nan=False)
+]
 
 
 class ProviderCredentialCreateRequest(BaseModel):
@@ -90,7 +95,7 @@ class ModelProfileCreateRequest(_ProfileInput):
     model: str = Field(min_length=1, max_length=128)
     temperature: Decimal = Field(default=Decimal("0"), ge=0)
     max_tokens: int = Field(gt=0, strict=True)
-    timeout_seconds: Decimal = Field(gt=0)
+    timeout_seconds: _ProfileTimeout
     fallback_profile_id: UUID | None = None
     enabled: bool = True
 
@@ -99,9 +104,16 @@ class ModelProfilePatchRequest(_ProfileInput):
     provider_credential_id: UUID | None = None
     model: str | None = Field(default=None, min_length=1, max_length=128)
     temperature: Decimal | None = Field(default=None, ge=0)
-    timeout_seconds: Decimal | None = Field(default=None, gt=0)
+    timeout_seconds: _ProfileTimeout | None = None
     fallback_profile_id: UUID | None = None
     enabled: bool | None = None
+
+    @field_validator("timeout_seconds")
+    @classmethod
+    def _non_null_timeout(cls, value: Decimal | None) -> Decimal:
+        if value is None:
+            raise ValueError("timeout_seconds cannot be null")
+        return value
 
 
 class ModelProfileResponse(BaseModel):
