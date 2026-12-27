@@ -42,7 +42,8 @@ QUESTION = "Compare retention policy and glossary."
 
 
 class _Gateway:
-    def __init__(self):
+    def __init__(self, local=False):
+        self.local = local
         self.requests = []
 
     async def prepare_resolved(self, context, plan, request, *, operation):
@@ -56,7 +57,7 @@ class _Gateway:
         if len(self.requests) == 1:
             calls = (ModelToolCall("search_knowledge", {"query": QUESTION}, "compare"),)
             content = ""
-        elif len(self.requests) == 2:
+        elif len(self.requests) == 2 and not self.local:
             assert "Split the question" in request.messages[0].content
             content = '["policy","glossary"]'
         else:
@@ -71,7 +72,9 @@ class _Gateway:
 
 
 @pytest.mark.asyncio
-async def test_published_anchored_per_hop_delivery(db_factory):
+@pytest.mark.parametrize("selector", ["anchored_per_hop", "entity_links_v1"])
+async def test_published_anchored_per_hop_delivery(db_factory, selector):
+    local = selector == "entity_links_v1"
     owner, kb, profile_id, revisions = await seed_wiki(db_factory)
     workspace = UUID(owner.workspace_id)
     async with db_factory() as session:
@@ -98,6 +101,25 @@ async def test_published_anchored_per_hop_delivery(db_factory):
         )
         ids = [policy.chunk_id, appendix.chunk_id, glossary.chunk_id]
         expected = [policy.text, glossary.text]
+        if local:
+            for ordinal, phrase in enumerate(("Marble workshop.", "Lunch today."), start=2):
+                extra_row = DocumentChunk(
+                    chunk_id=uuid4().hex,
+                    workspace_id=workspace,
+                    knowledge_base_id=kb,
+                    document_id=policy.document_id,
+                    document_revision_id=policy.document_revision_id,
+                    ordinal=ordinal,
+                    normalized_content_hash=hashlib.sha256(phrase.encode()).hexdigest(),
+                    text=phrase,
+                    locator={
+                        "type": "text_range",
+                        "char_start": 100 * ordinal,
+                        "char_end": 100 * ordinal + len(phrase),
+                    },
+                )
+                session.add(extra_row)
+                ids.insert(-1, extra_row.chunk_id)
         agent = Agent(
             workspace_id=workspace,
             name=f"anchors-{uuid4().hex}",
@@ -106,9 +128,9 @@ async def test_published_anchored_per_hop_delivery(db_factory):
             knowledge_binding_mode="LATEST",
             retrieval_config={
                 "retrieval_strategy": "HYBRID_RERANK",
-                "evidence_set_selector": "anchored_per_hop",
-                "candidate_top_k": 3,
-                "final_top_k": 2,
+                "evidence_set_selector": selector,
+                "candidate_top_k": 5 if local else 3,
+                "final_top_k": 4 if local else 2,
                 "context_budget_bytes": 8192,
             },
         )
@@ -153,7 +175,7 @@ async def test_published_anchored_per_hop_delivery(db_factory):
         assert canonical_json_hash(version.resolved_spec) == published.resolved_spec_hash
         parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace)
         retrieval = version.resolved_spec["retrieval"]
-        assert retrieval["evidence_set_selector"] == "anchored_per_hop"
+        assert retrieval["evidence_set_selector"] == selector
         assert "per_hop_complementary" not in retrieval
 
     class Index:
@@ -176,7 +198,7 @@ async def test_published_anchored_per_hop_delivery(db_factory):
         vector_index=Index(),
         reranker=Reranker(),
     )
-    gateway = _Gateway()
+    gateway = _Gateway(local)
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda _: gateway,
@@ -187,19 +209,31 @@ async def test_published_anchored_per_hop_delivery(db_factory):
     )
     result = await service.run(owner, agent_version_id=published.id, input_text=QUESTION)
     assert result.status == "SUCCEEDED", result.failure_code
-    assert len(gateway.requests) == 3
+    assert len(gateway.requests) == (2 if local else 3)
     (payload,) = [json.loads(m.content) for m in gateway.requests[-1].messages if m.role == "tool"]
     assert payload["evidence_format"] == "rag_records_v1"
-    assert [r["snippet"] for r in payload["data"]["results"]] == expected
+    if local:
+        delivered = payload["data"]["results"]
+        assert len(delivered) == 4
+        assert [delivered[0]["snippet"], delivered[-1]["snippet"]] == expected
+    else:
+        assert [r["snippet"] for r in payload["data"]["results"]] == expected
     refs = payload["data"]["evidence_refs"]
-    assert [ref["chunk_id"] for ref in refs] == [ids[0], ids[2]]
+    if local:
+        assert [refs[0]["chunk_id"], refs[-1]["chunk_id"]] == [ids[0], ids[-1]]
+    else:
+        assert [ref["chunk_id"] for ref in refs] == [ids[0], ids[2]]
     assert all(ref["knowledge_base_id"] == str(kb) for ref in refs)
     async with db_factory() as session:
         steps = list(
             await session.scalars(select(RunStep).where(RunStep.agent_run_id == result.run_id))
         )
         (selection,) = [s.safe_metadata for s in steps if s.kind == "EVIDENCE_SELECTION"]
-        assert selection["selector"] == "anchored_per_hop"
+        assert selection["selector"] == selector
+        if local:
+            assert selection["status"] == "selected" and selection["admitted_count"] == 4
+            assert not any(s.kind == "AUXILIARY_MODEL" for s in steps)
+            return
         assert selection["status"] == "direct" and selection["admitted_count"] == 2
         assert [s.safe_metadata["usage_source"] for s in steps if s.kind == "AUXILIARY_MODEL"] == [
             "tier3_decomposition"

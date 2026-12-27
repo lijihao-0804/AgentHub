@@ -1029,6 +1029,30 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     raise KnowledgeProviderError(
                         "KNOWLEDGE_EVIDENCE_WITHDRAWN", "Source unavailable."
                     )
+                if query.validate_entity_pool:
+                    from packages.knowledge.authorized_chains import (
+                        CheckedPool,
+                        verify_checked_pool,
+                    )
+
+                    try:
+                        verify_checked_pool(
+                            context,
+                            query,
+                            tuple(evidence),
+                            CheckedPool(
+                                context,
+                                query,
+                                scope,
+                                query.knowledge_snapshot_id,
+                                chunk_map,
+                                current,
+                            ),
+                        )
+                    except (PermissionError, ValueError):
+                        raise KnowledgeProviderError(
+                            "KNOWLEDGE_EVIDENCE_WITHDRAWN", "Source unavailable."
+                        ) from None
             total_latency_ms = (time.perf_counter() - started) * 1000
             await _safe_span_end(
                 snapshot_span,

@@ -13,8 +13,9 @@ QUERY_REWRITES = get_args(QueryRewrite)
 ModelEvidenceSelector = Literal[
     "complementary_v1", "tier3_adaptive", "per_hop_rerank", "anchored_per_hop"
 ]
-EvidenceSelector = Literal["onyx_v1", ModelEvidenceSelector]
+EvidenceSelector = Literal["onyx_v1", "entity_links_v1", ModelEvidenceSelector]
 PRODUCT_MODEL_SELECTORS = get_args(ModelEvidenceSelector)
+AUXILIARY_SELECTORS = ("onyx_v1", *PRODUCT_MODEL_SELECTORS)
 EVIDENCE_SELECTORS = get_args(EvidenceSelector)
 
 
@@ -69,6 +70,8 @@ class RetrievalQuery:
     excluded_chunk_ids: tuple[str, ...] = ()
     document_title: str | None = None
     expected_snapshot_hash: str | None = None
+    # Internal check on the already hydrated pool, never supplied as a tool argument.
+    validate_entity_pool: bool = False
 
 
 @dataclass(frozen=True)

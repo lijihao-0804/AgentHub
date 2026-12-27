@@ -39,7 +39,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
 from packages.core.execution_context.dispatch import check_dispatch
-from packages.knowledge.contracts import EVIDENCE_SELECTORS
+from packages.knowledge.contracts import AUXILIARY_SELECTORS
 from packages.knowledge.evidence_plan import assemble_evidence_plan
 from packages.model_gateway.errors import EmptyModelResponseError, ModelGatewayError
 from packages.model_gateway.gateway import ModelGatewayService, _ambiguous
@@ -501,7 +501,7 @@ async def execute_research_subagents(graph, state, arguments):
         if (
             tool_name == definition.identity == "search_knowledge"
             and definition.source_kind is ToolSourceKind.BUILTIN
-            and definition.retrieval_config.get("evidence_set_selector") in EVIDENCE_SELECTORS
+            and definition.retrieval_config.get("evidence_set_selector") in AUXILIARY_SELECTORS
         ):
             return ToolResult.failure(
                 "RESEARCH_SELECTOR_DISABLED", "Nested model selection is unavailable."

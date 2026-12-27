@@ -8,13 +8,7 @@ from collections import Counter
 from itertools import pairwise
 
 from packages.knowledge.chain_rank import _cost, _mentions, _normalize
-
-_STOP = frozenset(
-    "the of for and that are this with was from his her its have has had one also were "
-    "which who whom how what where when why there into their been would could they after "
-    "before during between these most about over under other named known does did can "
-    "than those two all some first such through used while well she out not but".split()
-)
+from packages.knowledge.entity_links import _STOP
 
 
 def _words(text: str) -> list[str]:

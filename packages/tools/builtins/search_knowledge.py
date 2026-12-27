@@ -329,7 +329,13 @@ async def search_knowledge(
 
     selector = definition.retrieval_config.get("evidence_set_selector")
     model_selection = selector in PRODUCT_MODEL_SELECTORS
-    if model_selection:
+    local_selection = selector == "entity_links_v1"
+    joint_selection = model_selection or local_selection
+    if local_selection:
+        retriever = EvidenceSetKnowledgeRetriever.for_product(
+            retriever, None, context.workspace_context, strategy=selector
+        )
+    elif model_selection:
         binding = context.selector_binding
         retriever = EvidenceSetKnowledgeRetriever.for_product(
             retriever,
@@ -343,7 +349,7 @@ async def search_knowledge(
         limit + len(seen_chunk_ids) + (10 if title_filter else 0) if needs_refill else limit
     )
     if (
-        model_selection
+        joint_selection
         or selector == "onyx_v1"
         or definition.retrieval_config.get("evidence_projection") == "compact_v1"
     ):
@@ -380,7 +386,7 @@ async def search_knowledge(
                 "TOOL_EXECUTION_FAILED", "The knowledge search returned an invalid result."
             )
         selection = None
-        if model_selection:
+        if joint_selection:
             stage = result.trace.evidence_set
             if stage is None or stage.metadata is None:
                 raise ToolHandlerError("TOOL_EXECUTION_FAILED", "Missing selection receipt.")
@@ -487,7 +493,7 @@ async def search_knowledge(
     payload: dict[str, Any] = {
         "evidence_refs": references[:limit],
         "results": records[:limit],
-        **({"evidence_selection": selection_status} if model_selection else {}),
+        **({"evidence_selection": selection_status} if joint_selection else {}),
     }
     if already_seen_count > 0:
         payload["already_seen_count"] = already_seen_count

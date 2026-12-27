@@ -39,7 +39,7 @@ from packages.agent_runtime.working_state import is_planner, propose
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
-from packages.knowledge.contracts import EVIDENCE_SELECTORS, PRODUCT_MODEL_SELECTORS
+from packages.knowledge.contracts import AUXILIARY_SELECTORS, PRODUCT_MODEL_SELECTORS
 from packages.model_gateway.gateway import SessionScopedModelGenerator
 from packages.tools.contracts import ToolDefinition, ToolResult, ToolResultStatus, ToolSourceKind
 
@@ -423,7 +423,7 @@ class _RuntimeGraphReadsMixin:
                 call["name"] == "search_knowledge"
                 and definition is not None
                 and definition.retrieval_config.get("evidence_set_selector")
-                in PRODUCT_MODEL_SELECTORS
+                in (*PRODUCT_MODEL_SELECTORS, "entity_links_v1")
                 and definition.source_kind.value == "BUILTIN"
                 and isinstance(result.data, Mapping)
             ):
@@ -572,7 +572,7 @@ class _RuntimeGraphReadsMixin:
             if (
                 definition is not None
                 and definition.source_kind is ToolSourceKind.BUILTIN
-                and definition.retrieval_config.get("evidence_set_selector") in EVIDENCE_SELECTORS
+                and definition.retrieval_config.get("evidence_set_selector") in AUXILIARY_SELECTORS
             ):
                 return await self._model_receipt_step()
         return self.step

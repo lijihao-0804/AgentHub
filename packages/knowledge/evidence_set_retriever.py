@@ -33,6 +33,7 @@ from packages.knowledge.contracts import (
     RetrievalTraceResult,
     RetrievalTraceStage,
 )
+from packages.knowledge.entity_links import linked_subset
 from packages.knowledge.evidence_set import EvidenceSetSelector
 from packages.knowledge.multihop_strategies import (
     Tier3RouteDecision,
@@ -177,6 +178,8 @@ class EvidenceSetKnowledgeRetriever:
         strategy: str = "complementary_v1",
     ) -> EvidenceSetKnowledgeRetriever:
         selector = None
+        if strategy == "entity_links_v1" and binding is not None:
+            raise ValueError("Local evidence selection has no auxiliary model")
         if binding is not None:
             gateway, plan = binding
             if str(plan.primary.workspace_id) != context.workspace_id:
@@ -224,7 +227,14 @@ class EvidenceSetKnowledgeRetriever:
         # Fetch only the original candidate budget, under the SAME query/snapshot/floor.
         # No final consumer budget is applied until joint subset selection.
         return await self.retriever.retrieve_with_trace(
-            context, replace(query, final_top_k=query.candidate_top_k, context_budget_bytes=None)
+            context,
+            replace(
+                query,
+                final_top_k=query.candidate_top_k,
+                context_budget_bytes=None,
+                validate_entity_pool=self.strategy == "entity_links_v1"
+                or query.validate_entity_pool,
+            ),
         )
 
     async def _complete(self, context, messages, source, tokens):
@@ -346,7 +356,30 @@ class EvidenceSetKnowledgeRetriever:
         ranked = pool.evidence
         candidates = ranked
         direct = decision is not None and decision.tier == 1
-        if self.product_fallback and self.selector is None:
+        local = selector_name == "entity_links_v1"
+        local_count = 0
+        if local:
+            if (
+                pool.trace.snapshot_id != query.knowledge_snapshot_id
+                or "knowledge_run" not in context.permissions
+                or len(candidates) > query.candidate_top_k
+                or len({item.chunk_id for item in candidates}) != len(candidates)
+                or any(
+                    item.chunk_id in query.excluded_chunk_ids
+                    or item.metadata.get("workspace_id", context.workspace_id)
+                    != context.workspace_id
+                    or item.metadata.get("snapshot_id", pool.trace.snapshot_id)
+                    != pool.trace.snapshot_id
+                    or item.metadata.get("knowledge_base_id", query.knowledge_base_id)
+                    != query.knowledge_base_id
+                    for item in candidates
+                )
+            ):
+                raise KnowledgeProviderError("KNOWLEDGE_EVIDENCE_WITHDRAWN", "Source unavailable.")
+            if query.final_top_k != 4 or len(candidates) <= 4:
+                reason = "local_profile_not_applicable"
+                fallback_stage = "selection"
+        elif self.product_fallback and self.selector is None:
             reason = "unconfigured"
             fallback_stage = "configuration"
         elif self.product_fallback and not unpriced_auxiliary_calls_allowed():
@@ -354,7 +387,7 @@ class EvidenceSetKnowledgeRetriever:
             fallback_stage = "cost_budget"
         elif reason and not fallback_stage:
             fallback_stage = "adaptive_threshold"
-        if not reason and not direct:
+        if not reason and not direct and not local:
             if self.selector is None:
                 raise ValueError("selector is missing")
             stage = "hop_rerank" if hops and candidates else "selector"
@@ -414,6 +447,19 @@ class EvidenceSetKnowledgeRetriever:
             )
 
         records = budgeted(ranked)
+        if local and not reason:
+            # A byte skip, a short selection or backfill preserves the exact
+            # baseline. Never trust compact text cost for final admission.
+            original = tuple(item.chunk_id for item in candidates[:4])
+            if tuple(r["chunk_id"] for r in records) == original:
+                chosen = linked_subset(query.text, candidates, cap=query.context_budget_bytes)
+                picked = budgeted(chosen)
+                if len(picked) == 4:
+                    ranked, records = chosen, picked
+                    local_count = 4
+            if not local_count:
+                reason = "original_budget_preserved"
+                fallback_stage = "budget"
         if selector_name == "anchored_per_hop" and hop_order:
             # A byte skip can make a later original the first usable source.
             # Keep the exact baseline (including backfill) in that case.
@@ -429,7 +475,7 @@ class EvidenceSetKnowledgeRetriever:
         # No overlap pass here: the underlying scoped pool was already admitted.
         # Mirror the byte selector's stopping point without serializing again.
         outcomes = {item.chunk_id: "hop_limit" for item in pool.evidence}
-        if plan is not None:
+        if plan is not None or local_count:
             outcomes.update(dict.fromkeys((item.chunk_id for item in candidates), "selector"))
         admitted = 0
         for item in ranked:
@@ -472,7 +518,7 @@ class EvidenceSetKnowledgeRetriever:
                     ),
                     {
                         "candidate_count": len(pool.evidence),
-                        "selected_count": len(plan.rank_order) if plan is not None else 0,
+                        "selected_count": len(plan.rank_order) if plan is not None else local_count,
                         **(
                             {
                                 "selector": selector_name,

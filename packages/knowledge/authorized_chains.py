@@ -153,24 +153,13 @@ def _check(item: RetrievedEvidence, pool: CheckedPool) -> None:
     )
 
 
-def rank_authorized_chains(
+def verify_checked_pool(
     context: WorkspaceExecutionContext,
     query: RetrievalQuery,
     evidence: tuple[RetrievedEvidence, ...],
-    *,
     checked: CheckedPool,
-    max_hops: int = 4,
-    max_bytes: int = 8000,
-    adaptive: bool = False,
-    guarded: bool = False,
-) -> tuple[RetrievedEvidence, ...]:
-    """Select original, already delivered records only. No fallback or refill.
-
-    max_bytes further bounds the chain's text projection. It cannot increase
-    the upstream pool or replace the consumer's full serialization budget.
-    Only the trusted caller opts in with adaptive=True. Never infer this
-    choice from the query, document contents or evidence metadata.
-    """
+) -> None:
+    """Use live scoped ORM rows only, before any local selection."""
     _require(
         isinstance(checked, CheckedPool)
         and isinstance(context, WorkspaceExecutionContext)
@@ -190,18 +179,11 @@ def rank_authorized_chains(
         and type(checked.hydrated) is dict
     )
     if (
-        type(adaptive) is not bool
-        or type(guarded) is not bool
-        or (guarded and not adaptive)
-        or type(evidence) is not tuple
+        type(evidence) is not tuple
         or len(evidence) > MAX_SELECTION_CANDIDATES
         or type(query.final_top_k) is not int
         or not 1 <= query.final_top_k <= 64
         or len(evidence) > query.final_top_k
-        or type(max_bytes) is not int
-        or not 2 <= max_bytes <= 65536
-        or type(max_hops) is not int
-        or not 1 <= max_hops <= 8
     ):
         raise ValueError("Expected a bounded final evidence tuple")
     try:
@@ -216,6 +198,37 @@ def rank_authorized_chains(
             seen.add(item.chunk_id)
     except (TypeError, KeyError, ValueError, AttributeError):
         raise PermissionError("Invalid evidence authorization") from None
+
+
+def rank_authorized_chains(
+    context: WorkspaceExecutionContext,
+    query: RetrievalQuery,
+    evidence: tuple[RetrievedEvidence, ...],
+    *,
+    checked: CheckedPool,
+    max_hops: int = 4,
+    max_bytes: int = 8000,
+    adaptive: bool = False,
+    guarded: bool = False,
+) -> tuple[RetrievedEvidence, ...]:
+    """Select original, already delivered records only. No fallback or refill.
+
+    max_bytes further bounds the chain's text projection. It cannot increase
+    the upstream pool or replace the consumer's full serialization budget.
+    Only the trusted caller opts in with adaptive=True. Never infer this
+    choice from the query, document contents or evidence metadata.
+    """
+    verify_checked_pool(context, query, evidence, checked)
+    if (
+        type(adaptive) is not bool
+        or type(guarded) is not bool
+        or (guarded and not adaptive)
+        or type(max_bytes) is not int
+        or not 2 <= max_bytes <= 65536
+        or type(max_hops) is not int
+        or not 1 <= max_hops <= 8
+    ):
+        raise ValueError("Expected a bounded final evidence tuple")
     if not evidence:
         return ()
     if query.context_budget_bytes is not None:
