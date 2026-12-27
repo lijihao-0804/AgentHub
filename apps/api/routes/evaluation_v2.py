@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies import get_db_session
+from apps.api.evaluation_assistant import router as intent_router
 from apps.api.knowledge_dependencies import get_agent_run_workspace_context
 from apps.api.online_coverage import coverage_summary
 from apps.api.schemas.evaluation import EvaluationReleaseGateDecisionResponse
@@ -53,6 +54,7 @@ v2_router = APIRouter(
     prefix="/api/v1/workspaces/{workspace_id}/evaluation",
     tags=["evaluation"],
 )
+v2_router.include_router(intent_router)
 v2_router.get("/online-coverage")(coverage_summary)
 context_dependency = Depends(get_agent_run_workspace_context)
 db_session_dependency = Depends(get_db_session)

@@ -160,6 +160,8 @@ EVALUATION_MODULES = {
 }
 PLATFORM_EVALUATION = (
     "eval_profile_catalog",
+    "eval_intent",
+    "eval_intent_matches",
     "eval_plan_coverage",
     "eval_gate_integrity",
     "eval_scenario_execution_contract",

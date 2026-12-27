@@ -69,20 +69,24 @@ def _usable_cited_answer():
     )
 
 
+def case_shape_columns():
+    """SQL expressions in CaseShape field order, shared by preview and discovery."""
+    item = EvaluationDatasetItem
+    return (
+        item.category,
+        func.coalesce(item.expected["scoring_strategy"].astext == CLOSED_EVIDENCE_V1, False),
+        _usable_cited_answer(),
+        _scripted_contract(),
+        func.coalesce(item.input["scenario"]["fixture_kind"].astext == "support_customer", False),
+    )
+
+
 async def _shapes(
     session: AsyncSession, workspace: UUID, dataset: UUID, split: str
 ) -> set[CaseShape]:
     item = EvaluationDatasetItem
     rows = await session.execute(
-        select(
-            item.category,
-            func.coalesce(item.expected["scoring_strategy"].astext == CLOSED_EVIDENCE_V1, False),
-            _usable_cited_answer(),
-            _scripted_contract(),
-            func.coalesce(
-                item.input["scenario"]["fixture_kind"].astext == "support_customer", False
-            ),
-        )
+        select(*case_shape_columns())
         .where(
             item.workspace_id == workspace,
             item.dataset_version_id == dataset,
