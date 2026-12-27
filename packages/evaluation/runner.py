@@ -112,6 +112,27 @@ class _RunExecutionPolicy:
     max_tokens: int | None = None
     max_wall_seconds: float | None = None
     case_order: str | None = None
+    max_cost_currency: str | None = None
+    # Server-attested upper bounds, never accepted from the budget policy JSON.
+    interactive_caps: dict[UUID, Decimal] | None = None
+
+
+@dataclass(frozen=True)
+class _CostPlan:
+    currency: str
+    interactive_caps: dict[UUID, Decimal]
+
+
+def _case_fits(policy: _RunExecutionPolicy, item_id: UUID, spent: Decimal | None) -> bool:
+    cap = (policy.interactive_caps or {}).get(item_id)
+    if cap is None:
+        return True
+    return (
+        policy.max_cost_currency == "CNY"
+        and policy.max_cost_amount is not None
+        and spent is not None
+        and spent + cap <= policy.max_cost_amount
+    )
 
 
 def _parse_run_execution_policy(
@@ -165,6 +186,16 @@ def _parse_run_execution_policy(
         if not max_cost_amount.is_finite() or max_cost_amount < 0:
             raise ValueError("max_cost_amount must be a non-negative finite decimal")
 
+    currency = value("max_cost_currency")
+    if currency is not None and (
+        max_cost_amount is None
+        or not isinstance(currency, str)
+        or len(currency) != 3
+        or not currency.isascii()
+        or not currency.isalpha()
+        or not currency.isupper()
+    ):
+        raise ValueError("max_cost_currency requires a cost ceiling and three uppercase letters")
     max_tokens = value("max_tokens")
     if max_tokens is not None:
         if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 0:
@@ -174,6 +205,7 @@ def _parse_run_execution_policy(
         max_concurrency=max_concurrency,
         case_timeout_seconds=finite_seconds("case_timeout_seconds"),
         max_cost_amount=max_cost_amount,
+        max_cost_currency=currency,
         max_tokens=max_tokens,
         max_wall_seconds=finite_seconds("max_wall_seconds"),
         case_order=frozen_case_order(policy),
@@ -687,6 +719,7 @@ class ExperimentRunner:
         pricing_status = "PRICING_BINDING_MISSING"
         cost_amount = None
         cost_currency = None
+        native_subtotals: dict[str, str] = {}
         if variant is not None:
             try:
                 version = await session.scalar(
@@ -734,6 +767,9 @@ class ExperimentRunner:
                 pricing_status = computation.unavailable_reason or "KNOWN"
                 cost_amount = computation.amount
                 cost_currency = computation.currency
+                native_subtotals = {
+                    code: str(amount) for code, amount in computation.native_subtotals
+                }
             except (AgentHubError, PricingChainError, TypeError, ValueError):
                 pricing_status = "PRICING_CHAIN_UNAVAILABLE"
 
@@ -754,6 +790,13 @@ class ExperimentRunner:
             pricing_status = "JUDGE_COST_UNAVAILABLE"
         observation_projection = {
             **observation.observation,
+            # Keep the native agent component beside the original judge,
+            # simulator and slot receipts even if no scalar sum is meaningful.
+            "agent_billing": {
+                "cost_amount": str(cost_amount) if cost_amount is not None else None,
+                "cost_currency": cost_currency,
+                "native_subtotals": native_subtotals,
+            },
             "model_attempts": [
                 _safe_model_attempt_projection(attempt) for attempt in observation.model_attempts
             ],
@@ -896,6 +939,7 @@ class ExperimentRunner:
         run_id: UUID,
         case_id: UUID | None = None,
         currencies: set[str] | None = None,
+        check_reservations: bool = False,
     ) -> tuple[Decimal | None, int | None]:
         # Seed once after recovery. Subsequent reads are by primary key and use
         # committed pricing, including failed attempts, never driver estimates.
@@ -916,22 +960,40 @@ class ExperimentRunner:
         )
         if case_id is not None:
             query = query.where(case.id == case_id)
+        if check_reservations:
+            from packages.evaluation.case_budget_models import CaseBudgetAccount
+
+            # A quote cannot release an unsettled hold. Use the larger measure
+            # for admission only, leaving the reported frozen price untouched.
+            account = CaseBudgetAccount
+            query = query.outerjoin(
+                account,
+                and_(account.workspace_id == case.workspace_id, account.case_id == case.id),
+            ).add_columns(account.reserved_amount + account.settled_amount)
         rows = await session.execute(query)
         cost: Decimal | None = Decimal(0)
         tokens: int | None = 0
         found = False
         if currencies is None:
             currencies = set()
-        for amount, currency, count, complete in rows:
-            if currency:
-                currencies.add(currency)
-            if not currency or len(currencies) > 1:
+        for amount, currency, count, complete, *holds in rows:
+            if (
+                isinstance(currency, str)
+                and len(currency) == 3
+                and currency.isascii()
+                and currency.isalpha()
+            ):
+                currencies.add(currency.upper())
+            else:
+                cost = None
+            if len(currencies) > 1:
                 cost = None
             found = True
             if amount is None or not Decimal(amount).is_finite() or amount < 0:
                 cost = None
             elif cost is not None:
-                cost += amount
+                occupied = holds[0] if holds else None
+                cost += max(amount, occupied) if occupied is not None else amount
             if complete is False or count is None or count < 0:
                 tokens = None
             elif tokens is not None:
@@ -1023,7 +1085,7 @@ class ExperimentRunner:
             message = "The evaluation run stopped at its execution limit."
             try:
                 async with self.session_factory() as session:
-                    await self._validate_execution_plan(session, run_id=run_id)
+                    cost_plan = await self._validate_execution_plan(session, run_id=run_id)
             except AgentHubError as error:
                 preflight_rejected = True
                 failure = error.code
@@ -1050,6 +1112,17 @@ class ExperimentRunner:
                     policy = _parse_run_execution_policy(
                         claimed_run.budget_policy, settings=settings
                     )
+                    if isinstance(cost_plan, _CostPlan):
+                        policy = replace(
+                            policy,
+                            max_cost_currency=cost_plan.currency,
+                            interactive_caps=cost_plan.interactive_caps,
+                        )
+                    elif (
+                        policy.max_cost_amount is not None
+                        and (claimed_run.budget_policy or {}).get("max_cost_amount") is None
+                    ):
+                        raise ValueError("A runner cost ceiling requires frozen pricing.")
                 except ValueError as error:
                     failure = "EVALUATION_BUDGET_POLICY_INVALID"
                     message = str(error)
@@ -1132,11 +1205,14 @@ class ExperimentRunner:
 
         async def worker() -> str | None:
             cost, tokens = Decimal(0), 0
-            currencies: set[str] = set()
+            currencies = {policy.max_cost_currency} if policy.max_cost_currency else set()
             if metered:
                 async with self.session_factory() as session:
                     cost, tokens = await self._run_usage(
-                        session, run_id=run.id, currencies=currencies
+                        session,
+                        run_id=run.id,
+                        currencies=currencies,
+                        check_reservations=bool(policy.interactive_caps),
                     )
             while True:
                 if run_stopped.is_set():
@@ -1155,6 +1231,8 @@ class ExperimentRunner:
                 if case is None:
                     await asyncio.sleep(0.05)
                     continue
+                if policy.interactive_caps and not _case_fits(policy, case.dataset_item_id, cost):
+                    return "EVALUATION_RUN_MAX_COST_AMOUNT"
                 try:
                     result = await self._timed_case(
                         run,
@@ -1199,7 +1277,11 @@ class ExperimentRunner:
                 if metered:
                     async with self.session_factory() as session:
                         amount, count = await self._run_usage(
-                            session, run_id=run.id, case_id=case.id, currencies=currencies
+                            session,
+                            run_id=run.id,
+                            case_id=case.id,
+                            currencies=currencies,
+                            check_reservations=bool(policy.interactive_caps),
                         )
                     cost = None if cost is None or amount is None else cost + amount
                     tokens = None if tokens is None or count is None else tokens + count
@@ -1477,7 +1559,9 @@ class ExperimentRunner:
                     execution_task.cancel()
                 return "EVALUATION_LEASE_LOST"
 
-    async def _validate_execution_plan(self, session: AsyncSession, *, run_id: UUID) -> None:
+    async def _validate_execution_plan(
+        self, session: AsyncSession, *, run_id: UUID
+    ) -> _CostPlan | None:
         run = await session.scalar(
             select(EvaluationExperimentRun).where(EvaluationExperimentRun.id == run_id)
         )
@@ -1543,7 +1627,7 @@ class ExperimentRunner:
             verify_split_scorer_bindings,
         )
 
-        await ExperimentService().verify_ready_bindings(
+        currency = await ExperimentService().verify_ready_bindings(
             session, experiment, variants=variants, run=run
         )
         await verify_case_order(session, experiment, variants)
@@ -1553,14 +1637,13 @@ class ExperimentRunner:
         if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
             # Settlement needs frozen identities, but never admits another dispatch.
             return
-        capped_items = list(
+        interactive_items = list(
             await session.scalars(
                 select(EvaluationDatasetItem).where(
                     EvaluationDatasetItem.workspace_id == run.workspace_id,
                     EvaluationDatasetItem.dataset_version_id == run.dataset_version_id,
                     EvaluationDatasetItem.split == run.split,
                     EvaluationDatasetItem.category == "INTERACTIVE",
-                    EvaluationDatasetItem.input.has_key("max_cost_cny"),
                 )
             )
         )
@@ -1569,6 +1652,14 @@ class ExperimentRunner:
         pilot = await session.get(SupportPilotBudget, run.workspace_id)
         if pilot is not None:
             await ExperimentService.check_support_pilot_plan(session, experiment)
+        capped_items = [item for item in interactive_items if "max_cost_cny" in item.input]
+        if (
+            currency is not None
+            and interactive_items
+            and (currency != "CNY" or len(capped_items) != len(interactive_items))
+        ):
+            raise reservation_unavailable("INTERACTIVE_COST_CAP_REQUIRED")
+        caps: dict[UUID, Decimal] = {}
         preflight = getattr(self.driver, "preflight_case_budget", None)
         if capped_items and preflight is None:
             raise reservation_unavailable()
@@ -1582,6 +1673,11 @@ class ExperimentRunner:
                 )
                 if pilot is not None and attested.proof.identity != pilot.attestation_id:
                     raise reservation_unavailable("SUPPORT_PILOT_PRICE_MISMATCH")
+                if currency is not None:
+                    if attested.limit > Decimal(str(run.budget_policy["max_cost_amount"])):
+                        raise reservation_unavailable("CASE_EXCEEDS_RUN_CEILING")
+                    caps[item.id] = max(attested.limit, caps.get(item.id, Decimal(0)))
+        return _CostPlan(currency, caps) if currency is not None else None
 
     async def _validate_variant(
         self,

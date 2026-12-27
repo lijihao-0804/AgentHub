@@ -86,7 +86,7 @@ async def test_failed_completion_keeps_one_receipt_and_model_step_usage(mode, bo
     }
     assert receipt["cost"] == {"amount": cost.amount, "currency": "USD", "is_estimate": True}
     assert receipt["usage"].items() <= metadata.items()
-    assert metadata["cost_amount"] == float(cost.amount)
+    assert metadata["cost_amount"] == str(cost.amount)
     assert metadata["cost_currency"] == "USD" and metadata["cost_is_estimate"] is True
 
 

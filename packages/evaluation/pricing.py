@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, DecimalException, localcontext
 from typing import Any
 from uuid import UUID
 
@@ -57,6 +57,7 @@ class PricingComputation:
     amount: Decimal | None
     currency: str | None
     unavailable_reason: str | None = None
+    native_subtotals: tuple[tuple[str, Decimal], ...] = ()
 
 
 def resolve_case_pricing(
@@ -267,6 +268,75 @@ async def load_pricing_snapshots(
     return tuple(by_id[snapshot_id] for snapshot_id in snapshot_ids)
 
 
+async def frozen_budget_currency(
+    session: AsyncSession,
+    *,
+    workspace_id: UUID,
+    variants: Sequence[Any],
+    manifest: Mapping[str, Any],
+    requested: str | None,
+) -> str:
+    """Bind an amount ceiling only if every frozen price is comparable."""
+    refs: list[tuple[UUID, str]] = []
+    try:
+        for variant in variants:
+            refs.append((variant.pricing_snapshot_id, variant.pricing_snapshot_hash))
+            chain = variant.variant_metadata.get(FROZEN_PRICING_CHAIN_KEY)
+            if chain is not None:
+                for model in _parse_projection(chain):
+                    refs.append(
+                        (UUID(model["pricing_snapshot_id"]), model["pricing_snapshot_hash"])
+                    )
+        auxiliary = list(manifest.get("judge_pricing", ()))
+        for name in ("interactive_layer2", "interactive_simulator"):
+            if name in manifest:
+                auxiliary.append(manifest[name])
+        for ref in auxiliary:
+            refs.append((UUID(ref["pricing_id"]), ref["pricing_hash"]))
+        snapshots = await load_pricing_snapshots(
+            session, workspace_id=workspace_id, snapshot_ids=[key for key, _ in refs]
+        )
+        codes = set()
+        for snapshot, (_, expected) in zip(snapshots, refs, strict=True):
+            if _snapshot_hash(snapshot) != expected:
+                raise PricingChainError("Frozen budget price changed.")
+            codes.add(_currency(snapshot.currency))
+        if len(codes) == 1 and (requested is None or _currency(requested) in codes):
+            return next(iter(codes))
+    except (KeyError, AttributeError, TypeError, ValueError, DecimalException) as exc:
+        raise PricingChainError("Cannot verify the frozen budget prices.") from exc
+    raise PricingChainError("A cost ceiling requires one matching frozen currency.")
+
+
+def _usage_amount(
+    snapshot: PricingSnapshot, inputs: int, outputs: int, cached: int | None
+) -> Decimal | None:
+    regular = Decimal(str(snapshot.input_price_per_1m))
+    output = Decimal(str(snapshot.output_price_per_1m))
+    cache = (
+        regular
+        if snapshot.cached_input_price_per_1m is None
+        else Decimal(str(snapshot.cached_input_price_per_1m))
+    )
+    if any(not price.is_finite() or price < 0 for price in (regular, output, cache)):
+        raise ValueError("Invalid frozen rate.")
+    # A missing cache count is immaterial only when the entire input is flat-rated.
+    if cached is None and cache != regular:
+        return None
+    with localcontext() as ctx:
+        ctx.prec = 60
+        amount = regular * inputs + output * outputs
+        if cached is not None:
+            amount += (cache - regular) * cached
+        return amount / 1_000_000
+
+
+def _rounded_total(amounts: Sequence[Decimal]) -> Decimal:
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return sum(amounts, Decimal(0)).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_EVEN)
+
+
 def price_aggregate_usage(
     snapshot: PricingSnapshot,
     *,
@@ -276,30 +346,20 @@ def price_aggregate_usage(
 ) -> PricingComputation:
     """Price a legacy primary-only aggregate without changing its precision."""
 
-    if input_tokens is None or output_tokens is None or cached_tokens is None:
+    if input_tokens is None or output_tokens is None:
         return PricingComputation(None, None, "AGGREGATE_USAGE_UNKNOWN")
     try:
-        input_value = _token_count(input_tokens)
-        output_value = _token_count(output_tokens)
-        cached_value = _token_count(cached_tokens)
-        if cached_value > input_value:
+        inputs = _token_count(input_tokens)
+        outputs = _token_count(output_tokens)
+        cached = _token_count(cached_tokens) if cached_tokens is not None else None
+        if cached is not None and cached > inputs:
             return PricingComputation(None, None, "CACHED_USAGE_INVALID")
-        cached_price = (
-            Decimal(snapshot.cached_input_price_per_1m)
-            if snapshot.cached_input_price_per_1m is not None
-            else Decimal(snapshot.input_price_per_1m)
-        )
-        amount = (
-            Decimal(input_value - cached_value)
-            / Decimal(1_000_000)
-            * Decimal(snapshot.input_price_per_1m)
-            + Decimal(cached_value) / Decimal(1_000_000) * cached_price
-            + Decimal(output_value) / Decimal(1_000_000) * Decimal(snapshot.output_price_per_1m)
-        ).quantize(Decimal("0.00000001"))
-        currency = _currency(snapshot.currency)
-    except (InvalidOperation, TypeError, ValueError):
+        amount = _usage_amount(snapshot, inputs, outputs, cached)
+        if amount is None:
+            return PricingComputation(None, None, "AGGREGATE_USAGE_UNKNOWN")
+        return PricingComputation(_rounded_total([amount]), _currency(snapshot.currency))
+    except (DecimalException, TypeError, ValueError):
         return PricingComputation(None, None, "PRICING_SNAPSHOT_INVALID")
-    return PricingComputation(amount, currency)
 
 
 def price_model_attempts(
@@ -325,8 +385,7 @@ def price_model_attempts(
         (profile.provider, profile.model): snapshot
         for profile, snapshot in zip(model_plan.chain, snapshots, strict=True)
     }
-    amounts: list[Decimal] = []
-    currencies: set[str] = set()
+    amounts: dict[str, list[Decimal]] = {}
     for attempt in attempts:
         if attempt.source != "generation":
             return PricingComputation(None, None, "AUXILIARY_MODEL_UNPRICED")
@@ -338,58 +397,38 @@ def price_model_attempts(
         if snapshot is None:
             return PricingComputation(None, None, "MODEL_PRICE_UNMATCHED")
 
-        usage = _attempt_usage(attempt, snapshot)
-        if usage is None:
-            return PricingComputation(None, None, "ATTEMPT_USAGE_UNKNOWN")
-        input_value, output_value, cached_value = usage
         try:
-            cached_price = (
-                Decimal(snapshot.cached_input_price_per_1m)
-                if snapshot.cached_input_price_per_1m is not None
-                else Decimal(snapshot.input_price_per_1m)
+            inputs = _token_count(attempt.input_tokens)
+            outputs = _token_count(attempt.output_tokens)
+            cached = (
+                _token_count(attempt.cached_tokens) if attempt.cached_tokens is not None else None
             )
-            amounts.append(
-                Decimal(input_value - cached_value)
-                / Decimal(1_000_000)
-                * Decimal(snapshot.input_price_per_1m)
-                + Decimal(cached_value) / Decimal(1_000_000) * cached_price
-                + Decimal(output_value) / Decimal(1_000_000) * Decimal(snapshot.output_price_per_1m)
-            )
-            currencies.add(_currency(snapshot.currency))
-        except (InvalidOperation, TypeError, ValueError):
+            if cached is not None and cached > inputs:
+                raise ValueError
+            if (
+                attempt.total_tokens is not None
+                and _token_count(attempt.total_tokens) != inputs + outputs
+            ):
+                raise ValueError
+        except (TypeError, ValueError):
+            return PricingComputation(None, None, "ATTEMPT_USAGE_UNKNOWN")
+        try:
+            amount = _usage_amount(snapshot, inputs, outputs, cached)
+            if amount is None:
+                return PricingComputation(None, None, "ATTEMPT_USAGE_UNKNOWN")
+            amounts.setdefault(_currency(snapshot.currency), []).append(amount)
+        except (DecimalException, TypeError, ValueError):
             return PricingComputation(None, None, "PRICING_SNAPSHOT_INVALID")
-    if len(currencies) != 1:
-        return PricingComputation(None, None, "MIXED_CURRENCIES")
-    return PricingComputation(
-        sum(amounts, Decimal("0")).quantize(Decimal("0.00000001")),
-        next(iter(currencies)),
-    )
-
-
-def _attempt_usage(
-    attempt: ModelCallAttempt,
-    snapshot: PricingSnapshot,
-) -> tuple[int, int, int] | None:
-    if attempt.input_tokens is None or attempt.output_tokens is None:
-        return None
     try:
-        input_value = _token_count(attempt.input_tokens)
-        output_value = _token_count(attempt.output_tokens)
-        if attempt.total_tokens is not None:
-            total_value = _token_count(attempt.total_tokens)
-            if total_value != input_value + output_value:
-                return None
-        if attempt.cached_tokens is None:
-            if snapshot.cached_input_price_per_1m is not None:
-                return None
-            cached_value = 0
-        else:
-            cached_value = _token_count(attempt.cached_tokens)
-    except (TypeError, ValueError):
-        return None
-    if cached_value > input_value:
-        return None
-    return input_value, output_value, cached_value
+        if len(amounts) != 1:
+            subtotals = tuple(
+                (code, _rounded_total(items)) for code, items in sorted(amounts.items())
+            )
+            return PricingComputation(None, None, "MIXED_CURRENCIES", subtotals)
+        currency, values = next(iter(amounts.items()))
+        return PricingComputation(_rounded_total(values), currency)
+    except DecimalException:
+        return PricingComputation(None, None, "PRICING_SNAPSHOT_INVALID")
 
 
 def _build_projection(
@@ -475,7 +514,7 @@ def _token_count(value: Any) -> int:
 
 
 def _currency(value: Any) -> str:
-    if not isinstance(value, str) or len(value) != 3 or not value.isalpha():
+    if not isinstance(value, str) or len(value) != 3 or not value.isascii() or not value.isalpha():
         raise ValueError
     return value.upper()
 
@@ -489,6 +528,7 @@ __all__ = [
     "PricingComputation",
     "build_frozen_pricing_chain",
     "consume_fallback_pricing_request",
+    "frozen_budget_currency",
     "load_pricing_snapshots",
     "price_aggregate_usage",
     "price_model_attempts",

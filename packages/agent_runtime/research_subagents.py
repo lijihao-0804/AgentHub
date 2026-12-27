@@ -657,15 +657,20 @@ class ResearchSubagentOrchestrator:
                 )
                 # Standalone callbacks can report a single priced response. The graph
                 # accounts at the physical send boundary, including retries.
-                if spend.charged == before and response.cost_estimate is not None:
+                if spend.charged == before:
                     cost = response.cost_estimate
-                    if cost.currency != "USD":
-                        raise ValueError("Invalid worker currency")
-                    spend.charged += int(
-                        (Decimal(str(cost.amount)) * 1000000).to_integral_value(
-                            rounding=ROUND_CEILING
+                    if cost is None or cost.currency.upper() != "USD":
+                        # The graph enforces protected reservations at dispatch.
+                        # An uncapped native receipt cannot be reported as USD.
+                        spend.usd_complete = False
+                    else:
+                        amount = Decimal(str(cost.amount))
+                        if not amount.is_finite() or amount < 0:
+                            spend.usd_complete = False
+                            raise ValueError("Invalid worker amount")
+                        spend.charged += int(
+                            (amount * 1000000).to_integral_value(rounding=ROUND_CEILING)
                         )
-                    )
                 if spend.charged > spend.limit:
                     raise ValueError("Worker budget exceeded")
                 return response
@@ -805,6 +810,7 @@ class ResearchSubagentOrchestrator:
                     "raw_tool_output_bytes": raw_bytes,
                     "worker_prompt_tool_bytes": compacted_bytes,
                     "timed_out": timed_out,
+                    "usd_complete": spend.usd_complete,
                     "unknown": unknown,
                     **({"error_code": terminal_code} if terminal_code else {}),
                 }
@@ -989,7 +995,8 @@ class ResearchSubagentOrchestrator:
             total_raw_bytes += raw_bytes
             total_worker_prompt_bytes += prompt_bytes
             total_summary_bytes += summary_bytes
-            total_cost += res.cost_micro_usd
+            cost_usd = res.cost_micro_usd if meta.get("usd_complete", True) else None
+            total_cost = None if total_cost is None or cost_usd is None else total_cost + cost_usd
             if res.status == "SUCCEEDED":
                 succeeded += 1
             refs = list(meta.get("evidence_refs", ()))
@@ -1015,7 +1022,7 @@ class ResearchSubagentOrchestrator:
                     "evidence_refs": refs,
                     "raw_tool_output_bytes": raw_bytes,
                     "returned_summary_bytes": summary_bytes,
-                    "cost_micro_usd": res.cost_micro_usd,
+                    "cost_micro_usd": cost_usd,
                     "context_isolated": True,
                     "offloaded_artifact_ref": artifact_ref,
                     "artifact_ref": artifact_ref,

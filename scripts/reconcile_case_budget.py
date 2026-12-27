@@ -1,4 +1,8 @@
-"""Post a previously verified provider invoice line to one interactive case attempt."""
+"""Post a verified provider invoice line to a Case, DEV pilot or ordinary Run attempt.
+
+Ordinary Runs require explicit scope="RUN" with neither case_id nor turn_index.
+Omitting scope retains the CNY-only Case and DEV pilot import contract.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,14 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,10 +50,20 @@ class VerifiedBillLine(BaseModel):
     attempt_identity: Annotated[str, StringConstraints(min_length=1, max_length=256)]
     # Include the billing account, invoice period and line ID. Keep identifiers out of logs.
     bill_line_reference: Annotated[str, StringConstraints(pattern=r"^[!-~]{1,256}$")]
-    currency: Literal["CNY"]
+    scope: Literal["RUN"] | None = None
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
     billed_amount: Annotated[
         str, StringConstraints(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$")
     ]
+
+    @model_validator(mode="after")
+    def validate_scope(self) -> VerifiedBillLine:
+        if self.scope == "RUN":
+            if self.case_id is not None or self.turn_index is not None:
+                raise ValueError("Ordinary Runs cannot include Case bindings.")
+        elif self.currency != "CNY":
+            raise ValueError("Case and DEV pilot allocations require CNY.")
+        return self
 
 
 async def reconcile(session: AsyncSession, line: VerifiedBillLine) -> dict:
@@ -51,7 +72,9 @@ async def reconcile(session: AsyncSession, line: VerifiedBillLine) -> dict:
     if line.case_id is None:
         scope = await session.get(SupportPilotRun, (line.workspace_id, line.agent_run_id))
         ledger = RunBudgetLedger()
-        if scope is None or scope.stage != "DEV":
+        if line.scope == "RUN" and scope is not None:
+            raise RunBudgetLedgerError("BILL_RUN_MISMATCH", "Pilot Runs require pilot scope.")
+        if line.scope is None and (scope is None or scope.stage != "DEV"):
             raise RunBudgetLedgerError("BILL_RUN_MISMATCH", "The bill has no ordinary pilot Run.")
         account = await ledger.get_account(
             session, workspace_id=line.workspace_id, run_id=line.agent_run_id
@@ -62,7 +85,9 @@ async def reconcile(session: AsyncSession, line: VerifiedBillLine) -> dict:
         assert line.turn_index is not None
         ledger = CaseBudgetLedger()
         binding = await ledger.get_case_run_binding(
-            session, workspace_id=line.workspace_id, case_id=line.case_id,
+            session,
+            workspace_id=line.workspace_id,
+            case_id=line.case_id,
             turn_index=line.turn_index,
         )
         if binding.agent_run_id != line.agent_run_id:

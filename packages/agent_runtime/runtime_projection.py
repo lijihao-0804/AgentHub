@@ -7,7 +7,7 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, TypedDict
 from uuid import UUID
 
@@ -889,7 +889,7 @@ def _usage_step_metadata(response: ModelResponse) -> dict[str, Any]:
     if response.cost_estimate is not None:
         result.update(
             {
-                "cost_amount": float(response.cost_estimate.amount),
+                "cost_amount": str(response.cost_estimate.amount),
                 "cost_currency": response.cost_estimate.currency,
                 "cost_is_estimate": response.cost_estimate.is_estimate,
             }
@@ -924,15 +924,34 @@ def _aggregate_usage(records: list[dict[str, Any]]) -> dict[str, Any]:
             result["total_cached_tokens"] = total_cached
             result["cache_hit_rate"] = _compute_cache_hit_rate(total_cached, total_input)
 
-    costs = [record.get("cost") for record in records]
-    if costs and all(isinstance(value, Mapping) for value in costs):
-        currencies = {str(value["currency"]).upper() for value in costs}
-        if len(currencies) == 1:
-            result["total_cost_amount"] = sum(
-                (Decimal(str(value["amount"])) for value in costs), Decimal("0")
-            )
-            result["cost_currency"] = next(iter(currencies))
-            result["cost_is_estimate"] = any(bool(value["is_estimate"]) for value in costs)
+    # Keep each native receipt in the step history. The scalar AgentRun fields
+    # have room for exactly one complete currency, never an implicit FX rate.
+    totals: dict[str, Decimal] = {}
+    estimated = False
+    for record in records:
+        value = record.get("cost")
+        if not isinstance(value, Mapping):
+            return result
+        currency = value.get("currency")
+        if (
+            not isinstance(currency, str)
+            or len(currency) != 3
+            or not currency.isascii()
+            or not currency.isalpha()
+        ):
+            return result
+        try:
+            amount = Decimal(str(value.get("amount")))
+        except InvalidOperation:
+            return result
+        if not amount.is_finite() or amount < 0:
+            return result
+        code = currency.upper()
+        totals[code] = totals.get(code, Decimal(0)) + amount
+        estimated |= value.get("is_estimate") is not False
+    if len(totals) == 1:
+        result["cost_currency"], result["total_cost_amount"] = next(iter(totals.items()))
+        result["cost_is_estimate"] = estimated
     return result
 
 

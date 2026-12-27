@@ -140,6 +140,7 @@ class HoldoutBudgetService:
             workspace_id=workspace_id,
             dataset_version_id=dataset_version_id,
             release_cycle=release_cycle,
+            requested_limit=max_exposures,
         )
 
     async def consume(
@@ -149,6 +150,7 @@ class HoldoutBudgetService:
         dataset_version_id: UUID,
         release_cycle: str,
         amount: int = 1,
+        requested_limit: int | None = None,
     ) -> EvaluationHoldoutBudget:
         if (
             not isinstance(amount, int)
@@ -161,6 +163,14 @@ class HoldoutBudgetService:
                 "Holdout exposure amount must be a positive PostgreSQL integer.",
                 422,
             )
+        # Apply the narrower experiment policy in the same conditional write.
+        # It must not lower the shared ceiling for other experiments.
+        if requested_limit is not None and (
+            type(requested_limit) is not int or not 0 < requested_limit <= MAX_HOLDOUT_EXPOSURES
+        ):
+            raise AgentHubError(
+                "EVALUATION_HOLDOUT_BUDGET_POLICY_REQUIRED", "Invalid exposure limit.", 422
+            )
         result = await self._session.execute(
             update(EvaluationHoldoutBudget)
             .where(
@@ -169,6 +179,8 @@ class HoldoutBudgetService:
                 EvaluationHoldoutBudget.release_cycle == release_cycle,
                 EvaluationHoldoutBudget.used_exposures
                 <= EvaluationHoldoutBudget.max_exposures - amount,
+                EvaluationHoldoutBudget.used_exposures
+                <= (requested_limit or MAX_HOLDOUT_EXPOSURES) - amount,
             )
             .values(used_exposures=EvaluationHoldoutBudget.used_exposures + amount)
         )
@@ -191,6 +203,6 @@ class HoldoutBudgetService:
             EvaluationHoldoutBudget.dataset_version_id == dataset_version_id,
             EvaluationHoldoutBudget.release_cycle == release_cycle,
         )
-        budget = await self._session.scalar(statement)
+        budget = await self._session.scalar(statement.execution_options(populate_existing=True))
         assert budget is not None
         return budget

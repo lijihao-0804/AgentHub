@@ -56,6 +56,7 @@ from packages.evaluation.pricing import (
     PricingChainError,
     build_frozen_pricing_chain,
     consume_fallback_pricing_request,
+    frozen_budget_currency,
     load_pricing_snapshots,
     pricing_snapshot_ids_from_metadata,
     validate_frozen_pricing_chain,
@@ -996,6 +997,9 @@ class ExperimentService:
                 variant,
                 experiment.workspace_id,
             )
+        currency = await self._budget_currency(session, experiment, variants)
+        if currency is not None:
+            experiment.budget_policy = {**experiment.budget_policy, "max_cost_currency": currency}
         screen_hash = await self._check_knowledge_exclusions(session, experiment, variants)
         spec = self._project_definition(
             experiment,
@@ -1041,6 +1045,22 @@ class ExperimentService:
             "runtime": runtime,
         }
 
+    @staticmethod
+    async def _budget_currency(session, experiment, variants) -> str | None:
+        policy = experiment.budget_policy or {}
+        if policy.get("max_cost_amount") is None:
+            return None
+        try:
+            return await frozen_budget_currency(
+                session,
+                workspace_id=experiment.workspace_id,
+                variants=variants,
+                manifest=experiment.evaluator_manifest,
+                requested=policy.get("max_cost_currency"),
+            )
+        except PricingChainError as exc:
+            raise AgentHubError("EVALUATION_BUDGET_POLICY_INVALID", str(exc), 422) from exc
+
     async def verify_ready_bindings(
         self,
         session: AsyncSession,
@@ -1048,7 +1068,7 @@ class ExperimentService:
         *,
         variants: list[EvaluationExperimentVariant] | None = None,
         run: EvaluationExperimentRun | None = None,
-    ) -> None:
+    ) -> str | None:
         """Check mutable columns against the frozen definition before exposure and dispatch."""
         runtime = await self._runtime_binding_spec(session, experiment)
         if variants is None:
@@ -1088,6 +1108,8 @@ class ExperimentService:
                 "Experiment bindings differ from the finalized specification.",
                 409,
             )
+        # Verify older amount-only policies without rewriting a published spec.
+        currency = await self._budget_currency(session, experiment, ordered)
         screen_hash = await self._check_knowledge_exclusions(session, experiment, ordered)
         if screen_hash != experiment.spec_json.get("semantic_screen_hash"):
             raise AgentHubError(
@@ -1095,6 +1117,7 @@ class ExperimentService:
                 "Semantic screening coverage changed after finalization.",
                 409,
             )
+        return currency
 
     async def create_run(
         self,

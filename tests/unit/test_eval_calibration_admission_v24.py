@@ -29,20 +29,23 @@ def test_admission_rejects_missing_metrics() -> None:
 def test_budget_unknown_not_zero() -> None:
     summary = aggregate_budget(
         [
-            CostEntry("agent", Decimal("0.10")),
-            CostEntry("judge", Decimal("0.05")),
+            CostEntry("agent", Decimal("0.10"), currency="USD"),
+            CostEntry("judge", Decimal("0.05"), currency="USD"),
             CostEntry("external_tool", None),
         ]
     )
-    assert summary.totals["agent"] == 0.1
-    assert summary.totals["judge"] == 0.05
+    assert summary.totals["agent"] == Decimal("0.10")
+    assert summary.totals["judge"] == Decimal("0.05")
     assert summary.unknown_categories == ["external_tool"]
     assert summary.total is None  # unknown cost -> total unknown, never 0
 
 
 def test_budget_all_known_total() -> None:
     summary = aggregate_budget(
-        [CostEntry("agent", 1.0), CostEntry("judge", 0.5, latency_ms=120.0)]
+        [
+            CostEntry("agent", 1.0, currency="USD"),
+            CostEntry("judge", 0.5, latency_ms=120.0, currency="USD"),
+        ]
     )
     assert summary.total == 1.5
     assert summary.latency_ms["judge"] == 120.0

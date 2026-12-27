@@ -37,8 +37,8 @@ class RunBudgetAttemptAdapter:
     This bridge has no success-response persistence callback. An in-memory
     response is neither a durable response record nor a provider bill, so its
     arrival must not be described as reconciliation. The reservation therefore
-    remains ``RESERVED``; no successful-response persistence or bill settlement
-    is implemented here.
+    remains ``RESERVED`` until an operator posts a verified provider line via
+    scripts.reconcile_case_budget (explicit scope="RUN" for ordinary Runs).
     """
 
     _MAX_CALL_IDENTITY_LENGTH = 64
