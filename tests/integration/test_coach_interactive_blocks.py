@@ -100,10 +100,19 @@ async def test_composition_order_private_history_and_replay(db_factory, monkeypa
         result = status.json()
         assert result["status"] == "SUCCEEDED" and result["final_output"] == _ANSWER
         assert result["interactive_view"] == view
+        assert result["presentation_status"] == "delivered"
         _absent(("coach_view", "[[ui:", "teaching_view"), result)
         workspace = await _storage(db_factory, thread, run, turn, view)
         await _ordinary_storage(db_factory, run)
-        await _management_reads(db_factory, workspace, run)
+        await _management_reads(
+            db_factory,
+            workspace,
+            run,
+            client=client,
+            conversation=path,
+            owner=owner,
+            markers=_MARKERS,
+        )
 
         again, same_turn, replay = await _post(client, path, owner, body)
         assert (again, same_turn) == (run, turn)
@@ -127,9 +136,13 @@ async def test_composition_order_private_history_and_replay(db_factory, monkeypa
                 .where(RunStep.agent_run_id == run, RunStep.kind == "MODEL")
                 .values(coach_view=corrupt)
             )
-        assert (await client.get(target, headers=owner)).json() == {
-            k: v for k, v in result.items() if k != "interactive_view"
-        }
+        damaged = await client.get(target, headers=owner)
+        assert damaged.status_code == 200
+        expected = {k: v for k, v in result.items() if k != "interactive_view"}
+        # The stored receipt can't claim delivery once projection fails.
+        expected["presentation_status"] = "invalid"
+        assert damaged.json() == expected
+        _absent((*_MARKERS, "interactive_view", "coach_view", "[[ui:"), damaged.text)
 
 
 @pytest.mark.parametrize(

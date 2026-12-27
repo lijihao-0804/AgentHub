@@ -7,10 +7,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import Text, cast, func, select
 
+from apps.api.error_handlers import install_error_handlers
 from apps.api.knowledge_dependencies import get_agent_run_workspace_context
 from apps.api.routes import agent_runs, runs
 from apps.run_policies import run_policies
-from packages.agent_runtime.models import RunStep
+from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from tests.integration.test_coach_chat import _events
@@ -88,9 +89,53 @@ async def _storage(factory, thread, run, turn, expected):
     return rows[0].workspace_id
 
 
-async def _management_reads(factory, workspace, run):
+async def _ordinary_control(factory, workspace, run):
+    # Keep workspace, actor and version fixed. A standalone Run has no
+    # reserved Coach thread and must retain the ordinary role projections.
+    ordinary = uuid4()
+    async with factory.begin() as session:
+        source = await session.get(AgentRun, run)
+        assert source.workspace_id == workspace and source.thread_id is not None
+        session.add(
+            AgentRun(
+                id=ordinary,
+                workspace_id=workspace,
+                agent_version_id=source.agent_version_id,
+                resolved_spec_hash=source.resolved_spec_hash,
+                created_by=source.created_by,
+                input_text="Standalone projection control",
+                final_output=_ANSWER,
+                status="SUCCEEDED",
+                model_step_count=1,
+                completed_at=func.now(),
+            )
+        )
+        await session.flush()
+        session.add(
+            RunStep(
+                workspace_id=workspace,
+                agent_run_id=ordinary,
+                sequence_number=1,
+                kind="MODEL",
+                status="SUCCEEDED",
+                # Exercise redaction on a visible row, independently of the 404s.
+                safe_metadata={"ui_status_v1": "delivered", "ui_delivery": "animation"},
+                coach_view=_VIEW,
+            )
+        )
+    return ordinary
+
+
+async def _management_reads(factory, workspace, run, *, client, conversation, owner, markers=()):
     # Exercise ordinary workspace routers separately from the Coach-only HTTP boundary.
+    ordinary = await _ordinary_control(factory, workspace, run)
+    # The owner's Coach status lookup must not accept an ordinary Run either.
+    foreign = await client.get(f"{conversation}/runs/{ordinary}", headers=owner)
+    assert foreign.status_code == 404, foreign.text
+    hidden = (*_PRIVATE, *_RECEIPT, *markers, _QUESTION, _ANSWER)
+    _absent(hidden, foreign.text)
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(agent_runs.router)
     app.include_router(runs.router)
     app.state.db_session_factory = factory
@@ -120,12 +165,19 @@ async def _management_reads(factory, workspace, run):
                 )
 
                 for prefix in ("agent-runs", "runs"):
-                    path = f"{root}/{prefix}/{run}"
+                    for suffix in ("", "/steps"):
+                        denied = await admin.get(f"{root}/{prefix}/{run}{suffix}")
+                        assert denied.status_code == 404, denied.text
+                        assert denied.json()["error"]["code"] == "AGENT_RUN_NOT_FOUND"
+                        _absent((*hidden, str(run)), denied.text)
+
+                    path = f"{root}/{prefix}/{ordinary}"
                     detail = await admin.get(path)
                     steps = await admin.get(path + "/steps")
                     for response in (detail, steps):
                         assert response.status_code == 200, response.text
                         _absent((*_PRIVATE, *_RECEIPT), response.json())
+                    assert detail.json()["id"] == str(ordinary)
                     if prefix == "agent-runs":
                         assert detail.json()["final_output"] == (
                             _ANSWER if role == "DEVELOPER" else None
@@ -179,7 +231,9 @@ async def test_interactive_animation_only_in_owner_status(db_factory, monkeypatc
         assert tail[-1]["event_id"] == replay[-1]["event_id"] == live[-1]["event_id"]
         assert (await client.get(target, headers=owner)).json() == result
         workspace = await _storage(db_factory, thread, run, turn, _VIEW)
-        await _management_reads(db_factory, workspace, run)
+        await _management_reads(
+            db_factory, workspace, run, client=client, conversation=path, owner=owner
+        )
         await _denied(client, path, target, {**owner, "X-Coach-Subject": str(uuid4())}, body)
         assert (await client.delete(path, headers=owner)).status_code == 204
         await _denied(client, path, target, owner, body)
