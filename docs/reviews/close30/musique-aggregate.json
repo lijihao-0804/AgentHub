@@ -1,0 +1,238 @@
+{
+  "dataset": "MuSiQue-Ans v1.0 dev",
+  "dev_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+  "bridge_cohort_sha256": "73393f69f197190e6373968cb91f918a427fd53f65c256c3f4a0c4a4d93bbea8",
+  "policy": {
+    "slots": 4,
+    "utf8_cap": 4000,
+    "weights": {
+      "bm25": 0.0,
+      "bridge": 0.8
+    }
+  },
+  "all": {
+    "n": 2417,
+    "pool_sizes": {
+      "17": 2,
+      "18": 5,
+      "19": 9,
+      "20": 2401
+    },
+    "paired_complete": {
+      "wins": 261,
+      "losses": 55,
+      "ties": 2101
+    },
+    "bm25": {
+      "pre_complete": 359,
+      "complete": 348,
+      "support_em": 3,
+      "support_f1": 0.391358827,
+      "precision": 0.329402841,
+      "recall": 0.504585574,
+      "bytes": 2385.799338022,
+      "max_bytes": 4000,
+      "rank_us": {
+        "mean": 160.996,
+        "p50": 146.7,
+        "p95": 271.2
+      }
+    },
+    "bridge": {
+      "pre_complete": 564,
+      "complete": 554,
+      "support_em": 18,
+      "support_f1": 0.418509762,
+      "precision": 0.351365329,
+      "recall": 0.54230451,
+      "bytes": 2408.500206868,
+      "max_bytes": 4000,
+      "rank_us": {
+        "mean": 1309.923,
+        "p50": 1258.8,
+        "p95": 2003.4
+      }
+    }
+  },
+  "by_hops": {
+    "2": {
+      "n": 1252,
+      "pool_sizes": {
+        "19": 2,
+        "20": 1250
+      },
+      "paired_complete": {
+        "wins": 208,
+        "losses": 43,
+        "ties": 1001
+      },
+      "bm25": {
+        "pre_complete": 307,
+        "complete": 302,
+        "support_em": 1,
+        "support_f1": 0.363977636,
+        "precision": 0.274294462,
+        "recall": 0.542332268,
+        "bytes": 2309.876198083,
+        "max_bytes": 4000,
+        "rank_us": {
+          "mean": 151.373,
+          "p50": 136.3,
+          "p95": 266.2
+        }
+      },
+      "bridge": {
+        "pre_complete": 471,
+        "complete": 467,
+        "support_em": 0,
+        "support_f1": 0.404179979,
+        "precision": 0.304113419,
+        "recall": 0.603434505,
+        "bytes": 2322.656549521,
+        "max_bytes": 4000,
+        "rank_us": {
+          "mean": 1274.191,
+          "p50": 1220.1,
+          "p95": 1995.7
+        }
+      }
+    },
+    "3": {
+      "n": 760,
+      "pool_sizes": {
+        "17": 2,
+        "18": 5,
+        "19": 7,
+        "20": 746
+      },
+      "paired_complete": {
+        "wins": 40,
+        "losses": 12,
+        "ties": 708
+      },
+      "bm25": {
+        "pre_complete": 51,
+        "complete": 45,
+        "support_em": 1,
+        "support_f1": 0.436654135,
+        "precision": 0.387171053,
+        "recall": 0.503070175,
+        "bytes": 2519.276315789,
+        "max_bytes": 3992,
+        "rank_us": {
+          "mean": 160.613,
+          "p50": 150.5,
+          "p95": 267.5
+        }
+      },
+      "bridge": {
+        "pre_complete": 79,
+        "complete": 73,
+        "support_em": 4,
+        "support_f1": 0.442205514,
+        "precision": 0.393201754,
+        "recall": 0.507894737,
+        "bytes": 2551.55,
+        "max_bytes": 3985,
+        "rank_us": {
+          "mean": 1331.879,
+          "p50": 1258.0,
+          "p95": 2060.9
+        }
+      }
+    },
+    "4": {
+      "n": 405,
+      "pool_sizes": {
+        "20": 405
+      },
+      "paired_complete": {
+        "wins": 13,
+        "losses": 0,
+        "ties": 392
+      },
+      "bm25": {
+        "pre_complete": 1,
+        "complete": 1,
+        "support_em": 1,
+        "support_f1": 0.391005291,
+        "precision": 0.391358025,
+        "recall": 0.390740741,
+        "bytes": 2370.02962963,
+        "max_bytes": 3996,
+        "rank_us": {
+          "mean": 191.465,
+          "p50": 177.8,
+          "p95": 296.2
+        }
+      },
+      "bridge": {
+        "pre_complete": 14,
+        "complete": 14,
+        "support_em": 14,
+        "support_f1": 0.418342152,
+        "precision": 0.418930041,
+        "recall": 0.417901235,
+        "bytes": 2405.434567901,
+        "max_bytes": 3933,
+        "rank_us": {
+          "mean": 1379.181,
+          "p50": 1336.4,
+          "p95": 1962.0
+        }
+      }
+    }
+  },
+  "bridge_200": {
+    "n": 200,
+    "pool_sizes": {
+      "19": 1,
+      "20": 199
+    },
+    "paired_complete": {
+      "wins": 20,
+      "losses": 5,
+      "ties": 175
+    },
+    "bm25": {
+      "pre_complete": 33,
+      "complete": 32,
+      "support_em": 1,
+      "support_f1": 0.411666667,
+      "precision": 0.347916667,
+      "recall": 0.5275,
+      "bytes": 2370.575,
+      "max_bytes": 3996,
+      "rank_us": {
+        "mean": 173.214,
+        "p50": 149.7,
+        "p95": 285.6
+      }
+    },
+    "bridge": {
+      "pre_complete": 49,
+      "complete": 47,
+      "support_em": 3,
+      "support_f1": 0.428511905,
+      "precision": 0.362916667,
+      "recall": 0.549583333,
+      "bytes": 2378.6,
+      "max_bytes": 3932,
+      "rank_us": {
+        "mean": 1377.902,
+        "p50": 1342.4,
+        "p95": 2060.4
+      }
+    }
+  },
+  "paired_complete_bootstrap": {
+    "groups": 528,
+    "samples": 5000,
+    "seed": 20261023,
+    "delta": 0.085229624,
+    "ci95": [
+      0.06461322,
+      0.107755002
+    ]
+  }
+}

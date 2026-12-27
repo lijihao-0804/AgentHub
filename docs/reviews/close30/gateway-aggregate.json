@@ -1,0 +1,50 @@
+{
+  "historical_chat": {
+    "tasks": 12,
+    "fixed_calls": 36,
+    "off": {"strict": 6, "delivered": 12, "first_p50_ms": 818, "first_max_ms": 1818, "within_2s": 12, "estimated_cny": 0.068808},
+    "low": {"strict": 8, "delivered": 12, "first_p50_ms": 3241, "first_max_ms": 30422, "within_2s": 5, "estimated_cny": 0.150200},
+    "high": {"strict": 8, "delivered": 11, "first_p50_ms": 3313, "first_max_ms": 38540, "within_2s": 4, "estimated_cny": 0.184608},
+    "auto_replay": {"additional_calls": 0, "strict": 7, "delivered": 12, "first_p50_ms": 1784, "first_max_ms": 38540, "within_2s": 7, "estimated_cny": 0.156144},
+    "strict_in_at_least_one_fixed_mode": 9
+  },
+  "historical_transport": {
+    "pairs": 24,
+    "native": {"normal_end": 24, "first_p50_ms": 1914, "first_p95_ms": 16751, "complete_p95_ms": 27161},
+    "compatible": {"normal_end": 22, "first_p50_ms": 1648, "first_p95_ms": 22595, "complete_p95_ms": 26534},
+    "native_first_faster": 10,
+    "native_minus_compatible_first_paired_median_approx_ms": 40,
+    "estimated_cny": 0.185240
+  },
+  "historical_scheduling": {
+    "tasks": 10,
+    "complex_tasks": 3,
+    "before": {"strict": 9, "first_p50_ms": 6820, "complex_first_p50_ms": 24700},
+    "after": {"strict": 9, "first_p50_ms": 2210, "complex_first_p50_ms": 42220}
+  },
+  "historical_browser": {
+    "scenarios": 4,
+    "viewports": 2,
+    "pairs": 8,
+    "before": {"visible_p50_ms": 7506.5, "visible_p95_ms": 18018.5, "final_p50_ms": 12157.5, "final_p95_ms": 21281.05},
+    "after": {"visible_p50_ms": 1180, "visible_p95_ms": 4700.25, "final_p50_ms": 5084, "final_p95_ms": 7338.8},
+    "visible_faster_pairs": 7,
+    "after_minus_before_visible_paired_median_ms": -4928
+  },
+  "historical_cohorts": {
+    "tasks_per_cohort": 60,
+    "A": {"strict": 49, "delivered": 60, "gateway_first_p50_ms": 3394, "gateway_first_p95_ms": 10440, "input_tokens": 36779, "output_tokens": 39127},
+    "B": {"strict": 59, "delivered": 60, "gateway_first_p50_ms": 2721, "gateway_first_p95_ms": 9945, "input_tokens": 37441, "output_tokens": 41684},
+    "C": {"strict": 47, "delivered": 60, "gateway_first_p50_ms": 2950, "gateway_first_p95_ms": 16910},
+    "D": {"strict": 57, "delivered": 60, "gateway_first_p50_ms": 2490, "gateway_first_p95_ms": 12070},
+    "K": {"strict": 42, "delivered": 59, "external_first_p50_ms": 6047, "external_first_p95_ms": 19735, "estimated_cny": 0.747564},
+    "L": {"strict": 55, "delivered": 59, "external_first_p50_ms": 5250, "external_first_p95_ms": 15657, "estimated_cny": 0.641330},
+    "M": {"strict": 32, "delivered": 60, "external_first_p50_ms": 6820, "external_first_p95_ms": 28672, "estimated_cny": 0.747650},
+    "LM_pooled": {"delivered": 119, "external_first_p50_ms": 5609, "external_first_p95_ms": 17141, "final_p50_ms": 6969, "final_p95_ms": 20360, "external_first_over_10s": 25, "also_upstream_over_10s": 24, "also_strict": 19}
+  },
+  "historical_voice": {
+    "clips": 4,
+    "flash_35": {"transcript_p50_ms": 209, "playable_estimate_p50_ms": 592, "mean_estimated_cny": 0.0073},
+    "flash_38": {"transcript_p50_ms": 369, "playable_estimate_p50_ms": 826, "mean_estimated_cny": 0.0024}
+  }
+}

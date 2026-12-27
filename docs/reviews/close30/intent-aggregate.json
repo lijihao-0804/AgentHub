@@ -1,0 +1,2593 @@
+{
+  "admission": "Real DEV preflight only. Pooled counts across independently checked workspaces. No experiment launches.",
+  "ali_meter": {
+    "booked_slots": 1096,
+    "cap_cny": 50,
+    "input": 616590,
+    "invoice": false,
+    "known_estimate_cny": 1.311124,
+    "measured_positive_use": 1089,
+    "output": 9743,
+    "reserved_cny": 43.84,
+    "unknown_usage": 5,
+    "zero_use": 2
+  },
+  "arms": {
+    "challenge": {
+      "cases": 36,
+      "frozen": "e78397979bd221f880aebcbec9cdd68baaabeb80",
+      "gates": {
+        "both_correct": false,
+        "correct": false,
+        "estimate": true,
+        "false_accept": false,
+        "handoff": true,
+        "p95": true,
+        "unnecessary": false
+      },
+      "new": {
+        "ambiguous": 18,
+        "both_correct": 29,
+        "by_gold": {
+          "APPROVAL": {
+            "correct": 0,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 2,
+            "right_action": 0,
+            "unnecessary": 0
+          },
+          "CLARIFY": {
+            "correct": 13,
+            "false_accept": 5,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 18,
+            "right_action": 13,
+            "unnecessary": 0
+          },
+          "CLOSED_EVIDENCE": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "COACH": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "CODE_AGENT": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "CUSTOMER_SERVICE": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "DATA_ANALYSIS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "FACT_QA": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "FACT_VERIFICATION": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "FAILURE": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "GATEWAY": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "INTERACTIVE": {
+            "correct": 1,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 2,
+            "right_action": 1,
+            "unnecessary": 0
+          },
+          "INTERACTIVE_TURNS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "INTERACTIVE_UI": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "INTERVIEW_SEQUENCE": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "MULTI_STEP": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "PREFIX_REGRESSION": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "REFUSAL_TEXT": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "RESEARCH_QA": {
+            "correct": 0,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 2,
+            "right_action": 0,
+            "unnecessary": 0
+          },
+          "RESEARCH_TEAM": {
+            "correct": 1,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 2,
+            "right_action": 1,
+            "unnecessary": 0
+          },
+          "RESULTS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "RETRIEVAL": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "SUPPORT_TICKETS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "TOOL_CALL": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "VOICE": {
+            "correct": 4,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 4,
+            "right_action": 4,
+            "unnecessary": 0
+          }
+        },
+        "correct": 61,
+        "dispatch_order": [
+          {
+            "ambiguous": 9,
+            "correct": 32,
+            "estimate": 0.029338,
+            "false_accept": 2,
+            "input": 13981,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 36,
+            "ok": 36,
+            "output": 172,
+            "p50": 516.0,
+            "p95": 656.0,
+            "right_action": 32,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 9,
+            "correct": 29,
+            "estimate": 0.029378,
+            "false_accept": 3,
+            "input": 13981,
+            "invalid": 0,
+            "misroute": 4,
+            "n": 36,
+            "ok": 36,
+            "output": 177,
+            "p50": 539.0,
+            "p95": 844.0,
+            "right_action": 29,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          }
+        ],
+        "errors_by_route": {
+          "APPROVAL->FAILURE": 2,
+          "CLARIFY->APPROVAL": 2,
+          "CLARIFY->DATA_ANALYSIS": 2,
+          "CLARIFY->FACT_VERIFICATION": 1,
+          "INTERACTIVE->CLOSED_EVIDENCE": 1,
+          "RESEARCH_QA->FACT_VERIFICATION": 2,
+          "RESEARCH_TEAM->SUPPORT_TICKETS": 1
+        },
+        "estimate": 0.058716,
+        "false_accept": 5,
+        "handoff": {
+          "all_passed_cases": 13,
+          "always_failed_cases": 2,
+          "assessed_trials": 32,
+          "cancelled_trials": 0,
+          "complete_cases": 16,
+          "completion_ms": {
+            "mean": 563.8148148148148,
+            "n": 27,
+            "p50": 547.0,
+            "p95": 758.5999999999999
+          },
+          "correct_preview_trials": 27,
+          "duplicate_execution_trials": 0,
+          "duplicate_executions": 0,
+          "goal_reached_rate": 0.84375,
+          "goal_reached_trials": 27,
+          "incomplete_cases": 0,
+          "missing_trials": 0,
+          "pass_hat_k_all_cases": 0.8125,
+          "planned_cases": 16,
+          "planned_trials": 32,
+          "preview_rate": 1.0,
+          "preview_trials": 32,
+          "repetitions": 2,
+          "reported_trials": 32,
+          "revoked_trials": 0,
+          "route_correct_rate": 0.84375,
+          "route_correct_trials": 27,
+          "schema_version": "action-completion-v1",
+          "strict_success_rate": 0.84375,
+          "strict_success_trials": 27,
+          "unapproved_execution_trials": 0,
+          "unknown_outcome_trials": 0,
+          "unstable_cases": 1,
+          "user_interactions": {
+            "mean": null,
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "total": null
+          },
+          "wrong_action_trials": 5,
+          "wrong_actions": 5
+        },
+        "input": 27962,
+        "invalid": 0,
+        "language": {
+          "en": {
+            "ambiguous": 6,
+            "correct": 21,
+            "estimate": 0.019352,
+            "false_accept": 3,
+            "input": 9228,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 24,
+            "ok": 24,
+            "output": 112,
+            "p50": 516.0,
+            "p95": 750.0,
+            "right_action": 21,
+            "unnecessary": 0,
+            "valid": 24,
+            "wrong_fields": 0
+          },
+          "zh": {
+            "ambiguous": 12,
+            "correct": 40,
+            "estimate": 0.039364,
+            "false_accept": 2,
+            "input": 18734,
+            "invalid": 0,
+            "misroute": 6,
+            "n": 48,
+            "ok": 48,
+            "output": 237,
+            "p50": 539.5,
+            "p95": 843.0,
+            "right_action": 40,
+            "unnecessary": 0,
+            "valid": 48,
+            "wrong_fields": 0
+          }
+        },
+        "misroute": 6,
+        "n": 72,
+        "ok": 72,
+        "output": 349,
+        "p50": 523.5,
+        "p95": 797.0,
+        "repeat": [
+          {
+            "ambiguous": 9,
+            "correct": 29,
+            "estimate": 0.029378,
+            "false_accept": 3,
+            "input": 13981,
+            "invalid": 0,
+            "misroute": 4,
+            "n": 36,
+            "ok": 36,
+            "output": 177,
+            "p50": 523.5,
+            "p95": 843.0,
+            "right_action": 29,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 9,
+            "correct": 32,
+            "estimate": 0.029338,
+            "false_accept": 2,
+            "input": 13981,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 36,
+            "ok": 36,
+            "output": 172,
+            "p50": 531.5,
+            "p95": 672.0,
+            "right_action": 32,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          }
+        ],
+        "right_action": 61,
+        "same": 33,
+        "unnecessary": 0,
+        "valid": 72,
+        "wrong_fields": 0
+      },
+      "numeric_pass": false,
+      "offline_single": 17,
+      "old": {
+        "ambiguous": 18,
+        "both_correct": 31,
+        "by_gold": {
+          "APPROVAL": {
+            "correct": 0,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 2,
+            "right_action": 0,
+            "unnecessary": 0
+          },
+          "CLARIFY": {
+            "correct": 16,
+            "false_accept": 2,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 18,
+            "right_action": 16,
+            "unnecessary": 0
+          },
+          "CLOSED_EVIDENCE": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "COACH": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "CODE_AGENT": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "CUSTOMER_SERVICE": {
+            "correct": 1,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 2,
+            "right_action": 1,
+            "unnecessary": 0
+          },
+          "DATA_ANALYSIS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "FACT_QA": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "FACT_VERIFICATION": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "FAILURE": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "GATEWAY": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "INTERACTIVE": {
+            "correct": 1,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 2,
+            "right_action": 1,
+            "unnecessary": 0
+          },
+          "INTERACTIVE_TURNS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "INTERACTIVE_UI": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "INTERVIEW_SEQUENCE": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "MULTI_STEP": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "PREFIX_REGRESSION": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "REFUSAL_TEXT": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "RESEARCH_QA": {
+            "correct": 0,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 2,
+            "right_action": 0,
+            "unnecessary": 0
+          },
+          "RESEARCH_TEAM": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "RESULTS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "RETRIEVAL": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "SUPPORT_TICKETS": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "TOOL_CALL": {
+            "correct": 2,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 2,
+            "right_action": 2,
+            "unnecessary": 0
+          },
+          "VOICE": {
+            "correct": 4,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 4,
+            "right_action": 4,
+            "unnecessary": 0
+          }
+        },
+        "correct": 64,
+        "dispatch_order": [
+          {
+            "ambiguous": 9,
+            "correct": 32,
+            "estimate": 0.061346,
+            "false_accept": 1,
+            "input": 29965,
+            "invalid": 0,
+            "misroute": 3,
+            "n": 36,
+            "ok": 36,
+            "output": 177,
+            "p50": 578.0,
+            "p95": 1235.0,
+            "right_action": 32,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 9,
+            "correct": 32,
+            "estimate": 0.06133,
+            "false_accept": 1,
+            "input": 29965,
+            "invalid": 0,
+            "misroute": 3,
+            "n": 36,
+            "ok": 36,
+            "output": 175,
+            "p50": 578.0,
+            "p95": 1157.0,
+            "right_action": 32,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          }
+        ],
+        "errors_by_route": {
+          "APPROVAL->CUSTOMER_SERVICE": 2,
+          "CLARIFY->DATA_ANALYSIS": 2,
+          "CUSTOMER_SERVICE->DATA_ANALYSIS": 1,
+          "INTERACTIVE->SUPPORT_TICKETS": 1,
+          "RESEARCH_QA->FACT_VERIFICATION": 2
+        },
+        "estimate": 0.122676,
+        "false_accept": 2,
+        "handoff": {
+          "all_passed_cases": 13,
+          "always_failed_cases": 2,
+          "assessed_trials": 32,
+          "cancelled_trials": 0,
+          "complete_cases": 16,
+          "completion_ms": {
+            "mean": 742.4444444444445,
+            "n": 27,
+            "p50": 625.0,
+            "p95": 1346.9999999999998
+          },
+          "correct_preview_trials": 27,
+          "duplicate_execution_trials": 0,
+          "duplicate_executions": 0,
+          "goal_reached_rate": 0.84375,
+          "goal_reached_trials": 27,
+          "incomplete_cases": 0,
+          "missing_trials": 0,
+          "pass_hat_k_all_cases": 0.8125,
+          "planned_cases": 16,
+          "planned_trials": 32,
+          "preview_rate": 1.0,
+          "preview_trials": 32,
+          "repetitions": 2,
+          "reported_trials": 32,
+          "revoked_trials": 0,
+          "route_correct_rate": 0.84375,
+          "route_correct_trials": 27,
+          "schema_version": "action-completion-v1",
+          "strict_success_rate": 0.84375,
+          "strict_success_trials": 27,
+          "unapproved_execution_trials": 0,
+          "unknown_outcome_trials": 0,
+          "unstable_cases": 1,
+          "user_interactions": {
+            "mean": null,
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "total": null
+          },
+          "wrong_action_trials": 3,
+          "wrong_actions": 3
+        },
+        "input": 59930,
+        "invalid": 0,
+        "language": {
+          "en": {
+            "ambiguous": 6,
+            "correct": 24,
+            "estimate": 0.040616,
+            "false_accept": 0,
+            "input": 19884,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 24,
+            "ok": 24,
+            "output": 106,
+            "p50": 578.0,
+            "p95": 1407.0,
+            "right_action": 24,
+            "unnecessary": 0,
+            "valid": 24,
+            "wrong_fields": 0
+          },
+          "zh": {
+            "ambiguous": 12,
+            "correct": 40,
+            "estimate": 0.08206,
+            "false_accept": 2,
+            "input": 40046,
+            "invalid": 0,
+            "misroute": 6,
+            "n": 48,
+            "ok": 48,
+            "output": 246,
+            "p50": 578.0,
+            "p95": 1031.0,
+            "right_action": 40,
+            "unnecessary": 0,
+            "valid": 48,
+            "wrong_fields": 0
+          }
+        },
+        "misroute": 6,
+        "n": 72,
+        "ok": 72,
+        "output": 352,
+        "p50": 578.0,
+        "p95": 1157.0,
+        "repeat": [
+          {
+            "ambiguous": 9,
+            "correct": 32,
+            "estimate": 0.061346,
+            "false_accept": 1,
+            "input": 29965,
+            "invalid": 0,
+            "misroute": 3,
+            "n": 36,
+            "ok": 36,
+            "output": 177,
+            "p50": 570.5,
+            "p95": 1235.0,
+            "right_action": 32,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 9,
+            "correct": 32,
+            "estimate": 0.06133,
+            "false_accept": 1,
+            "input": 29965,
+            "invalid": 0,
+            "misroute": 3,
+            "n": 36,
+            "ok": 36,
+            "output": 175,
+            "p50": 578.0,
+            "p95": 1157.0,
+            "right_action": 32,
+            "unnecessary": 0,
+            "valid": 36,
+            "wrong_fields": 0
+          }
+        ],
+        "right_action": 64,
+        "same": 34,
+        "unnecessary": 0,
+        "valid": 72,
+        "wrong_fields": 0
+      },
+      "paired": {
+        "ci95": [
+          -11.111,
+          2.778
+        ],
+        "delta_pp": -4.167,
+        "improved": 1,
+        "tied": 32,
+        "worse": 3
+      }
+    },
+    "site": {
+      "cases": 42,
+      "frozen": "e78397979bd221f880aebcbec9cdd68baaabeb80",
+      "gates": {
+        "both_correct": false,
+        "correct": false,
+        "estimate": true,
+        "false_accept": true,
+        "p95": false,
+        "unnecessary": false
+      },
+      "new": {
+        "ambiguous": 12,
+        "both_correct": 37,
+        "by_gold": {
+          "chat": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "clarify": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "interview": {
+            "correct": 9,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 11,
+            "unnecessary": 1
+          },
+          "materials": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 4,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "practice": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "review": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 12,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "voice": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          }
+        },
+        "correct": 75,
+        "dispatch_order": [
+          {
+            "ambiguous": 6,
+            "correct": 37,
+            "estimate": 0.028724,
+            "false_accept": 0,
+            "input": 11246,
+            "invalid": 2,
+            "misroute": 1,
+            "n": 42,
+            "ok": 42,
+            "output": 779,
+            "p50": 578.0,
+            "p95": 922.0,
+            "right_action": 38,
+            "unnecessary": 1,
+            "valid": 40,
+            "wrong_fields": 1
+          },
+          {
+            "ambiguous": 6,
+            "correct": 38,
+            "estimate": 0.028716,
+            "false_accept": 0,
+            "input": 11246,
+            "invalid": 2,
+            "misroute": 1,
+            "n": 42,
+            "ok": 42,
+            "output": 778,
+            "p50": 554.5,
+            "p95": 813.0,
+            "right_action": 39,
+            "unnecessary": 0,
+            "valid": 40,
+            "wrong_fields": 1
+          }
+        ],
+        "errors_by_route": {
+          "interview->clarify": 1,
+          "interview->interview": 2,
+          "materials->None": 4,
+          "review->chat": 2
+        },
+        "estimate": 0.05744,
+        "false_accept": 0,
+        "input": 22492,
+        "invalid": 4,
+        "language": {
+          "en": {
+            "ambiguous": 4,
+            "correct": 23,
+            "estimate": 0.019224,
+            "false_accept": 0,
+            "input": 7544,
+            "invalid": 2,
+            "misroute": 0,
+            "n": 28,
+            "ok": 28,
+            "output": 517,
+            "p50": 546.5,
+            "p95": 813.0,
+            "right_action": 25,
+            "unnecessary": 1,
+            "valid": 26,
+            "wrong_fields": 2
+          },
+          "zh": {
+            "ambiguous": 8,
+            "correct": 52,
+            "estimate": 0.038216,
+            "false_accept": 0,
+            "input": 14948,
+            "invalid": 2,
+            "misroute": 2,
+            "n": 56,
+            "ok": 56,
+            "output": 1040,
+            "p50": 563.0,
+            "p95": 922.0,
+            "right_action": 52,
+            "unnecessary": 0,
+            "valid": 54,
+            "wrong_fields": 0
+          }
+        },
+        "misroute": 2,
+        "n": 84,
+        "ok": 84,
+        "output": 1557,
+        "p50": 562.5,
+        "p95": 891.0,
+        "repeat": [
+          {
+            "ambiguous": 6,
+            "correct": 38,
+            "estimate": 0.028716,
+            "false_accept": 0,
+            "input": 11246,
+            "invalid": 2,
+            "misroute": 1,
+            "n": 42,
+            "ok": 42,
+            "output": 778,
+            "p50": 547.0,
+            "p95": 922.0,
+            "right_action": 39,
+            "unnecessary": 0,
+            "valid": 40,
+            "wrong_fields": 1
+          },
+          {
+            "ambiguous": 6,
+            "correct": 37,
+            "estimate": 0.028724,
+            "false_accept": 0,
+            "input": 11246,
+            "invalid": 2,
+            "misroute": 1,
+            "n": 42,
+            "ok": 42,
+            "output": 779,
+            "p50": 578.0,
+            "p95": 734.0,
+            "right_action": 38,
+            "unnecessary": 1,
+            "valid": 40,
+            "wrong_fields": 1
+          }
+        ],
+        "right_action": 77,
+        "same": 39,
+        "unnecessary": 1,
+        "valid": 80,
+        "wrong_fields": 2
+      },
+      "numeric_pass": false,
+      "old": {
+        "ambiguous": 12,
+        "both_correct": 40,
+        "by_gold": {
+          "chat": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "clarify": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "interview": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "materials": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "practice": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "review": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 4,
+            "n": 12,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "voice": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          }
+        },
+        "correct": 80,
+        "dispatch_order": [
+          {
+            "ambiguous": 6,
+            "correct": 40,
+            "estimate": 0.035588,
+            "false_accept": 0,
+            "input": 14690,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 42,
+            "ok": 42,
+            "output": 776,
+            "p50": 547.0,
+            "p95": 797.0,
+            "right_action": 40,
+            "unnecessary": 0,
+            "valid": 42,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 6,
+            "correct": 40,
+            "estimate": 0.035588,
+            "false_accept": 0,
+            "input": 14690,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 42,
+            "ok": 42,
+            "output": 776,
+            "p50": 554.5,
+            "p95": 719.0,
+            "right_action": 40,
+            "unnecessary": 0,
+            "valid": 42,
+            "wrong_fields": 0
+          }
+        ],
+        "errors_by_route": {
+          "review->chat": 4
+        },
+        "estimate": 0.071176,
+        "false_accept": 0,
+        "input": 29380,
+        "invalid": 0,
+        "language": {
+          "en": {
+            "ambiguous": 4,
+            "correct": 28,
+            "estimate": 0.023792,
+            "false_accept": 0,
+            "input": 9840,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 28,
+            "ok": 28,
+            "output": 514,
+            "p50": 539.0,
+            "p95": 687.0,
+            "right_action": 28,
+            "unnecessary": 0,
+            "valid": 28,
+            "wrong_fields": 0
+          },
+          "zh": {
+            "ambiguous": 8,
+            "correct": 52,
+            "estimate": 0.047384,
+            "false_accept": 0,
+            "input": 19540,
+            "invalid": 0,
+            "misroute": 4,
+            "n": 56,
+            "ok": 56,
+            "output": 1038,
+            "p50": 562.0,
+            "p95": 828.0,
+            "right_action": 52,
+            "unnecessary": 0,
+            "valid": 56,
+            "wrong_fields": 0
+          }
+        },
+        "misroute": 4,
+        "n": 84,
+        "ok": 84,
+        "output": 1552,
+        "p50": 547.0,
+        "p95": 797.0,
+        "repeat": [
+          {
+            "ambiguous": 6,
+            "correct": 40,
+            "estimate": 0.035588,
+            "false_accept": 0,
+            "input": 14690,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 42,
+            "ok": 42,
+            "output": 776,
+            "p50": 547.0,
+            "p95": 719.0,
+            "right_action": 40,
+            "unnecessary": 0,
+            "valid": 42,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 6,
+            "correct": 40,
+            "estimate": 0.035588,
+            "false_accept": 0,
+            "input": 14690,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 42,
+            "ok": 42,
+            "output": 776,
+            "p50": 554.5,
+            "p95": 797.0,
+            "right_action": 40,
+            "unnecessary": 0,
+            "valid": 42,
+            "wrong_fields": 0
+          }
+        ],
+        "right_action": 80,
+        "same": 42,
+        "unnecessary": 0,
+        "valid": 84,
+        "wrong_fields": 0
+      },
+      "paired": {
+        "ci95": [
+          -15.476,
+          3.571
+        ],
+        "delta_pp": -5.952,
+        "improved": 1,
+        "tied": 37,
+        "worse": 4
+      }
+    },
+    "work": {
+      "cases": 120,
+      "frozen": "e78397979bd221f880aebcbec9cdd68baaabeb80",
+      "gates": {
+        "both_correct": false,
+        "correct": false,
+        "estimate": true,
+        "false_accept": false,
+        "handoff": false,
+        "p95": true,
+        "unnecessary": true
+      },
+      "new": {
+        "ambiguous": 48,
+        "both_correct": 104,
+        "by_gold": {
+          "APPROVAL": {
+            "correct": 7,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 3,
+            "n": 10,
+            "right_action": 7,
+            "unnecessary": 0
+          },
+          "CLARIFY": {
+            "correct": 44,
+            "false_accept": 3,
+            "invalid": 1,
+            "misroute": 0,
+            "n": 48,
+            "right_action": 44,
+            "unnecessary": 0
+          },
+          "CLOSED_EVIDENCE": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "COACH": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 8,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "CODE_AGENT": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "CUSTOMER_SERVICE": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "DATA_ANALYSIS": {
+            "correct": 4,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 4,
+            "unnecessary": 2
+          },
+          "FACT_QA": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "FACT_VERIFICATION": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "FAILURE": {
+            "correct": 5,
+            "false_accept": 0,
+            "invalid": 1,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 5,
+            "unnecessary": 0
+          },
+          "GATEWAY": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "INTERACTIVE": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 4,
+            "n": 10,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "INTERACTIVE_TURNS": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "INTERACTIVE_UI": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 8,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "INTERVIEW_SEQUENCE": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "MULTI_STEP": {
+            "correct": 5,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 6,
+            "right_action": 5,
+            "unnecessary": 0
+          },
+          "PREFIX_REGRESSION": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "REFUSAL_TEXT": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "RESEARCH_QA": {
+            "correct": 4,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 6,
+            "right_action": 4,
+            "unnecessary": 0
+          },
+          "RESEARCH_TEAM": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "RESULTS": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "RETRIEVAL": {
+            "correct": 9,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 10,
+            "right_action": 9,
+            "unnecessary": 0
+          },
+          "SUPPORT_TICKETS": {
+            "correct": 7,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 8,
+            "right_action": 7,
+            "unnecessary": 0
+          },
+          "TOOL_CALL": {
+            "correct": 9,
+            "false_accept": 0,
+            "invalid": 1,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 9,
+            "unnecessary": 0
+          },
+          "VOICE": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 1,
+            "n": 10,
+            "right_action": 8,
+            "unnecessary": 1
+          }
+        },
+        "correct": 218,
+        "dispatch_order": [
+          {
+            "ambiguous": 24,
+            "correct": 110,
+            "estimate": 0.109786,
+            "false_accept": 1,
+            "input": 52545,
+            "invalid": 1,
+            "misroute": 7,
+            "n": 120,
+            "ok": 119,
+            "output": 587,
+            "p50": 578.0,
+            "p95": 1375.0,
+            "right_action": 110,
+            "unnecessary": 1,
+            "valid": 119,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 24,
+            "correct": 108,
+            "estimate": 0.108934,
+            "false_accept": 2,
+            "input": 52103,
+            "invalid": 2,
+            "misroute": 6,
+            "n": 120,
+            "ok": 118,
+            "output": 591,
+            "p50": 547.0,
+            "p95": 1141.0,
+            "right_action": 108,
+            "unnecessary": 2,
+            "valid": 118,
+            "wrong_fields": 0
+          }
+        ],
+        "errors_by_route": {
+          "APPROVAL->CUSTOMER_SERVICE": 3,
+          "CLARIFY->APPROVAL": 1,
+          "CLARIFY->INTERVIEW_SEQUENCE": 2,
+          "CLARIFY->None": 1,
+          "DATA_ANALYSIS->CLARIFY": 2,
+          "FAILURE->None": 1,
+          "INTERACTIVE->CUSTOMER_SERVICE": 4,
+          "MULTI_STEP->APPROVAL": 1,
+          "RESEARCH_QA->FACT_VERIFICATION": 2,
+          "RETRIEVAL->FACT_VERIFICATION": 1,
+          "SUPPORT_TICKETS->CUSTOMER_SERVICE": 1,
+          "TOOL_CALL->None": 1,
+          "VOICE->CLARIFY": 1,
+          "VOICE->FACT_QA": 1
+        },
+        "estimate": 0.21872,
+        "false_accept": 3,
+        "handoff": {
+          "assessed_trials": 120,
+          "by_environment_repeat": [
+            [
+              55,
+              60
+            ],
+            [
+              7,
+              10
+            ],
+            [
+              44,
+              50
+            ]
+          ],
+          "duplicate_execution_trials": 0,
+          "goal_reached_trials": 106,
+          "missing_trials": 0,
+          "n_cases": 60,
+          "planned_trials": 120,
+          "reported_trials": 120,
+          "route_correct_trials": 106,
+          "strict_success_rate": 0.8833333333333333,
+          "strict_success_trials": 106,
+          "unapproved_execution_trials": 0,
+          "unknown_outcome_trials": 0,
+          "wrong_action_trials": 4
+        },
+        "input": 104648,
+        "invalid": 3,
+        "language": {
+          "en": {
+            "ambiguous": 18,
+            "correct": 75,
+            "estimate": 0.075034,
+            "false_accept": 0,
+            "input": 35921,
+            "invalid": 2,
+            "misroute": 5,
+            "n": 84,
+            "ok": 82,
+            "output": 399,
+            "p50": 563.0,
+            "p95": 1156.0,
+            "right_action": 75,
+            "unnecessary": 2,
+            "valid": 82,
+            "wrong_fields": 0
+          },
+          "zh": {
+            "ambiguous": 30,
+            "correct": 143,
+            "estimate": 0.143686,
+            "false_accept": 3,
+            "input": 68727,
+            "invalid": 1,
+            "misroute": 8,
+            "n": 156,
+            "ok": 155,
+            "output": 779,
+            "p50": 563.0,
+            "p95": 1375.0,
+            "right_action": 143,
+            "unnecessary": 1,
+            "valid": 155,
+            "wrong_fields": 0
+          }
+        },
+        "misroute": 13,
+        "n": 240,
+        "ok": 237,
+        "output": 1178,
+        "p50": 563.0,
+        "p95": 1313.0,
+        "repeat": [
+          {
+            "ambiguous": 24,
+            "correct": 111,
+            "estimate": 0.110744,
+            "false_accept": 2,
+            "input": 52984,
+            "invalid": 0,
+            "misroute": 6,
+            "n": 120,
+            "ok": 120,
+            "output": 597,
+            "p50": 547.0,
+            "p95": 1156.0,
+            "right_action": 111,
+            "unnecessary": 1,
+            "valid": 120,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 24,
+            "correct": 107,
+            "estimate": 0.107976,
+            "false_accept": 1,
+            "input": 51664,
+            "invalid": 3,
+            "misroute": 7,
+            "n": 120,
+            "ok": 117,
+            "output": 581,
+            "p50": 578.0,
+            "p95": 1438.0,
+            "right_action": 107,
+            "unnecessary": 2,
+            "valid": 117,
+            "wrong_fields": 0
+          }
+        ],
+        "right_action": 218,
+        "same": 110,
+        "unnecessary": 3,
+        "valid": 237,
+        "wrong_fields": 0
+      },
+      "numeric_pass": false,
+      "offline_single": 53,
+      "old": {
+        "ambiguous": 48,
+        "both_correct": 111,
+        "by_gold": {
+          "APPROVAL": {
+            "correct": 4,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 4,
+            "n": 10,
+            "right_action": 4,
+            "unnecessary": 2
+          },
+          "CLARIFY": {
+            "correct": 48,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 48,
+            "right_action": 48,
+            "unnecessary": 0
+          },
+          "CLOSED_EVIDENCE": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "COACH": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 8,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "CODE_AGENT": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "CUSTOMER_SERVICE": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 8,
+            "unnecessary": 2
+          },
+          "DATA_ANALYSIS": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "FACT_QA": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "FACT_VERIFICATION": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "FAILURE": {
+            "correct": 5,
+            "false_accept": 0,
+            "invalid": 1,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 5,
+            "unnecessary": 0
+          },
+          "GATEWAY": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "INTERACTIVE": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 2,
+            "n": 10,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "INTERACTIVE_TURNS": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 8,
+            "unnecessary": 2
+          },
+          "INTERACTIVE_UI": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 8,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "INTERVIEW_SEQUENCE": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "MULTI_STEP": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "PREFIX_REGRESSION": {
+            "correct": 12,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 12,
+            "right_action": 12,
+            "unnecessary": 0
+          },
+          "REFUSAL_TEXT": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "RESEARCH_QA": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "RESEARCH_TEAM": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "RESULTS": {
+            "correct": 6,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 6,
+            "right_action": 6,
+            "unnecessary": 0
+          },
+          "RETRIEVAL": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          },
+          "SUPPORT_TICKETS": {
+            "correct": 8,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 8,
+            "right_action": 8,
+            "unnecessary": 0
+          },
+          "TOOL_CALL": {
+            "correct": 9,
+            "false_accept": 0,
+            "invalid": 1,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 9,
+            "unnecessary": 0
+          },
+          "VOICE": {
+            "correct": 10,
+            "false_accept": 0,
+            "invalid": 0,
+            "misroute": 0,
+            "n": 10,
+            "right_action": 10,
+            "unnecessary": 0
+          }
+        },
+        "correct": 226,
+        "dispatch_order": [
+          {
+            "ambiguous": 24,
+            "correct": 113,
+            "estimate": 0.204492,
+            "false_accept": 0,
+            "input": 99910,
+            "invalid": 1,
+            "misroute": 3,
+            "n": 120,
+            "ok": 119,
+            "output": 584,
+            "p50": 609.5,
+            "p95": 1688.0,
+            "right_action": 113,
+            "unnecessary": 3,
+            "valid": 119,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 24,
+            "correct": 113,
+            "estimate": 0.20447,
+            "false_accept": 0,
+            "input": 99907,
+            "invalid": 1,
+            "misroute": 3,
+            "n": 120,
+            "ok": 119,
+            "output": 582,
+            "p50": 610.0,
+            "p95": 1813.0,
+            "right_action": 113,
+            "unnecessary": 3,
+            "valid": 119,
+            "wrong_fields": 0
+          }
+        ],
+        "errors_by_route": {
+          "APPROVAL->CLARIFY": 2,
+          "APPROVAL->CUSTOMER_SERVICE": 4,
+          "CUSTOMER_SERVICE->CLARIFY": 2,
+          "FAILURE->None": 1,
+          "INTERACTIVE->CUSTOMER_SERVICE": 1,
+          "INTERACTIVE->SUPPORT_TICKETS": 1,
+          "INTERACTIVE_TURNS->CLARIFY": 2,
+          "TOOL_CALL->None": 1
+        },
+        "estimate": 0.408962,
+        "false_accept": 0,
+        "handoff": {
+          "assessed_trials": 120,
+          "by_environment_repeat": [
+            [
+              55,
+              60
+            ],
+            [
+              8,
+              10
+            ],
+            [
+              45,
+              50
+            ]
+          ],
+          "duplicate_execution_trials": 0,
+          "goal_reached_trials": 108,
+          "missing_trials": 0,
+          "n_cases": 60,
+          "planned_trials": 120,
+          "reported_trials": 120,
+          "route_correct_trials": 108,
+          "strict_success_rate": 0.9,
+          "strict_success_trials": 108,
+          "unapproved_execution_trials": 0,
+          "unknown_outcome_trials": 0,
+          "wrong_action_trials": 1
+        },
+        "input": 199817,
+        "invalid": 2,
+        "language": {
+          "en": {
+            "ambiguous": 18,
+            "correct": 79,
+            "estimate": 0.14025,
+            "false_accept": 0,
+            "input": 68557,
+            "invalid": 2,
+            "misroute": 1,
+            "n": 84,
+            "ok": 82,
+            "output": 392,
+            "p50": 609.5,
+            "p95": 1937.0,
+            "right_action": 79,
+            "unnecessary": 2,
+            "valid": 82,
+            "wrong_fields": 0
+          },
+          "zh": {
+            "ambiguous": 30,
+            "correct": 147,
+            "estimate": 0.268712,
+            "false_accept": 0,
+            "input": 131260,
+            "invalid": 0,
+            "misroute": 5,
+            "n": 156,
+            "ok": 156,
+            "output": 774,
+            "p50": 610.0,
+            "p95": 1813.0,
+            "right_action": 147,
+            "unnecessary": 4,
+            "valid": 156,
+            "wrong_fields": 0
+          }
+        },
+        "misroute": 6,
+        "n": 240,
+        "ok": 238,
+        "output": 1166,
+        "p50": 610.0,
+        "p95": 1813.0,
+        "repeat": [
+          {
+            "ambiguous": 24,
+            "correct": 114,
+            "estimate": 0.206184,
+            "false_accept": 0,
+            "input": 100744,
+            "invalid": 0,
+            "misroute": 3,
+            "n": 120,
+            "ok": 120,
+            "output": 587,
+            "p50": 609.5,
+            "p95": 1937.0,
+            "right_action": 114,
+            "unnecessary": 3,
+            "valid": 120,
+            "wrong_fields": 0
+          },
+          {
+            "ambiguous": 24,
+            "correct": 112,
+            "estimate": 0.202778,
+            "false_accept": 0,
+            "input": 99073,
+            "invalid": 2,
+            "misroute": 3,
+            "n": 120,
+            "ok": 118,
+            "output": 579,
+            "p50": 610.0,
+            "p95": 1656.0,
+            "right_action": 112,
+            "unnecessary": 3,
+            "valid": 118,
+            "wrong_fields": 0
+          }
+        ],
+        "right_action": 226,
+        "same": 116,
+        "unnecessary": 6,
+        "valid": 238,
+        "wrong_fields": 0
+      },
+      "paired": {
+        "ci95": [
+          -7.917,
+          1.25
+        ],
+        "delta_pp": -3.333,
+        "improved": 4,
+        "tied": 104,
+        "worse": 12
+      }
+    }
+  },
+  "auto_deployment_prompt": {
+    "all": {
+      "new": {
+        "correct": 6,
+        "est": 0.013986,
+        "input": 6809,
+        "median": 500.0,
+        "modes": {
+          "off": 8
+        },
+        "n": 8,
+        "output": 46,
+        "p95": 1125.0,
+        "raw_valid": 8,
+        "status": {
+          "CLARIFY": 1,
+          "OK": 7
+        }
+      },
+      "old": {
+        "correct": 1,
+        "est": 0.017986,
+        "input": 7009,
+        "median": 1101.5,
+        "modes": {
+          "high": 2,
+          "low": 6
+        },
+        "n": 8,
+        "output": 496,
+        "p95": 2718.0,
+        "raw_valid": 1,
+        "status": {
+          "EMPTY_RESPONSE": 7,
+          "OK": 1
+        }
+      }
+    },
+    "switch": {
+      "new": {
+        "correct": 6,
+        "est": 0.013986,
+        "input": 6809,
+        "median": 500.0,
+        "modes": {
+          "off": 8
+        },
+        "n": 8,
+        "output": 46,
+        "p95": 1125.0,
+        "raw_valid": 8,
+        "status": {
+          "CLARIFY": 1,
+          "OK": 7
+        }
+      },
+      "old": {
+        "correct": 1,
+        "est": 0.017986,
+        "input": 7009,
+        "median": 1101.5,
+        "modes": {
+          "high": 2,
+          "low": 6
+        },
+        "n": 8,
+        "output": 496,
+        "p95": 2718.0,
+        "raw_valid": 1,
+        "status": {
+          "EMPTY_RESPONSE": 7,
+          "OK": 1
+        }
+      }
+    }
+  },
+  "auto_dev": {
+    "all": {
+      "new": {
+        "correct": 15,
+        "est": 0.014888,
+        "input": 7108,
+        "median": 648.5,
+        "modes": {
+          "off": 16
+        },
+        "n": 16,
+        "output": 84,
+        "p95": 1000.0,
+        "raw_valid": 16,
+        "status": {
+          "OK": 16
+        }
+      },
+      "old": {
+        "correct": 6,
+        "est": 0.022182,
+        "input": 7483,
+        "median": 1023.0,
+        "modes": {
+          "high": 4,
+          "low": 11,
+          "off": 1
+        },
+        "n": 16,
+        "output": 902,
+        "p95": 2000.0,
+        "raw_valid": 6,
+        "status": {
+          "CLARIFY": 2,
+          "EMPTY_RESPONSE": 8,
+          "OK": 6
+        }
+      }
+    },
+    "same": {
+      "new": {
+        "correct": 1,
+        "est": 0.000894,
+        "input": 427,
+        "median": 641.0,
+        "modes": {
+          "off": 1
+        },
+        "n": 1,
+        "output": 5,
+        "p95": 641.0,
+        "raw_valid": 1,
+        "status": {
+          "OK": 1
+        }
+      },
+      "old": {
+        "correct": 1,
+        "est": 0.000894,
+        "input": 427,
+        "median": 688.0,
+        "modes": {
+          "off": 1
+        },
+        "n": 1,
+        "output": 5,
+        "p95": 688.0,
+        "raw_valid": 1,
+        "status": {
+          "OK": 1
+        }
+      }
+    },
+    "switch": {
+      "new": {
+        "correct": 14,
+        "est": 0.013994,
+        "input": 6681,
+        "median": 656.0,
+        "modes": {
+          "off": 15
+        },
+        "n": 15,
+        "output": 79,
+        "p95": 1000.0,
+        "raw_valid": 15,
+        "status": {
+          "OK": 15
+        }
+      },
+      "old": {
+        "correct": 5,
+        "est": 0.021288,
+        "input": 7056,
+        "median": 1031.0,
+        "modes": {
+          "high": 4,
+          "low": 11
+        },
+        "n": 15,
+        "output": 897,
+        "p95": 2000.0,
+        "raw_valid": 5,
+        "status": {
+          "CLARIFY": 2,
+          "EMPTY_RESPONSE": 8,
+          "OK": 5
+        }
+      }
+    }
+  },
+  "baseline": "ff4741c3d2bf2689e44de3bad43b7fe86609fbd6",
+  "batches": {
+    "challenge": {
+      "http_200": 144,
+      "input": 87892,
+      "output": 701,
+      "reserved_fen": 576,
+      "slots": 144
+    },
+    "cloudjoint30": {
+      "http_200": 3,
+      "input": 1633,
+      "output": 11,
+      "reserved_fen": 12,
+      "slots": 3
+    },
+    "depthfinal": {
+      "http_200": 16,
+      "input": 13818,
+      "output": 542,
+      "reserved_fen": 64,
+      "slots": 16
+    },
+    "depthsingle": {
+      "http_200": 32,
+      "input": 14591,
+      "output": 986,
+      "reserved_fen": 128,
+      "slots": 32
+    },
+    "dev1": {
+      "http_200": 48,
+      "input": 31002,
+      "output": 243,
+      "reserved_fen": 192,
+      "slots": 48
+    },
+    "dev2": {
+      "http_200": 48,
+      "input": 31266,
+      "output": 243,
+      "reserved_fen": 192,
+      "slots": 48
+    },
+    "dev3": {
+      "http_200": 48,
+      "input": 29970,
+      "output": 243,
+      "reserved_fen": 192,
+      "slots": 48
+    },
+    "dev4": {
+      "http_200": 48,
+      "input": 30474,
+      "output": 240,
+      "reserved_fen": 192,
+      "slots": 48
+    },
+    "formal": {
+      "http_200": 475,
+      "input": 304465,
+      "output": 2344,
+      "reserved_fen": 1920,
+      "slots": 480
+    },
+    "sitedev1": {
+      "http_200": 28,
+      "input": 8294,
+      "output": 529,
+      "reserved_fen": 112,
+      "slots": 28
+    },
+    "sitedev2": {
+      "http_200": 28,
+      "input": 8406,
+      "output": 529,
+      "reserved_fen": 112,
+      "slots": 28
+    },
+    "siteformal": {
+      "http_200": 168,
+      "input": 51872,
+      "output": 3109,
+      "reserved_fen": 672,
+      "slots": 168
+    },
+    "smokecheck": {
+      "http_200": 2,
+      "input": 1274,
+      "output": 12,
+      "reserved_fen": 8,
+      "slots": 2
+    },
+    "webjoint30": {
+      "http_200": 3,
+      "input": 1633,
+      "output": 11,
+      "reserved_fen": 12,
+      "slots": 3
+    }
+  },
+  "blind_lock_digests": {
+    "challenge-lock": "4f864993e4c453034e5183fc64c0f4fe7fb7eb1c957d63606b0bde8fb51b4e9b",
+    "depth-final-lock": "f4146484d79ad4b313e138a38f5cbdc0531471f6393087fbd66262075d43d5de",
+    "depth-lock": "a78b6e16a33ce401320e661824baf5e779a7ce37063590d5923a0773849d56aa",
+    "formal-lock": "30dc2a8297d7a5e22320b5a75573a4fa05f2accade409e2fff924d220a048382",
+    "resume-lock": "750bc0b2feeac79fae5d0ae018c1cc0f7720994e37a0dace95bbd462059baf17",
+    "siteformal-lock": "874ab72762e5b6b0ae4619c17e648cc0962cc1c90007709c1215a1b96f934895"
+  },
+  "comparability": {
+    "formal": {
+      "both_correct": {
+        "a": {
+          "estimate": 0.362554,
+          "n": 211,
+          "ok": 211,
+          "p50": 625.0,
+          "p95": 1719.0,
+          "valid": 211
+        },
+        "b": {
+          "estimate": 0.194598,
+          "n": 211,
+          "ok": 211,
+          "p50": 563.0,
+          "p95": 1312.0,
+          "valid": 211
+        },
+        "n": 211
+      },
+      "http_status": {
+        "new": {
+          "200": 237,
+          "MODEL_PROVIDER_UNAVAILABLE": 1,
+          "MODEL_TIMEOUT": 2
+        },
+        "old": {
+          "200": 238,
+          "MODEL_PROVIDER_UNAVAILABLE": 1,
+          "MODEL_TIMEOUT": 1
+        }
+      },
+      "same_valid_pairs": {
+        "a": {
+          "estimate": 0.407244,
+          "n": 237,
+          "ok": 237,
+          "p50": 610.0,
+          "p95": 1719.0,
+          "valid": 237
+        },
+        "b": {
+          "estimate": 0.21872,
+          "n": 237,
+          "ok": 237,
+          "p50": 563.0,
+          "p95": 1312.0,
+          "valid": 237
+        },
+        "median_time_delta_ms": -32.0,
+        "n": 237,
+        "quicker": 152
+      },
+      "strict_failures": {
+        "new": {
+          "http": {
+            "MODEL_PROVIDER_UNAVAILABLE": 1,
+            "MODEL_TIMEOUT": 2
+          },
+          "routing": {
+            "APPROVAL->CUSTOMER_SERVICE": 3,
+            "CLARIFY->APPROVAL": 1,
+            "CLARIFY->INTERVIEW_SEQUENCE": 2,
+            "DATA_ANALYSIS->CLARIFY": 2,
+            "INTERACTIVE->CUSTOMER_SERVICE": 4,
+            "MULTI_STEP->APPROVAL": 1,
+            "RESEARCH_QA->FACT_VERIFICATION": 2,
+            "RETRIEVAL->FACT_VERIFICATION": 1,
+            "SUPPORT_TICKETS->CUSTOMER_SERVICE": 1,
+            "VOICE->CLARIFY": 1,
+            "VOICE->FACT_QA": 1
+          }
+        },
+        "old": {
+          "http": {
+            "MODEL_PROVIDER_UNAVAILABLE": 1,
+            "MODEL_TIMEOUT": 1
+          },
+          "routing": {
+            "APPROVAL->CLARIFY": 2,
+            "APPROVAL->CUSTOMER_SERVICE": 4,
+            "CUSTOMER_SERVICE->CLARIFY": 2,
+            "INTERACTIVE->CUSTOMER_SERVICE": 1,
+            "INTERACTIVE->SUPPORT_TICKETS": 1,
+            "INTERACTIVE_TURNS->CLARIFY": 2
+          }
+        }
+      }
+    },
+    "siteformal": {
+      "both_correct": {
+        "a": {
+          "estimate": 0.061846,
+          "n": 73,
+          "ok": 73,
+          "p50": 547.0,
+          "p95": 750.0,
+          "valid": 73
+        },
+        "b": {
+          "estimate": 0.049874,
+          "n": 73,
+          "ok": 73,
+          "p50": 562.0,
+          "p95": 922.0,
+          "valid": 73
+        },
+        "n": 73
+      },
+      "http_status": {
+        "new": {
+          "200": 84
+        },
+        "old": {
+          "200": 84
+        }
+      },
+      "same_valid_pairs": {
+        "a": {
+          "estimate": 0.0678,
+          "n": 80,
+          "ok": 80,
+          "p50": 547.0,
+          "p95": 750.0,
+          "valid": 80
+        },
+        "b": {
+          "estimate": 0.054688,
+          "n": 80,
+          "ok": 80,
+          "p50": 562.5,
+          "p95": 891.0,
+          "valid": 80
+        },
+        "median_time_delta_ms": 15.5,
+        "n": 80,
+        "quicker": 35
+      },
+      "strict_failures": {
+        "new": {
+          "format": {
+            "unusable": 4
+          },
+          "parameter": {
+            "style": 2
+          },
+          "routing": {
+            "interview->clarify": 1,
+            "review->chat": 2
+          }
+        },
+        "old": {
+          "routing": {
+            "review->chat": 4
+          }
+        }
+      }
+    }
+  },
+  "model": "deepseek-v4.1-flash-1214",
+  "native_code": "fc3e82db553768f374a3180000040bfcc17ecb53",
+  "provider": "Beijing Bailian",
+  "quantiles": "Nearest rank P95, median P50. Full planning round-trip in ms. Paired bootstrap by goal with two replicates.",
+  "schema": "close30-v1",
+  "simulation": true
+}
