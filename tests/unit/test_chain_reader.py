@@ -51,18 +51,22 @@ def test_unsupported_and_abstained_are_different():
         mark(reply(), {"P00": "X", "P02": "X"})
 
 
-def test_position_is_bound_before_budget():
+@pytest.mark.parametrize("arm", ["bm25", "adaptive"])
+def test_position_is_bound_before_budget(arm):
     docs = [
-        SimpleNamespace(key=key, title="visible", body="text") for key in ("PRIVATE-0", "PRIVATE-1")
+        SimpleNamespace(key=key, title="visible", body=f"text{i}")
+        for i, key in enumerate(("PRIVATE-0", "PRIVATE-1"))
     ]
     bridge = SimpleNamespace(
-        LocalIndex=lambda pool: SimpleNamespace(rank=lambda q, weight: pool),
+        LocalIndex=lambda pool: SimpleNamespace(
+            lookup={p.key: p for p in pool}, rank=lambda q, weight=0: pool
+        ),
         budget_context=lambda q, rows, cap: (
             rows[1:],
             {"status": "ADMITTED", "evidence_bytes": 80},
         ),
     )
-    message, ids = render(bridge, "query", docs, "bm25")
+    message, ids = render(bridge, "query", docs, arm)
     assert "PRIVATE" not in message and ids == {"P01": "PRIVATE-1"}
     with pytest.raises(ValueError):
         render(bridge, "query", docs * 2, "bm25")

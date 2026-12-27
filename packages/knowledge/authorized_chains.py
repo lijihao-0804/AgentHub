@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.knowledge.chain_rank import _HAN, _normalize, _terms, rank_chains
+from packages.knowledge.chain_rank import _HAN, _cost, _normalize, _terms, rank_chains
 from packages.knowledge.contracts import (
     MAX_SELECTION_CANDIDATES,
     RetrievalQuery,
@@ -155,11 +155,14 @@ def rank_authorized_chains(
     checked: CheckedPool,
     max_hops: int = 4,
     max_bytes: int = 8000,
+    adaptive: bool = False,
 ) -> tuple[RetrievedEvidence, ...]:
     """Select original, already delivered records only. No fallback or refill.
 
     max_bytes further bounds the chain's text projection. It cannot increase
     the upstream pool or replace the consumer's full serialization budget.
+    Only the trusted caller opts in with adaptive=True. Never infer this
+    choice from the query, document contents or evidence metadata.
     """
     _require(
         isinstance(checked, CheckedPool)
@@ -180,7 +183,8 @@ def rank_authorized_chains(
         and type(checked.hydrated) is dict
     )
     if (
-        type(evidence) is not tuple
+        type(adaptive) is not bool
+        or type(evidence) is not tuple
         or len(evidence) > MAX_SELECTION_CANDIDATES
         or type(query.final_top_k) is not int
         or not 1 <= query.final_top_k <= 64
@@ -212,7 +216,12 @@ def rank_authorized_chains(
     originals = {_Text(e.metadata["document_name"], e.text): e for e in evidence}
     if len({(t.title, t.body) for t in originals}) != len(evidence):
         raise ValueError("Duplicate evidence text")
-    selected = rank_chains(
+    rank = rank_chains
+    if adaptive:
+        from packages.knowledge.chain_adaptive import rank_adaptive
+
+        rank = rank_adaptive
+    selected = rank(
         query.text,
         _Local(tuple(originals)),
         limit=query.final_top_k,
@@ -220,4 +229,6 @@ def rank_authorized_chains(
         max_bytes=max_bytes,
     )
     _require(len(set(selected)) == len(selected) and all(t in originals for t in selected))
+    if adaptive:
+        _require(1 + sum(_cost(t) for t in selected) <= max_bytes)
     return tuple(originals[t] for t in selected)

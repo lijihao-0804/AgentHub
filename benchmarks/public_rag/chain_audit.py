@@ -106,7 +106,7 @@ def _pair(rows, baseline, candidate, metric, samples):
     }
 
 
-def _summarize(rows, *, samples=SAMPLES):
+def _summarize(rows, *, samples=SAMPLES, arm_names=ARMS):
     report = {
         "n": len(rows),
         "pool_sizes": {str(k): v for k, v in sorted(Counter(r["pool"] for r in rows).items())},
@@ -114,11 +114,11 @@ def _summarize(rows, *, samples=SAMPLES):
             f"{b}_vs_{a}": {
                 metric: _pair(rows, a, b, metric, samples) for metric in ("complete", "support_f1")
             }
-            for a, b in combinations(ARMS, 2)
+            for a, b in combinations(arm_names, 2)
         },
     }
     counts = ("pre_complete", "complete", "support_em", "ranking_miss", "budget_loss")
-    for name in ARMS:
+    for name in arm_names:
         scores = [r["arms"][name] for r in rows]
         times = sorted(s["rank_us"] for s in scores)
         report[name] = {
