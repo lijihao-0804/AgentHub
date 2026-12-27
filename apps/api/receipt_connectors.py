@@ -136,6 +136,9 @@ def configure_receipt_connectors(
 ) -> None:
     """Optional MCP readers must be explicitly authorized read-only adapters."""
     readers = dict(mcp_readers or {})
+    paired = getattr(app.state.settings, "paired_ticket_workspaces", frozenset())
+    if not paired <= getattr(app.state.settings, "adaptive_ticket_workspaces", frozenset()):
+        raise ValueError("Paired ticket lookup requires adaptive ticket lookup")
     endpoints = getattr(app.state.settings, "receipt_endpoints", {})
     if (
         not getattr(app.state.settings, "adaptive_ticket_workspaces", frozenset())

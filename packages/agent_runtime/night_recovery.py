@@ -114,6 +114,7 @@ async def verify_ticket_adaptive(
     permitted: Callable[[], bool | Awaitable[bool]],
     max_reads: int = 4,
     timeout_ms: int = 2000,
+    schedule: str = "immediate",
 ) -> TicketProbe:
     """Opt-in GET-only evidence for a ledger guaranteeing unique ticket lookup.
 
@@ -121,6 +122,8 @@ async def verify_ticket_adaptive(
     first success, never an arbitrary UNKNOWN. The budget includes authorization,
     backoff and confirmation. Cancellation and application errors propagate.
     """
+    if type(schedule) is not str or schedule not in ("immediate", "paired"):
+        raise ValueError("Unknown read schedule")
     if type(max_reads) is not int or not 2 <= max_reads <= 6:
         raise ValueError("Expected 2..6 reads")
     if type(timeout_ms) is not int or not 1 <= timeout_ms <= 5000:
@@ -140,13 +143,18 @@ async def verify_ticket_adaptive(
         return (await value if inspect.isawaitable(value) else value) is True
 
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_ms / 1000
+    origin = loop.time()
+    window = timeout_ms / 1000
+    deadline = origin + window
     attempts = 0
     first_ref = None
     transient_seen = False
     try:
         async with asyncio.timeout_at(deadline):
             while attempts < max_reads:
+                started = loop.time()
+                if started >= deadline:
+                    return TicketProbe(attempts, "deadline")
                 if not await allowed():
                     return TicketProbe(attempts, "denied")
                 if loop.time() >= deadline:
@@ -206,7 +214,15 @@ async def verify_ticket_adaptive(
                 if attempts + 2 > max_reads:
                     return TicketProbe(attempts, "read_limit")
                 base = (0.05 if item is None else 0.01) * 2 ** (attempts - 1)
-                delay = random.uniform(base / 2, base)
+                if schedule == "paired" and attempts == 1:
+                    # Keep two reads (including both permission checks each) plus
+                    # a scheduling margin. Neither read may rely on a past grant.
+                    now = loop.time()
+                    pair_end_margin = 2 * (now - started) + 0.030
+                    target = min(origin + window * 0.55, deadline - pair_end_margin)
+                    delay = max(0.0, target - now)
+                else:
+                    delay = random.uniform(base / 2, base)
                 if loop.time() + delay >= deadline:
                     return TicketProbe(attempts, "deadline")
                 await asyncio.sleep(delay)

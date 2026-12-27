@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -72,6 +73,12 @@ def _production_approval():
 async def action_time(session: AsyncSession) -> datetime:
     """Timestamp the locked receipt on the same clock as the approval decision."""
     return (await session.execute(select(func.clock_timestamp()))).scalar_one()
+
+
+_ReceiptDetails = tuple[ApprovalExecutionStatus, UUID, str, str]
+# Pinned for one paired lookup only. The operator may differ from the requester.
+_PairedIdentity = tuple[UUID, UUID, UUID]
+_PairedDetails = tuple[ApprovalExecutionStatus, UUID, str, str, _PairedIdentity]
 
 
 class ApprovalService:
@@ -862,8 +869,14 @@ class ApprovalService:
         note = (note or "").strip()[:500] or None
         evidence = None
         adaptive = not manual and self._adaptive_ticket_workspace(workspace_id)
+        paired = adaptive and self._paired_ticket_workspace(workspace_id)
+        identity: _PairedIdentity | None = None
         if not manual:
             details = await self._receipt_query_details(context, approval_id)
+            if paired:
+                if len(details) != 5:
+                    raise AgentHubError("ACTION_CLAIM_CHANGED", "Action claim changed.", 409)
+                identity = details[4]
             if details[0] == ApprovalExecutionStatus.UNKNOWN_OUTCOME:
                 # Both GET and the automatic declaration must use the same verifier.
                 # Remote I/O takes place outside the Run and Approval row locks.
@@ -898,7 +911,17 @@ class ApprovalService:
             )
             if approval is None:
                 raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
-            await self._require_locked_reconcile_permission(context, session)
+            if paired:
+                grants = await locked_actor_permissions(session, context)
+                if not {WORKSPACE_READ, RECONCILE_ACTION} <= grants:
+                    raise AgentHubError("FORBIDDEN", "Approval access is required.", 403)
+                if (
+                    _user_uuid(context) != user_id
+                    or identity != (user_id, approval.run_id, approval.requested_by)
+                ):
+                    raise AgentHubError("ACTION_CLAIM_CHANGED", "Action claim changed.", 409)
+            else:
+                await self._require_locked_reconcile_permission(context, session)
             current = ApprovalExecutionStatus(approval.execution_status)
             if current in {
                 ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
@@ -955,6 +978,7 @@ class ApprovalService:
             else:
                 if (
                     evidence is None
+                    or (paired and evidence.source != "https-ledger")
                     or evidence.logical_action_id != approval.logical_action_id
                     or evidence.idempotency_key != approval.idempotency_key
                     or evidence.verified_conclusion is None
@@ -1048,14 +1072,19 @@ class ApprovalService:
             self.settings is not None and workspace_id in self.settings.adaptive_ticket_workspaces
         )
 
+    def _paired_ticket_workspace(self, workspace_id: UUID) -> bool:
+        return self._adaptive_ticket_workspace(workspace_id) and workspace_id in getattr(
+            self.settings, "paired_ticket_workspaces", frozenset()
+        )
+
     async def _external_evidence(
         self,
         context: WorkspaceExecutionContext,
         approval_id: UUID,
-        details: tuple[ApprovalExecutionStatus, UUID, str, str],
+        details: _ReceiptDetails | _PairedDetails,
         receipt_connector: ReceiptConnector | None,
     ) -> ReceiptEvidence:
-        status, workspace_id, logical_action_id, idempotency_key = details
+        status, workspace_id, logical_action_id, idempotency_key = details[:4]
         if (
             status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
             and self._adaptive_ticket_workspace(workspace_id)
@@ -1064,7 +1093,12 @@ class ApprovalService:
             async def permitted() -> bool:
                 return await self._ticket_claim_current(context, approval_id, details)
 
-            probe = await verify_ticket_adaptive(
+            verify = verify_ticket_adaptive
+            if self._paired_ticket_workspace(workspace_id):
+                verify = partial(
+                    verify_ticket_adaptive, schedule="paired", max_reads=3, timeout_ms=1000
+                )
+            probe = await verify(
                 receipt_connector,
                 workspace_id=workspace_id,
                 logical_action_id=logical_action_id,
@@ -1099,10 +1133,10 @@ class ApprovalService:
         self,
         context: WorkspaceExecutionContext,
         approval_id: UUID,
-        details: tuple[ApprovalExecutionStatus, UUID, str, str],
+        details: _ReceiptDetails | _PairedDetails,
     ) -> bool:
         """Short shared locks, in reconciliation order. No remote I/O here."""
-        _, workspace_id, action, key = details
+        _, workspace_id, action, key = details[:4]
         async with self.session_factory() as session:
             run = await session.scalar(
                 select(AgentRun)
@@ -1130,6 +1164,10 @@ class ApprovalService:
                 and row is not None
                 and row.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
                 and row.tool_identity == "create_ticket"
+                and (
+                    len(details) == 4
+                    or details[4] == (_user_uuid(context), row.run_id, row.requested_by)
+                )
                 and row.logical_action_id == action
                 and row.idempotency_key == key
                 and row.dispatch_started_at is not None
@@ -1140,7 +1178,7 @@ class ApprovalService:
         self,
         context: WorkspaceExecutionContext,
         approval_id: UUID,
-    ) -> tuple[ApprovalExecutionStatus, UUID, str, str]:
+    ) -> _ReceiptDetails | _PairedDetails:
         if "workspace_read" not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
         if RECONCILE_ACTION not in context.permissions:
@@ -1148,6 +1186,7 @@ class ApprovalService:
                 "FORBIDDEN", "You do not have permission to reconcile approvals.", 403
             )
         workspace_id = _workspace_uuid(context)
+        actor = _user_uuid(context) if self._paired_ticket_workspace(workspace_id) else None
         async with self.session_factory() as session:
             approval = await session.scalar(
                 select(Approval).where(
@@ -1159,12 +1198,15 @@ class ApprovalService:
             if approval is None:
                 raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
             await self._require_locked_reconcile_permission(context, session)
-            return (
+            details: _ReceiptDetails = (
                 ApprovalExecutionStatus(approval.execution_status),
                 approval.workspace_id,
                 approval.logical_action_id,
                 approval.idempotency_key,
             )
+            if actor is not None:
+                return (*details, (actor, approval.run_id, approval.requested_by))
+            return details
 
     @staticmethod
     async def _require_locked_reconcile_permission(
