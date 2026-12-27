@@ -133,6 +133,15 @@ async function reviewBrowser(factories) {
     const render = () => flushSync(() => root.render(React.createElement(Detail,{ agentId:"agent" })));
     const find = (selector, label) => [...main.querySelectorAll(selector)].find(el => el.textContent.trim() === label);
     const button = label => find("button", label);
+    // Chromium's virtual clock can pass a fixed delay before React commits a
+    // response on a busy machine. Wait only for the expected async change.
+    const until = async (condition, label) => {
+      for (let i = 0; i < 100; ++i) {
+        if (condition()) return;
+        await wait(10);
+      }
+      throw Error("Timed out waiting for " + label + " after " + log.at(-1));
+    };
     const type = (selector, value) => {
       const input = main.querySelector(selector);
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
@@ -146,8 +155,13 @@ async function reviewBrowser(factories) {
     const labels = ["agents.memoryPrivate", "agents.memoryShared", "agents.memory.allScopes"].map(k => t(k));
     const choose = async index => {
       const value = [...main.querySelectorAll(".select-value")].find(el => labels.includes(el.textContent));
+      const changed = value.textContent !== labels[index];
       await click(value.closest("button"));
+      await until(() => find('[role="option"]',labels[index]), "scope option");
+      const count = requests.length;
       await click(find('[role="option"]',labels[index]));
+      if (changed) await until(() => requests.length > count, "scope read");
+      if (!hold) await until(() => denied ? has("FORBIDDEN") : rows() > 0, "scope result");
     };
     const requests = [];
     const rows = () => main.querySelectorAll("tbody tr").length;
@@ -181,15 +195,19 @@ async function reviewBrowser(factories) {
     };
     render();
     await click(main.querySelector("#agent-tab-memories"));
+    await until(() => rows() === 50, "first page");
     check(rows() === 50 && has("MINE0!") && button("上一页").disabled,"private page 1");
     await click(button("下一页"));
+    await until(() => rows() === 1, "second page");
     check(rows() === 1 && has("MINE50!") && button("下一页").disabled,"private page 2");
     await wait(350);
     check(has("MINE50!"),"mount debounce cannot reset a fast page change");
     await click(button("上一页"));
+    await until(() => rows() === 50, "previous page");
     check(rows() === 50 && has("第 1–50 条，共 51 条") && requests.at(-1)[1] === "0",
       "previous page restores range and offset");
     await click(button("下一页"));
+    await until(() => rows() === 1, "second page before scope change");
     await choose(1);
     check(has("TEAM0!") && !has("MINE") && !main.querySelector("tbody button") &&
       requests.at(-1)[1] === "0","shared resets page and stays read only");
@@ -219,16 +237,19 @@ async function reviewBrowser(factories) {
     denied = false;
     await choose(0);
     await click(button("下一页"));
+    await until(() => rows() === 1, "last page before mutation");
     shrink = true;
     await click(button("停止使用"));
-    await wait(100);
+    await until(() => rows() === 50, "first page after removal");
     check(rows() === 50 && has("MINE0!") && requests.at(-1)[1] === "0","empty last page recovers");
     await choose(2);
     denied = true;
     await click(button("停止使用"));
+    await until(() => has("FORBIDDEN") && !rows(), "denied mutation");
     check(has("FORBIDDEN") && !rows(),"mutation 403 hides prior data");
     denied = false;
     await click(button(t("common.retry")));
+    await until(() => rows() === 2, "retry result");
     check(rows() === 2 && !has("FORBIDDEN"),"retry rechecks read access");
     await choose(0);
     const before = requests.length;
@@ -239,7 +260,7 @@ async function reviewBrowser(factories) {
     check(!rows() && requests.length === before,"revoked access cannot refetch");
     session.permissions = ["agent_edit"];
     render();
-    await wait(70);
+    await until(() => rows() === 50, "editor access");
     check(rows() === 50,"authorized editor can review again");
     hold = true;
     await choose(1);
@@ -251,7 +272,7 @@ async function reviewBrowser(factories) {
     hold = false;
     session.permissions = ["agent_run"];
     render();
-    await wait(60);
+    await until(() => rows() > 0, "restored permission");
     await choose(0);
     const search = 'input[type="search"]';
     const draft = 'input[maxlength="400"]';
@@ -269,6 +290,7 @@ async function reviewBrowser(factories) {
       "session change immediately conceals draft, query and results");
     await wait(70);
     await click(main.querySelector("#agent-tab-memories"));
+    await until(() => rows() > 0, "replacement session");
     check(requests.length === boundary+1 && !main.querySelector(draft).value && !main.querySelector(search).value &&
       requests.slice(boundary).every(([,offset,q]) => !q && offset === "0"),
       "new session does not send old query or inherit draft");

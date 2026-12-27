@@ -7,6 +7,7 @@ import { InlineConfirm } from "@/components/evaluation/hash-value";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
 import SettingsLayout from "@/app/settings/settings-layout";
+import { InvitationInbox, InviteForm, WorkspaceGrant } from "./organization-invitations";
 import type { MessageKey } from "@/i18n/messages";
 import { ApiError, errorHintKey, toApiError } from "@/lib/api/client";
 import {
@@ -30,7 +31,7 @@ const ROLE_KEYS: Record<string, MessageKey> = {
 
 export default function SettingsMembersPage() {
   const { t } = useI18n();
-  const { connected, sessionId, workspaceId, organizationId, accessToken, userId, permissions } =
+  const { authenticated, connected, sessionId, workspaceId, organizationId, accessToken, userId, permissions } =
     useFrontendSession();
   const canManageOrg = permissions?.includes("organization_management") ?? false;
   const canManageWorkspace = permissions?.includes("workspace_administration") ?? false;
@@ -115,18 +116,19 @@ export default function SettingsMembersPage() {
   function renderRows(scope: "org" | "workspace", members: Member[], canManage: boolean) {
     return members.map((member) => {
       const isSelf = member.user_id === userId;
+      const inherited = scope === "workspace" && (member.role === "OWNER" || member.role === "ADMIN");
       const rowFailed = rowError?.scope === scope && rowError?.userId === member.user_id;
       const confirmingRow = confirming?.scope === scope && confirming?.userId === member.user_id;
       return (
         <tr key={`${scope}-${member.user_id}`}>
           <td data-label={t("settings.members.email")}>
-            <span className="member-email">{member.email}</span>
+            <span className="member-email">{canManage && member.email ? member.email : t("settings.members.hiddenEmail")}</span>
           </td>
           <td data-label={t("settings.members.role")}>
             {ROLE_KEYS[member.role] ? t(ROLE_KEYS[member.role]) : member.role}
           </td>
           <td data-label={t("settings.models.actions")}>
-            {canManage && !isSelf ? (
+            {canManage && !isSelf && !inherited ? (
               confirmingRow ? (
                 <InlineConfirm
                   title={t("settings.members.removeTitle")}
@@ -157,9 +159,18 @@ export default function SettingsMembersPage() {
     });
   }
 
+  // An invitee can be signed in without any organization or workspace.
+  const invitations = authenticated && userId && accessToken ? (
+    <>
+      <InvitationInbox key={`inbox:${sessionId}:${userId}`} roles={ROLE_KEYS} />
+      <InviteForm key={`invite:${sessionId}:${userId}:${organizationId}`} roles={ROLE_KEYS} />
+    </>
+  ) : null;
+
   if (!connected) {
     return (
       <SettingsLayout active="/settings/members">
+        {invitations}
         <SessionRequired contextKey="session.context.settings" />
       </SettingsLayout>
     );
@@ -169,6 +180,7 @@ export default function SettingsMembersPage() {
 
   return (
     <SettingsLayout active="/settings/members">
+      {invitations}
 
       {error && (
         <ErrorState
@@ -182,6 +194,11 @@ export default function SettingsMembersPage() {
 
       {loaded && !error && (
         <>
+          {canManageOrg && canManageWorkspace && (
+            <WorkspaceGrant key={`${sessionId}:${workspaceId}`} roles={ROLE_KEYS} refresh={refresh}
+              candidates={orgMembers.filter(member => member.role === "MEMBER" && member.user_id !== userId &&
+                !wsMembers.some(current => current.user_id === member.user_id))} />
+          )}
           <Panel ariaLabel={t("settings.members.workspaceTitle")} title={t("settings.members.workspaceTitle")}>
             {wsMembers.length === 0 ? (
               <EmptyState title={t("settings.members.empty")} />

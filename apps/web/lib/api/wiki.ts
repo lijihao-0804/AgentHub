@@ -163,6 +163,7 @@ export async function listCompilations(
   const payload = await apiRequest<unknown>(
     compilationPath(input, knowledgeBaseId),
     input.accessToken,
+    { signal: input.signal },
   );
   return expectList<WikiCompilation>(payload, "Wiki compilation");
 }
@@ -175,6 +176,7 @@ export function getCompilation(
   return apiRequest<WikiCompilation>(
     compilationPath(input, knowledgeBaseId, compilationId),
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -212,6 +214,7 @@ export async function getCompilationPages(
   const payload = await apiRequest<unknown>(
     `${compilationPath(input, knowledgeBaseId, compilationId)}/pages`,
     input.accessToken,
+    { signal: input.signal },
   );
   return expectList<WikiPage>(payload, "Wiki page");
 }
@@ -224,6 +227,7 @@ export async function getCompilationLint(
   const payload = await apiRequest<unknown>(
     `${compilationPath(input, knowledgeBaseId, compilationId)}/lint`,
     input.accessToken,
+    { signal: input.signal },
   );
   return expectList<WikiLintIssue>(payload, "Wiki lint");
 }

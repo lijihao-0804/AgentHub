@@ -50,7 +50,7 @@ function agentReleasePath(input: AuthInput, agentId: string): string {
 }
 
 export function getAgentRelease(input: AuthInput, agentId: string): Promise<AgentReleaseState> {
-  return apiRequest(agentReleasePath(input, agentId), input.accessToken);
+  return apiRequest(agentReleasePath(input, agentId), input.accessToken, { signal: input.signal });
 }
 
 export function setAgentRelease(
@@ -292,12 +292,12 @@ export type AgentPublishResult = {
 
 export async function listAgents(input: AuthInput, options?: { publishedOnly?: boolean }): Promise<Agent[]> {
   const suffix = options?.publishedOnly ? "?published_only=true" : "";
-  const payload = await apiRequest<unknown>(agentsBase(input.workspaceId) + suffix, input.accessToken);
+  const payload = await apiRequest<unknown>(agentsBase(input.workspaceId) + suffix, input.accessToken, { signal: input.signal });
   return listItems<Agent>(payload);
 }
 
 export function getAgent(input: AuthInput, agentId: string): Promise<Agent> {
-  return apiRequest<Agent>(`${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}`, input.accessToken);
+  return apiRequest<Agent>(`${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}`, input.accessToken, { signal: input.signal });
 }
 
 export function createAgent(input: AuthInput, body: AgentCreateInput): Promise<Agent> {
@@ -385,6 +385,7 @@ export async function listAgentVersions(input: AuthInput, agentId: string): Prom
   const payload = await apiRequest<unknown>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/versions`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<AgentVersion>(payload);
 }
@@ -398,6 +399,7 @@ export function getAgentVersion(
   return apiRequest<AgentVersion>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/versions/${encodeURIComponent(versionId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -420,6 +422,7 @@ export async function getAgentKnowledgeBindings(
   const payload = await apiRequest<unknown>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/knowledge-bindings`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<AgentKnowledgeBinding>(payload);
 }
@@ -552,6 +555,7 @@ export async function getAgentWikiBinding(
   const payload = await apiRequest<unknown>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/wiki-binding`,
     input.accessToken,
+    input.signal ? { signal: input.signal } : undefined,
   );
   return parseAgentWikiBinding(payload, { workspaceId: input.workspaceId, agentId });
 }
@@ -582,6 +586,7 @@ export async function getAgentToolBindings(input: AuthInput, agentId: string): P
   const payload = await apiRequest<unknown>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/tool-bindings`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<AgentToolBinding>(payload);
 }
@@ -668,7 +673,7 @@ export async function listAgentMemories(
   const payload = await apiRequest<AgentMemoryPage>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/memories${suffix}`,
     input.accessToken,
-    { signal: options.signal },
+    { signal: options.signal ?? input.signal },
   );
   return { items: payload.items ?? [], total: payload.total ?? 0 };
 }

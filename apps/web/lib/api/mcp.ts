@@ -1,12 +1,10 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, type AuthInput } from "@/lib/api/client";
 
 /**
  * Typed client for the remote MCP connection surface. Shapes mirror
  * apps/api/schemas/mcp_connections.py; the frontend never invents governance
  * fields the backend does not accept.
  */
-
-type AuthInput = { workspaceId: string; accessToken: string };
 
 function mcpBase(workspaceId: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/mcp-connections`;
@@ -61,7 +59,7 @@ export type McpToolImportInput = {
 };
 
 export async function listMcpConnections(input: AuthInput): Promise<McpConnection[]> {
-  const payload = await apiRequest<unknown>(mcpBase(input.workspaceId), input.accessToken);
+  const payload = await apiRequest<unknown>(mcpBase(input.workspaceId), input.accessToken, { signal: input.signal });
   return Array.isArray(payload) ? (payload as McpConnection[]) : [];
 }
 

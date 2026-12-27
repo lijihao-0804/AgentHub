@@ -16,7 +16,7 @@ function preferenceUrl(auth: AuthInput) {
 }
 
 export function getApprovalPreference(auth: AuthInput) {
-  return apiRequest<ApprovalPreference>(preferenceUrl(auth), auth.accessToken);
+  return apiRequest<ApprovalPreference>(preferenceUrl(auth), auth.accessToken, { signal: auth.signal });
 }
 
 export function saveApprovalPreference(auth: AuthInput, body: Pick<ApprovalPreference, "level" | "max_auto_denials">) {

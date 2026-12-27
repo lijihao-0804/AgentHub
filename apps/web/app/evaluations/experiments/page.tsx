@@ -424,6 +424,7 @@ export default function EvaluationExperimentsPage() {
 
   async function submitCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canManage) return;
     if (!canSubmit || activeScope.current !== formKey) return;
     setCreateError(null);
     setCreating(true);

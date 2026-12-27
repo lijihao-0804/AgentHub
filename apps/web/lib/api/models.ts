@@ -42,6 +42,7 @@ export async function listProviderCredentials(input: AuthInput): Promise<Provide
   const payload = await apiRequest<unknown>(
     `${workspaceBase(input.workspaceId)}/provider-credentials`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<ProviderCredential>(payload);
 }
@@ -50,6 +51,7 @@ export function getProviderCredential(input: AuthInput, credentialId: string): P
   return apiRequest<ProviderCredential>(
     `${workspaceBase(input.workspaceId)}/provider-credentials/${encodeURIComponent(credentialId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -185,6 +187,7 @@ export async function listModelProfiles(input: AuthInput): Promise<ModelProfile[
   const payload = await apiRequest<unknown>(
     `${workspaceBase(input.workspaceId)}/model-profiles`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<ModelProfile>(payload);
 }
@@ -193,6 +196,7 @@ export function getModelProfile(input: AuthInput, profileId: string): Promise<Mo
   return apiRequest<ModelProfile>(
     `${workspaceBase(input.workspaceId)}/model-profiles/${encodeURIComponent(profileId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 

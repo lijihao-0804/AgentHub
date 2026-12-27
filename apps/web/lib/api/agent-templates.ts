@@ -18,5 +18,6 @@ export async function listAgentTemplates(input: AuthInput): Promise<AgentTemplat
   return apiRequest<AgentTemplate[]>(
     `/api/v1/workspaces/${encodeURIComponent(input.workspaceId)}/agent-templates`,
     input.accessToken,
+    { signal: input.signal },
   );
 }

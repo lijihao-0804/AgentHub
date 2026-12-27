@@ -1,4 +1,4 @@
-import { ApiError, apiBaseUrl, apiRequest, isRecord, type AuthInput } from "@/lib/api/client";
+import { ApiError, apiBaseUrl, apiRequest, handleAuthFailure, isRecord, type AuthInput } from "@/lib/api/client";
 import { readResearchProfilePreference } from "@/lib/research/profiles";
 
 /**
@@ -55,6 +55,7 @@ export function getAgentRun(input: AuthInput, runId: string): Promise<AgentRun> 
   return apiRequest<AgentRun>(
     `${runtimeBase(input.workspaceId)}/agent-runs/${encodeURIComponent(runId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -303,12 +304,29 @@ async function consumeEventStream(
   }
 }
 
-function bearer(input: AuthInput): string {
+// Only an explicit HTTP 401 before a stream opens may be replayed. An
+// interrupted stream or uncertain POST never enters the retry path.
+async function openStream(input: AuthInput, path: string, signal: AbortSignal, body?: string) {
   const token = input.accessToken.trim();
   if (!token) {
     throw new ApiError("SESSION_REQUIRED", "A workspace session with an access token is required.", 401);
   }
-  return `Bearer ${token}`;
+  const onFailure = handleAuthFailure;
+  const send = (credential: string) => fetch(`${apiBaseUrl}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      Authorization: `Bearer ${credential}`,
+      Accept: "text/event-stream",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    credentials: "include",
+    cache: "no-store",
+    body,
+    signal,
+  });
+  const response = await send(token);
+  signal.throwIfAborted();
+  return response.ok ? response : onFailure(path, response, token, send, signal);
 }
 
 /**
@@ -365,23 +383,12 @@ export async function streamAgentRun(
     onTiming?: (timing: ClientStreamTiming) => void;
   },
 ): Promise<void> {
-  const authorization = bearer(input);
   const path =
     `${runtimeBase(input.workspaceId)}/agent-versions/` +
     `${encodeURIComponent(options.agentVersionId)}/runs/stream`;
 
   await measureStream(performance.now(), options.onTiming, options.onEvent, async (emit) => {
-    const response = await fetch(`${apiBaseUrl}${path}`, {
-      method: "POST",
-      headers: {
-        Authorization: authorization,
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      },
-      credentials: "include",
-      body: JSON.stringify({ input_text: options.inputText }),
-      signal: options.signal,
-    });
+    const response = await openStream(input, path, options.signal, JSON.stringify({ input_text: options.inputText }));
 
     await consumeEventStream(response, emit);
   });
@@ -407,18 +414,12 @@ export async function followAgentRun(
     onEvent: (event: AgentEvent) => void;
   },
 ): Promise<void> {
-  const authorization = bearer(input);
   const after = options.afterSequence ?? 0;
   const path =
     `${runtimeBase(input.workspaceId)}/agent-runs/` +
     `${encodeURIComponent(options.runId)}/stream?after_sequence=${encodeURIComponent(String(after))}`;
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    method: "GET",
-    headers: { Authorization: authorization, Accept: "text/event-stream" },
-    credentials: "include",
-    signal: options.signal,
-  });
+  const response = await openStream(input, path, options.signal);
 
   await consumeEventStream(response, options.onEvent);
 }
@@ -432,8 +433,7 @@ export async function followAgentRun(
  * "stop" while the answer is still streaming. Reaching end-of-stream is not
  * an error — the backend closes the stream when the run pauses for approval
  * as well as when it ends, and the authoritative turn is re-read afterwards.
- * This SSE fetch does not use apiRequest's 401 replay; access-token refresh is
- * managed by the session provider and stream errors remain visible to callers.
+ * A pre-stream 401 reuses the exact body, including the original client token.
  */
 export async function streamThreadTurn(
   input: AuthInput,
@@ -447,7 +447,6 @@ export async function streamThreadTurn(
     onTiming?: (timing: ClientStreamTiming) => void;
   },
 ): Promise<{ runId: string | null; turnId: string | null }> {
-  const authorization = bearer(input);
   const path =
     `${runtimeBase(input.workspaceId)}/threads/` +
     `${encodeURIComponent(options.threadId)}/turns/stream`;
@@ -462,17 +461,7 @@ export async function streamThreadTurn(
       // carried to the server so literature-mcp can order sources per discipline.
       research_profile: readResearchProfilePreference(input.workspaceId),
     };
-    const response = await fetch(`${apiBaseUrl}${path}`, {
-      method: "POST",
-      headers: {
-        Authorization: authorization,
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      },
-      credentials: "include",
-      body: JSON.stringify(requestBody),
-      signal: options.signal,
-    });
+    const response = await openStream(input, path, options.signal, JSON.stringify(requestBody));
 
     runId = response.headers.get("X-AgentHub-Run-Id");
     turnId = response.headers.get("X-AgentHub-Turn-Id");

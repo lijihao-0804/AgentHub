@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const Module = require("node:module");
 const path = require("node:path");
+const { relativeSource } = require("./test_web_ts.cjs");
 
 const web = path.resolve("apps/web");
 const requireWeb = Module.createRequire(path.join(web, "package.json"));
@@ -77,9 +78,9 @@ function createHarness() {
       }),
     },
     "@/hooks/use-workspace-data": {
-      useWorkspaceData: () => ({
-        data: { name: "Dataset A" },
-        loaded: true,
+      useWorkspaceData: (_load, key) => ({
+        data: !key ? null : key.startsWith("dataset:") ? { name: "Dataset A" } : [],
+        loaded: !!key,
         loading: false,
         error: null,
         reload: async () => {},
@@ -125,6 +126,7 @@ function createHarness() {
     new Function("require", "module", "exports", compiled)(
       (name) => {
         if (name in mocks) return mocks[name];
+        if (name.startsWith(".")) return load(relativeSource(filename, name));
         if (name.startsWith("@/")) return unresolvedModule();
         return requireWeb(name);
       },

@@ -74,6 +74,7 @@ export { ApiError as RunsApiError };
 export function listRuns(input: {
   workspaceId: string;
   accessToken: string;
+  signal?: AbortSignal;
   status?: string;
   agentVersionId?: string;
   limit?: number;
@@ -88,6 +89,7 @@ export function listRuns(input: {
   return apiRequest<RunListResponse>(
     `/api/v1/workspaces/${encodeURIComponent(input.workspaceId)}/runs${suffix}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -95,10 +97,12 @@ export function getRunDetail(
   workspaceId: string,
   runId: string,
   accessToken: string,
+  signal?: AbortSignal,
 ): Promise<RunDetail> {
   return apiRequest<RunDetail>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}`,
     accessToken,
+    { signal },
   );
 }
 
@@ -106,9 +110,11 @@ export function getRunTimeline(
   workspaceId: string,
   runId: string,
   accessToken: string,
+  signal?: AbortSignal,
 ): Promise<RunTimelineResponse> {
   return apiRequest<RunTimelineResponse>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}/steps`,
     accessToken,
+    { signal },
   );
 }

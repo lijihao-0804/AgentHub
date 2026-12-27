@@ -42,6 +42,7 @@ export function listSamples(auth: AuthInput, group: Group, offset: number) {
   return apiRequest<{ items: Sample[]; has_more: boolean }>(
     `${base(auth)}/evaluation/online-inbox?group=${group}&limit=${pageSize}&offset=${offset}`,
     auth.accessToken,
+    { signal: auth.signal },
   );
 }
 

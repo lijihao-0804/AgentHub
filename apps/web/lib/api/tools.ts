@@ -67,17 +67,18 @@ export async function listToolCatalog(input: AuthInput): Promise<ToolCatalogItem
   const payload = await apiRequest<unknown>(
     `/api/v1/workspaces/${encodeURIComponent(input.workspaceId)}/tool-catalog`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<ToolCatalogItem>(payload);
 }
 
 export async function listTools(input: AuthInput): Promise<Tool[]> {
-  const payload = await apiRequest<unknown>(toolsBase(input.workspaceId), input.accessToken);
+  const payload = await apiRequest<unknown>(toolsBase(input.workspaceId), input.accessToken, { signal: input.signal });
   return listItems<Tool>(payload);
 }
 
 export function getTool(input: AuthInput, toolId: string): Promise<Tool> {
-  return apiRequest<Tool>(`${toolsBase(input.workspaceId)}/${encodeURIComponent(toolId)}`, input.accessToken);
+  return apiRequest<Tool>(`${toolsBase(input.workspaceId)}/${encodeURIComponent(toolId)}`, input.accessToken, { signal: input.signal });
 }
 
 /**
@@ -114,6 +115,7 @@ export async function listToolRevisions(input: AuthInput, toolId: string): Promi
   const payload = await apiRequest<unknown>(
     `${toolsBase(input.workspaceId)}/${encodeURIComponent(toolId)}/revisions`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<ToolRevision>(payload);
 }
@@ -126,6 +128,7 @@ export function getToolRevision(
   return apiRequest<ToolRevision>(
     `${toolsBase(input.workspaceId)}/${encodeURIComponent(toolId)}/revisions/${encodeURIComponent(revisionId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 

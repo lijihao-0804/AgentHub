@@ -26,7 +26,7 @@ function scoped(auth: AuthInput, value: unknown): HandoffCase {
   return row;
 }
 export async function getArtifactHandoff(auth: AuthInput, artifactId: string): Promise<HandoffCase | null> {
-  const value = await apiRequest<unknown>(`${base(auth)}/artifacts/${encodeURIComponent(artifactId)}/handoff`, auth.accessToken);
+  const value = await apiRequest<unknown>(`${base(auth)}/artifacts/${encodeURIComponent(artifactId)}/handoff`, auth.accessToken, { signal: auth.signal });
   if (value === null) return null;
   const row = scoped(auth, value);
   if (row.source_artifact_id !== artifactId) throw new ApiError("INVALID_RESPONSE", "Artifact mismatch", 502);
@@ -45,7 +45,7 @@ export async function changeHandoff(auth: AuthInput, id: string, action: "assign
   return row;
 }
 export async function listHandoffAssignees(auth: AuthInput): Promise<HandoffAssignee[]> {
-  const value = await apiRequest<unknown>(`${base(auth)}/handoffs/assignees`, auth.accessToken);
+  const value = await apiRequest<unknown>(`${base(auth)}/handoffs/assignees`, auth.accessToken, { signal: auth.signal });
   if (!Array.isArray(value) || value.some(v => !isRecord(v) || typeof v.user_id !== "string" || typeof v.email !== "string")) throw new ApiError("INVALID_RESPONSE", "Invalid assignee response", 502);
   return value as HandoffAssignee[];
 }

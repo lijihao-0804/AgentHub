@@ -86,7 +86,7 @@ export default function RunCompareClient() {
   const [rightDraft, setRightDraft] = useState("");
 
   const loadRecent = useCallback(
-    (auth: AuthInput) => listRuns({ workspaceId: auth.workspaceId, accessToken: auth.accessToken, limit: 20 }),
+    (auth: AuthInput) => listRuns({ ...auth, limit: 20 }),
     [],
   );
   const recent = useWorkspaceData<RunListResponse>(
@@ -432,8 +432,8 @@ export default function RunCompareClient() {
 async function loadSide(auth: AuthInput, runId: string): Promise<RunSide> {
   const [agent, detail, timeline] = await Promise.all([
     getAgentRun(auth, runId),
-    getRunDetail(auth.workspaceId, runId, auth.accessToken),
-    getRunTimeline(auth.workspaceId, runId, auth.accessToken),
+    getRunDetail(auth.workspaceId, runId, auth.accessToken, auth.signal),
+    getRunTimeline(auth.workspaceId, runId, auth.accessToken, auth.signal),
   ]);
   return { agent, detail, timeline: timeline.items };
 }

@@ -32,7 +32,7 @@ function supportBase(auth: AuthInput) {
 export function listSupportCustomers(auth: AuthInput, query: string, limit: number, offset: number) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (query) params.set("q", query);
-  return apiRequest<Page<SupportCustomer>>(`${supportBase(auth)}/customers?${params}`, auth.accessToken);
+  return apiRequest<Page<SupportCustomer>>(`${supportBase(auth)}/customers?${params}`, auth.accessToken, { signal: auth.signal });
 }
 
 export function registerSupportCustomer(auth: AuthInput, body: { customer_ref: string; name: string; email: string | null }) {
@@ -42,12 +42,12 @@ export function registerSupportCustomer(auth: AuthInput, body: { customer_ref: s
 export function listCustomerTickets(auth: AuthInput, customerId: string, limit: number, offset: number) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return apiRequest<Page<SupportTicket>>(
-    `${supportBase(auth)}/customers/${encodeURIComponent(customerId)}/tickets?${params}`, auth.accessToken,
+    `${supportBase(auth)}/customers/${encodeURIComponent(customerId)}/tickets?${params}`, auth.accessToken, { signal: auth.signal },
   );
 }
 
 export function getSupportTicket(auth: AuthInput, ticketId: string) {
-  return apiRequest<TicketDetail>(`${supportBase(auth)}/tickets/${encodeURIComponent(ticketId)}`, auth.accessToken);
+  return apiRequest<TicketDetail>(`${supportBase(auth)}/tickets/${encodeURIComponent(ticketId)}`, auth.accessToken, { signal: auth.signal });
 }
 
 export function updateTicketStatus(auth: AuthInput, ticketId: string, expectedVersion: number, status: TicketTarget) {

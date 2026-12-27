@@ -93,6 +93,7 @@ export async function listThreads(
   const payload = await apiRequest<unknown>(
     `${workspaceBase(input.workspaceId)}/threads${suffix}`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<Thread>(payload);
 }
@@ -101,6 +102,7 @@ export function getThread(input: AuthInput, threadId: string): Promise<Thread> {
   return apiRequest<Thread>(
     `${workspaceBase(input.workspaceId)}/threads/${encodeURIComponent(threadId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -129,6 +131,7 @@ export async function listThreadTurns(input: AuthInput, threadId: string): Promi
   const payload = await apiRequest<unknown>(
     `${workspaceBase(input.workspaceId)}/threads/${encodeURIComponent(threadId)}/turns`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<ThreadTurn>(payload);
 }

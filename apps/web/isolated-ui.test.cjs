@@ -28,7 +28,7 @@ function bundle() {
   }
   for (const file of [
     "lib/api/client.ts", "lib/api/approvals.ts", "lib/api/evaluation.ts", "lib/api/agent-runtime.ts",
-    "hooks/use-approval-votes.ts", "components/evaluation/scoring-run-status.tsx", "components/approvals/inline-approval-card.tsx",
+    "hooks/use-approval-votes.ts", "hooks/use-workspace-data.ts", "components/evaluation/scoring-run-status.tsx", "components/approvals/inline-approval-card.tsx",
     "components/apps/app-conversation-pane.tsx", "components/apps/turn-submission.ts",
     "app/approvals/page.tsx",
   ]) {
@@ -66,7 +66,6 @@ async function scenarios(factories) {
     "@/components/ui/markdown": { Markdown: ({text}) => text },
     "@/components/ui/use-auto-scroll": { useAutoScroll: () => ({ following: true }) },
     "@/lib/research/profiles": { readResearchProfilePreference: () => null },
-    "@/hooks/use-workspace-data": { useWorkspaceMutation: () => ({ run: fn => fn(session) }) },
   };
   function require(key) {
     if (key in mocks) return mocks[key];
@@ -95,6 +94,8 @@ async function scenarios(factories) {
     required_approvals: 2, decision_status: "PENDING", execution_status: "NOT_STARTED", requested_by: "requester",
     proposal_round: 1, logical_action_id: "action" };
   let rows = [row], writes = 0, reads = 0, stream;
+  const turnRequests = [];
+  let cancelRequests = 0;
   let finishExecute, finishRead, readSignal, blockedReads = 0;
   const phases = ["RUNNING", "FAILED"];
   const score = progress => ({ id: "score", state: progress === "FAILED" ? "FAILED" : "PENDING", progress,
@@ -116,9 +117,18 @@ async function scenarios(factories) {
       return Response.json(score(phases.shift()));
     }
     if (url.endsWith("/turns/stream")) {
-      return new Response(new ReadableStream({ start(c) { stream = c; } }), {
+      turnRequests.push(JSON.parse(options.body));
+      if (turnRequests.length === 2) throw Error("uncertain");
+      return new Response(new ReadableStream({ start(c) {
+        stream = c;
+        options.signal.addEventListener("abort", () => c.error(options.signal.reason), { once: true });
+      } }), {
         headers: { "Content-Type": "text/event-stream", "X-AgentHub-Run-Id": "run" },
       });
+    }
+    if (url.endsWith("/agent-runs/run/cancel")) {
+      cancelRequests++;
+      return Response.json({ status: "CANCEL_REQUESTED" });
     }
     if (url.endsWith("/agent-runs/run/approvals")) return Response.json(rows.map(({id,decision_status}) => ({id,decision_status})));
     if (url.includes("/approvals?")) return Response.json({items:rows,total:rows.length});
@@ -212,13 +222,34 @@ async function scenarios(factories) {
     await emit("message.delta",{delta:"Done"});
     check(text().includes("Done") && !text().includes("Started"), "text follows child completion");
     stream.close();
+    await render(noop);
+    await render("components/apps/app-conversation-pane", {
+      threadId:"recovery", turns:{data:[],loaded:true,reload:noop}, onTurnCompleted:noop,
+    });
+    const composer = document.querySelector("textarea");
+    await click(document.querySelector('button[type="submit"]'));
+    const edit = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    edit.call(composer, "new draft");
+    composer.dispatchEvent(new Event("input", { bubbles:true }));
+    await wait(100);
+    await click(button("appThread.conversation.recoverUncertain"));
+    check(turnRequests.length === 3 && turnRequests[1].client_token === turnRequests[2].client_token &&
+      turnRequests[2].input_text === "hello", "recovery uses the original request");
+    await emit("message.delta", {delta:"incomplete answer"});
+    check(text().includes("incomplete answer"), "partial recovery is visible while active");
+    await click(button("appThread.conversation.stop"));
+    check(cancelRequests === 1 && !button("appThread.conversation.stop") &&
+      !button("appThread.conversation.recoverUncertain") && !text().includes("incomplete answer") &&
+      text().includes("appThread.conversation.cancelRequested") && !text().includes("REQUEST_FAILED") &&
+      composer.value === "new draft" && !composer.disabled, "Stop clears partial recovery and retains the edited draft");
     root.unmount();
     results.push("DONE");
   } catch (error) { results.push("FAIL " + error.stack + " " + text().slice(0,300)); }
   document.querySelector("pre").textContent = results.join("\n");
 }
 
-test("isolated browser UI", {skip: !chrome && "Set CHROME_BIN to a Chromium executable"}, () => {
+test("isolated browser UI", () => {
+  assert.ok(chrome, "Set CHROME_BIN to a local Chromium executable");
   const dir = fs.mkdtempSync(path.join(__dirname, ".ui-test-"));
   try {
     const file = path.join(dir, "test.html");

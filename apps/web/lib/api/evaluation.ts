@@ -1,4 +1,4 @@
-import { apiBaseUrl, apiRequest } from "@/lib/api/client";
+import { apiBaseUrl, apiRequest, type AuthInput } from "@/lib/api/client";
 
 /**
  * Typed client for the M7 Evaluation Platform API. Shapes mirror
@@ -13,10 +13,11 @@ function evalBase(workspaceId: string): string {
   return `${BASE}/${encodeURIComponent(workspaceId)}/evaluation`;
 }
 
-type AuthInput = { workspaceId: string; accessToken: string };
-
 function get<T>(input: AuthInput, path: string): Promise<T> {
-  return apiRequest<T>(`${evalBase(input.workspaceId)}${path}`, input.accessToken);
+  const url = `${evalBase(input.workspaceId)}${path}`;
+  return input.signal
+    ? apiRequest<T>(url, input.accessToken, { signal: input.signal })
+    : apiRequest<T>(url, input.accessToken);
 }
 
 function post<T>(input: AuthInput, path: string, body?: unknown): Promise<T> {
@@ -362,7 +363,7 @@ export function listEvaluationProfiles(
   input: AuthInput,
   signal?: AbortSignal,
 ): Promise<EvaluationProfileVersionOption[]> {
-  return apiRequest(`${evalBase(input.workspaceId)}/profiles`, input.accessToken, signal ? { signal } : undefined);
+  return apiRequest(`${evalBase(input.workspaceId)}/profiles`, input.accessToken, { signal: signal ?? input.signal });
 }
 
 export function addExperimentVariant(
@@ -1108,6 +1109,7 @@ export function listAgents(input: AuthInput): Promise<AgentSummary[]> {
   return apiRequest<AgentSummary[]>(
     `${BASE}/${encodeURIComponent(input.workspaceId)}/agents`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -1115,6 +1117,7 @@ export function listAgentVersions(input: AuthInput, agentId: string): Promise<Ag
   return apiRequest<AgentVersionSummary[]>(
     `${BASE}/${encodeURIComponent(input.workspaceId)}/agents/${encodeURIComponent(agentId)}/versions`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 

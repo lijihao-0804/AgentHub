@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
+const { relativeSource } = require('./test_web_ts.cjs');
 const web = path.resolve('apps/web');
 const webRequire = Module.createRequire(path.join(web, 'package.json'));
 const ts = webRequire('typescript');
@@ -18,6 +19,7 @@ function load(relative, mocks = {}) {
   const mod = { exports: {} };
   const localRequire = (name) => {
     if (name in mocks) return mocks[name];
+    if (name.startsWith('.')) return load(relativeSource(filename, name), mocks);
     if (name.startsWith('@/')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? true : key });
     if (name === 'next/link') return { __esModule: true, default: 'a' };
     if (name === 'next/navigation') return { useRouter: () => ({ push() {} }) };
@@ -71,10 +73,12 @@ async function testIngestionAndPreferences() {
   const calls = [];
   const client = { apiRequest: (...args) => calls.push(args), apiUpload: (...args) => calls.push(args) };
   const preferences = load('lib/api/approvals.ts', { '@/lib/api/client': client });
-  await preferences.getApprovalPreference(auth);
+  const signal = new AbortController().signal;
+  await preferences.getApprovalPreference({ ...auth, signal });
   await preferences.saveApprovalPreference(auth, { level: 'LOW', max_auto_denials: 0 });
-  assert.deepEqual(calls[0], ['/api/v1/workspaces/team%2Fa/approval-preferences/me', 'token']);
-  assert.deepEqual(calls[1], [...calls[0], { method: 'PUT', body: { level: 'LOW', max_auto_denials: 0 } }]);
+  const endpoint = ['/api/v1/workspaces/team%2Fa/approval-preferences/me', 'token'];
+  assert.deepEqual(calls[0], [...endpoint, { signal }]);
+  assert.deepEqual(calls[1], [...endpoint, { method: 'PUT', body: { level: 'LOW', max_auto_denials: 0 } }]);
   let preference = { level: 'MANUAL', effective_level: 'MANUAL', identity_ceiling: 'MANUAL', max_auto_denials: 2 };
   const writes = [];
   const prefHarness = harness({
@@ -671,7 +675,7 @@ async function testRenewalIdentity() {
       listOrganizations: async () => [],
       listWorkspaces: async () => [{ id: 'shared', organization_id: 'org' }],
     },
-    '@/lib/api/client': { setTokenRefresher: fn => { refreshForRequest = fn; } },
+    '@/lib/api/client': { invalidateWorkspaceReads() {}, setTokenRefresher: fn => { refreshForRequest = fn; } },
   });
   const Provider = load('components/providers/session-provider.tsx', h.mocks).FrontendSessionProvider;
   function render() {

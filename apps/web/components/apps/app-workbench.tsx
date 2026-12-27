@@ -84,6 +84,7 @@ export default function AppWorkbench({
         listThreadTurns(auth, thread.id),
         listThreadArtifacts(auth, thread.id, { limit: 200 }),
       ]);
+      auth.signal?.throwIfAborted();
       const turnItems = turnsResult.status === "fulfilled" ? turnsResult.value : [];
       const artifactItems = artifactsResult.status === "fulfilled" ? artifactsResult.value : [];
       const summary: ThreadSummary = {

@@ -13,6 +13,24 @@ import { publicApiRequest } from "@/lib/api/client";
 const AUTH_BASE = "/api/v1/auth";
 const REFRESH_LOCK = "agenthub.auth.refresh";
 let refreshInFlight: Promise<AuthSessionResponse> | null = null;
+let localQueue = Promise.resolve();
+
+// All four endpoints replace or clear the same HttpOnly cookie. Serialize the
+// HTTP exchanges (including Set-Cookie), not just the React state updates.
+function withCookieLock<T>(exchange: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (locks) return locks.request(REFRESH_LOCK, exchange);
+  // Browsers without Web Locks can still serialize this tab's requests.
+  const result = localQueue.then(exchange);
+  localQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+function changeSession<T>(action: "login" | "register" | "logout", body: object): Promise<T> {
+  // Do not let a later refresh join the exchange before this identity boundary.
+  refreshInFlight = null;
+  return withCookieLock(() => publicApiRequest<T>(`${AUTH_BASE}/${action}`, { method: "POST", body }));
+}
 
 export type AuthSessionResponse = {
   user_id: string;
@@ -31,17 +49,11 @@ export type LoginInput = {
 };
 
 export function register(input: RegisterInput): Promise<AuthSessionResponse> {
-  return publicApiRequest<AuthSessionResponse>(`${AUTH_BASE}/register`, {
-    method: "POST",
-    body: { email: input.email, password: input.password },
-  });
+  return changeSession("register", { email: input.email, password: input.password });
 }
 
 export function login(input: LoginInput): Promise<AuthSessionResponse> {
-  return publicApiRequest<AuthSessionResponse>(`${AUTH_BASE}/login`, {
-    method: "POST",
-    body: { email: input.email, password: input.password },
-  });
+  return changeSession("login", { email: input.email, password: input.password });
 }
 
 /**
@@ -58,12 +70,13 @@ export function refresh(): Promise<AuthSessionResponse> {
   // Same-origin tabs share one rotating cookie. Start the network request only
   // after the previous tab's response (including Set-Cookie) has completed.
   // Each tab obtains its own access token without putting it in shared storage.
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  const exchangeResult = locks ? locks.request(REFRESH_LOCK, exchange) : exchange();
-  refreshInFlight = exchangeResult.finally(() => { refreshInFlight = null; });
-  return refreshInFlight;
+  const result = withCookieLock(exchange).finally(() => {
+    if (refreshInFlight === result) refreshInFlight = null;
+  });
+  refreshInFlight = result;
+  return result;
 }
 
 export function logout(): Promise<unknown> {
-  return publicApiRequest<unknown>(`${AUTH_BASE}/logout`, { method: "POST", body: {} });
+  return changeSession("logout", {});
 }

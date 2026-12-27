@@ -30,10 +30,33 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  * so there is no refresh loop.
  */
 type TokenRefresher = () => Promise<string | null>;
-let tokenRefresher: TokenRefresher | null = null;
+
+// Capture this handler before dispatch, so a late 401 cannot replay through
+// another login. The handler never exposes the token outside the retry.
+function authHandler(refresh: TokenRefresher | null) {
+  return async function handle(
+    path: string, response: Response, token: string | undefined,
+    send: (token: string) => Promise<Response>, signal?: AbortSignal,
+  ): Promise<Response> {
+    signal?.throwIfAborted();
+    if (response.status === 401 && token && refresh) {
+      const renewed = (await refresh().catch(() => null))?.trim();
+      signal?.throwIfAborted();
+      if (renewed && renewed !== token && handle === handleAuthFailure) {
+        void response.body?.cancel().catch(() => undefined);
+        response = await send(renewed);
+        signal?.throwIfAborted();
+      }
+    }
+    if (response.status === 403 && handle === handleAuthFailure) notifyWorkspaceDenial(path);
+    return response;
+  };
+}
+
+export let handleAuthFailure = authHandler(null);
 
 export function setTokenRefresher(refresher: TokenRefresher | null): void {
-  tokenRefresher = refresher;
+  handleAuthFailure = authHandler(refresher);
 }
 
 /**
@@ -66,21 +89,12 @@ async function transport<T>(
     });
   };
   const token = init.accessToken?.trim();
-  const refreshForRequest = tokenRefresher;
+  const onFailure = handleAuthFailure;
   let response = await send(token);
-  if (response.status === 401 && token && refreshForRequest) {
-    const renewed = await refreshForRequest().catch(() => null);
-    // A renewal that returned the unchanged token (no rotation upstream) is
-    // treated as "no renewal": replaying with it would just 401 again. The
-    // caller keeps the original 401 even though the session is technically
-    // healthy -- a rare, fail-visible outcome beats a retry storm.
-    if (renewed && renewed.trim() && renewed.trim() !== token) {
-      response = await send(renewed.trim());
-    }
-  }
+  if (!response.ok) response = await onFailure(path, response, token, send, init.signal);
   const body = (await response.json().catch(() => null)) as unknown;
+  init.signal?.throwIfAborted();
   if (!response.ok) {
-    if (response.status === 403) notifyWorkspaceDenial(path);
     const error = isRecord(body) && isRecord(body.error) ? body.error : {};
     // A body that is not the API envelope (a proxy's HTML error page, an
     // empty body) means the API itself never answered -- report that as its
@@ -173,7 +187,7 @@ export function publicApiRequest<T>(
 }
 
 /** Shared shape for workspace-scoped client calls. */
-export type AuthInput = { workspaceId: string; accessToken: string };
+export type AuthInput = { workspaceId: string; accessToken: string; signal?: AbortSignal };
 
 /**
  * Dictionary keys for localized hints of common API failures. The hint

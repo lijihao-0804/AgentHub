@@ -77,7 +77,7 @@ export default function ToolEvidencePanel({ runId }: { runId: string }) {
 }
 function Body({ runId }: { runId: string }) {
   const { t } = useI18n();
-  const load = useCallback((auth: AuthInput) => apiRequest<Tools>(`${base(auth, runId)}/tools?include_citations=true`, auth.accessToken), [runId]);
+  const load = useCallback((auth: AuthInput) => apiRequest<Tools>(`${base(auth, runId)}/tools?include_citations=true`, auth.accessToken, { signal: auth.signal }), [runId]);
   const tools = useWorkspaceData(load, `tools:${runId}`);
   const [selected, setSelected] = useState<Ref | null>(null);
   const events = tools.data?.events ?? [];
@@ -130,7 +130,7 @@ function Body({ runId }: { runId: string }) {
 
 function EvidenceExcerpt({ runId, selected }: { runId: string; selected: Ref }) {
   const { t } = useI18n();
-  const evidence = useWorkspaceData((auth) => apiRequest<{ text: string; truncated: boolean }>(`${base(auth, runId)}/evidence/${encodeURIComponent(selected.snapshot_id)}/${encodeURIComponent(selected.chunk_id)}`, auth.accessToken), `evidence:${runId}:${selected.snapshot_id}:${selected.chunk_id}`);
+  const evidence = useWorkspaceData((auth) => apiRequest<{ text: string; truncated: boolean }>(`${base(auth, runId)}/evidence/${encodeURIComponent(selected.snapshot_id)}/${encodeURIComponent(selected.chunk_id)}`, auth.accessToken, { signal: auth.signal }), `evidence:${runId}:${selected.snapshot_id}:${selected.chunk_id}`);
   return <>
     {evidence.loading && <LoadingState label={t("common.loading")} />}
     {evidence.error && <ErrorState code={evidence.error.code} message={evidence.error.message} onRetry={evidence.reload} />}

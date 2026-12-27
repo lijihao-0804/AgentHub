@@ -152,8 +152,8 @@ export default function RunDetailClient({ runId }: { runId: string }) {
   const load = useCallback(
     async (auth: AuthInput): Promise<RunView> => {
       const [detail, timelineResponse] = await Promise.all([
-        getRunDetail(auth.workspaceId, runId, auth.accessToken),
-        getRunTimeline(auth.workspaceId, runId, auth.accessToken),
+        getRunDetail(auth.workspaceId, runId, auth.accessToken, auth.signal),
+        getRunTimeline(auth.workspaceId, runId, auth.accessToken, auth.signal),
       ]);
       return { detail, timeline: timelineResponse.items };
     },

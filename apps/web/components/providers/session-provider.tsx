@@ -130,6 +130,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
   const [tenancyError, setTenancyError] = useState<ApiError | null>(null);
   const [signOutError, setSignOutError] = useState<ApiError | null>(null);
   const signingOutRef = useRef(false);
+  const authActionRef = useRef(0);
   const [panelOpen, setPanelOpen] = useState(false);
 
   /** Generation for tenancy loads, so a stale list never lands. */
@@ -163,6 +164,9 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
 
   const resetToUnauthenticated = useCallback(() => {
     authSessionRef.current = null;
+    pendingTask.current = null;
+    accessGenerationRef.current += 1;
+    invalidateWorkspaceReads();
     clearRefreshTimer();
     tokenExpiresAtRef.current = null;
     tenancyGenerationRef.current += 1;
@@ -270,7 +274,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
       scheduleRefresh(renewed.expires_in);
       return renewed.access_token;
     }).catch(() => {
-      if (authSessionRef.current === session) resetToUnauthenticated();
+      if (authSessionRef.current === session && !signingOutRef.current) resetToUnauthenticated();
       return null;
     }).finally(() => {
       if (refreshInFlightRef.current?.session === session) refreshInFlightRef.current = null;
@@ -366,7 +370,17 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
 
   const adoptSession = useCallback(
     async (result: { user_id: string; access_token: string; expires_in?: number | null }) => {
-      authSessionRef.current = { userId: result.user_id };
+      const identity = { userId: result.user_id };
+      authSessionRef.current = identity;
+      signingOutRef.current = false;
+      invalidateWorkspaceReads();
+      pendingTask.current = null;
+      accessGenerationRef.current += 1;
+      setAccess(null);
+      setWorkspaceId("");
+      setOrganizations([]);
+      setWorkspaces([]);
+      setSignOutError(null);
       setSessionId((current) => current + 1);
       setUserId(result.user_id);
       setAccessToken(result.access_token);
@@ -375,7 +389,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
       const available = await loadTenancy(result.access_token);
       // A failed load keeps whatever selection is already remembered: a
       // network blip must not look like "the user has no workspaces".
-      if (available !== null) selectInitialWorkspace(available);
+      if (available !== null && authSessionRef.current === identity) selectInitialWorkspace(available);
     },
     [loadTenancy, scheduleRefresh, selectInitialWorkspace],
   );
@@ -384,13 +398,14 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
   // visit, not an API error.
   useEffect(() => {
     let cancelled = false;
+    const action = authActionRef.current;
     void (async () => {
       try {
         const result = await refreshRequest();
-        if (cancelled) return;
+        if (cancelled || authActionRef.current !== action) return;
         await adoptSession(result);
       } catch {
-        if (!cancelled) {
+        if (!cancelled && authActionRef.current === action) {
           setStatus("UNAUTHENTICATED");
           setSessionId((current) => current + 1);
         }
@@ -407,32 +422,46 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (input: { email: string; password: string }) => {
+      const action = ++authActionRef.current;
       const result = await loginRequest(input);
-      await adoptSession(result);
+      if (action === authActionRef.current) await adoptSession(result);
     },
     [adoptSession],
   );
 
   const signUp = useCallback(
     async (input: { email: string; password: string }) => {
+      const action = ++authActionRef.current;
       const result = await registerRequest(input);
-      await adoptSession(result);
+      if (action === authActionRef.current) await adoptSession(result);
     },
     [adoptSession],
   );
 
   const signOut = useCallback(async () => {
+    if (signingOutRef.current) return;
+    const session = authSessionRef.current;
+    ++authActionRef.current;
     signingOutRef.current = true;
     clearRefreshTimer();
     setSignOutError(null);
     try {
       await logoutRequest();
     } catch (err) {
+      if (authSessionRef.current !== session) return;
       signingOutRef.current = false;
+      const expiry = tokenExpiresAtRef.current;
+      if (session && expiry !== null) {
+        // Preserve the original expiry. If renewal was due during logout,
+        // resume it immediately instead of waiting for a visibility event.
+        const delay = Math.max(0, (expiry - Date.now() - EXPIRY_WAKE_MARGIN_MS) * REFRESH_LEAD_RATIO);
+        refreshTimerRef.current = setTimeout(() => void renewRef.current(), delay);
+      }
       const apiErr = toApiError(err, "Logout failed. Your session may still be active.");
       setSignOutError(apiErr);
       throw apiErr;
     }
+    if (authSessionRef.current !== session) return;
     storeWorkspaceId("");
     resetToUnauthenticated();
     signingOutRef.current = false;

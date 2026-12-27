@@ -61,7 +61,7 @@ export async function getGatewayComparison(
   for (const id of runIds) query.append("run_id", id);
   if (productionVersionId) query.set("production_version_id", productionVersionId);
   const path = `/api/v1/workspaces/${encodeURIComponent(input.workspaceId)}/evaluation/gateway-comparison`;
-  const data = await apiRequest<GatewayComparison>(`${path}?${query}`, input.accessToken);
+  const data = await apiRequest<GatewayComparison>(`${path}?${query}`, input.accessToken, { signal: input.signal });
   const label = (value: unknown) => value == null || typeof value === "string";
   if (!Array.isArray(data?.rows) || !label(data.production_signature) || data.rows.some(row =>
     !row || !runIds.includes(row.run_id) || !uuid.test(row.variant_id) ||

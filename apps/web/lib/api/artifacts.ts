@@ -1,4 +1,4 @@
-import { apiBaseUrl, ApiError, apiRequest, isRecord, notifyWorkspaceDenial, type AuthInput } from "@/lib/api/client";
+import { apiBaseUrl, ApiError, apiRequest, handleAuthFailure, isRecord, type AuthInput } from "@/lib/api/client";
 import { listItems } from "@/lib/api/tenancy";
 
 /**
@@ -433,6 +433,7 @@ export async function listThreadArtifacts(
   const payload = await apiRequest<unknown>(
     `${workspaceBase(input.workspaceId)}/threads/${encodeURIComponent(threadId)}/artifacts${suffix}`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<Artifact>(payload);
 }
@@ -453,6 +454,7 @@ export function getArtifact(input: AuthInput, artifactId: string): Promise<Artif
   return apiRequest<Artifact>(
     `${workspaceBase(input.workspaceId)}/artifacts/${encodeURIComponent(artifactId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
@@ -522,15 +524,17 @@ export async function downloadArtifactExport(
     throw new ApiError("SESSION_REQUIRED", "A workspace session with an access token is required.", 401);
   }
   const path = `${workspaceBase(input.workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/export?format=${encodeURIComponent(format)}`;
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const onFailure = handleAuthFailure;
+  const send = (credential: string) => fetch(`${apiBaseUrl}${path}`, {
     method: "GET",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${credential}` },
     credentials: "include",
     cache: "no-store",
     signal,
   });
+  let response = await send(token);
+  if (!response.ok) response = await onFailure(path, response, token, send, signal);
   if (!response.ok) {
-    if (response.status === 403) notifyWorkspaceDenial(path);
     const body = (await response.json().catch(() => null)) as unknown;
     const error = isRecord(body) && isRecord(body.error) ? body.error : {};
     throw new ApiError(

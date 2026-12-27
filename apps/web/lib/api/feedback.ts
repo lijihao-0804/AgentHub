@@ -11,7 +11,7 @@ export type Feedback = {
 };
 function base(auth: AuthInput) { return `/api/v1/workspaces/${encodeURIComponent(auth.workspaceId)}`; }
 export function listFeedback(auth: AuthInput, runId: string): Promise<Feedback[]> {
-  return apiRequest(`${base(auth)}/runs/${encodeURIComponent(runId)}/feedback`, auth.accessToken);
+  return apiRequest(`${base(auth)}/runs/${encodeURIComponent(runId)}/feedback`, auth.accessToken, { signal: auth.signal });
 }
 export function submitFeedback(auth: AuthInput, runId: string, body: {
   client_key: string; turn_id?: string; rating: -1 | 1; category: FeedbackCategory;

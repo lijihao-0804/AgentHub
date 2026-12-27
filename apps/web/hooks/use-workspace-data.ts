@@ -40,26 +40,33 @@ export function useWorkspaceData<T>(
   const [loaded, setLoaded] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
 
-  const loadRef = useRef(load);
-  loadRef.current = load;
+  // A credential rotation is not a new resource. Pin the token when each
+  // request starts; the next explicit load will use the latest committed one.
+  const requestRef = useRef({ load, accessToken });
+  useEffect(() => {
+    requestRef.current = { load, accessToken };
+  }, [load, accessToken]);
 
   // Live identity of the request the component still cares about.
-  const activeRef = useRef({ sessionId, resourceKey, generation: 0 });
+  const activeRef = useRef({ sessionId, workspaceId, resourceKey, generation: 0 });
+  const active = connected && enabled && !!resourceKey;
 
   useEffect(() => {
-    activeRef.current = { sessionId, resourceKey, generation: activeRef.current.generation + 1 };
+    activeRef.current = { sessionId, workspaceId, resourceKey, generation: activeRef.current.generation + 1 };
     setData(null);
     setError(null);
     setLoaded(false);
     setLoading(false);
-  }, [sessionId, resourceKey]);
+  }, [sessionId, workspaceId, resourceKey, active]);
 
   useEffect(() => {
-    if (!connected || !enabled || !resourceKey) return;
+    if (!active) return;
+    const controller = new AbortController();
     const generation = (activeRef.current.generation += 1);
     const requestSessionId = sessionId;
     const requestKey = resourceKey;
     const isCurrent = () =>
+      !controller.signal.aborted &&
       activeRef.current.sessionId === requestSessionId &&
       activeRef.current.resourceKey === requestKey &&
       activeRef.current.generation === generation;
@@ -68,7 +75,8 @@ export function useWorkspaceData<T>(
     setError(null);
     void (async () => {
       try {
-        const result = await loadRef.current({ workspaceId, accessToken });
+        const { load: read, accessToken: token } = requestRef.current;
+        const result = await read({ workspaceId, accessToken: token, signal: controller.signal });
         if (!isCurrent()) return;
         setData(result);
         setLoaded(true);
@@ -81,11 +89,17 @@ export function useWorkspaceData<T>(
         if (isCurrent()) setLoading(false);
       }
     })();
-  }, [connected, enabled, resourceKey, sessionId, workspaceId, accessToken, reloadToken]);
+    return () => controller.abort();
+  }, [active, resourceKey, sessionId, workspaceId, reloadToken]);
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  return { data, error, loading, loaded, reload };
+  // Do not expose the previous scope between render and effect cleanup.
+  const identity = activeRef.current;
+  return active && identity.sessionId === sessionId && identity.workspaceId === workspaceId &&
+    identity.resourceKey === resourceKey
+    ? { data, error, loading, loaded, reload }
+    : { data: null, error: null, loading: false, loaded: false, reload };
 }
 
 /**

@@ -91,6 +91,7 @@ export default function AppConversationPane({
   const [streamText, setStreamText] = useState<string | null>(null);
   const [streamRunId, setStreamRunId] = useState<string | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
+  const stopRef = useRef<object | null>(null);
   const [stoppingRunId, setStoppingRunId] = useState<string | null>(null);
   const [cancelFeedback, setCancelFeedback] = useState<"requested" | "failed" | null>(null);
   const turnCount = turns.data?.length ?? 0;
@@ -103,6 +104,7 @@ export default function AppConversationPane({
   useEffect(() => {
     submissionRef.current = createSubmissionState();
     setRecoverySubmission(null);
+    setProgress(null);
     setPendingInput(null);
     setStreamText(null);
     setStreamRunId(null);
@@ -112,6 +114,7 @@ export default function AppConversationPane({
     return () => {
       // Leave the backend run untouched, but stop this pane's stream so a
       // response from the previous thread cannot update the next conversation.
+      stopRef.current = null;
       streamAbortRef.current?.abort();
       streamAbortRef.current = null;
     };
@@ -132,13 +135,14 @@ export default function AppConversationPane({
 
   // A reload loses the original SSE request. Poll durable active states so a
   // waiting approval or cancellation also resolves without reopening the page.
+  const reloadTurns = turns.reload;
   useEffect(() => {
     if (!hasActiveRun) return;
     const interval = window.setInterval(() => {
-      if (!document.hidden) void turns.reload();
+      if (!document.hidden) void reloadTurns();
     }, TURN_POLL_MS);
     return () => window.clearInterval(interval);
-  }, [hasActiveRun, turns.reload]);
+  }, [hasActiveRun, reloadTurns]);
 
   // The optimistic copy stays up until the reloaded list actually contains
   // the submitted turn (a just-submitted turn is always the list's last
@@ -189,15 +193,25 @@ export default function AppConversationPane({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || mutation.pending || cannotRun) return;
-    setCancelFeedback(null);
+    if (!text || mutation.pending || cannotRun || streamAbortRef.current) return;
     const submission = submissionForInput(
       submissionRef.current.draft,
       text,
       newSubmissionToken,
     );
     submissionRef.current = { ...submissionRef.current, draft: submission };
-    setPendingInput(text);
+    await sendTurn(submission);
+  }
+
+  async function recoverUncertainSubmission() {
+    if (!recoverySubmission || mutation.pending || cannotRun || streamAbortRef.current) return;
+    // Recovery must not replace a different draft or allocate a fresh token.
+    await sendTurn(recoverySubmission);
+  }
+
+  async function sendTurn(submission: TurnSubmission) {
+    setCancelFeedback(null);
+    setPendingInput(submission.input);
     setProgress(null);
     setStreamText("");
     setStreamRunId(null);
@@ -208,7 +222,7 @@ export default function AppConversationPane({
         { workspaceId: auth.workspaceId, accessToken: auth.accessToken },
         {
           threadId,
-          inputText: text,
+          inputText: submission.input,
           clientToken: submission.token,
           signal: controller.signal,
           onStarted: (runId) => {
@@ -221,97 +235,56 @@ export default function AppConversationPane({
     if (streamAbortRef.current !== controller) return;
     streamAbortRef.current = null;
     setProgress(null);
-    if (result) {
-      // The stream closed (completed, paused for approval or cancelled): the
-      // reloaded turn list now carries the authoritative answer. If this was
-      // recovery of an uncertain request, clear only that recovery entry while
-      // preserving an edited draft and its distinct request identity.
-      submissionRef.current = markSubmissionRecovered(
-        submissionRef.current,
-        submission,
-      );
-      setRecoverySubmission(null);
-      if (draft.trim() === submission.input) setDraft("");
-      setStreamRunId(null);
-      turns.reload();
-      onTurnCompleted();
-    } else if (controller.signal.aborted) {
-      // A deliberate stop is not an error to report.
-      mutation.clearError();
-      submissionRef.current = createSubmissionState();
-      setRecoverySubmission(null);
-      setStreamText(null);
-      setStreamRunId(null);
-      turns.reload();
-    }
-    if (!result && !controller.signal.aborted) {
-      // A failed submission may have reached the backend. Keep A addressable
-      // while allowing the user to submit a different B with a new identity.
-      submissionRef.current = markSubmissionFailed(submissionRef.current, submission);
-      setRecoverySubmission(recoverOriginal(submissionRef.current));
-    }
-  }
-
-  async function recoverUncertainSubmission() {
-    const recovery = recoverySubmission;
-    if (!recovery || mutation.pending || cannotRun) return;
-    submissionRef.current = { ...submissionRef.current, draft: recovery };
-    setDraft(recovery.input);
-    setPendingInput(recovery.input);
-    setProgress(null);
-    setStreamText("");
     setStreamRunId(null);
-    const controller = new AbortController();
-    streamAbortRef.current = controller;
-    const result = await mutation.run((auth) =>
-      streamThreadTurn(
-        { workspaceId: auth.workspaceId, accessToken: auth.accessToken },
-        {
-          threadId,
-          inputText: recovery.input,
-          clientToken: recovery.token,
-          signal: controller.signal,
-          onStarted: (runId) => {
-            if (streamAbortRef.current === controller) setStreamRunId(runId);
-          },
-          onEvent: streamHandler(controller),
-        },
-      ),
-    );
-    if (streamAbortRef.current !== controller) return;
-    streamAbortRef.current = null;
-    setProgress(null);
-    if (result) {
-      const stillEditing =
-        submissionRef.current.draft?.token !== recovery.token &&
-        draft.trim() !== recovery.input;
-      submissionRef.current = stillEditing
-        ? {
-            ...submissionRef.current,
-            recovery: null,
-          }
-        : markSubmissionRecovered(submissionRef.current, recovery);
-      setRecoverySubmission(null);
-      if (draft.trim() === recovery.input) setDraft("");
-      setStreamRunId(null);
-      turns.reload();
-      onTurnCompleted();
+    if (!result || controller.signal.aborted) {
+      // Never leave an unconfirmed partial answer or a stale Stop control.
+      setPendingInput(null);
+      setStreamText(null);
     }
+    if (controller.signal.aborted || result) {
+      if (controller.signal.aborted) mutation.clearError();
+      const current = submissionRef.current;
+      if (current.draft?.token === submission.token && draft.trim() === submission.input) setDraft("");
+      submissionRef.current = markSubmissionRecovered(current, submission);
+      setRecoverySubmission(recoverOriginal(submissionRef.current));
+      // Stop refreshes the authoritative state in its own finally block.
+      if (!controller.signal.aborted) {
+        turns.reload();
+        onTurnCompleted();
+      }
+      return;
+    }
+    // The write may have arrived. Keep the same id for manual recovery and
+    // preserve the identity of any separately edited draft.
+    const current = submissionRef.current;
+    if (current.recovery?.token !== submission.token) {
+      submissionRef.current = markSubmissionFailed(current, submission);
+    }
+    setRecoverySubmission(recoverOriginal(submissionRef.current));
+    turns.reload();
   }
 
   async function stopGeneration(runId: string) {
+    if (stopRef.current || cannotRun) return;
+    const stop = {};
+    stopRef.current = stop;
+    const controller = streamRunId === runId ? streamAbortRef.current : null;
     setStoppingRunId(runId);
     setCancelFeedback(null);
     try {
       await cancelAgentRun({ workspaceId, accessToken }, runId);
+      if (stopRef.current !== stop) return;
       setCancelFeedback("requested");
-      if (streamRunId === runId) streamAbortRef.current?.abort();
+      if (controller && streamAbortRef.current === controller) controller.abort();
     } catch {
-      setCancelFeedback("failed");
+      if (stopRef.current === stop) setCancelFeedback("failed");
     } finally {
-      setStoppingRunId(null);
-      void turns.reload();
-      onTurnCompleted();
+      if (stopRef.current === stop) {
+        stopRef.current = null;
+        setStoppingRunId(null);
+        turns.reload();
+        onTurnCompleted();
+      }
     }
   }
 
@@ -500,7 +473,7 @@ export default function AppConversationPane({
               const el = event.currentTarget;
               el.style.height = "auto";
               el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-              if (!mutation.pending) {
+              if (!mutation.pending && submissionRef.current.draft) {
                 submissionRef.current = draftForInput(
                   submissionRef.current,
                   event.target.value,

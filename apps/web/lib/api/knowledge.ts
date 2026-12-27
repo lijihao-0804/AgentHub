@@ -90,7 +90,7 @@ export type SnapshotChunkPage = {
 };
 
 export async function previewSnapshotChunks(input: AuthInput, kb: string, snapshot: string, offset: number): Promise<SnapshotChunkPage> {
-  const payload = await apiRequest<unknown>(`${kbPath(input.workspaceId, kb)}/snapshots/${encodeURIComponent(snapshot)}/chunks?limit=10&offset=${offset}`, input.accessToken);
+  const payload = await apiRequest<unknown>(`${kbPath(input.workspaceId, kb)}/snapshots/${encodeURIComponent(snapshot)}/chunks?limit=10&offset=${offset}`, input.accessToken, { signal: input.signal });
   if (!isRecord(payload) || payload.workspace_id !== input.workspaceId || payload.knowledge_base_id !== kb || payload.snapshot_id !== snapshot ||
       payload.offset !== offset || payload.limit !== 10 || !Number.isInteger(payload.total) || (payload.total as number) < 0 ||
       !Array.isArray(payload.items) || payload.items.length > 10 || !payload.items.every((item: unknown) => isRecord(item) &&
@@ -111,7 +111,7 @@ function kbPath(workspaceId: string, knowledgeBaseId: string): string {
 }
 
 export async function listKnowledgeBases(input: AuthInput): Promise<KnowledgeBase[]> {
-  const payload = await apiRequest<unknown>(knowledgeBase(input.workspaceId), input.accessToken);
+  const payload = await apiRequest<unknown>(knowledgeBase(input.workspaceId), input.accessToken, { signal: input.signal });
   return listItems<KnowledgeBase>(payload);
 }
 
@@ -129,6 +129,7 @@ export async function listDocuments(
   const payload = await apiRequest<unknown>(
     `${kbPath(input.workspaceId, knowledgeBaseId)}/documents`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<KnowledgeDocument>(payload);
 }
@@ -188,6 +189,7 @@ export async function listDocumentRevisions(
   const payload = await apiRequest<unknown>(
     `${kbPath(input.workspaceId, knowledgeBaseId)}/documents/${encodeURIComponent(documentId)}/revisions`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<DocumentRevisionStatus>(payload);
 }
@@ -199,6 +201,7 @@ export async function listSnapshots(
   const payload = await apiRequest<unknown>(
     `${kbPath(input.workspaceId, knowledgeBaseId)}/snapshots`,
     input.accessToken,
+    { signal: input.signal },
   );
   return listItems<KnowledgeSnapshot>(payload);
 }
@@ -211,6 +214,7 @@ export function getSnapshot(
   return apiRequest<KnowledgeSnapshot>(
     `${kbPath(input.workspaceId, knowledgeBaseId)}/snapshots/${encodeURIComponent(snapshotId)}`,
     input.accessToken,
+    { signal: input.signal },
   );
 }
 
