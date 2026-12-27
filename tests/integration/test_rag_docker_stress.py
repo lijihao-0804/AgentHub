@@ -186,9 +186,9 @@ async def test_real_gc_writer_and_point_reassignment(database, server, monkeypat
         assert preview.candidates == 64
         async with factory.begin() as writer:
             await writer.execute(text("LOCK TABLE agent_versions IN ROW EXCLUSIVE MODE"))
-            assert (
-                await collect_page(factory, index, ws, approval=preview.digest)
-            ).status == "busy"
+            blocked = await collect_page(factory, index, ws, approval=preview.digest)
+            assert blocked.status == "apply_disabled" and blocked.submitted == 0
+        assert len(client.retrieve(index.collection_name, ids=[r.point_id for r in records])) == 64
         victim = records[0]
         original = index.delete_gc_points
 
@@ -199,7 +199,9 @@ async def test_real_gc_writer_and_point_reassignment(database, server, monkeypat
             original(workspace, points)
 
         monkeypatch.setattr(index, "delete_gc_points", reassign)
-        assert (await collect_page(factory, index, ws, approval=preview.digest)).submitted == 64
+        # Exercise the adapter's conditional selector on these disposable
+        # points independently of the now read-only collector.
+        index.delete_gc_points(ws, index.gc_page(ws).points)
         remaining = client.retrieve(index.collection_name, ids=[r.point_id for r in records])
         assert [r.id for r in remaining] == [victim.point_id]
         assert (await collect_page(factory, index, ws, approval=preview.digest)).status == "stale"

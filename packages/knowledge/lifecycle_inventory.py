@@ -16,7 +16,7 @@ from packages.core.execution_context.models import PrincipalContext
 from packages.knowledge.point_ids import deterministic_point_id
 from packages.knowledge.snapshots import _content_hash
 from packages.knowledge.vector_gc import PAGE_SIZE, VectorIdentity
-from packages.knowledge.vector_gc_postgres import _HISTORY, _VISIBLE, eligible_points
+from packages.knowledge.vector_gc_postgres import _HISTORY, _VISIBLE, inspect_points, recovery_key
 
 _READ_ONLY = text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
 _ACCESS = text("""
@@ -70,9 +70,9 @@ _REFERENCES = text(
 )
 _REVISIONS = text("""
     SELECT r.id, r.knowledge_base_id, r.document_id, r.revision_number,
-           r.lifecycle_status, r.ingestion_status, d.superseded_by_document_id,
+           r.lifecycle_status, r.ingestion_status, d.effective_date, d.superseded_by_document_id,
            v.document_revision_id IS NOT NULL AS revoked,
-           j.status AS job_status,
+           j.status AS job_status, j.stage AS job_stage,
            j.id IS NOT NULL AND (j.status IS DISTINCT FROM 'SUCCEEDED'
              OR j.lease_token IS NOT NULL OR j.lease_expires_at IS NOT NULL
              OR j.next_attempt_at IS NOT NULL) AS pending_job,
@@ -185,6 +185,9 @@ async def _collect(session, workspace_id):
             "historical_reference": bool(sources[rid]),
             "revoked": r.revoked,
             "ingestion_pending": r.pending_job,
+            # PostgreSQL alone cannot establish how many external writes landed.
+            "failed_ingestion": r.ingestion_status == "FAILED" or r.job_status == "FAILED",
+            "index_write_unconfirmed": r.pending_job and r.job_stage == "INDEXING",
             "no_index_metadata": not points[rid],
             "invalid_index_identity": any(not p.valid_for(workspace_id) for p in points[rid]),
         }
@@ -192,9 +195,23 @@ async def _collect(session, workspace_id):
         if not blocked:
             for start in range(0, len(points[rid]), PAGE_SIZE):
                 page = tuple(points[rid][start : start + PAGE_SIZE])
-                if len(await eligible_points(session, workspace_id, page)) != len(page):
+                review = await inspect_points(session, workspace_id, page)
+                if review.status != "dry_run":
+                    raise AgentHubError("FORBIDDEN", "Incomplete inventory visibility.", 403)
+                if len(review.candidates) != len(page):
                     blocked.append("vector_gc_protected")
                     break
+        # Snapshot membership does not freeze these mutable document fields.
+        # Detect drift between inventories without changing published identities
+        # or claiming the original metadata can be recovered from the digest.
+        successor = r.superseded_by_document_id
+        lifecycle_hash = canonical_json_hash(
+            {
+                "document_id": str(r.document_id),
+                "effective_date": r.effective_date.isoformat() if r.effective_date else None,
+                "superseded_by_document_id": str(successor) if successor else None,
+            }
+        )
         report.append(
             dict(
                 revision_id=str(rid),
@@ -204,7 +221,8 @@ async def _collect(session, workspace_id):
                 lifecycle=r.lifecycle_status,
                 ingestion=r.ingestion_status,
                 job_status=r.job_status,
-                superseded=r.superseded_by_document_id is not None,
+                superseded=successor is not None,
+                document_lifecycle_hash=lifecycle_hash,
                 wiki_revoked=r.revoked,
                 snapshot_ids=pins[rid],
                 published_version_ids=sorted(published[rid]),
@@ -212,10 +230,13 @@ async def _collect(session, workspace_id):
                 chunk_count=len(chunks[rid]),
                 chunk_manifest_hash=canonical_json_hash(chunks[rid]),
                 retention="protected" if blocked else "review_required",
-                retention_reasons=blocked or ["separate_approval_required"],
+                retention_reasons=blocked
+                or ["separate_approval_required", "vector_gc_apply_disabled"],
                 cleanup_allowed=False,
             )
         )
+        if reasons["failed_ingestion"]:
+            report[-1]["recovery_key"] = recovery_key(workspace_id, rid)
     return dict(
         schema="knowledge.inventory.v1",
         workspace_id=str(workspace_id),

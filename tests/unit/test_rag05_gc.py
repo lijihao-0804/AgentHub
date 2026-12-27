@@ -46,6 +46,8 @@ def test_worker_opt_in(monkeypatch):
 def test_worker_does_not_apply_policy_implicitly(monkeypatch):
     workspace = str(uuid4())
     monkeypatch.setenv("AGENTHUB_VECTOR_GC", json.dumps({workspace: "a" * 64}))
+    monkeypatch.setattr(worker, "get_settings", lambda: Mock(workspace_rls_enabled=False))
+    monkeypatch.setattr(worker, "_claim_preview", Mock(return_value=True))
     index = Mock(spec=QdrantVectorIndex, collection_name="docs")
     dispatch = Mock()
     monkeypatch.setattr(worker.gc_knowledge_vectors, "apply_async", dispatch)

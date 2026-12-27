@@ -24,6 +24,7 @@ _MAINTENANCE = frozenset(
         "agenthub.reconcile_evaluation_runs",
         "agenthub.reconcile_knowledge_ingestion",
         "agenthub.reconcile_memories",
+        "agenthub.recover_summary_leases",
         "agenthub.reconcile_scoring_runs",
         "agenthub.reconcile_online_samples",
         "agenthub.reconcile_wiki",
@@ -46,7 +47,7 @@ async def _owner(control: Factory, name: str, args: dict) -> UUID:
         table, key = _JOBS[name]
         query = f"SELECT workspace_id FROM {table} WHERE id = :id"
         params["id"] = UUID(str(args[key]))
-    elif name == "agenthub.notify_pending_approvals":
+    elif name in {"agenthub.notify_pending_approvals", "agenthub.notify_workspace_approvals"}:
         from packages.approvals.notifications import ApprovalWebhook
         from packages.core.config.settings import get_settings
 
@@ -54,7 +55,16 @@ async def _owner(control: Factory, name: str, args: dict) -> UUID:
         if hook is None:
             raise RuntimeError("Workspace notifications disabled")
         query = "SELECT id FROM workspaces WHERE id = :id"
-        params["id"] = hook.workspace_id
+        if name == "agenthub.notify_pending_approvals":
+            if args or isinstance(hook, tuple):
+                raise RuntimeError("Explicit notification workspace required")
+            params["id"] = hook.workspace_id
+        else:
+            workspace = UUID(str(args["workspace_id"]))
+            bindings = hook if isinstance(hook, tuple) else (hook,)
+            if not any(item.workspace_id == workspace for item in bindings):
+                raise RuntimeError("Workspace notifications disabled")
+            params["id"] = workspace
     elif name == "agenthub.govern_workspace_memories":
         from packages.core.config.settings import get_settings
 
@@ -168,6 +178,21 @@ class WorkerRoles:
                 self.control, {binding.workspace_id for binding in operation.authorized}
             )
             return await operation(tenant, verified_workspaces=verified)
+        if task.name == "agenthub.gc_knowledge_vectors":
+            from apps.worker.tasks.vector_gc import VectorPreview, gc_knowledge_vectors
+
+            # Never give a caller-supplied callback the cross-workspace pool.
+            # Bind the fixed preview to this registered task's actual delivery.
+            if (
+                task is not gc_knowledge_vectors.app.tasks[task.name]
+                or type(operation) is not VectorPreview
+                or args.get("approval") is not None
+                or not operation.matches(args["workspace_id"], args.get("offset"))
+            ):
+                raise RuntimeError("Expected the configured vector preview")
+            workspace = await _owner(self.control, task.name, dict(args))
+            with verified_workspace_scope(workspace):
+                return await operation.verified(self.maintenance, workspace)
         workspace = await _owner(self.control, task.name, dict(args))
         with verified_workspace_scope(workspace):
             return await operation(tenant)

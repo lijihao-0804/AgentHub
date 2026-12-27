@@ -188,8 +188,11 @@ async def test_gc_timeout_and_lost_response(database, server, monkeypatch):  # n
             raise TimeoutError
 
         monkeypatch.setattr(client, "delete", lose_response)
+        blocked = await collect_page(factory, index, ws, approval=preview.digest)
+        assert blocked.status == "apply_disabled" and blocked.submitted == calls == 0
+        # Lost response is still an adapter contract on disposable points.
         with pytest.raises(KnowledgeProviderError) as err:
-            await collect_page(factory, index, ws, approval=preview.digest)
+            index.delete_gc_points(ws, index.gc_page(ws).points)
         assert err.value.code == "UNKNOWN_OUTCOME"
         async with factory.begin() as writer:
             await writer.execute(text("LOCK TABLE agent_versions IN ROW EXCLUSIVE MODE NOWAIT"))

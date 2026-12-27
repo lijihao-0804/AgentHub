@@ -27,7 +27,7 @@ from packages.knowledge.point_ids import deterministic_point_id
 from packages.knowledge.retrieval import HybridKnowledgeRetriever
 from packages.knowledge.snapshots import _content_hash
 from packages.knowledge.vector_gc import VectorIdentity, VectorPage, collect_page
-from packages.knowledge.vector_gc_postgres import _FENCED, fence_writers
+from packages.knowledge.vector_gc_postgres import _FENCED
 from packages.wiki import models as _wiki  # noqa: F401
 
 pytestmark = pytest.mark.skipif(
@@ -88,7 +88,7 @@ def database():
 
 
 @pytest.mark.asyncio
-async def test_references_recheck_and_races(database, monkeypatch):
+async def test_references_recheck_and_races(database):
     engine = create_async_engine(database[0])
     factory = async_sessionmaker(engine)
     ws, kb, doc = uuid4(), uuid4(), uuid4()
@@ -178,30 +178,24 @@ async def test_references_recheck_and_races(database, monkeypatch):
         assert (await run("0" * 64)).status == "stale"
         async with factory.begin() as writer:
             await writer.execute(text("LOCK TABLE ingestion_jobs IN ROW EXCLUSIVE MODE"))
-            assert (await run(preview.digest)).status == "busy"
-        index.delete_gc_points.assert_not_called()
-
-        # Commit a new reference after planning but before the writer fence.
-        async def race(session):
-            async with factory.begin() as other:
-                await other.execute(
-                    text(
-                        "INSERT INTO evaluation_experiment_variants "
-                        "(workspace_id,effective_knowledge_snapshots) "
-                        "VALUES (:w, jsonb_build_array(CAST(:r AS text)))"
-                    ),
-                    {"w": ws, "r": retired.document_revision_id},
-                )
-            return await fence_writers(session)
-
-        with monkeypatch.context() as m:
-            m.setattr("packages.knowledge.vector_gc.fence_writers", race)
-            assert (await run(preview.digest)).status == "stale"
+            # A matching preview must neither conflict with ordinary writers
+            # nor dispatch a deletion, even while a new reference is uncommitted.
+            await writer.execute(
+                text(
+                    "INSERT INTO evaluation_experiment_variants "
+                    "(workspace_id,effective_knowledge_snapshots) "
+                    "VALUES (:w, jsonb_build_array(CAST(:r AS text)))"
+                ),
+                {"w": ws, "r": retired.document_revision_id},
+            )
+            blocked = await run(preview.digest)
+            assert blocked.status == "apply_disabled" and blocked.submitted == 0
+        assert (await run(preview.digest)).status == "stale"
         index.delete_gc_points.assert_not_called()
         fresh = await run()
         assert fresh.candidates == 2
-        assert (await run(fresh.digest)).submitted == 2
-        index.delete_gc_points.assert_called_once_with(ws, tuple(sorted((orphan, deleted))))
+        assert (await run(fresh.digest)).submitted == 0
+        index.delete_gc_points.assert_not_called()
     finally:
         await engine.dispose()
 
@@ -282,7 +276,8 @@ async def test_gc_cannot_treat_rls_hidden_parents_as_orphans(database):
             ):
                 await conn.execute(text(sql))
             scoped = async_sessionmaker(conn)
-            assert (await collect_page(scoped, index, ws)).candidates == 0
+            report = await collect_page(scoped, index, ws)
+            assert report.candidates == 0 and report.status == "incomplete_visibility"
             index.delete_gc_points.assert_not_called()
             await conn.rollback()
     finally:
@@ -315,7 +310,8 @@ async def test_gc_retains_reference_hidden_only_in_history(database):
                 "SET LOCAL ROLE scoped_history",
             ):
                 await conn.execute(text(sql))
-            assert (await collect_page(async_sessionmaker(conn), index, ws)).candidates == 0
+            report = await collect_page(async_sessionmaker(conn), index, ws)
+            assert report.candidates == 0 and report.status == "incomplete_visibility"
             await conn.rollback()
     finally:
         await engine.dispose()
