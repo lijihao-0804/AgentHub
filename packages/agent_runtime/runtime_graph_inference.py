@@ -434,6 +434,16 @@ class _RuntimeGraphInferenceMixin:
             return {"failure_code": cost_failure, "run_status": "NEEDS_ATTENTION"}
         next_round = rounds + 1
         model_step = await self._model_receipt_step()
+        reply_provider = getattr(self.service, "reply_scope_provider", None)
+        reply_scope = None
+        if reply_provider is not None:
+            from packages.agent_runtime import customer_replies
+
+            try:
+                reply_scope = await customer_replies.read_scope(self, reply_provider)
+            except Exception:
+                await self.step("GUARD", "FAILED", {"error_code": "REPLY_SCOPE_UNAVAILABLE"})
+                return {"failure_code": "REPLY_SCOPE_UNAVAILABLE"}
         # Admission replaces the checkpoint prefix and its counts. Keep the
         # original source layout for authorization, including a compacted retry.
         source_state = dict(state)
@@ -760,7 +770,10 @@ class _RuntimeGraphInferenceMixin:
                                     prepared_gateway,
                                     state,
                                     model_request,
-                                    buffer_text=bool(quotes or target or practice_step or project),
+                                    buffer_text=bool(
+                                        quotes or target or practice_step or project
+                                        or reply_scope is not None
+                                    ),
                                 )
                             return await prepared_gateway.generate_resolved(
                                 self.context, state["spec"].model_plan, model_request
@@ -1145,6 +1158,30 @@ class _RuntimeGraphInferenceMixin:
             ):
                 body = guard_practice_output(practice_step, self.run.input_text, response.content)
             response = replace(response, content=body)
+        if reply_scope is not None:
+            try:
+                current = await customer_replies.read_scope(self, reply_provider)
+                response, blocked = customer_replies.protect(reply_scope, current, response)
+            except Exception:
+                await model_step(
+                    "MODEL",
+                    "FAILED",
+                    {
+                        "model_round": next_round,
+                        "error_code": "REPLY_SCOPE_UNAVAILABLE",
+                        **_usage_step_metadata(response),
+                    },
+                )
+                return {
+                    "failure_code": "REPLY_SCOPE_UNAVAILABLE",
+                    "model_round_count": next_round,
+                    "usage_records": list(self.usage_records),
+                }
+            if blocked:
+                normalized_tool_calls = ()
+                coach_view = None
+                schedule_selector = False
+                presentation = {"reply_scope_filtered": True}
         assistant = ModelMessage(
             role="assistant", content=response.content, tool_calls=normalized_tool_calls
         )
@@ -1216,6 +1253,7 @@ class _RuntimeGraphInferenceMixin:
                 or sentence_selection
                 or practice_step
                 or project
+                or reply_scope is not None
             )
             and self.mode == "stream"
             and not response.tool_calls
