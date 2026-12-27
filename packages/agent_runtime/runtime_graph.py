@@ -83,6 +83,14 @@ from packages.approvals import (
     compute_logical_action_id,
 )
 from packages.approvals.models import Approval
+from packages.control_plane.rbac import (
+    APPROVE_ACTION,
+    MANAGE_RELEASE,
+    ORGANIZATION_MANAGE,
+    RECONCILE_ACTION,
+    RUN_ACTION,
+    WORKSPACE_ADMIN,
+)
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
@@ -117,6 +125,35 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _Proposal = tuple[dict[str, Any], ToolDefinition, Approval]
+
+# This allowlist applies only after human approval. Delegation still requires
+# APPROVE_ACTION at execution. Operational and unknown grants stay mandatory.
+_RECEIPT_ADMIN_GRANTS = frozenset(
+    {ORGANIZATION_MANAGE, WORKSPACE_ADMIN, APPROVE_ACTION, RECONCILE_ACTION, MANAGE_RELEASE}
+)
+# Earlier reads may have been removed from the prompt by context admission.
+_PROTECTED_RECEIPT_CONTEXT = (
+    "physical_read_count",
+    "memory_ids",
+    "planned_memory_hash",
+    "history_exchange_ids",
+    "legacy_history_run_ids",
+    "history_search_run_ids",
+    "history_result_proofs",
+    "history_checkpoint_binding",
+    "summary_boundary",
+    "summary_revision_binding",
+    "turn_evidence_registry",
+    "rag_evidence_registry",
+    "working_state",
+    "research_sessions",
+    "offloaded_tool_outputs",
+    "staged_tool_artifacts",
+    "analysis_table_sources",
+    "pre_observations",
+    "executed_observations",
+    "tool_observations",
+)
 
 
 class _AgentRunGraph(
@@ -737,6 +774,7 @@ class _AgentRunGraph(
         executed: dict[str, ToolResult] = {}
         logical_action_ids: list[str] = []
         action_results: list[dict[str, Any]] = []
+        consumed_writes = 0
         for item in state.get("action_calls", []):
             stopped = await self._stop_if_requested()
             if stopped is not None:
@@ -1084,6 +1122,18 @@ class _AgentRunGraph(
                     safe_failure_message=result.safe_message,
                 )
                 self._active_approval_id = None
+                if (
+                    write_fence is not None
+                    and write_fence.consumed
+                    and result.status is ActionExecutionStatus.SUCCEEDED
+                    and completed.execution_status == ApprovalExecutionStatus.SUCCEEDED
+                    and getattr(completed, "decision_source", None) == "HUMAN"
+                    and completed.decision_status == ApprovalDecisionStatus.APPROVED
+                    and completed.execution_attempt_count == 1
+                    and completed.dispatch_started_at is not None
+                    and completed.executed_at is not None
+                ):
+                    consumed_writes += 1
                 # An idempotent completion may return an earlier terminal receipt.
                 self._reconcile_support_state_success(completed)
                 span_execution_status = str(completed.execution_status)
@@ -1169,8 +1219,48 @@ class _AgentRunGraph(
                 "action_results": action_results,
             },
         )
+        if consumed_writes and consumed_writes == len(state["action_calls"]):
+            await self._refresh_receipt_actor(state)
         staged = await self._stage_results(state, state.get("proposed_tool_calls", []), executed)
         return {"executed_observations": executed, "action_calls": [], **staged}
+
+    async def _refresh_receipt_actor(self, state: AgentRunState) -> None:
+        """Narrow the actor only for a batch of newly consumed, confirmed writes.
+
+        Dispatch checked the live operational grants under lock. Prior reads and
+        frozen context retain the original permission baseline even if admission
+        trimmed their messages. Subsequent dispatches still call verify_actor.
+        """
+        actor, run = self.context, self.run
+        if (
+            actor.execution_origin != "API"
+            or not actor.permissions.intersection(_RECEIPT_ADMIN_GRANTS)
+            or run.is_evaluation is not False
+            or run.effective_thread_history_snapshot is not None
+            or run.effective_memory_snapshot
+            or run.effective_knowledge_snapshots
+            or run.effective_wiki_publications
+            or run.physical_read_count
+            or getattr(getattr(self, "_read_budget", None), "used", 0)
+            or getattr(self.service, "support_state_provider", None) is not None
+            or state.get("history_message_count") != 0
+            or state.get("memory_message_count") != 0
+            or any(state.get(key) for key in _PROTECTED_RECEIPT_CONTEXT)
+            # Legacy checkpoints may retain a tool result without read counters.
+            or any(message.role == "tool" for message in state.get("messages", ()))
+        ):
+            return
+        current = await self.service._authoritative_run_context(actor, run)
+        if (
+            current.user_id == actor.user_id == str(run.created_by)
+            and current.workspace_id == actor.workspace_id == str(run.workspace_id)
+            and current.organization.organization_id == actor.organization.organization_id
+            and current.execution_origin == actor.execution_origin
+            and current.permissions < actor.permissions
+            and actor.permissions - current.permissions <= _RECEIPT_ADMIN_GRANTS
+            and {"agent_run", "workspace_read", "tool_run", RUN_ACTION} <= current.permissions
+        ):
+            self.context = current
 
     async def _complete_claim(
         self, approval_id: UUID, logical_id: str | None, **outcome: Any
