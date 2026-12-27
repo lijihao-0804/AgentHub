@@ -54,9 +54,52 @@ _RETRACT = re.compile(
     r"(?:^|(?<=[,;。]))(?P<clause>(?:我)?(?:刚才|刚刚|之前|前面)?(?:曾|刚)?(?:说|写|记|报)(?:的)?"
     r"(?P<field>[A-Za-z\u4e00-\u9fff]{2,16}?)(?:是|为|有)?\s*"
     rf"{idx._NUMBER}\s*(?P<unit>[A-Za-z%\u4e00-\u9fff]{{1,5}}?)"
-    r"(?:不对|有误|错误|是错的))[,;。]"
+    r"(?:,\s*)?(?:不对|有误|错误|是错的))[,;。]"
     rf"(?=(?:实际|最终|实测|应是|正确的是)(?P=field)(?:是|为|有)?\s*{idx._NUMBER}\s*(?P=unit)(?:[,;。!]|$))"
 )
+
+
+# A provenance disclaimer must apply to a whole statement. Ignore it only
+# when the foreign data is explicitly excluded and our own data is selected.
+_EXTERNAL_PARTY = (
+    r"(?:外部|外协|外包|合作|第三方|协作|邻|外|隔壁|别|另)"
+    r"(?:商|站|组|队|馆|仓|班|院|团队|单位|部门|公司|机构|方)?"
+)
+_EXCLUSION = re.compile(
+    r"(?:^|(?<=[。;!\n]))"
+    rf"(?:(?:我们|本组|本团队|我方)?(?:没用|不使用|不用|没采用|未使用|排除|剔除)"
+    rf"{_EXTERNAL_PARTY}的?(?:读数|数据|结果|记录)|"
+    rf"{_EXTERNAL_PARTY}的?(?:读数|数据|结果|记录)(?:未计入|不在内|不算|已剔除))[,;]"
+    r"(?:只用|仅用|只报|仅统计|以下是|只采用)(?:本组|我们组|组内|团队|本团队|我方)的?(?:读数|数据|结果|实测|记录)(?=[。;!]|$)"
+)
+_PROVENANCE = re.compile(
+    rf"{_EXTERNAL_PARTY}(?:的)?(?:报|提供|提交|整理|汇总|给|记录|测|出具|上报)(?:了|的|过|$)"
+    rf"|{_EXTERNAL_PARTY}的(?:清单|原始表|表格|记录|底单|报告|明细|结果|读数|数字|数据)"
+    r"|(?:与|跟)(?:本组|我们|我组|我方|本团队)无关"
+    r"|(?:来自|属于|出自)(?:其他|别的|外地|外部|邻|隔壁|另一|供应|承运|外包|第三方)"
+)
+_PARTIAL_SERIES = re.compile(
+    r"(?:只|仅)(?:覆盖|统计|涵盖|录入|核实|拿到|收集)(?:了)?[^,;。]{1,9}[,;。]?(?:不含|不包括|其余|剩下|另|还有|[^,;。]{0,5}还没)"
+    r"|不能代表整(?:月|日|周|年|季|个|体|批|班)"
+)
+
+
+def _source_text(text: str) -> str:
+    # Use a non-space delimiter so that stripping whitespace downstream
+    # preserves the offsets of the reported numbers.
+    return _EXCLUSION.sub(lambda m: "。" * len(m[0]), normalize("NFKC", text))
+
+
+def _join_goals(text: str) -> str:
+    """Keep original ordinal positions across pauses in a list of bounds."""
+    pieces = text.split("。")
+    for i, piece in enumerate(pieces[:-1]):
+        if re.search(idx._NUMBER, piece) and (
+            re.search(rf"{idx._UP}|{idx._DOWN}|{idx._EXACT}|(?:以[上下内]|封顶|保底|起码)", piece)
+            or idx._metric(idx._BREAK.split(piece)[-1], True)
+        ):
+            return "。".join([*pieces[:i], ",".join(pieces[i:]).rstrip(",")])
+    return text
 
 
 def screen(sources: tuple[Source, ...]) -> prior.Clarification | None:
@@ -67,6 +110,7 @@ def screen(sources: tuple[Source, ...]) -> prior.Clarification | None:
         for t in texts
     ):
         return prior._REVOKED
+    texts = tuple(_source_text(t) for t in texts)
     if any(idx._SUSPEND.search(t) for t in texts):
         return prior._SCOPE
     frames = {m[0][-1] for text in texts for m in re.finditer(_TIME, text)}
@@ -76,9 +120,13 @@ def screen(sources: tuple[Source, ...]) -> prior.Clarification | None:
     if len(frames - {"次", "轮", "期", "批"}) > 1:
         return prior._SCOPE
     for text in texts:
-        if _FOREIGN_EVIDENCE.search(text) or idx._OWNER_DOUBT.search(text):
+        if (
+            _PROVENANCE.search(text)
+            or _FOREIGN_EVIDENCE.search(text)
+            or idx._OWNER_DOUBT.search(text)
+        ):
             return prior._OWNER
-        if _FRACTIONAL.search(text) or _NO_LONGER.search(text):
+        if _FRACTIONAL.search(text) or _PARTIAL_SERIES.search(text) or _NO_LONGER.search(text):
             return prior._SCOPE
         if idx._PENDING.search(text):
             return prior._STAGE
@@ -87,7 +135,7 @@ def screen(sources: tuple[Source, ...]) -> prior.Clarification | None:
 
 def _heading(raw: str) -> str:
     # Preserve explicit "original" criteria as a comparison baseline only.
-    value = normalize("NFKC", raw)
+    value = _join_goals(_source_text(raw))
     if "原定" in value and re.search(
         "改|调整|另定|之前|原来|后来|上次|上轮|不必|不用|无需|不再|临时", value
     ):
@@ -101,7 +149,7 @@ def _heading(raw: str) -> str:
 
 
 def _reading(raw: str, fields: dict[str, str]) -> str:
-    text = normalize("NFKC", raw).strip()
+    text = _source_text(raw).strip()
     spans = []
     for c in re.finditer(r"[^,;。]+(?=[,;。])", text):
         if _RECORD.fullmatch(re.sub(r"\s+", "", c[0])):
@@ -124,6 +172,10 @@ def _resolve(sources):
     heading = _heading(sources[0].fact)
     plan = idx._plan(heading)
     if not plan:
+        if heading != _source_text(sources[0].fact).rstrip("。") and "," in heading:
+            # Never fall back to a parser that would drop a leading target.
+            clean = (replace(sources[0], fact=heading), *sources[1:])
+            return idx.prepare_confirmed(clean)
         return idx.prepare_confirmed(sources)
     fields = {f[0]: f[2] for f in plan.fields}
     clean = (

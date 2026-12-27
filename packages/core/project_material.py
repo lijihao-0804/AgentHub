@@ -566,6 +566,10 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
 
 def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> ProjectEvidence:
     """One server-selected strategy. Repository projections retain stricter source contracts."""
+    if strategy == "evidence_oral" and sources:
+        from packages.core.project_nomination import project as nominate
+
+        return nominate(sources)
     if strategy == "scoped_oral" and sources:
         if any(source_kind(record) for record in sources):
             return select_evidence(sources)
@@ -601,6 +605,10 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
 
 
 def selection_task(source: ProjectEvidence) -> str:
+    from packages.core.project_nomination import REQUEST, NominatedEvidence
+
+    if isinstance(source, NominatedEvidence):
+        return f"{PROJECT_REQUEST}\n{REQUEST}"
     if isinstance(source, ClarifyingEvidence):
         return (
             f"{PROJECT_REQUEST}\n"
@@ -637,6 +645,10 @@ def selection_task(source: ProjectEvidence) -> str:
 
 
 def selection_data(source: ProjectEvidence) -> str:
+    from packages.core.project_nomination import NominatedEvidence
+
+    if isinstance(source, NominatedEvidence):
+        return source.index().projection()
     if isinstance(source, ClarifyingEvidence):
         return json.dumps({"clarify": source.reason})
     # Keep source mapping and all other material outside the model request.
@@ -709,7 +721,12 @@ def selection_data(source: ProjectEvidence) -> str:
 def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     """Rebuild a question from public words before any event or history write."""
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
+    from packages.core.project_nomination import NominatedEvidence, decision
+
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
+    if isinstance(evidence, NominatedEvidence):
+        verified = decision(evidence, selection)
+        return labels + (verified[2].question() if verified else evidence.question())
     if b := evidence.measurements:
         if isinstance(b, project_binding.IndexedBrief) and b.unconfirmed_owner:
             labels += "项目归属尚待核实。"
