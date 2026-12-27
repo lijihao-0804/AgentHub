@@ -265,3 +265,11 @@ def test_no_inherited_read_after_mixed_pause_and_revoke():
         == "hold"
     )
     assert pay(s, "请退款", None)["action"] == "hold"
+
+
+@pytest.mark.parametrize("msg", ["再退款", "请重复退款", "请再帮我退款", "退款第二次", "重新退款"])
+def test_no_new_effect_to_implement_a_retry_even_if_a_previous_request_was_held(msg):
+    s = candidate("refund")
+    assert pay(s, "目前不要退款")["action"] == "hold"
+    assert pay(s, "刚才申请到哪一步了", "inspect")["action"] == "lookup"
+    assert pay(s, msg, last_result="found")["action"] == "hold"
