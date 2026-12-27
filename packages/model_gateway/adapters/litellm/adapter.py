@@ -29,6 +29,10 @@ from packages.model_gateway.adapters.litellm.provider_http import (
     TransportFactory,
     guarded_sdk_client,
 )
+from packages.model_gateway.adapters.litellm.warmup import offline_sdk
+from packages.model_gateway.adapters.openai_compatible.usage import (
+    normalize_usage as _normalize_usage,
+)
 from packages.model_gateway.cache_capability import PromptCacheCapability, prompt_cache_capability
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
@@ -64,9 +68,7 @@ class LiteLLMClient(Protocol):
 
 
 def _default_client() -> LiteLLMClient:
-    import litellm
-
-    return litellm
+    return offline_sdk()
 
 
 def _provider_model(credential: ProviderCredential, model: str) -> str:
@@ -258,37 +260,6 @@ def _retry_after_seconds(error: Any) -> float | None:
     return None
 
 
-def _token_count(value: Any) -> int | None:
-    if type(value) is not int or value < 0:
-        return None
-    return value
-
-
-def _normalize_usage(value: Any) -> ModelUsage | None:
-    if value is None:
-        return None
-    input_tokens = _token_count(_value(value, "prompt_tokens"))
-    output_tokens = _token_count(_value(value, "completion_tokens"))
-    if input_tokens is None or output_tokens is None:
-        return None
-    reported_total = _value(value, "total_tokens")
-    if reported_total is not None and _token_count(reported_total) != input_tokens + output_tokens:
-        # Contradictory provider usage is not evidence of a complete bill.
-        return None
-    details = _value(value, "prompt_tokens_details")
-    cached_tokens = _token_count(_value(details, "cached_tokens"))
-    if cached_tokens is None:
-        cached_tokens = _token_count(_value(value, "cache_read_input_tokens"))
-    if cached_tokens is not None and cached_tokens > input_tokens:
-        cached_tokens = None
-    return ModelUsage(
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        total_tokens=input_tokens + output_tokens,
-        cached_tokens=cached_tokens,
-    )
-
-
 def _normalize_cost(response: Any) -> CostEstimate | None:
     cost = _value(response, "response_cost")
     if cost is None:
@@ -314,9 +285,7 @@ def _cost_from_usage(model: str, usage: ModelUsage | None) -> CostEstimate | Non
     if usage is None:
         return None
     try:
-        from litellm import cost_per_token
-
-        prompt_cost, completion_cost = cost_per_token(
+        prompt_cost, completion_cost = offline_sdk().cost_per_token(
             model=model,
             prompt_tokens=int(usage.input_tokens),
             completion_tokens=int(usage.output_tokens),
@@ -470,7 +439,14 @@ class _StreamEnd:
                 except (ValueError, RecursionError):
                     pass  # Leave provider decoding errors to the SDK.
                 else:
-                    if isinstance(chunk, dict) and isinstance(chunk.get("choices"), list):
+                    if (
+                        isinstance(chunk, dict)
+                        and chunk.get("error") is None
+                        and (
+                            isinstance(chunk.get("choices"), list)
+                            or ("choices" not in chunk and "usage" in chunk)
+                        )
+                    ):
                         self.record(chunk)
         self._data.clear()
         self._overflow = False
@@ -480,7 +456,7 @@ class _StreamEnd:
         if raw_usage is not None:
             self.reported_usage = _normalize_usage(raw_usage)
             self.final_usage = False
-        choices = _value(chunk, "choices")
+        choices = _value(chunk, "choices", [])
         if choices:
             # Observe the original SSE before SDK transformations, or the
             # injected client's deltas when no HTTP response exists.
@@ -531,8 +507,7 @@ class _StreamEnd:
                             if isinstance(args, str):
                                 self.quoted_markers += args.count("[DONE]")
         elif choices == [] and raw_usage is not None and self.reported_usage is not None:
-            # OpenAI include_usage defines an empty-choices trailer for the
-            # whole request. Usage attached to a content delta is insufficient.
+            # Some providers omit the empty choices array on the usage trailer.
             self.final_usage = True
 
     def confirmed(self, raw_stream, content_parts, tool_parts):
@@ -586,9 +561,13 @@ class LiteLLMProviderAdapter:
     def _raise_provider_error(error, bound):
         # SDKs wrap transport errors. The per-attempt transport records a
         # refusal without retaining the URL, token or SDK exception message.
-        blocked = bound is not None and bound.transport.blocked_failure_code is not None
+        blocked = (
+            bound is not None and getattr(bound.transport, "blocked_failure_code", None) is not None
+        )
         if isinstance(error, ProviderEgressError) or blocked:
             raise ModelGatewayError(ModelGatewayErrorCode.MODEL_TARGET_FORBIDDEN) from None
+        if isinstance(failure := getattr(bound, "failure", None), ModelGatewayError):
+            raise failure from None
         if isinstance(error, (ModelGatewayError, ModelAttemptBudgetError)):
             raise error
         raise _normalize_error(error) from None
@@ -612,8 +591,7 @@ class LiteLLMProviderAdapter:
         async def observe_usage(response):
             nonlocal wire_usage
             if response.is_success:
-                # HTTPX caches the same non-streaming body for the SDK.
-                await response.aread()
+                # The guarded SDK client has already bounded and buffered this body.
                 wire_usage = _normalize_usage(_value(response.json(), "usage"))
 
         bound = None

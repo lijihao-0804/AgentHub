@@ -68,7 +68,7 @@ def test_openai_input_details_do_not_double_count_reasoning():
         "input_tokens_details": {"cached_tokens": 4},
         "output_tokens_details": {"reasoning_tokens": 2},
     }
-    assert normalize_usage(raw) == ModelUsage(10, 3, 13, 4)
+    assert normalize_usage(raw) == ModelUsage(10, 3, 13, 4, reasoning_tokens=2)
 
 
 def _cost(provider, url, model, usage):
@@ -86,7 +86,10 @@ def test_beijing_peak_cache_discount(url):
         for hits, amount in [(0, "0.000036"), (6, "0.0000252"), (10, "0.000018")]:
             cost = _cost("openai_compatible", url, "openai/" + FLASH, ModelUsage(10, 2, 12, hits))
             assert cost == CostEstimate(Decimal(amount), "CNY", is_estimate=True)
-    for usage in (None, ModelUsage(10, 2, 12), ModelUsage(10, 2, 13, 0)):
+    assert _cost("openai-compatible", url, FLASH, ModelUsage(10, 2, 12)) == CostEstimate(
+        Decimal("0.000036"), "CNY", is_estimate=True
+    )
+    for usage in (None, ModelUsage(10, 2, 13, 0)):
         assert _cost("openai-compatible", url, FLASH, usage) is None
 
 
@@ -146,7 +149,12 @@ def test_rate_card_reconciles_with_frozen_evaluation_arithmetic(provider, model,
 def test_unknown_price_and_missing_hit_counts_are_not_free():
     profile = SimpleNamespace(model="deepseek-flash")
     credential = SimpleNamespace(provider="deepseek", base_url=None)
-    for usage in (None, ModelUsage(5, 2, 7), ModelUsage(5, 2, 8, 1)):
+    unknown_cache = ModelUsage(5, 2, 7)
+    assert estimate_cost(profile, credential, unknown_cache) == CostEstimate(
+        Decimal("0.000026"), "CNY", is_estimate=True
+    )
+    assert estimate_cache_savings(profile, credential, unknown_cache) is None
+    for usage in (None, ModelUsage(5, 2, 8, 1)):
         assert estimate_cost(profile, credential, usage) is None
         assert estimate_cache_savings(profile, credential, usage) is None
     credential.base_url = "https://proxy.example.test/v1"

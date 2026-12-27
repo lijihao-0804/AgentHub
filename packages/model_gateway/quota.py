@@ -20,6 +20,7 @@ from packages.core.http.quota import (
 )
 from packages.core.http.quota_policy import WorkspaceQuotaPolicy
 from packages.model_gateway.contracts import ModelRequest, ModelStreamEvent
+from packages.model_gateway.model_admission import DispatchState, model_admission
 from packages.model_gateway.profile_resolution import ResolvedModelProfile
 from packages.model_gateway.run_budget_adapter import AttemptCostUpperBound, ModelAttemptBudgetError
 
@@ -55,6 +56,8 @@ class WorkspaceModelQuota:
         request: ModelRequest,
         provider: str,
         operation: Literal["generate", "stream"],
+        *,
+        dispatch: DispatchState | None = None,
     ) -> AsyncIterator[WorkspaceLease]:
         try:
             if workspace(context) != profile.workspace_id:
@@ -83,12 +86,19 @@ class WorkspaceModelQuota:
                 "WORKSPACE_BOUND_UNAVAILABLE", "Trusted dispatch bound unavailable."
             ) from None
 
-        # Consume the full ceiling even on cancellation, lost reply or an
-        # untrusted provider estimate. Only concurrency is returned.
+        # Uninstrumented callers retain the original nonrefundable semantics.
+        # For gateway calls only a confirmed pre-adapter refusal is refundable.
+        state = dispatch if dispatch is not None else DispatchState(started=True)
         try:
-            async with self.admission.admit(context, tokens=bound.tokens, micros=micros) as slot:
+            async with model_admission(
+                self.admission, context, bound.tokens, micros, state
+            ) as slot:
                 yield slot
         except QuotaError as exc:
+            if dispatch is not None and dispatch.started:
+                raise ModelAttemptBudgetError(
+                    "UNKNOWN_OUTCOME", "Provider dispatch could not be confirmed."
+                ) from None
             raise ModelAttemptBudgetError(exc.code, exc.message) from None
 
 
@@ -107,6 +117,7 @@ async def leased_events(
             try:
                 async with asyncio.timeout_at(end):
                     event = await anext(events)
+                    slot.check()
             except StopAsyncIteration:
                 return
             finally:
@@ -184,12 +195,12 @@ class WorkspaceQuotas:
     def runs(self, context: WorkspaceExecutionContext) -> RedisWorkspaceAdmission:
         return self._entry(context)[1]
 
-    def reserve(self, context, profile, request, provider, operation):
+    def reserve(self, context, profile, request, provider, operation, *, dispatch=None):
         try:
             quota = self._entry(context)[2]
         except QuotaError as exc:
             raise ModelAttemptBudgetError(exc.code, exc.message) from None
-        return quota.reserve(context, profile, request, provider, operation)
+        return quota.reserve(context, profile, request, provider, operation, dispatch=dispatch)
 
 
 def _price_source(policy: WorkspaceQuotaPolicy) -> BoundSource:

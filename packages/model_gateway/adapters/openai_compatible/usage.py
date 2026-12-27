@@ -40,6 +40,22 @@ def _cache_hits(raw: Any, inputs: int) -> int | None:
     return hits
 
 
+def _reasoning(raw: Any, outputs: int) -> int | None:
+    reported = None
+    for value in (
+        _value(_value(raw, "completion_tokens_details"), "reasoning_tokens"),
+        _value(_value(raw, "output_tokens_details"), "reasoning_tokens"),
+        _value(raw, "reasoning_tokens"),
+    ):
+        if value is None:
+            continue
+        count = _count(value)
+        if count is None or count > outputs or (reported is not None and count != reported):
+            return None
+        reported = count
+    return reported
+
+
 def normalize_usage(raw: Any) -> ModelUsage | None:
     """Accept Chat Completions or input/output counters, never guess a missing side."""
     prompt = _value(raw, "prompt_tokens")
@@ -60,7 +76,7 @@ def normalize_usage(raw: Any) -> ModelUsage | None:
         reported = _value(raw, key)
         if reported is not None and _count(reported) != expected:
             return None
-    return ModelUsage(inputs, outputs, total, _cache_hits(raw, inputs))
+    return ModelUsage(inputs, outputs, total, _cache_hits(raw, inputs), _reasoning(raw, outputs))
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,9 +164,7 @@ def _quote(
     with localcontext() as ctx:
         ctx.prec = max(28, Decimal(usage.total_tokens).adjusted() + 6)
         full = (usage.input_tokens * rates.input + usage.output_tokens * rates.output) / 1_000_000
-        if rates.cached is not None:
-            if usage.cached_tokens is None:
-                return None
+        if rates.cached is not None and usage.cached_tokens is not None:
             savings = usage.cached_tokens * (rates.input - rates.cached) / 1_000_000
             return full - savings, savings
         return full, None

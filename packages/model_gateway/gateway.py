@@ -46,9 +46,11 @@ from packages.model_gateway.errors import (
     EmptyModelResponseError,
     ModelGatewayError,
     ModelGatewayErrorCode,
+    ProviderRejection,
     TransportFailure,
     transport_failure_kind,
 )
+from packages.model_gateway.model_admission import DispatchState
 from packages.model_gateway.models import ProviderCredential
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget
 from packages.model_gateway.policy_snapshot import gateway_snapshot
@@ -383,11 +385,11 @@ class ModelGatewayService(ModelGateway):
                         )
                         break
                     attempt_kind = _attempt_kind(profile_index, attempt)
-                    dispatched = False
+                    dispatch = DispatchState()
                     try:
                         async with (
                             self.workspace_quota.reserve(
-                                context, profile, request, provider, "generate"
+                                context, profile, request, provider, "generate", dispatch=dispatch
                             )
                             if self.workspace_quota is not None
                             else nullcontext()
@@ -417,13 +419,15 @@ class ModelGatewayService(ModelGateway):
                                 else None,
                                 mode,
                             )
-                            dispatched = True
+                            dispatch.started = True
                             attempt_count += 1
                             async with asyncio.timeout(float(profile.timeout_seconds)):
                                 with span.bind():
                                     response = await self.adapter.complete(
                                         profile, credential, request
                                     )
+                                    if slot is not None:
+                                        slot.check()
                         try:
                             _validate_usable_response(response)
                         except EmptyModelResponseError:
@@ -448,7 +452,7 @@ class ModelGatewayService(ModelGateway):
                         )
                         return response
                     except TimeoutError:
-                        if not dispatched:
+                        if not dispatch.started:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
@@ -464,7 +468,7 @@ class ModelGatewayService(ModelGateway):
                             break
                         await self._wait_for_retry(last_error)
                     except ModelGatewayError as error:
-                        if not dispatched:
+                        if not dispatch.started:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
@@ -494,17 +498,17 @@ class ModelGatewayService(ModelGateway):
                     except ModelAttemptBudgetError:
                         # An explicit dispatch decision is terminal, even without
                         # workspace quota. Never turn it into a fallback signal.
-                        if dispatched:
+                        if dispatch.started:
                             await self._mark_unknown_outcome(active_budget_reservation)
                         raise
                     except Exception as error:
-                        if not dispatched:
+                        if not dispatch.started:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         pending_attempt.release()
                         pending_attempt = None
-                        if self.workspace_quota is not None:
+                        if self.workspace_quota is not None or span.send_started:
                             transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         raise
@@ -718,11 +722,11 @@ class ModelGatewayService(ModelGateway):
                         )
                         break
                     attempt_kind = _attempt_kind(profile_index, attempt)
-                    dispatched = False
+                    dispatch = DispatchState()
                     try:
                         async with (
                             self.workspace_quota.reserve(
-                                context, profile, request, provider, "stream"
+                                context, profile, request, provider, "stream", dispatch=dispatch
                             )
                             if self.workspace_quota is not None
                             else nullcontext()
@@ -752,7 +756,7 @@ class ModelGatewayService(ModelGateway):
                                 else None,
                                 mode,
                             )
-                            dispatched = True
+                            dispatch.started = True
                             attempt_count += 1
                             timeout = float(profile.timeout_seconds)
                             events = self.adapter.stream(profile, credential, request)
@@ -815,7 +819,7 @@ class ModelGatewayService(ModelGateway):
                                         ModelGatewayErrorCode.MODEL_BAD_RESPONSE
                                     )
                     except TimeoutError:
-                        if not dispatched:
+                        if not dispatch.started:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
@@ -837,7 +841,7 @@ class ModelGatewayService(ModelGateway):
                         await self._wait_for_retry(last_error)
                         continue
                     except ModelGatewayError as error:
-                        if not dispatched:
+                        if not dispatch.started:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
@@ -872,17 +876,17 @@ class ModelGatewayService(ModelGateway):
                     except ModelAttemptBudgetError:
                         # An explicit dispatch decision is terminal, even without
                         # workspace quota. Never turn it into a fallback signal.
-                        if dispatched:
+                        if dispatch.started:
                             await self._mark_unknown_outcome(active_budget_reservation)
                         raise
                     except Exception as error:
-                        if not dispatched:
+                        if not dispatch.started:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         pending_attempt.release()
                         pending_attempt = None
-                        if self.workspace_quota is not None:
+                        if self.workspace_quota is not None or span.send_started:
                             transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         if visible:
@@ -1296,8 +1300,8 @@ class SqlAlchemyModelGateway(ModelGatewayService):
 
 def _lost_dispatch(span: GatewayTiming, error: ModelGatewayError) -> bool:
     """No transparent retry after an unacknowledged provider send."""
-    if isinstance(error, EmptyModelResponseError):
-        return False  # A completed, metered response, eligible for explicit fallback.
+    if isinstance(error, (EmptyModelResponseError, ProviderRejection)):
+        return False  # An actual terminal response, not a lost reply.
     return span.send_started and error.code in (
         ModelGatewayErrorCode.MODEL_TIMEOUT,
         ModelGatewayErrorCode.MODEL_BAD_RESPONSE,
@@ -1308,7 +1312,9 @@ def _lost_dispatch(span: GatewayTiming, error: ModelGatewayError) -> bool:
 
 def _ambiguous(error: ModelGatewayError) -> bool:
     # Only an explicit refusal or a completed receipt rules out a lost reply.
-    return not isinstance(error, EmptyModelResponseError) and error.code not in {
+    if isinstance(error, (EmptyModelResponseError, ProviderRejection)):
+        return False
+    return error.code not in {
         ModelGatewayErrorCode.MODEL_RATE_LIMITED,
         ModelGatewayErrorCode.MODEL_AUTH_FAILED,
         ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED,
@@ -1393,6 +1399,8 @@ def _receipt_trace_attributes(response: ModelResponse) -> dict[str, Any]:
                 "cached_tokens": response.usage.cached_tokens,
             }
         )
+        if response.usage.reasoning_tokens is not None:
+            attributes["reasoning_tokens"] = response.usage.reasoning_tokens
     if response.cost_estimate is not None:
         attributes.update(
             {

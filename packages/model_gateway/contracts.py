@@ -205,6 +205,8 @@ class ModelUsage:
     output_tokens: int
     total_tokens: int
     cached_tokens: int | None = None
+    # An optional subset of output_tokens, never an additional charge.
+    reasoning_tokens: int | None = None
 
     def __post_init__(self) -> None:
         values = (self.input_tokens, self.output_tokens, self.total_tokens)
@@ -219,6 +221,11 @@ class ModelUsage:
                 raise ValueError("cached_tokens must be non-negative")
             if self.cached_tokens > self.input_tokens:
                 raise ValueError("cached_tokens cannot exceed input_tokens")
+        if self.reasoning_tokens is not None and (
+            type(self.reasoning_tokens) is not int
+            or not 0 <= self.reasoning_tokens <= self.output_tokens
+        ):
+            raise ValueError("reasoning_tokens must be an integer within output_tokens")
 
     @property
     def cache_hit_rate(self) -> float | None:

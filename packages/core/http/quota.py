@@ -30,7 +30,7 @@ local clock = redis.call('TIME')
 local sec = tonumber(clock[1])
 local now = sec * 1000 + math.floor(clock[2]/1000)
 local id, ttl = ARGV[1], tonumber(ARGV[2])
-if math.floor(sec/86400) ~= tonumber(ARGV[9]) then return -1 end
+if math.floor(sec/86400) ~= tonumber(ARGV[9]) then return -2 end
 redis.call('ZREMRANGEBYSCORE',leases,'-inf',now)
 if redis.call('ZSCORE',leases,id) then return -1 end
 if redis.call('ZCARD',leases) >= tonumber(ARGV[3]) then return 1 end
@@ -307,37 +307,43 @@ class RedisWorkspaceAdmission:
         try:
             try:
                 async with asyncio.timeout(interval):
-                    sec, _ = await self.redis.time()
-                    day = sec // 86400
-                    month = datetime.fromtimestamp(sec, UTC).strftime("%Y%m")
-                    user_keys = (
-                        (user_prefix + ":rate", f"{user_prefix}:cost:{day}") if user_prefix else ()
-                    )
-                    slot.deadline = loop.time() + 3 * interval
-                    status = await self.redis.eval(
-                        guard + _TAKE,
-                        4 + len(user_keys) + len(extra),
-                        key,
-                        prefix + ":rate",
-                        prefix + ":cost:" + month,
-                        prefix + ":paid:" + (run_id.hex if run_id else "none"),
-                        *user_keys,
-                        *extra,
-                        lease,
-                        self.lease_ms,
-                        limits.inflight,
-                        limits.rpm,
-                        tokens,
-                        limits.tpm if model else 0,
-                        micros,
-                        limits.daily_micros if model else 0,
-                        day,
-                        month,
-                        limits.monthly_micros if model else 0,
-                        limits.currency if model else "",
-                        "resume" if resume else ("claim" if run_id else "new"),
-                        *user_limits,
-                    )
+                    # -2 is returned before any write. Only that response permits a
+                    # second clock read, within the same original admission timeout.
+                    # Model reservations perform this bounded retry in model_admission.
+                    for _day_check in range(1 if model else 2):
+                        sec, _ = await self.redis.time()
+                        day = sec // 86400
+                        month = datetime.fromtimestamp(sec, UTC).strftime("%Y%m")
+                        user_keys = (
+                            (user_prefix + ":rate", f"{user_prefix}:cost:{day}") if user_prefix else ()
+                        )
+                        slot.deadline = loop.time() + 3 * interval
+                        status = await self.redis.eval(
+                            guard + _TAKE,
+                            4 + len(user_keys) + len(extra),
+                            key,
+                            prefix + ":rate",
+                            prefix + ":cost:" + month,
+                            prefix + ":paid:" + (run_id.hex if run_id else "none"),
+                            *user_keys,
+                            *extra,
+                            lease,
+                            self.lease_ms,
+                            limits.inflight,
+                            limits.rpm,
+                            tokens,
+                            limits.tpm if model else 0,
+                            micros,
+                            limits.daily_micros if model else 0,
+                            day,
+                            month,
+                            limits.monthly_micros if model else 0,
+                            limits.currency if model else "",
+                            "resume" if resume else ("claim" if run_id else "new"),
+                            *user_limits,
+                        )
+                        if type(status) is not int or status != -2:
+                            break
             except Exception:
                 raise QuotaError() from None
             if status in (1, 2):

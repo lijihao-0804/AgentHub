@@ -145,8 +145,9 @@ async def test_lost_lease_cancels_dispatch():
     gateway.workspace_quota.admission.lease_ms = 300
     gateway.adapter.complete_delays = {"primary": 5}
     redis.eval.side_effect = [0, 0]
-    with pytest.raises(asyncio.CancelledError):
+    with pytest.raises(ModelAttemptBudgetError) as exc:
         await asyncio.wait_for(gateway.generate(ctx, pid, request()), 2)
+    assert exc.value.code == "UNKNOWN_OUTCOME"
     assert gateway.adapter.complete_calls == ["primary"]
     redis.zrem.assert_awaited_once()
 

@@ -195,13 +195,14 @@ class _Registry:
     @asynccontextmanager
     async def lease(self, scope, endpoint, policy, delegate, timeouts, connecting):
         loop = asyncio.get_running_loop()
+        slot = None
         try:
-            async with asyncio.timeout(timeouts.get("pool")):
-                slot = await self.reserve(scope)
-                slot.cancel_timer()
-        except TimeoutError:
-            raise httpcore.PoolTimeout() from None
-        try:
+            try:
+                async with asyncio.timeout(timeouts.get("pool")):
+                    slot = await self.reserve(scope)
+                    slot.cancel_timer()
+            except TimeoutError:
+                raise httpcore.PoolTimeout() from None
             # Resolve after waiting for capacity, even for an already warm socket.
             # DNS, TCP (including alternate addresses) and TLS share one budget.
             if timeouts.get("connect") is not None:
@@ -232,18 +233,20 @@ class _Registry:
             slot.backend.authorization = auth
             yield slot.pool
         finally:
-            self.slots.remove(slot)
-            self.available.set()
-            if self.closed or loop.time() >= slot.expires:
-                await slot.close()
-            else:
-                slot.busy = False
-                slot.idle_until = loop.time() + _IDLE_SECONDS
-                self.slots.append(slot)
-                # Do not retain request context (credentials, traces) in a timer.
-                slot.timer = loop.call_at(
-                    min(slot.expires, slot.idle_until), self.expire, slot, context=Context()
-                )
+            # Ownership starts at reserve(), including pool-timeout teardown.
+            if slot is not None:
+                self.slots.remove(slot)
+                self.available.set()
+                if self.closed or loop.time() >= slot.expires:
+                    await slot.close()
+                else:
+                    slot.busy = False
+                    slot.idle_until = loop.time() + _IDLE_SECONDS
+                    self.slots.append(slot)
+                    # Do not retain request context (credentials, traces) in a timer.
+                    slot.timer = loop.call_at(
+                        min(slot.expires, slot.idle_until), self.expire, slot, context=Context()
+                    )
 
     async def aclose(self):
         self.closed = True

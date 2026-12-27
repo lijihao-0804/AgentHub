@@ -13,11 +13,17 @@ import httpx
 
 from packages.model_gateway.adapters.common import transport as _transport
 from packages.model_gateway.adapters.common.transport import guarded_http_client
+from packages.model_gateway.adapters.litellm.warmup import offline_sdk
+from packages.model_gateway.adapters.openai_compatible.errors import _status_error
 from packages.model_gateway.egress import (
     TARGET_FORBIDDEN,
     ProviderEgressError,
     ProviderEgressPolicy,
 )
+from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
+
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+MAX_ERROR_BYTES = 64 * 1024
 
 GuardedProviderTransport = _transport.GuardedProviderTransport
 TransportFactory = _transport.TransportFactory
@@ -45,11 +51,35 @@ class _LegacyExports(ModuleType):
 sys.modules[__name__].__class__ = _LegacyExports
 
 
-@dataclass(frozen=True)
+@dataclass
 class GuardedSDKClient:
     client: Any
     transport: GuardedProviderTransport
     base_url: str
+    failure: ModelGatewayError | None = None
+
+
+async def _buffer_bounded(response: httpx.Response, limit: int) -> None:
+    """Let HTTPX cache a single bounded decoded body for both SDK and receipt."""
+    if response.is_stream_consumed:
+        if len(response.content) > limit:
+            raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+        return
+    decoded = response.aiter_bytes
+
+    async def limited(*args, **kwargs):
+        size = 0
+        async for part in decoded(*args, **kwargs):
+            size += len(part)
+            if size > limit:
+                raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+            yield part
+
+    response.aiter_bytes = limited
+    try:
+        await response.aread()
+    finally:
+        response.aiter_bytes = decoded
 
 
 @asynccontextmanager
@@ -73,9 +103,25 @@ async def guarded_sdk_client(
         streaming=streaming,
     ) as bound:
         http_client = bound.client
-        if response_hook is not None:
-            http_client.event_hooks["response"].append(response_hook)
+        http_client.headers["Accept-Encoding"] = "identity"
+
+        async def observe(response: httpx.Response):
+            try:
+                if not response.is_success:
+                    await _buffer_bounded(response, MAX_ERROR_BYTES)
+                    raise _status_error(response)
+                if not streaming:
+                    await _buffer_bounded(response, MAX_RESPONSE_BYTES)
+                if response_hook is not None:
+                    await response_hook(response)
+            except ModelGatewayError as error:
+                # The SDK may wrap hook exceptions as a synthetic HTTP 500.
+                guarded.failure = error
+                raise
+
+        http_client.event_hooks["response"].append(observe)
         if provider.strip().lower().replace("_", "-") == "deepseek":
+            offline_sdk()
             from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
             class GuardedHTTPHandler(AsyncHTTPHandler):
@@ -106,4 +152,5 @@ async def guarded_sdk_client(
                 timeout=timeout,
                 http_client=http_client,
             )
-        yield GuardedSDKClient(sdk, bound.transport, bound.base_url)
+        guarded = GuardedSDKClient(sdk, bound.transport, bound.base_url)
+        yield guarded

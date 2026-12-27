@@ -24,6 +24,7 @@ class _CircuitState:
     consecutive_failures: int = 0
     opened_at: float | None = None
     probe: object | None = None
+    anonymous_until: float | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,8 @@ class ModelCircuitBreaker:
 
     def _available(self, key: _Key, now: float) -> bool:
         state = self._states.get(key)
+        if state and state.anonymous_until is not None and now >= state.anonymous_until:
+            state.probe = state.anonymous_until = None
         return (
             state is None
             or state.opened_at is None
@@ -131,7 +134,19 @@ class ModelCircuitBreaker:
         return state.probe
 
     def allow(self, provider: str, model: str) -> bool:
-        return self.acquire(provider, model) is not None
+        """Legacy boolean admission cannot return a ticket. Bound its probe lifetime."""
+        key = _route(provider, model)
+        now = self._clock()
+        with self._lock:
+            if not self._available(key, now):
+                return False
+            state = self._states.get(key)
+            if state and state.opened_at is not None:
+                self._claim(key)
+                # Even when reopening is immediate, do not admit another
+                # boolean caller in the same burst.
+                state.anonymous_until = now + (self.recovery_timeout_seconds or 1.0)
+            return True
 
     def acquire(self, provider: str, model: str) -> tuple[str, str, object] | None:
         """Single-scope API for the provider's default endpoint."""
@@ -157,6 +172,15 @@ class ModelCircuitBreaker:
             owner = state.probe if state and state.opened_at is not None else self._closed.get(key)
             if ticket is not _UNTRACKED and (ticket is None or ticket is not owner):
                 return
+            if (
+                ticket is _UNTRACKED
+                and state is not None
+                and state.probe is not None
+                and state.anonymous_until is None
+            ):
+                return  # A late legacy result cannot settle a ticketed probe.
+            if state is not None:
+                state.anonymous_until = None
             if success is None:
                 if state:
                     state.probe = None
@@ -167,7 +191,16 @@ class ModelCircuitBreaker:
             if state is None:
                 if len(self._states) >= self._max_states:
                     # Evict the oldest failure, never an in-flight probe.
-                    victim = next((k for k, v in self._states.items() if v.probe is None), None)
+                    now = self._clock()
+                    victim = next(
+                        (
+                            k
+                            for k, v in self._states.items()
+                            if v.probe is None
+                            or (v.anonymous_until is not None and now >= v.anonymous_until)
+                        ),
+                        None,
+                    )
                     if victim is None:
                         return
                     self._states.pop(victim)

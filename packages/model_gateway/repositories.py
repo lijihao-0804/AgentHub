@@ -8,7 +8,6 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import set_committed_value
 
 from packages.core.config.settings import Settings, get_settings
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -81,7 +80,17 @@ class SqlAlchemyModelGatewayRepository:
                 secret = cipher.decrypt(credential.secret_ciphertext)
             except CredentialEncryptionError as exc:
                 raise ModelGatewayError(ModelGatewayErrorCode.MODEL_AUTH_FAILED) from exc
-            set_committed_value(credential, "secret", secret)
+            # Never attach decrypted material to the identity map, even as
+            # "committed" state. Only a transient execution copy leaves here.
+            return ProviderCredential(
+                id=credential.id,
+                workspace_id=credential.workspace_id,
+                provider=credential.provider,
+                name=credential.name,
+                base_url=credential.base_url,
+                enabled=credential.enabled,
+                secret=secret,
+            )
         elif credential is not None and credential.secret is not None:
             settings = self.settings or get_settings()
             if not settings.credential_allow_legacy_plaintext:

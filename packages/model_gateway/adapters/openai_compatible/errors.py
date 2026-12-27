@@ -9,7 +9,7 @@ import httpx
 
 from packages.core.canonical.json_parse import load_unique_json
 from packages.model_gateway.egress import ProviderEgressError
-from packages.model_gateway.errors import ModelGatewayError
+from packages.model_gateway.errors import ModelGatewayError, ProviderRejection
 from packages.model_gateway.errors import ModelGatewayErrorCode as Code
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
 
@@ -91,7 +91,7 @@ def _status_error(response: httpx.Response) -> ModelGatewayError:
     if status in (401, 403):
         return ModelGatewayError(Code.MODEL_AUTH_FAILED)
     if status in (400, 422):
-        return ModelGatewayError(_rejection(response))
+        return ProviderRejection(_rejection(response))
     if status == 429:
         code = Code.MODEL_RATE_LIMITED
     elif status == 408:
@@ -100,7 +100,7 @@ def _status_error(response: httpx.Response) -> ModelGatewayError:
         code = Code.MODEL_PROVIDER_UNAVAILABLE
     else:
         return ModelGatewayError(Code.MODEL_BAD_RESPONSE)
-    return ModelGatewayError(code, retryable=True, retry_after_seconds=_retry_after(response))
+    return ProviderRejection(code, retryable=True, retry_after_seconds=_retry_after(response))
 
 
 def normalize_error(error: Exception, bound: Any = None) -> Exception:

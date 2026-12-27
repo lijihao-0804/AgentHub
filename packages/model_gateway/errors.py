@@ -72,6 +72,10 @@ class ModelGatewayError(Exception):
         super().__init__(self.message)
 
 
+class ProviderRejection(ModelGatewayError):
+    """A complete HTTP refusal observed by the adapter, never an inferred SDK status."""
+
+
 class EmptyModelResponseError(ModelGatewayError):
     """A completed call with neither visible text nor tool calls."""
 
@@ -132,6 +136,7 @@ __all__ = [
     "EmptyModelResponseError",
     "ModelGatewayError",
     "ModelGatewayErrorCode",
+    "ProviderRejection",
     "TransportFailure",
     "transport_failure_kind",
 ]

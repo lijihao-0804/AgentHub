@@ -144,7 +144,7 @@ async def stream_response(
             if raw_usage is not None:
                 usage = normalize_usage(raw_usage)
                 final_usage = False
-            if raw.get("choices") == []:
+            if raw.get("choices") == [] or ("choices" not in raw and raw_usage is not None):
                 if raw_usage is not None:
                     final_usage = usage is not None
                 continue
