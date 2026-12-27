@@ -349,7 +349,7 @@ class AgentReleaseService:
     ) -> None:
         await AgentRunService._resolve_effective_snapshots(session, context, spec)
         await AgentRunService._resolve_effective_wiki_publications(session, context, spec)
-        for profile in spec.model_plan.chain:
+        for profile in sorted(spec.model_plan.chain, key=lambda item: item.provider_credential_id):
             credential = (
                 await session.execute(
                     select(ProviderCredential.id, ProviderCredential.base_url)
@@ -376,9 +376,31 @@ class AgentReleaseService:
         tools = await PublishedToolResolver(session).list_definitions(
             workspace_id=version.workspace_id, agent_version_id=version.id
         )
-        for definition in tools:
-            enabled_tool = await session.scalar(
-                select(Tool.id)
+        # MCP discovery and sync also lock the connection before its tools.
+        # Acquire the entire connection set first, even for interleaved revisions.
+        connection_ids = {
+            item.mcp_connection_id for item in tools if item.mcp_connection_id is not None
+        }
+        if connection_ids:
+            enabled_connections = await session.scalars(
+                select(McpConnection.id)
+                .where(
+                    McpConnection.workspace_id == version.workspace_id,
+                    McpConnection.id.in_(connection_ids),
+                    McpConnection.enabled.is_(True),
+                    (McpConnection.auth_type != McpAuthType.BEARER)
+                    | McpConnection.secret_ciphertext.is_not(None),
+                )
+                .order_by(McpConnection.id)
+                .with_for_update(read=True)
+            )
+            if set(enabled_connections) != connection_ids:
+                raise _dependency_error()
+        revision_ids = {item.revision_id for item in tools}
+        if revision_ids:
+            enabled_revisions = await session.scalars(
+                select(ToolRevision.id)
+                .select_from(Tool)
                 .join(
                     ToolRevision,
                     (ToolRevision.workspace_id == Tool.workspace_id)
@@ -386,27 +408,14 @@ class AgentReleaseService:
                 )
                 .where(
                     Tool.workspace_id == version.workspace_id,
-                    ToolRevision.id == definition.revision_id,
+                    ToolRevision.id.in_(revision_ids),
                     Tool.enabled.is_(True),
                 )
+                .order_by(Tool.id, ToolRevision.id)
                 .with_for_update(read=True, of=Tool)
             )
-            if enabled_tool is None:
+            if set(enabled_revisions) != revision_ids:
                 raise _dependency_error()
-            if definition.mcp_connection_id is not None:
-                connection = await session.scalar(
-                    select(McpConnection.id)
-                    .where(
-                        McpConnection.workspace_id == version.workspace_id,
-                        McpConnection.id == definition.mcp_connection_id,
-                        McpConnection.enabled.is_(True),
-                        (McpConnection.auth_type != McpAuthType.BEARER)
-                        | McpConnection.secret_ciphertext.is_not(None),
-                    )
-                    .with_for_update(read=True)
-                )
-                if connection is None:
-                    raise _dependency_error()
 
     @staticmethod
     def _check_baseline(agent: Agent, expected_version: UUID) -> UUID:

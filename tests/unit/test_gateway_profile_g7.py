@@ -20,7 +20,13 @@ from packages.control_plane.rbac import WORKSPACE_ADMIN_PERMISSIONS
 from packages.core.errors.exceptions import AgentHubError
 
 WORKSPACE = uuid4()
-ADMIN = SimpleNamespace(workspace_id=str(WORKSPACE), permissions=WORKSPACE_ADMIN_PERMISSIONS)
+ADMIN = SimpleNamespace(
+    workspace_id=str(WORKSPACE),
+    permissions=WORKSPACE_ADMIN_PERMISSIONS,
+    user_id=str(uuid4()),
+    organization=SimpleNamespace(organization_id=str(uuid4())),
+    request_id="profile-write",
+)
 PROFILE = {
     "provider_credential_id": uuid4(),
     "model": "deepseek-flash",
@@ -41,7 +47,11 @@ def _session(provider="deepseek", base_url="https://api.deepseek.com"):
         }
     )
     return SimpleNamespace(
-        execute=AsyncMock(return_value=Mock(one_or_none=Mock(return_value=row))),
+        execute=AsyncMock(
+            return_value=Mock(
+                one_or_none=Mock(return_value=row), scalar_one=Mock(return_value="read committed")
+            )
+        ),
         scalar=AsyncMock(),
         commit=AsyncMock(),
         add=Mock(),

@@ -25,9 +25,17 @@ from packages.model_gateway.models import ModelProfile
 class _ScalarSession:
     def __init__(self, profile: ModelProfile | None) -> None:
         self.profile = profile
+        self.audits = []
+        self.committed = False
 
     async def scalar(self, _statement):
         return self.profile
+
+    def add(self, row):
+        self.audits.append(row)
+
+    async def commit(self):
+        self.committed = True
 
 
 class _HealthGateway:

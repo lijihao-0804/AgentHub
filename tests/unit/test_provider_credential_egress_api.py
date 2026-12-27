@@ -7,21 +7,30 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 
 from apps.api.dependencies import get_db_session
+from apps.api.error_handlers import install_error_handlers
 from apps.api.knowledge_dependencies import get_workspace_context
 from apps.api.routes import product_control_plane as product_control_plane_route
+from packages.control_plane.models import AuditLog
 from packages.control_plane.product_control_plane import ProductControlPlaneService
 from packages.control_plane.rbac import WORKSPACE_ADMIN
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.errors.handlers import install_error_handlers
+from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.egress import ENDPOINT_INVALID
 from packages.model_gateway.models import ProviderCredential
 
 _WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000001")
 _CREDENTIAL_ID = UUID("00000000-0000-0000-0000-000000000002")
 _ENDPOINT = f"/api/v1/workspaces/{_WORKSPACE_ID}/provider-credentials"
+
+
+@pytest.fixture(autouse=True)
+def _local_cipher(monkeypatch):
+    cipher = ProviderCredentialCipher(Fernet.generate_key())
+    monkeypatch.setattr(ProviderCredentialCipher, "from_settings", lambda: cipher)
 
 
 class _Result:
@@ -39,15 +48,22 @@ class _Result:
     def one_or_none(self):
         return SimpleNamespace(_mapping=self._mapping)
 
+    def scalar_one(self):
+        return "read committed"
+
 
 class _Session:
     def __init__(self, credential: ProviderCredential | None = None) -> None:
         self.credential = credential
         self.added: list[ProviderCredential] = []
+        self.audits: list[AuditLog] = []
         self.commits = 0
         self.rollbacks = 0
 
-    def add(self, credential: ProviderCredential) -> None:
+    def add(self, credential: ProviderCredential | AuditLog) -> None:
+        if isinstance(credential, AuditLog):
+            self.audits.append(credential)
+            return
         if credential.id is None:
             credential.id = uuid4()
         if credential.created_at is None:
@@ -64,6 +80,9 @@ class _Session:
     async def scalar(self, _statement):
         return self.credential
 
+    async def scalars(self, _statement):
+        return []
+
     async def execute(self, _statement):
         assert self.credential is not None
         return _Result(self.credential)
@@ -72,6 +91,9 @@ class _Session:
 def _context() -> SimpleNamespace:
     return SimpleNamespace(
         workspace_id=str(_WORKSPACE_ID),
+        user_id=str(uuid4()),
+        organization=SimpleNamespace(organization_id=str(uuid4())),
+        request_id="egress-api",
         permissions=frozenset({WORKSPACE_ADMIN, "workspace_read"}),
     )
 

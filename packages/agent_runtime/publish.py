@@ -250,6 +250,7 @@ class AgentPublishService:
         *,
         published_only: bool = False,
     ) -> list[Agent]:
+        self._require_permission(context, "workspace_read")
         workspace_id = _workspace_id(context)
         query = select(Agent).where(Agent.workspace_id == workspace_id)
         if published_only:
@@ -264,6 +265,7 @@ class AgentPublishService:
     async def get_draft(
         self, session: AsyncSession, context: WorkspaceExecutionContext, agent_id: UUID
     ) -> Agent:
+        self._require_permission(context, "workspace_read")
         agent = await self._load_agent(session, context, agent_id)
         if agent is None:
             raise AgentHubError("AGENT_NOT_FOUND", "The agent was not found.", 404)
@@ -406,7 +408,9 @@ class AgentPublishService:
         agent = await self._load_agent(session, context, agent_id)
         if agent is None:
             raise AgentHubError("AGENT_NOT_FOUND", "The agent was not found.", 404)
-        resolved_spec, resolved_spec_hash = await self._resolve_draft_spec(session, context, agent)
+        resolved_spec, resolved_spec_hash = await self._resolve_draft_spec(
+            session, context, agent, share_lock=False
+        )
         return {
             "status": "READY",
             "agent_id": agent.id,
@@ -472,6 +476,8 @@ class AgentPublishService:
         session: AsyncSession,
         context: WorkspaceExecutionContext,
         agent: Agent,
+        *,
+        share_lock: bool = True,
     ) -> tuple[dict[str, Any], str]:
         self._validate_draft_fields(
             name=agent.name,
@@ -494,7 +500,9 @@ class AgentPublishService:
             )
         _validate_published_context_budget(resolved_runtime, resolved_model)
         bindings = await self._resolve_knowledge(session, context, agent)
-        wiki_binding = await self._resolve_wiki_binding(session, context, agent)
+        wiki_binding = await self._resolve_wiki_binding(
+            session, context, agent, share_lock=share_lock
+        )
         tools = await self._resolve_tools(
             session,
             context,
@@ -553,6 +561,7 @@ class AgentPublishService:
     async def list_versions(
         self, session: AsyncSession, context: WorkspaceExecutionContext, agent_id: UUID
     ) -> list[AgentVersion]:
+        self._require_permission(context, "workspace_read")
         await self.get_draft(session, context, agent_id)
         workspace_id = _workspace_id(context)
         result = await session.scalars(
@@ -607,8 +616,7 @@ class AgentPublishService:
             has_tools = bool(
                 list(bindings)
                 or profile_id
-                or agent.runtime_config.get("working_state_enabled")
-                or (agent.runtime_config.get("tool_output_offload") or {}).get("enabled")
+                or _runtime_requires_tool_calling(agent.runtime_config)
             )
         required = CapabilityRequirements(
             required=frozenset({"tool_calling"} if has_tools else set())
@@ -778,6 +786,8 @@ class AgentPublishService:
         session: AsyncSession,
         context: WorkspaceExecutionContext,
         agent: Agent,
+        *,
+        share_lock: bool = True,
     ) -> dict[str, Any] | None:
         """Resolve the draft Wiki binding once, at publish time.
 
@@ -795,12 +805,10 @@ class AgentPublishService:
         )
         if binding is None:
             return None
-        wiki_context = context.model_copy(
-            update={"permissions": context.permissions | frozenset({"knowledge_run"})}
-        )
+        self._require_permission(context, "knowledge_run")
         if binding.binding_mode == "LATEST":
             compilation = await self._latest_publishable_wiki(
-                session, wiki_context, agent.workspace_id, binding.knowledge_base_id
+                session, context, agent.workspace_id, binding.knowledge_base_id
             )
             if compilation is None:
                 raise AgentHubError(
@@ -829,7 +837,7 @@ class AgentPublishService:
                     422,
                 )
         await WikiService().sources(
-            session, wiki_context, compilation, require_current=False, share_lock=True
+            session, context, compilation, require_current=False, share_lock=share_lock
         )
         return {
             "schema_version": 1,
@@ -1056,6 +1064,22 @@ class AgentPublishService:
                 "The knowledge binding mode is invalid.",
                 422,
             )
+
+
+def _runtime_requires_tool_calling(runtime: Mapping[str, Any]) -> bool:
+    """Include implicit runtime tools even when no ToolRevision is bound."""
+    if runtime.get("working_state_enabled") is True:
+        return True
+    for key, flag in (
+        ("subagents", "enabled"),
+        ("research_subagents", "enabled"),
+        ("memory", "thread_history_search"),
+        ("tool_output_offload", "enabled"),
+    ):
+        block = runtime.get(key)
+        if isinstance(block, Mapping) and block.get(flag) is True:
+            return True
+    return False
 
 
 def _model_snapshot(model, retry_policy, *, adaptive):

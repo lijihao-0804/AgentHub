@@ -253,7 +253,7 @@ async def test_publish_resolution_freezes_normalized_primary_and_explicit_null_f
     async def resolve_knowledge(_session, _context, _agent):
         return ()
 
-    async def resolve_wiki_binding(_session, _context, _agent):
+    async def resolve_wiki_binding(_session, _context, _agent, *, share_lock=True):
         return None
 
     async def resolve_tools(_session, _context, _agent, *, wiki_bound):

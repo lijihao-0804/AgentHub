@@ -7,12 +7,12 @@ publication semantics.
 
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import fields
 from decimal import Decimal
 from time import perf_counter
 from typing import Any, NoReturn
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -27,6 +27,7 @@ from packages.agent_runtime.models import (
     ToolRevision,
 )
 from packages.agent_runtime.tool_revisions import validate_tool_spec
+from packages.control_plane.audit import append_audit
 from packages.control_plane.rbac import WORKSPACE_ADMIN
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -39,11 +40,17 @@ from packages.knowledge.models import (
     KnowledgeSnapshotItem,
 )
 from packages.model_gateway.contracts import ModelCapabilities, ModelGateway
-from packages.model_gateway.credentials import CredentialEncryptionError
+from packages.model_gateway.credentials import (
+    CredentialEncryptionError,
+    ProviderCredentialCipher,
+    encrypt_provider_credential_secret,
+)
 from packages.model_gateway.egress import ProviderEgressError, normalize_provider_base_url
 from packages.model_gateway.errors import ModelGatewayError
+from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 from packages.model_gateway.provider_policy import validate_profile_policy
+from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.tools.validation import validate_executable_tool_spec
 from packages.wiki.models import WikiCompilation
 
@@ -291,6 +298,76 @@ def _require(context: WorkspaceExecutionContext, permission: str) -> UUID:
     return _workspace_id(context)
 
 
+def _audit(
+    session: AsyncSession,
+    context: WorkspaceExecutionContext,
+    action: str,
+    resource_type: str,
+    resource_id: UUID,
+    *,
+    count: int | None = None,
+) -> None:
+    # Only fixed operation names, scoped identifiers and binding counts. Never
+    # persist provider configuration, PATCH payloads, prompts or tool schemas.
+    append_audit(
+        session,
+        action=action,
+        resource_type=resource_type,
+        resource_id=str(resource_id),
+        actor_user_id=_principal_id(context),
+        organization_id=UUID(context.organization.organization_id),
+        workspace_id=_workspace_id(context),
+        request_id=context.request_id,
+        safe_metadata={} if count is None else {"binding_count": count},
+    )
+
+
+async def _lock_profile_graph(session: AsyncSession, workspace_id: UUID) -> None:
+    # A fallback edit and a provider route edit both affect other rows. Take
+    # this lock before any row locks, then read the graph in fresh READ
+    # COMMITTED statements, including when two different roots are edited.
+    key = func.hashtextextended(f"agenthub:model-profile:{workspace_id}", 0)
+    result = await session.execute(
+        select(func.current_setting("transaction_isolation"), func.pg_advisory_xact_lock(key))
+    )
+    if result.scalar_one() != "read committed":
+        raise AgentHubError(
+            "MODEL_PROFILE_WRITE_CONFLICT",
+            "Model profile changes require a read committed transaction.",
+            409,
+        )
+
+
+class _HealthRepository(SqlAlchemyModelGatewayRepository):
+    """Release the request connection after the gateway's last health lookup."""
+
+    async def get_provider_credential(
+        self, context: WorkspaceExecutionContext, credential_id: UUID
+    ) -> ProviderCredential | None:
+        credential = await super().get_provider_credential(context, credential_id)
+        # Encrypted credentials already return a transient execution copy.
+        # Detach an explicitly allowed legacy row before rollback expires it.
+        if credential is not None and credential in self.session:
+            self.session.expunge(credential)
+        await self.session.rollback()
+        return credential
+
+
+def _health_gateway(session: AsyncSession, gateway: ModelGateway) -> ModelGateway:
+    if not isinstance(gateway, SqlAlchemyModelGateway):
+        return gateway
+    repository = gateway.repository
+    if repository.session is not session:
+        raise AgentHubError("MODEL_GATEWAY_UNAVAILABLE", "Invalid health session.", 503)
+    # Keep the original resolver, pilot budget, quota, breaker, trace and
+    # provider adapter. Only this call's final credential lookup ends the read.
+    scoped = copy(gateway)
+    scoped.repository = _HealthRepository(
+        session, credential_cipher=repository.credential_cipher, settings=repository.settings
+    )
+    return scoped
+
+
 def _not_found(code: str, message: str) -> NoReturn:
     raise AgentHubError(code, message, 404)
 
@@ -452,15 +529,21 @@ class ProductControlPlaneService:
         provider = _provider_name(provider)
         base_url = _validated_provider_base_url(base_url)
         credential = ProviderCredential(
+            id=uuid4(),
             workspace_id=workspace_id,
             provider=provider,
             name=name.strip(),
-            secret=secret,
             base_url=base_url,
             enabled=enabled,
         )
-        session.add(credential)
         try:
+            encrypt_provider_credential_secret(
+                credential, secret, cipher=ProviderCredentialCipher.from_settings()
+            )
+            session.add(credential)
+            _audit(
+                session, context, "provider_credential.create", "provider_credential", credential.id
+            )
             await session.commit()
         except (CredentialEncryptionError, IntegrityError) as exc:
             await session.rollback()
@@ -485,6 +568,11 @@ class ProductControlPlaneService:
         values: dict[str, Any],
     ) -> dict[str, Any]:
         workspace_id = _require(context, WORKSPACE_ADMIN)
+        if not values.keys() <= {"name", "base_url", "enabled"}:
+            raise AgentHubError("INVALID_PROVIDER_CREDENTIAL", "Invalid credential update.", 422)
+        if "base_url" in values:
+            values = {**values, "base_url": _validated_provider_base_url(values["base_url"])}
+            await _lock_profile_graph(session, workspace_id)
         credential = await session.scalar(
             select(ProviderCredential)
             .where(
@@ -492,17 +580,34 @@ class ProductControlPlaneService:
                 ProviderCredential.workspace_id == workspace_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if credential is None:
             _not_found("PROVIDER_CREDENTIAL_NOT_FOUND", "The provider credential was not found.")
         if "base_url" in values:
-            values = {
-                **values,
-                "base_url": _validated_provider_base_url(values["base_url"]),
-            }
+            proposed = ProviderCredential(provider=credential.provider, base_url=values["base_url"])
+            profiles = await session.scalars(
+                select(ModelProfile)
+                .where(
+                    ModelProfile.workspace_id == workspace_id,
+                    ModelProfile.provider_credential_id == credential_id,
+                )
+                .order_by(ModelProfile.id)
+                .execution_options(populate_existing=True)
+            )
+            try:
+                for profile in profiles:
+                    validate_profile_policy(profile, proposed)
+            except (ArithmeticError, TypeError, ValueError, RecursionError, ModelGatewayError):
+                raise AgentHubError(
+                    "INVALID_MODEL_PROFILE", "A model profile is incompatible with this route.", 422
+                ) from None
         for key, value in values.items():
             setattr(credential, key, value.strip() if key == "name" else value)
         try:
+            _audit(
+                session, context, "provider_credential.update", "provider_credential", credential_id
+            )
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -528,11 +633,17 @@ class ProductControlPlaneService:
                 ProviderCredential.workspace_id == workspace_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if credential is None:
             _not_found("PROVIDER_CREDENTIAL_NOT_FOUND", "The provider credential was not found.")
-        credential.secret = secret
         try:
+            encrypt_provider_credential_secret(
+                credential, secret, cipher=ProviderCredentialCipher.from_settings()
+            )
+            _audit(
+                session, context, "provider_credential.rotate", "provider_credential", credential_id
+            )
             await session.commit()
         except (CredentialEncryptionError, IntegrityError) as exc:
             await session.rollback()
@@ -580,10 +691,12 @@ class ProductControlPlaneService:
         values: dict[str, Any],
     ) -> ModelProfile:
         workspace_id = _require(context, "agent_edit")
+        await _lock_profile_graph(session, workspace_id)
         await self._validate_profile_values(session, workspace_id, None, values)
-        profile = ModelProfile(workspace_id=workspace_id, **values)
+        profile = ModelProfile(id=uuid4(), workspace_id=workspace_id, **values)
         session.add(profile)
         try:
+            _audit(session, context, "model_profile.create", "model_profile", profile.id)
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -600,10 +713,12 @@ class ProductControlPlaneService:
         values: dict[str, Any],
     ) -> ModelProfile:
         workspace_id = _require(context, "agent_edit")
+        await _lock_profile_graph(session, workspace_id)
         profile = await session.scalar(
             select(ModelProfile)
             .where(ModelProfile.id == profile_id, ModelProfile.workspace_id == workspace_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if profile is None:
             _not_found("MODEL_PROFILE_NOT_FOUND", "The model profile was not found.")
@@ -622,6 +737,7 @@ class ProductControlPlaneService:
         for key, value in values.items():
             setattr(profile, key, value)
         try:
+            _audit(session, context, "model_profile.update", "model_profile", profile_id)
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -639,13 +755,17 @@ class ProductControlPlaneService:
     ) -> dict[str, Any]:
         workspace_id = _require(context, "agent_edit")
         profile = await session.scalar(
-            select(ModelProfile).where(
+            select(ModelProfile.id).where(
                 ModelProfile.id == profile_id,
                 ModelProfile.workspace_id == workspace_id,
             )
         )
         if profile is None:
             _not_found("MODEL_PROFILE_NOT_FOUND", "The model profile was not found.")
+        gateway = _health_gateway(session, gateway)
+        # Record the billable request before dispatch, without claiming success.
+        _audit(session, context, "model_profile.test_requested", "model_profile", profile_id)
+        await session.commit()
         started = perf_counter()
         result = await gateway.health(context, profile_id)
         return {
@@ -791,6 +911,7 @@ class ProductControlPlaneService:
                 created_by=_principal_id(context),
             )
             session.add(revision)
+            _audit(session, context, "tool.create", "tool", tool.id)
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -811,6 +932,7 @@ class ProductControlPlaneService:
         for key, value in values.items():
             setattr(tool, key, value.strip() if key == "name" else value)
         try:
+            _audit(session, context, "tool.update", "tool", tool_id)
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -902,6 +1024,14 @@ class ProductControlPlaneService:
             ]
         )
         try:
+            _audit(
+                session,
+                context,
+                "agent.knowledge_bindings.replace",
+                "agent",
+                agent_id,
+                count=len(bindings),
+            )
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -995,6 +1125,14 @@ class ProductControlPlaneService:
                 )
             )
         try:
+            _audit(
+                session,
+                context,
+                "agent.wiki_binding.replace",
+                "agent",
+                agent_id,
+                count=int(binding is not None),
+            )
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -1080,6 +1218,14 @@ class ProductControlPlaneService:
             ]
         )
         try:
+            _audit(
+                session,
+                context,
+                "agent.tool_bindings.replace",
+                "agent",
+                agent_id,
+                count=len(bindings),
+            )
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()

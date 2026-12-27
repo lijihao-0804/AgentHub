@@ -23,7 +23,7 @@ def publication():
     publisher._load_agent = AsyncMock(return_value=agent)
     spec = {"spec_schema_version": 2, "model": {"temperature": "0.1"}, "prompt": "original"}
 
-    async def resolve(*args):
+    async def resolve(*args, share_lock=True):
         snapshot = dict(spec)
         return snapshot, canonical_json_hash(snapshot)
 
