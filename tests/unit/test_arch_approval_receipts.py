@@ -64,6 +64,9 @@ def case():
     session = MagicMock(spec=AsyncSession)
     session.__aenter__.return_value = session
     session.scalar.side_effect = [run, row]
+    # Receipt writes use the database clock independently of the lease clock.
+    session.execute.return_value = MagicMock()
+    session.execute.return_value.scalar_one.return_value = now
     return SimpleNamespace(
         run=run, ctx=ctx, row=row, session=session, svc=ApprovalService(lambda: session), now=now
     )
@@ -91,6 +94,7 @@ def published(case, effect):
     )
     case.session.scalar.side_effect = [case.run, case.row, version]
     result = MagicMock()
+    result.scalar_one.return_value = case.now
     result.scalars.return_value.all.return_value = [revision]
     case.session.execute.return_value = result
 

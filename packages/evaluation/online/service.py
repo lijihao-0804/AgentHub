@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.errors.exceptions import AgentHubError
@@ -86,33 +87,22 @@ class OnlineEvaluationService:
         source_run_id: UUID,
         thread_id: str,
     ) -> EvaluationOnlineSample:
-        # Serialize concurrent deliveries before checking the unique sample key.
         policy = await self._session.scalar(
-            select(EvaluationOnlinePolicy)
-            .where(
+            select(EvaluationOnlinePolicy).where(
                 EvaluationOnlinePolicy.workspace_id == workspace_id,
                 EvaluationOnlinePolicy.id == policy_id,
             )
-            .with_for_update()
         )
         if policy is None:
             raise ValueError("ONLINE_POLICY_NOT_FOUND")
-        existing = await self._session.scalar(
-            select(EvaluationOnlineSample).where(
-                EvaluationOnlineSample.workspace_id == workspace_id,
-                EvaluationOnlineSample.policy_id == policy_id,
-                EvaluationOnlineSample.source_run_id == source_run_id,
-            )
-        )
-        if existing is not None:
-            return existing
         included = is_included(
             salt=policy.salt,
             workspace_id=str(workspace_id),
             thread_id=thread_id,
             rate_bps=policy.sample_rate_bps,
         )
-        sample = EvaluationOnlineSample(
+        # Only competing deliveries for the same run and policy should wait.
+        statement = insert(EvaluationOnlineSample).values(
             workspace_id=workspace_id,
             policy_id=policy_id,
             source_run_id=source_run_id,
@@ -123,8 +113,23 @@ class OnlineEvaluationService:
             ),
             state="SAMPLED",
         )
-        self._session.add(sample)
-        await self._session.flush()
+        await self._session.execute(
+            statement.on_conflict_do_nothing(constraint="uq_eval_online_samples_run")
+        )
+        # Use a separate statement for a fresh READ COMMITTED snapshot after a
+        # concurrent insert. Hold this sample lock through scoring and alerting.
+        sample = await self._session.scalar(
+            select(EvaluationOnlineSample)
+            .where(
+                EvaluationOnlineSample.workspace_id == workspace_id,
+                EvaluationOnlineSample.policy_id == policy_id,
+                EvaluationOnlineSample.source_run_id == source_run_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if sample is None:
+            raise ValueError("ONLINE_SAMPLE_NOT_FOUND")
         return sample
 
     async def process_sample(

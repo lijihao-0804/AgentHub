@@ -25,6 +25,7 @@ from packages.threads.coach_requests import CoachRequest
 
 ONLINE_TASK = "agenthub.observe_terminal_run"
 WINDOW = 20
+_FINAL_STATUSES = ("SUCCEEDED", "FAILED", "CANCELLED")
 _SECRET = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._~+/=-]{8,})", re.I)
 _logger = logging.getLogger(__name__)
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="online-eval")
@@ -67,7 +68,9 @@ def observation(run, output_prefix: str | None) -> dict[str, Any]:
         "possible_secret": True
         if _SECRET.search(output)
         else (False if successful and not truncated else None),
-        "latency_ms": (run.completed_at - run.started_at).total_seconds() * 1000,
+        "latency_ms": (run.completed_at - run.started_at).total_seconds() * 1000
+        if run.started_at is not None and run.completed_at is not None
+        else None,
     }
 
 
@@ -121,7 +124,7 @@ def _candidates(workspace_id: UUID):
         *_production_origin(workspace_id),
         AgentRun.thread_id.is_not(None),
         AgentRun.completed_at.is_not(None),
-        AgentRun.status.in_(("SUCCEEDED", "FAILED", "CANCELLED", "NEEDS_ATTENTION")),
+        AgentRun.status.in_(_FINAL_STATUSES),
     )
 
 
@@ -265,7 +268,7 @@ async def observe(
             )
         )
     ).one_or_none()
-    if run is None:
+    if run is None or run.status not in _FINAL_STATUSES:
         return
     # Gate policy selection before recording a sample or reading output.
     query = select(Policy).where(

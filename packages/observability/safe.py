@@ -27,6 +27,11 @@ _REDACTED_KEY_PARTS = (
     "authorization",
     "cookie",
     "privatekey",
+    "input",
+    "output",
+    "answer",
+    "query",
+    "response",
 )
 _REDACTED_TOKEN_KEYS = frozenset(
     {
@@ -54,7 +59,7 @@ def _safe_value(value: Any, *, depth: int = 0) -> Any:
     if isinstance(value, Mapping):
         result: dict[str, Any] = {}
         for key, nested in islice(value.items(), 32):
-            if not isinstance(key, str) or _is_redacted_key(key):
+            if not isinstance(key, str) or _is_redacted_key(key, nested):
                 continue
             result[str(key)] = _safe_value(nested, depth=depth + 1)
         return result
@@ -63,10 +68,21 @@ def _safe_value(value: Any, *, depth: int = 0) -> Any:
     return "[REDACTED_OBJECT]"
 
 
-def _is_redacted_key(key: Any) -> bool:
+def _is_redacted_key(key: Any, value: Any = None) -> bool:
     normalized = "".join(char for char in key.lower() if char.isalnum())
     if _redact_value(key) != key:
         return True
+    if normalized in {
+        "inputtokens",
+        "outputtokens",
+        "cachedinputtokens",
+        "totalinputtokens",
+        "totaloutputtokens",
+        "maxoutputtokens",
+        "responsestatuscode",
+        "responsems",
+    }:
+        return type(value) not in (int, float)
     return normalized in _COMPACT_TOKEN_KEYS or any(
         part in normalized for part in _REDACTED_KEY_PARTS
     )
@@ -84,7 +100,7 @@ def _safe_attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
         }:
             result.update(_gateway_fields({key: value}))
             continue
-        if not isinstance(key, str) or _is_redacted_key(key):
+        if not isinstance(key, str) or _is_redacted_key(key, value):
             continue
         normalized = key.lower()
         if isinstance(value, Decimal):

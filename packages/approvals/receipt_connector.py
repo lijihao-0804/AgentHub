@@ -17,17 +17,20 @@ Two implementations ship here:
 
 from __future__ import annotations
 
+import asyncio
+import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
-from urllib.parse import quote
 from uuid import UUID
 
-import httpx
+import httpx2
 
 from packages.approvals.contracts import ApprovalExecutionStatus
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.mcp.security import parse_endpoint_url
 
 
 @dataclass(frozen=True)
@@ -205,58 +208,80 @@ class LocalMcpReceiptConnector:
         )
 
 
-class HttpReceiptConnector:
-    """Read-only GET against an action-keyed external receipt service.
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate receipt field")
+    return result
 
-    Expected response JSON: ``{"found": bool, "status": str, "receipt": {...}}``.
-    Any transport/parse failure degrades to ``found=False`` with ``UNKNOWN`` so the
-    human still sees "could not query" rather than a false confirmation.
-    """
+
+class HttpReceiptConnector:
+    """One pinned HTTPS GET. Only an explicitly bound ledger entry can confirm a write."""
 
     source = "mcp-http"
 
     def __init__(self, base_url: str, *, timeout: float = 10.0) -> None:
-        self._base_url = base_url.rstrip("/")
+        self._base_url = base_url
         self._timeout = timeout
+
+    async def _read(self, workspace_id: UUID, logical_id: str, key: str):
+        from packages.mcp.client import _Observation, _PinnedAsyncHTTPTransport
+
+        if not re.fullmatch(
+            r"https://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]+)?(?:/[\w~-]+)*/?",
+            self._base_url,
+            re.ASCII,
+        ) or not all(re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", v) for v in (key, logical_id)):
+            raise ValueError("Invalid receipt lookup")
+        endpoint = parse_endpoint_url(self._base_url.rstrip("/") + "/receipts/" + key)
+        request = httpx2.Request(
+            "GET",
+            endpoint.url,
+            headers={
+                "Accept": "application/json",
+                "Accept-Encoding": "identity",
+                "X-AgentHub-Workspace-Id": str(workspace_id),
+                "X-AgentHub-Logical-Action-Id": logical_id,
+            },
+        )
+        async with _PinnedAsyncHTTPTransport(
+            endpoint, observation=_Observation(), allow_private_targets=False
+        ) as transport:
+            response = await transport.handle_async_request(request)
+            try:
+                if response.status_code == 404:
+                    return None
+                if (
+                    response.status_code != 200
+                    or response.headers.get("content-encoding", "identity").lower() != "identity"
+                    or response.headers.get("content-type", "").split(";")[0].strip().lower()
+                    != "application/json"
+                ):
+                    raise ValueError("Invalid receipt response")
+                data = bytearray()
+                async for chunk in response.aiter_raw():
+                    if len(data) + len(chunk) > 65536:
+                        raise ValueError("Receipt too large")
+                    data.extend(chunk)
+                body = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_fields)
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid receipt response")
+                canonical_json_hash(body)
+                return body
+            finally:
+                await response.aclose()
 
     async def query(
         self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
     ) -> ReceiptEvidence:
-        del workspace_id
         try:
-            async with httpx.AsyncClient(timeout=self._timeout, trust_env=False) as client:
-                resp = await client.get(
-                    f"{self._base_url}/receipts/{quote(idempotency_key, safe='')}"
-                )
-            if resp.status_code == 404:
-                return ReceiptEvidence(
-                    logical_action_id=logical_action_id,
-                    idempotency_key=idempotency_key,
-                    found=False,
-                    external_status="NOT_FOUND",
-                    receipt=None,
-                    source=self.source,
-                    retrieved_at=_now(),
-                )
-            resp.raise_for_status()
-            body = resp.json()
-            if (
-                type(body.get("found")) is not bool
-                or not isinstance(body.get("status"), str)
-                or (body.get("receipt") is not None and not isinstance(body["receipt"], dict))
-                or body.get("logical_action_id", logical_action_id) != logical_action_id
-                or body.get("idempotency_key", idempotency_key) != idempotency_key
-            ):
-                raise ValueError("Invalid receipt response")
-            return ReceiptEvidence(
+            async with asyncio.timeout(self._timeout):
+                body = await self._read(workspace_id, logical_action_id, idempotency_key)
+            return ledger_evidence(
+                body,
+                workspace_id=workspace_id,
                 logical_action_id=logical_action_id,
                 idempotency_key=idempotency_key,
-                found=body["found"],
-                external_status=body["status"],
-                receipt=body.get("receipt"),
-                source=self.source,
-                retrieved_at=_now(),
-                authoritative=True,
             )
         except Exception:
             return ReceiptEvidence(

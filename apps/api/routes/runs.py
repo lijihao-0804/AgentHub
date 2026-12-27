@@ -86,12 +86,15 @@ async def get_run_tools(
 
     checkpoint = (
         LangGraphCheckpointAdapter(request.app.state.settings.database_url)
-        if include_citations
+        if include_citations and "knowledge_run" in context.permissions
         else None
     )
-    return await RunEvidenceService().tools(
+    result = await RunEvidenceService().tools(
         session, context, run_id, citation_checkpoint=checkpoint
     )
+    if include_citations and checkpoint is None:
+        result["citation_refs"] = []
+    return result
 
 
 @router.get("/runs/{run_id}/evidence/{snapshot_id}/{chunk_id}")

@@ -16,6 +16,7 @@ from packages.agent_runtime.coach_scope import ordinary_run
 from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
+from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
 from packages.agent_runtime.run_transitions import (
     apply_approval_state,
     has_unknown_delegation,
@@ -53,6 +54,23 @@ from packages.core.execution_context.dispatch import current_action_claim
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolDefinition, ToolEffect, ToolRisk
 from packages.tools.runtime import PublishedToolResolver
+
+
+def _production_approval():
+    return (
+        select(AgentRun.id)
+        .where(
+            AgentRun.workspace_id == Approval.workspace_id,
+            AgentRun.id == Approval.run_id,
+            AgentRun.is_evaluation.is_(False),
+        )
+        .exists()
+    )
+
+
+async def action_time(session: AsyncSession) -> datetime:
+    """Timestamp the locked receipt on the same clock as the approval decision."""
+    return (await session.execute(select(func.clock_timestamp()))).scalar_one()
 
 
 class ApprovalService:
@@ -196,7 +214,11 @@ class ApprovalService:
                 approval.decision_source is None
                 and scope.origin == "API"
                 and context.execution_origin == "API"
-                and getattr(settings, "approval_webhook_workspace_id", None) == workspace_id
+                and not getattr(run, "is_evaluation", False)
+                and (
+                    getattr(settings, "approval_webhook_workspace_id", None) == workspace_id
+                    or workspace_id in getattr(settings, "approval_webhooks", {})
+                )
                 and getattr(settings, "approval_webhook_enabled", False)
                 and not settings.testing
             ):
@@ -226,6 +248,8 @@ class ApprovalService:
         statement = select(Approval).where(
             Approval.workspace_id == _workspace_uuid(context), Approval.id == approval_id
         )
+        if getattr(context, "execution_origin", "API") != "EVALUATION":
+            statement = statement.where(_production_approval())
         if for_update:
             statement = statement.with_for_update()
         async with self.session_factory() as session:
@@ -240,7 +264,7 @@ class ApprovalService:
         async with self.session_factory() as session:
             result = await session.scalars(
                 select(Approval)
-                .where(Approval.workspace_id == _workspace_uuid(context))
+                .where(Approval.workspace_id == _workspace_uuid(context), _production_approval())
                 .order_by(Approval.created_at, Approval.id)
             )
             return list(result)
@@ -261,7 +285,7 @@ class ApprovalService:
         """
         if "workspace_read" not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
-        filters = [Approval.workspace_id == _workspace_uuid(context)]
+        filters = [Approval.workspace_id == _workspace_uuid(context), _production_approval()]
         if decision_filter == "PENDING":
             filters.append(Approval.decision_status == ApprovalDecisionStatus.PENDING.value)
         elif decision_filter == "DECIDED":
@@ -296,6 +320,7 @@ class ApprovalService:
             run_exists = await session.scalar(
                 select(AgentRun.id).where(
                     ordinary_run(),
+                    AgentRun.is_evaluation.is_(False),
                     AgentRun.workspace_id == workspace_id,
                     AgentRun.id == run_id,
                 )
@@ -320,8 +345,10 @@ class ApprovalService:
         decision: ApprovalDecisionStatus,
         reason: str | None = None,
     ) -> Approval:
-        rows, _, _ = await self.decide_batch(
-            context, [approval_id], decision=decision, reason=reason
+        # Evaluation drivers resolve a separate approval operator. This internal
+        # path records the decision only and never returns a production resume.
+        rows, _, _ = await self._decide_batch(
+            context, [approval_id], decision=decision, reason=reason, inbox=False
         )
         return rows[0]
 
@@ -334,6 +361,19 @@ class ApprovalService:
         reason: str | None = None,
     ) -> tuple[list[Approval], UUID | None, str]:
         """Commit one round atomically. Only the active checkpoint can be resumed."""
+        return await self._decide_batch(
+            context, approval_ids, decision=decision, reason=reason, inbox=True
+        )
+
+    async def _decide_batch(
+        self,
+        context: WorkspaceExecutionContext,
+        approval_ids: list[UUID],
+        *,
+        decision: ApprovalDecisionStatus,
+        reason: str | None,
+        inbox: bool,
+    ) -> tuple[list[Approval], UUID | None, str]:
         if APPROVE_ACTION not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission to decide approvals.", 403)
         if decision not in {ApprovalDecisionStatus.APPROVED, ApprovalDecisionStatus.DENIED}:
@@ -364,7 +404,7 @@ class ApprovalService:
                 )
                 .with_for_update()
             )
-            if run is None:
+            if run is None or (inbox and getattr(run, "is_evaluation", False)):
                 raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
             rows = {
                 row.id: row
@@ -414,11 +454,14 @@ class ApprovalService:
             ):
                 await lock_preferences(session, workspace_id, requester)
             now = await session.scalar(select(func.clock_timestamp()))
-            if len(rows) > 1 and any(
+            expired_batch = len(rows) > 1 and any(
                 row.expires_at is not None and row.expires_at <= now for row in rows.values()
-            ):
-                raise AgentHubError("APPROVAL_EXPIRED", "A selected approval has expired.", 409)
+            )
             for row in rows.values():
+                # Expiry is a fact even when an atomic vote is rejected. Never
+                # cast a partial vote or leave the expired active wait stranded.
+                if expired_batch and (row.expires_at is None or row.expires_at > now):
+                    continue
                 if row.decision_status == "PENDING":
                     await self._record_decision(
                         session, context, row, decision, reason, now, workspace_id, user_id, scope
@@ -445,6 +488,9 @@ class ApprovalService:
                     await append_run_terminal_event(session, run, request_id=context.request_id)
             if run_status != "WAITING_APPROVAL":
                 active = None
+            if expired_batch:
+                await session.commit()
+                raise AgentHubError("APPROVAL_EXPIRED", "A selected approval has expired.", 409)
             # Load server-managed updated_at values once, under the same locks.
             await session.flush()
             refreshed = await session.scalars(
@@ -583,8 +629,11 @@ class ApprovalService:
                 or not _can_claim(run, claim)
             ):
                 return None
+            stamp = await action_time(session)
+            if not _can_claim(run, claim):
+                return None
             claimed.execution_status = ApprovalExecutionStatus.CLAIMED.value
-            claimed.claimed_at = datetime.now(UTC)
+            claimed.claimed_at = stamp
             claimed.execution_attempt_count = 1
             await session.commit()
             return claimed
@@ -658,7 +707,10 @@ class ApprovalService:
             if not owns_execution(run, owner, now):
                 return False
             if run.status == "CANCEL_REQUESTED" or (access_revoked and run.status == "RUNNING"):
-                _retire_undispatched(row, now)
+                stamp = await action_time(session)
+                if not owns_execution(run, owner, datetime.now(UTC)):
+                    return False
+                _retire_undispatched(row, stamp)
                 await session.commit()
                 return False
             if (
@@ -674,14 +726,15 @@ class ApprovalService:
                 # Preflight and transport handshakes can outlive a grant. Lock
                 # the actor's current grants until the dispatch permit commits.
                 allowed = await _write_granted(session, context, row)
+                stamp = await action_time(session)
                 now = datetime.now(UTC)
                 if not owns_execution(run, owner, now):
                     return False
                 if not allowed:
-                    _retire_undispatched(row, now)
+                    _retire_undispatched(row, stamp)
                     await session.commit()
                     return False
-                row.dispatch_started_at = now
+                row.dispatch_started_at = stamp
                 await session.commit()
             return True
 
@@ -768,8 +821,8 @@ class ApprovalService:
                     raise AgentHubError(
                         "ACTION_NOT_DISPATCHED", "Missing write dispatch permit.", 409
                     )
-            now = datetime.now(UTC)
-            if claim is not None and not owns_execution(run, claim[1], now):
+            now = await action_time(session)
+            if claim is not None and not owns_execution(run, claim[1], datetime.now(UTC)):
                 raise AgentHubError("ACTION_OWNER_MISMATCH", "Expired action owner.", 409)
             approval.execution_status = status.value
             approval.safe_result = safe_result
@@ -841,7 +894,11 @@ class ApprovalService:
             )
             approval = await session.scalar(
                 select(Approval)
-                .where(Approval.workspace_id == workspace_id, Approval.id == approval_id)
+                .where(
+                    Approval.workspace_id == workspace_id,
+                    Approval.id == approval_id,
+                    _production_approval(),
+                )
                 .with_for_update()
             )
             if approval is None:
@@ -1012,6 +1069,7 @@ class ApprovalService:
                 select(Approval).where(
                     Approval.workspace_id == workspace_id,
                     Approval.id == approval_id,
+                    _production_approval(),
                 )
             )
             if approval is None:
@@ -1066,6 +1124,34 @@ def _has_claim_evidence(run: AgentRun, row: Approval, workspace_id: UUID) -> boo
     )
 
 
+async def complete_local_write(
+    session: AsyncSession,
+    run: AgentRun,
+    row: Approval,
+    *,
+    owner: str | None,
+    result: dict[str, Any],
+) -> None:
+    """Persist a local write's receipt in its transaction, with Run and Approval locked."""
+    stamp = await action_time(session)
+    if (
+        run.status not in {"RUNNING", "CANCEL_REQUESTED"}
+        or not owns_execution(run, owner, datetime.now(UTC))
+        or row.execution_status != ApprovalExecutionStatus.CLAIMED
+        or not _has_claim_evidence(run, row, run.workspace_id)
+        or row.dispatch_started_at is None
+        or row.dispatch_started_at > stamp
+        or row.executed_at is not None
+        or row.failure_code is not None
+        or row.safe_result is not None
+    ):
+        raise ValueError("LOCAL_WRITE_CLAIM_INVALID")
+    row.execution_status = ApprovalExecutionStatus.SUCCEEDED.value
+    row.executed_at = stamp
+    row.safe_result = dict(result)
+    row.safe_failure_message = None
+
+
 async def _require_proposal_owner(session: AsyncSession, run: AgentRun, owner: str | None) -> None:
     if (
         run.status != "RUNNING"
@@ -1085,9 +1171,9 @@ def _retire_undispatched(row: Approval, now: datetime) -> None:
 async def _write_granted(
     session: AsyncSession, context: WorkspaceExecutionContext, row: Approval
 ) -> bool:
-    required = {WORKSPACE_READ, "agent_run", "tool_run"}
+    required = {WORKSPACE_READ, "agent_run", "tool_run", RUN_ACTION}
     if row.decision_source == "DELEGATED":
-        required.update({APPROVE_ACTION, RUN_ACTION})
+        required.add(APPROVE_ACTION)
     try:
         return required <= await locked_actor_permissions(session, context)
     except AgentHubError as exc:
@@ -1140,7 +1226,13 @@ async def _lock_action_run(
     )
 
 
-async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datetime) -> bool:
+async def _close_reconciled_run(
+    session: AsyncSession,
+    run: AgentRun,
+    now: datetime,
+    *,
+    locked_approvals: list[Approval] | None = None,
+) -> bool:
     """Return whether the caller must persist a new Run boundary and its event."""
     if (
         run.status != "NEEDS_ATTENTION"
@@ -1156,14 +1248,19 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
     ):
         return False
 
-    approvals = list(
-        await session.scalars(
-            select(Approval)
-            .where(Approval.workspace_id == run.workspace_id, Approval.run_id == run.id)
-            .order_by(Approval.id)
-            .with_for_update()
+    approvals = locked_approvals
+    if approvals is None:
+        approvals = list(
+            await session.scalars(
+                select(Approval)
+                .where(Approval.workspace_id == run.workspace_id, Approval.run_id == run.id)
+                .order_by(Approval.id)
+                .with_for_update()
+            )
         )
-    )
+    outcomes = {action.execution_status for action in approvals}
+    if not outcomes & MANUAL_OUTCOMES:
+        return False
     if any(
         action.decision_status == ApprovalDecisionStatus.PENDING
         or action.execution_status
@@ -1176,6 +1273,7 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
     ):
         return False
 
+    verified = True
     for action in approvals:
         if action.execution_status not in MANUAL_OUTCOMES:
             continue
@@ -1183,6 +1281,7 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
         # must still bind to the locked claim on every replay.
         result = getattr(action, "safe_result", None)
         if result is None:
+            verified = False
             continue
         evidence = result.get("reconciliation") if isinstance(result, Mapping) else None
         if (
@@ -1192,6 +1291,12 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
             or not _has_claim_evidence(run, action, run.workspace_id)
         ):
             return False
+        if evidence.get("evidence_kind") not in {"MANUAL_DECLARATION", "VERIFIED_RECEIPT"}:
+            verified = False
+        # Interrupted claims with no execution timestamp get an independent
+        # locked pass by Beat before closing a Run with no graph output.
+        if locked_approvals is None and action.executed_at is None:
+            verified = False
 
     if has_unknown_delegation(run):
         # A legacy attention state may still lack its first terminal event.
@@ -1218,26 +1323,39 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
         mark_terminal(run, "NEEDS_ATTENTION", "UNKNOWN_OUTCOME", now)
         return True
 
-    outcomes = {action.execution_status for action in approvals}
     if ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED in outcomes:
         mark_terminal(run, "FAILED", "CONFIRMED_NOT_EXECUTED", now)
         if run.status == "FAILED":
             run.final_output = None
-    elif run.failure_code == "RUN_EXECUTION_LEASE_EXPIRED":
-        # Lease expiry can mask UNKNOWN_OUTCOME, but a confirmed action
-        # alone cannot prove the interrupted graph completed successfully.
-        return False
     elif (
-        isinstance(run.final_output, str)
+        run.failure_code != "RUN_EXECUTION_LEASE_EXPIRED"
+        and isinstance(run.final_output, str)
         and run.final_output.strip()
         and run.waiting_approval_id is None
         and ApprovalExecutionStatus.FAILED not in outcomes
     ):
         mark_terminal(run, "SUCCEEDED", None, now)
+    elif verified and run.waiting_approval_id is None:
+        # A confirmed write is not a model answer. Close the interrupted graph
+        # without inventing output, resuming it or authorizing another send.
+        unresolved = await session.scalar(
+            select(RunBudgetAttempt.id)
+            .where(
+                RunBudgetAttempt.workspace_id == run.workspace_id,
+                RunBudgetAttempt.run_id == run.id,
+                RunBudgetAttempt.status == "UNKNOWN_OUTCOME",
+            )
+            .limit(1)
+        )
+        if unresolved is not None:
+            return False
+        mark_terminal(run, "FAILED", "ACTION_CONFIRMED_RUN_INCOMPLETE", now)
+        run.final_output = None
     else:
         # Action completion alone cannot reconstruct the graph's final output.
         return False
 
+    run.event_log_complete = False
     return run.status != "NEEDS_ATTENTION"
 
 

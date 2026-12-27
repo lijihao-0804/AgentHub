@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -64,7 +64,9 @@ def proves_no_dispatch(action: Approval) -> bool:
                 and decided <= claimed
             )
         )
-        and claimed <= executed <= datetime.now(UTC)
+        # All three timestamps are DB facts. A slower recovery worker is not
+        # evidence against the ordering of the committed non-dispatch receipt.
+        and claimed <= executed
     )
 
 

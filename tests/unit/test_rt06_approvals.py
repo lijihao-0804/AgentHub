@@ -199,8 +199,9 @@ async def test_batch_validates_before_votes():
     b.expires_at = datetime.now(UTC) - timedelta(seconds=5)
     with pytest.raises(AgentHubError, match="expired"):
         await vote([a, b], ctx)
-    assert a.first_approved_by is None
-    b.expires_at = None
+    assert a.first_approved_by is None and b.decision_status == "EXPIRED"
+    b = proposal()
+    b.workspace_id, b.run_id, b.requested_by = a.workspace_id, a.run_id, a.requested_by
     assert await vote([a, b], ctx) == (None, 2)
     assert await vote([a, b], context(a.workspace_id)) == (a.id, 2)
     assert a.execution_status == b.execution_status == "NOT_STARTED"

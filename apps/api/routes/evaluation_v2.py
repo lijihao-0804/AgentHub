@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import secrets
+from contextlib import asynccontextmanager
 from datetime import datetime as _datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -84,6 +86,27 @@ class EvaluationPolicyVersionResponse(BaseModel):
 def _require_policy_manage(context: WorkspaceExecutionContext) -> None:
     if EVALUATION_MANAGE not in context.permissions:
         raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+
+
+def _actor_id(context: WorkspaceExecutionContext) -> UUID:
+    try:
+        return UUID(str(context.user_id))
+    except (TypeError, ValueError):
+        raise AgentHubError("AUTHENTICATION_REQUIRED", "Authentication is required.", 401) from None
+
+
+@asynccontextmanager
+async def _configuration_write(session: AsyncSession):
+    # A competing creator can win either during service.flush() or at commit.
+    try:
+        yield
+    except IntegrityError as exc:
+        await session.rollback()
+        if (getattr(exc.orig, "sqlstate", None) or getattr(exc.orig, "pgcode", None)) != "23505":
+            raise
+        raise AgentHubError(
+            "EVALUATION_CONFIGURATION_CONFLICT", "The name or revision is already in use.", 409
+        ) from None
 
 
 class GatewayStreamMetrics(BaseModel):
@@ -177,20 +200,21 @@ async def create_execution_policy(
     session: AsyncSession = db_session_dependency,
 ) -> EvaluationPolicyVersionResponse:
     _require_policy_manage(context)
-    version = await EvaluationPolicyService(session).create_draft(
-        workspace_id=workspace_id,
-        created_by=UUID(str(context.user_id)),
-        name=payload.name or "policy",
-        mode=payload.mode,
-        tool_rules=payload.tool_rules,
-        allowed_resource_scopes=payload.allowed_resource_scopes,
-        allowed_connection_ids=payload.allowed_connection_ids,
-        effect_allowlist=payload.effect_allowlist,
-        network_policy_ref=payload.network_policy_ref,
-        environment_profile_ref=payload.environment_profile_ref,
-        limits=payload.limits,
-    )
-    await session.commit()
+    async with _configuration_write(session):
+        version = await EvaluationPolicyService(session).create_draft(
+            workspace_id=workspace_id,
+            created_by=_actor_id(context),
+            name=payload.name or "policy",
+            mode=payload.mode,
+            tool_rules=payload.tool_rules,
+            allowed_resource_scopes=payload.allowed_resource_scopes,
+            allowed_connection_ids=payload.allowed_connection_ids,
+            effect_allowlist=payload.effect_allowlist,
+            network_policy_ref=payload.network_policy_ref,
+            environment_profile_ref=payload.environment_profile_ref,
+            limits=payload.limits,
+        )
+        await session.commit()
     return EvaluationPolicyVersionResponse.model_validate(version, from_attributes=True)
 
 
@@ -207,20 +231,21 @@ async def create_execution_policy_revision(
     session: AsyncSession = db_session_dependency,
 ) -> EvaluationPolicyVersionResponse:
     _require_policy_manage(context)
-    version = await EvaluationPolicyService(session).create_draft(
-        workspace_id=workspace_id,
-        created_by=UUID(str(context.user_id)),
-        policy_id=policy_id,
-        mode=payload.mode,
-        tool_rules=payload.tool_rules,
-        allowed_resource_scopes=payload.allowed_resource_scopes,
-        allowed_connection_ids=payload.allowed_connection_ids,
-        effect_allowlist=payload.effect_allowlist,
-        network_policy_ref=payload.network_policy_ref,
-        environment_profile_ref=payload.environment_profile_ref,
-        limits=payload.limits,
-    )
-    await session.commit()
+    async with _configuration_write(session):
+        version = await EvaluationPolicyService(session).create_draft(
+            workspace_id=workspace_id,
+            created_by=_actor_id(context),
+            policy_id=policy_id,
+            mode=payload.mode,
+            tool_rules=payload.tool_rules,
+            allowed_resource_scopes=payload.allowed_resource_scopes,
+            allowed_connection_ids=payload.allowed_connection_ids,
+            effect_allowlist=payload.effect_allowlist,
+            network_policy_ref=payload.network_policy_ref,
+            environment_profile_ref=payload.environment_profile_ref,
+            limits=payload.limits,
+        )
+        await session.commit()
     return EvaluationPolicyVersionResponse.model_validate(version, from_attributes=True)
 
 
@@ -253,7 +278,7 @@ async def revoke_execution_policy(
     await EvaluationPolicyService(session).revoke(
         workspace_id=workspace_id,
         version_id=version_id,
-        revoked_by=UUID(str(context.user_id)),
+        revoked_by=_actor_id(context),
     )
     await session.commit()
     return {"revoked": True}
@@ -467,7 +492,7 @@ async def create_from_template(
     try:
         version = await EvaluationProfileService(session).create_draft(
             workspace_id=workspace_id,
-            created_by=UUID(str(context.user_id)),
+            created_by=_actor_id(context),
             name=payload.name,
             task_kind=recipe.category,
             config=recipe.config(),
@@ -504,16 +529,17 @@ async def create_profile(
     session: AsyncSession = db_session_dependency,
 ) -> EvaluationProfileVersionResponse:
     _require_policy_manage(context)
-    version = await EvaluationProfileService(session).create_draft(
-        workspace_id=workspace_id,
-        created_by=UUID(str(context.user_id)),
-        name=payload.name or "profile",
-        domain=payload.domain,
-        task_kind=payload.task_kind,
-        config=payload.config,
-        evidence_requirements=payload.evidence_requirements,
-    )
-    await session.commit()
+    async with _configuration_write(session):
+        version = await EvaluationProfileService(session).create_draft(
+            workspace_id=workspace_id,
+            created_by=_actor_id(context),
+            name=payload.name or "profile",
+            domain=payload.domain,
+            task_kind=payload.task_kind,
+            config=payload.config,
+            evidence_requirements=payload.evidence_requirements,
+        )
+        await session.commit()
     return EvaluationProfileVersionResponse.model_validate(version, from_attributes=True)
 
 
@@ -530,14 +556,15 @@ async def create_profile_revision(
     session: AsyncSession = db_session_dependency,
 ) -> EvaluationProfileVersionResponse:
     _require_policy_manage(context)
-    version = await EvaluationProfileService(session).create_draft(
-        workspace_id=workspace_id,
-        created_by=UUID(str(context.user_id)),
-        profile_id=profile_id,
-        config=payload.config,
-        evidence_requirements=payload.evidence_requirements,
-    )
-    await session.commit()
+    async with _configuration_write(session):
+        version = await EvaluationProfileService(session).create_draft(
+            workspace_id=workspace_id,
+            created_by=_actor_id(context),
+            profile_id=profile_id,
+            config=payload.config,
+            evidence_requirements=payload.evidence_requirements,
+        )
+        await session.commit()
     return EvaluationProfileVersionResponse.model_validate(version, from_attributes=True)
 
 
@@ -716,7 +743,8 @@ async def list_scoring_runs(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> list[dict[str, Any]]:
-    _require_evidence_read(context)
+    if EVALUATION_READ not in context.permissions:
+        _require_policy_manage(context)
     rows = list(
         await session.scalars(
             select(EvaluationScoringRun)
@@ -765,7 +793,7 @@ class RegateRequest(BaseModel):
 class OnlinePolicyCreateRequest(BaseModel):
     name: str
     sample_rate_bps: int = _Field(default=1000, ge=0, le=10000)
-    salt: str = "default-salt"
+    salt: str = _Field(default_factory=lambda: secrets.token_hex(16), min_length=1, max_length=64)
     scorers: dict[str, Any] = {}
     status: Literal["DRAFT", "PUBLISHED"] = "DRAFT"
 
@@ -801,6 +829,7 @@ async def create_and_optionally_execute_scoring_run(
     session: AsyncSession = db_session_dependency,
 ) -> dict[str, Any]:
     _require_policy_manage(context)
+    actor_id = _actor_id(context)
     from packages.core.canonical.json_hash import canonical_json_hash
     from packages.evaluation.history.service import ScoringRunService
 
@@ -849,7 +878,7 @@ async def create_and_optionally_execute_scoring_run(
         workspace_id=workspace_id,
         source_experiment_run_id=run_id,
         method_version=payload.method_version,
-        created_by=UUID(str(context.user_id)),
+        created_by=actor_id,
         evidence_snapshot_hash=evidence_snapshot_hash,
         profile_version_id=payload.profile_version_id,
         profile_hash=profile_hash,
@@ -958,16 +987,17 @@ async def create_online_policy(
     _require_policy_manage(context)
     from packages.evaluation.online.service import OnlineEvaluationService
 
-    policy = await OnlineEvaluationService(session).create_policy(
-        workspace_id=workspace_id,
-        created_by=UUID(str(context.user_id)),
-        name=payload.name,
-        sample_rate_bps=payload.sample_rate_bps,
-        salt=payload.salt,
-        scorers=payload.scorers,
-        status=payload.status,
-    )
-    await session.commit()
+    async with _configuration_write(session):
+        policy = await OnlineEvaluationService(session).create_policy(
+            workspace_id=workspace_id,
+            created_by=_actor_id(context),
+            name=payload.name,
+            sample_rate_bps=payload.sample_rate_bps,
+            salt=payload.salt,
+            scorers=payload.scorers,
+            status=payload.status,
+        )
+        await session.commit()
     return {
         "id": str(policy.id),
         "name": policy.name,
@@ -1008,16 +1038,17 @@ async def create_environment_profile(
     _require_policy_manage(context)
     from packages.evaluation.env_registry import EnvironmentRegistryService
 
-    profile = await EnvironmentRegistryService(session).register(
-        workspace_id=workspace_id,
-        created_by=UUID(str(context.user_id)),
-        name=payload.name,
-        kind=payload.kind,
-        version=payload.version,
-        capability_manifest=payload.capability_manifest,
-        resource_scope=payload.resource_scope,
-    )
-    await session.commit()
+    async with _configuration_write(session):
+        profile = await EnvironmentRegistryService(session).register(
+            workspace_id=workspace_id,
+            created_by=_actor_id(context),
+            name=payload.name,
+            kind=payload.kind,
+            version=payload.version,
+            capability_manifest=payload.capability_manifest,
+            resource_scope=payload.resource_scope,
+        )
+        await session.commit()
     return {
         "id": str(profile.id),
         "name": profile.name,

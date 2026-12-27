@@ -131,6 +131,7 @@ async def test_revocation_requires_live_dispatch_authority(monkeypatch, fault):
     session = AsyncMock()
     session.__aenter__.return_value = session
     session.scalar.return_value = row
+    session.execute.return_value = SimpleNamespace(scalar_one=lambda: now)
     monkeypatch.setattr(service, "_lock_action_run", AsyncMock(return_value=run))
     allowed = await service.ApprovalService(lambda: session).authorize_dispatch(
         SimpleNamespace(workspace_id=str(uuid4())),

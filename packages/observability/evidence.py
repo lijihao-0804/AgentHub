@@ -48,7 +48,19 @@ class RunEvidenceService:
         )
         events = []
         references = []
+        content_allowed = "knowledge_run" in context.permissions
         for row in rows[:200]:
+            if not content_allowed:
+                # Preserve the event timeline, never payload or correlation identifiers.
+                events.append(
+                    {
+                        "sequence": row.sequence,
+                        "type": row.event_type,
+                        "timestamp": row.occurred_at.isoformat(),
+                        "payload": {},
+                    }
+                )
+                continue
             try:
                 event = AgentEvent(
                     sequence=row.sequence,
@@ -71,10 +83,12 @@ class RunEvidenceService:
             "events": events,
             "evidence_refs": list(unique.values()),
             "truncated": len(rows) > 200,
-            "content_allowed": "knowledge_run" in context.permissions,
+            "content_allowed": content_allowed,
             "replay_complete": False,
         }
-        if citation_checkpoint is not None:
+        if citation_checkpoint is not None and not content_allowed:
+            result["citation_refs"] = []
+        elif citation_checkpoint is not None:
             from packages.observability.cited_chunks import cited_chunk_refs
 
             result["citation_refs"] = await cited_chunk_refs(

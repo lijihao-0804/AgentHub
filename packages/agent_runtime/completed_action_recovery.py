@@ -96,17 +96,18 @@ async def verify_completed_action(
             await session.scalars(
                 select(Approval)
                 .where(Approval.workspace_id == run.workspace_id, Approval.run_id == run.id)
-                .limit(2)
+                .order_by(Approval.id)
                 .with_for_update()
             )
         )
-        if len(actions) != 1:
+        matches = [row for row in actions if row.id == approval.id]
+        if len(matches) != 1:
             raise invalid
-        action = actions[0]
+        action = matches[0]
         if (
             action.id != approval.id
             or getattr(checkpoint, "pending_writes", None) is None
-            or not completed_action_matches(current, action, checkpoint)
+            or not completed_action_matches(current, action, checkpoint, approvals=actions)
             or action.logical_action_id != approval.logical_action_id
             or action.claimed_at != approval.claimed_at
             or action.dispatch_started_at != approval.dispatch_started_at
@@ -116,6 +117,10 @@ async def verify_completed_action(
             raise invalid
         state = checkpoint.checkpoint["channel_values"]
         version = await session.get(AgentVersion, current.agent_version_id)
-        if version is None or not _version_matches(current, version, action, state):
+        if version is None or not all(
+            _version_matches(current, version, row, state)
+            for row in actions
+            if row.proposal_round == action.proposal_round
+        ):
             raise invalid
     await verify_history_checkpoint_binding(factory, run=run, state=state)

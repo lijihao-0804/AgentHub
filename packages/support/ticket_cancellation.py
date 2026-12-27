@@ -19,6 +19,7 @@ from packages.approvals.contracts import (
     canonicalize_arguments,
 )
 from packages.approvals.models import Approval
+from packages.approvals.service import complete_local_write
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.tools.models import Customer, Ticket
 
@@ -190,6 +191,24 @@ class TicketCancellationService:
                 if not context.user_id:
                     raise ValueError("CANCEL_APPROVAL_SCOPE_INVALID")
                 actor_id = UUID(context.user_id)
+                # Same lock order as complete_execution and lease recovery.
+                current_run = await session.scalar(
+                    select(AgentRun).where(
+                        AgentRun.workspace_id == workspace_id,
+                        AgentRun.created_by == actor_id,
+                        AgentRun.id == run.id,
+                    ).with_for_update()
+                )
+                # A missing actor-scoped Run is not evidence of a thread mismatch.
+                if current_run is None:
+                    raise ValueError("CANCEL_APPROVAL_SCOPE_INVALID")
+                if (
+                    current_run.thread_id != run.thread_id
+                    or str(current_run.thread_id) != intent.thread_id
+                    or str(current_run.id) != intent.run_id
+                    or str(workspace_id) != intent.workspace_id
+                ):
+                    raise ValueError("CANCEL_APPROVAL_THREAD_INVALID")
                 current = await session.scalar(select(Approval).where(
                     Approval.workspace_id == workspace_id,
                     Approval.requested_by == actor_id,
@@ -240,22 +259,6 @@ class TicketCancellationService:
                     ):
                         raise ValueError("CANCEL_FROZEN_BUILTIN_SPEC_INVALID")
                     canonicalize_arguments(arguments, schema)
-                current_run = await session.scalar(
-                    select(AgentRun).where(
-                        AgentRun.workspace_id == workspace_id,
-                        AgentRun.created_by == actor_id,
-                        AgentRun.id == current.run_id,
-                    )
-                )
-                if (
-                    current_run is None
-                    or current_run.thread_id != run.thread_id
-                    or current_run.id != run.id
-                    or str(current_run.thread_id) != intent.thread_id
-                    or str(current_run.id) != intent.run_id
-                    or str(workspace_id) != intent.workspace_id
-                ):
-                    raise ValueError("CANCEL_APPROVAL_THREAD_INVALID")
                 ticket = await session.scalar(select(Ticket).join(
                     Customer, (Customer.workspace_id == Ticket.workspace_id) &
                     (Customer.id == Ticket.customer_id)).where(
@@ -272,6 +275,8 @@ class TicketCancellationService:
                     if receipt.get("arguments_hash") != args_hash:
                         raise ValueError("CANCEL_IDEMPOTENCY_CONFLICT")
                     return dict(receipt["result"])
+                if current.execution_status != ApprovalExecutionStatus.CLAIMED:
+                    raise ValueError("CANCEL_RECEIPT_MISSING")
                 original = await session.scalar(select(Approval).join(
                     AgentRun, (AgentRun.workspace_id == Approval.workspace_id) &
                     (AgentRun.id == Approval.run_id)).where(
@@ -280,7 +285,10 @@ class TicketCancellationService:
                         Approval.requested_by == actor_id,
                         Approval.tool_identity == "create_ticket",
                         Approval.decision_status == ApprovalDecisionStatus.APPROVED,
-                        Approval.execution_status == ApprovalExecutionStatus.SUCCEEDED,
+                        Approval.execution_status.in_((
+                            ApprovalExecutionStatus.SUCCEEDED,
+                            ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+                        )),
                         AgentRun.thread_id == current_run.thread_id,
                         AgentRun.created_by == actor_id,
                     ))
@@ -296,4 +304,9 @@ class TicketCancellationService:
                 metadata["cancellation"] = {"idempotency_key": idempotency_key,
                                              "arguments_hash": args_hash, "result": result}
                 ticket.metadata_json = metadata
+                # No commit between the local effect and the durable success.
+                # A later graph completion can only read this terminal receipt.
+                await complete_local_write(
+                    session, current_run, current, owner=run.execution_owner, result=result
+                )
                 return result

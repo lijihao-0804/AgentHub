@@ -26,18 +26,32 @@ class ApprovalWebhook:
     workspace_id: UUID
     endpoint: McpEndpoint = field(repr=False)
     key: bytes = field(repr=False)
+    batch_size: int = 50
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> ApprovalWebhook | None:
+    def from_settings(
+        cls, settings: Settings
+    ) -> ApprovalWebhook | tuple[ApprovalWebhook, ...] | None:
         if not getattr(settings, "approval_webhook_enabled", False) or settings.testing:
             return None
+        size = getattr(settings, "approval_webhook_batch_size", 50)
+        if type(size) is not int or not 1 <= size <= 500:
+            raise ValueError("Invalid approval webhook batch size.")
+        bindings = dict(getattr(settings, "approval_webhooks", {}))
         workspace = getattr(settings, "approval_webhook_workspace_id", None)
         url = getattr(settings, "approval_webhook_url", None)
         secret = getattr(settings, "approval_webhook_secret", None)
-        if isinstance(workspace, UUID) and url and secret:
-            raw = url.get_secret_value()
-            key = secret.get_secret_value().encode()
+        if any(value is not None for value in (workspace, url, secret)):
+            if workspace in bindings:
+                raise ValueError("Duplicate approval webhook workspace.")
+            bindings[workspace] = {"url": url, "secret": secret}
+        hooks = []
+        for workspace, binding in bindings.items():
             try:
+                if not isinstance(workspace, UUID) or set(binding) != {"url", "secret"}:
+                    raise ValueError
+                raw = binding["url"].get_secret_value()
+                key = binding["secret"].get_secret_value().encode()
                 endpoint = parse_endpoint_url(raw)
                 if (
                     endpoint.scheme == "https"
@@ -45,10 +59,14 @@ class ApprovalWebhook:
                     and not any(c in raw for c in ("?", "#", "@", "\\"))
                     and len(key.strip()) >= 32
                 ):
-                    return cls(workspace, endpoint, key)
-            except (McpTargetError, ValueError):
+                    hooks.append(cls(workspace, endpoint, key, size))
+                    continue
+            except (AttributeError, KeyError, McpTargetError, TypeError, ValueError):
                 pass
-        raise ValueError("Invalid approval webhook configuration.")
+            raise ValueError("Invalid approval webhook configuration.")
+        if not hooks:
+            raise ValueError("Invalid approval webhook configuration.")
+        return hooks[0] if len(hooks) == 1 else tuple(hooks)
 
 
 async def _send(hook: ApprovalWebhook, body: bytes, event_id: UUID) -> str:
@@ -98,6 +116,7 @@ async def _claim(
             )
             .where(
                 Approval.workspace_id == workspace,
+                AgentRun.is_evaluation.is_(False),
                 AgentRun.created_by == Approval.requested_by,
                 AgentRun.status == "WAITING_APPROVAL",
                 AgentRun.waiting_approval_id == Approval.id,
@@ -139,12 +158,18 @@ async def _claim(
 
 async def deliver_notifications(
     factory: async_sessionmaker[AsyncSession],
-    hook: ApprovalWebhook,
+    hook: ApprovalWebhook | tuple[ApprovalWebhook, ...],
     *,
     approval_evidence: ApprovalEvidencePort | None = None,
 ) -> None:
     evidence = require_evidence(approval_evidence)
-    for _ in range(10):
+    hooks = hook if isinstance(hook, tuple) else (hook,)
+    for target in hooks:
+        await _deliver_workspace(factory, target, evidence)
+
+
+async def _deliver_workspace(factory, hook: ApprovalWebhook, evidence: ApprovalEvidencePort):
+    for _ in range(getattr(hook, "batch_size", 50)):
         claimed = await _claim(factory, hook.workspace_id, evidence)
         if claimed is None:
             break

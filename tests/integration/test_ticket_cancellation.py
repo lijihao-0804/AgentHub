@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -41,7 +42,8 @@ pytestmark = [
 
 
 @pytest.mark.asyncio
-async def test_cancel_requires_same_thread_create_and_replays_receipt(db_factory):
+@pytest.mark.parametrize("created", ["SUCCEEDED", "CONFIRMED_SUCCEEDED"])
+async def test_cancel_requires_same_thread_create_and_replays_receipt(db_factory, created):
     base, gateway = await _seed_approval(db_factory)
     context, runtime, waiting, pending = await _waiting_approval(db_factory, base, gateway)
     thread = AgentThread(
@@ -71,6 +73,11 @@ async def test_cancel_requires_same_thread_create_and_replays_receipt(db_factory
         pending.canonical_args_hash = canonical_json_hash(args)
         pending.decision_status = ApprovalDecisionStatus.APPROVED
         pending.execution_status = ApprovalExecutionStatus.CLAIMED
+        run.status = "RUNNING"
+        run.execution_owner = "cancellation-test"
+        run.execution_lease_expires_at = datetime.now(UTC) + timedelta(minutes=5)
+        pending.execution_attempt_count = 1
+        pending.claimed_at = pending.dispatch_started_at = datetime.now(UTC) - timedelta(seconds=1)
         original_key = f"create-{uuid4().hex}"
         original = Approval(
             workspace_id=base["workspace_id"],
@@ -83,7 +90,7 @@ async def test_cancel_requires_same_thread_create_and_replays_receipt(db_factory
             canonical_args_hash="a" * 64,
             requested_by=base["user"].id,
             decision_status=ApprovalDecisionStatus.APPROVED,
-            execution_status=ApprovalExecutionStatus.SUCCEEDED,
+            execution_status=created,
             idempotency_key=original_key,
         )
         session.add(original)
@@ -231,15 +238,9 @@ async def test_cancel_requires_same_thread_create_and_replays_receipt(db_factory
             idempotency_key=current_key,
             definition=definition,
         )
-        await session.execute(
-            update(Approval)
-            .where(
-                Approval.workspace_id == base["workspace_id"],
-                Approval.id == current_approval_id,
-            )
-            .values(execution_status=ApprovalExecutionStatus.SUCCEEDED)
-        )
-        await session.commit()
+        completed = await session.get(Approval, current_approval_id, populate_existing=True)
+        assert completed.execution_status == ApprovalExecutionStatus.SUCCEEDED
+        assert completed.executed_at is not None and completed.safe_result == first
         replay = await cancellation.cancel(
             context=context,
             run=run,

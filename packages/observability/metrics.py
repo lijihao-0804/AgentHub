@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import Select, and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from packages.agent_runtime.coach_scope import ordinary_run
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.approvals.models import Approval
 from packages.core.config.settings import get_settings
@@ -95,6 +96,7 @@ def _run_filters(
     agent_version_id: UUID | None,
 ) -> list[Any]:
     filters: list[Any] = [
+        ordinary_run(),
         AgentRun.workspace_id == workspace_id,
         AgentRun.started_at >= start,
         AgentRun.started_at < end,
@@ -113,6 +115,10 @@ def _cost_currency(value: Any) -> str | None:
 
 # Same grouping for the worker and the uncovered slices of a dashboard window.
 # The outer join emits one zero-count row for a covered but empty hour.
+# Bound each array, never sample latencies. Oversized groups use an empty
+# array marker (no completed runs normally yields NULL). Readers recompute
+# those hours from bounded chunks, including old oversized cached rows.
+_DURATION_LIMIT = 4096
 _HOUR_GROUP = """
 SELECT r.agent_version_id, r.cost_currency AS currency, r.failure_code,
     count(r.id) AS runs,
@@ -120,8 +126,10 @@ SELECT r.agent_version_id, r.cost_currency AS currency, r.failure_code,
     count(*) FILTER (WHERE r.status='FAILED') AS failed,
     count(*) FILTER (WHERE r.status='CANCELLED') AS cancelled,
     count(*) FILTER (WHERE r.status='NEEDS_ATTENTION') AS needs_attention,
-    array_agg(extract(epoch FROM r.completed_at-r.started_at)*1000)
-        FILTER (WHERE r.completed_at IS NOT NULL) AS durations,
+    CASE WHEN count(r.id) > {limit} THEN ARRAY[]::numeric[]
+         ELSE array_agg(extract(epoch FROM r.completed_at-r.started_at)*1000)
+              FILTER (WHERE r.completed_at IS NOT NULL AND {within_limit})
+    END AS durations,
     sum(r.total_tokens) AS tokens, count(r.total_tokens) AS token_count,
     sum(r.total_input_tokens) AS input_tokens, count(r.total_input_tokens) AS input_count,
     sum(r.total_output_tokens) AS output_tokens, count(r.total_output_tokens) AS output_count,
@@ -135,19 +143,64 @@ SELECT r.agent_version_id, r.cost_currency AS currency, r.failure_code,
     count(r.total_cost_amount) FILTER (WHERE r.cost_is_estimate) AS estimated_count,
     count(r.total_cost_amount) FILTER (WHERE NOT r.cost_is_estimate) AS exact_count
 FROM (VALUES (1)) AS seed(n)
-LEFT JOIN agent_runs r ON r.workspace_id=:workspace
-    AND r.started_at >= slice.lo AND r.started_at < slice.hi
-    {version_filter}
-GROUP BY r.agent_version_id, r.cost_currency, r.failure_code
+LEFT JOIN LATERAL (
+    SELECT r.id, r.agent_version_id, r.cost_currency, r.failure_code, r.status,
+           r.completed_at, r.started_at, r.total_tokens, r.total_input_tokens,
+           r.total_output_tokens, r.total_cached_tokens, r.model_step_count,
+           r.total_cost_amount, r.cost_is_estimate,
+           row_number() OVER (PARTITION BY r.agent_version_id, r.cost_currency, r.failure_code) AS n
+    FROM agent_runs r
+    WHERE r.workspace_id=:workspace
+        AND r.started_at >= slice.lo AND r.started_at < slice.hi
+        AND NOT EXISTS (SELECT FROM coach_bindings b WHERE b.thread_id=r.thread_id)
+        AND NOT EXISTS (SELECT FROM coach_requests q WHERE q.thread_id=r.thread_id)
+        {version_filter}
+) r ON true
+GROUP BY r.agent_version_id, r.cost_currency, r.failure_code {chunk}
 """
 _CACHE_SAMPLE = """r.model_step_count >= 2 AND r.total_input_tokens > 0
     AND r.total_cached_tokens BETWEEN 0 AND r.total_input_tokens"""
+
+
+def _hour_group(*, store: bool, version: bool = False) -> str:
+    return _HOUR_GROUP.format(
+        sample=_CACHE_SAMPLE,
+        version_filter="AND r.agent_version_id=:version" if version else "",
+        limit=_DURATION_LIMIT,
+        within_limit=f"r.n <= {_DURATION_LIMIT}" if store else "true",
+        chunk="" if store else f", (r.n-1)/{_DURATION_LIMIT}",
+    )
 
 
 async def _dashboard_snapshot(session: AsyncSession) -> None:
     # Pin all parts of a multi-query response before begin hooks issue RLS SQL.
     # Refresh uses a separate READ COMMITTED transaction for lock visibility.
     await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+
+
+async def missing_metric_hours(
+    session: AsyncSession, workspace_id: UUID, start: datetime, end: datetime, batch_hours: int
+) -> list[datetime]:
+    """Discover closed gaps without acquiring locks on the batch."""
+    if not 1 <= batch_hours <= 168:
+        raise ValueError("Invalid hourly batch size")
+    params = dict(workspace=workspace_id, start=start, end=end, batch=batch_hours)
+    candidates = (
+        await session.scalars(
+            text("""
+        SELECT h FROM generate_series(
+            date_trunc('hour', CAST(:start AS timestamptz), 'UTC'),
+            least(CAST(:end AS timestamptz), statement_timestamp()) - interval '1 hour',
+            interval '1 hour') AS hours(h)
+        WHERE h >= :start AND NOT EXISTS (
+            SELECT FROM run_metrics_hourly WHERE workspace_id=:workspace AND hour_start=h
+        )
+        ORDER BY h DESC LIMIT :batch
+    """),
+            params,
+        )
+    ).all()
+    return list(candidates)
 
 
 async def refresh_run_metrics(
@@ -166,22 +219,7 @@ async def refresh_run_metrics(
     # we took the hour lock, leaving no later invalidation to repair the row.
     if await session.scalar(text("SHOW transaction_isolation")) != "read committed":
         raise RuntimeError("Hourly refresh requires READ COMMITTED")
-    params = dict(workspace=workspace_id, start=start, end=end, batch=batch_hours)
-    candidates = (
-        await session.scalars(
-            text("""
-        SELECT h FROM generate_series(
-            date_trunc('hour', CAST(:start AS timestamptz), 'UTC'),
-            least(CAST(:end AS timestamptz), statement_timestamp()) - interval '1 hour',
-            interval '1 hour') AS hours(h)
-        WHERE h >= :start AND NOT EXISTS (
-            SELECT FROM run_metrics_hourly WHERE workspace_id=:workspace AND hour_start=h
-        )
-        ORDER BY h DESC LIMIT :batch
-    """),
-            params,
-        )
-    ).all()
+    candidates = await missing_metric_hours(session, workspace_id, start, end, batch_hours)
     if not candidates:
         return 0
     # A fresh statement snapshot after taking the locks sees all prior commits.
@@ -197,7 +235,7 @@ async def refresh_run_metrics(
     ).all()
     if not locked:
         return 0
-    group = _HOUR_GROUP.format(sample=_CACHE_SAMPLE, version_filter="")
+    group = _hour_group(store=True)
     result = await session.scalars(
         text(f"""
         WITH inserted AS (
@@ -225,9 +263,7 @@ def _hourly_sql(
     query: str, workspace_id: UUID, start: datetime, end: datetime, version: UUID | None = None
 ):
     """Use one snapshot for coverage, stored groups and raw gaps (including both edges)."""
-    group = _HOUR_GROUP.format(
-        sample=_CACHE_SAMPLE, version_filter="AND r.agent_version_id=:version" if version else ""
-    )
+    group = _hour_group(store=False, version=version is not None)
     version_filter = "AND agent_version_id=:version" if version else ""
     statement = text(f"""
         WITH slices AS (
@@ -236,9 +272,16 @@ def _hourly_sql(
                  CAST(:end AS timestamptz),interval '1 hour') AS hours(h)
             WHERE h < :end
         ), covered AS MATERIALIZED (
-            SELECT DISTINCT hour_start FROM run_metrics_hourly
+            SELECT hour_start FROM run_metrics_hourly
             WHERE workspace_id=:workspace AND hour_start >= :start
             AND hour_start <= least(:end,statement_timestamp())-interval '1 hour'
+            -- Historical aggregates have no thread provenance. Also a reservation
+            -- can change independently of the agent_runs invalidation trigger.
+            AND NOT EXISTS (SELECT FROM coach_bindings WHERE workspace_id=:workspace)
+            AND NOT EXISTS (SELECT FROM coach_requests WHERE workspace_id=:workspace)
+            GROUP BY hour_start
+            HAVING bool_and(durations IS NULL OR
+                            cardinality(durations) BETWEEN 1 AND {_DURATION_LIMIT})
         ), gaps AS MATERIALIZED (
             SELECT * FROM slices WHERE NOT EXISTS
                 (SELECT FROM covered WHERE hour_start=slices.h)
@@ -339,12 +382,18 @@ class MetricsQueryService:
         workspace_id = _require_read(context)
         running_sub = (
             select(func.count(AgentRun.id))
-            .where(AgentRun.workspace_id == workspace_id, AgentRun.status == "RUNNING")
+            .where(
+                ordinary_run(), AgentRun.workspace_id == workspace_id, AgentRun.status == "RUNNING"
+            )
             .scalar_subquery()
         )
         pending_sub = (
             select(func.count(Approval.id))
+            .join(AgentRun, AgentRun.id == Approval.run_id)
             .where(
+                ordinary_run(),
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.is_evaluation.is_(False),
                 Approval.workspace_id == workspace_id,
                 Approval.decision_status == "PENDING",
             )
@@ -436,6 +485,7 @@ class MetricsQueryService:
             .label("needs_attention"),
         ).where(
             AgentRun.workspace_id == workspace_id,
+            ordinary_run(),
             AgentRun.status.in_(
                 ("RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED", "NEEDS_ATTENTION")
             ),
@@ -472,6 +522,7 @@ class MetricsQueryService:
         approval_filters = [
             Approval.workspace_id == workspace_id,
             Approval.run_id == AgentRun.id,
+            ordinary_run(),
             AgentRun.workspace_id == workspace_id,
             AgentRun.started_at >= window_start,
             AgentRun.started_at < window_end,
@@ -540,6 +591,7 @@ class MetricsQueryService:
             )
             .where(
                 Approval.workspace_id == workspace_id,
+                ordinary_run(),
                 Approval.execution_status == "UNKNOWN_OUTCOME",
             )
         )
@@ -849,17 +901,10 @@ class MetricsQueryService:
         else:
             statement = text(f"""
                 WITH metrics AS (
-                    SELECT agent_version_id, cost_currency AS currency, count(*) AS runs,
-                        count(*) FILTER (WHERE status='SUCCEEDED') AS succeeded,
-                        count(*) FILTER (WHERE status='FAILED') AS failed,
-                        count(*) FILTER (WHERE status='NEEDS_ATTENTION') AS needs_attention,
-                        sum(total_tokens) AS tokens, count(total_tokens) AS token_count,
-                        sum(total_cost_amount) AS cost, count(total_cost_amount) AS cost_count,
-                        array_agg(extract(epoch FROM completed_at-started_at)*1000)
-                            FILTER (WHERE completed_at IS NOT NULL) AS durations
-                    FROM agent_runs WHERE workspace_id=:workspace
-                        AND started_at>=:start AND started_at<:end
-                    GROUP BY agent_version_id,cost_currency
+                    SELECT g.*
+                    FROM (SELECT CAST(:start AS timestamptz) AS lo,
+                                 CAST(:end AS timestamptz) AS hi) slice
+                    CROSS JOIN LATERAL ({_hour_group(store=False)}) g WHERE g.runs>0
                 )
                 {_BREAKDOWN}
             """).bindparams(start=window_start, end=window_end, workspace=workspace_id)

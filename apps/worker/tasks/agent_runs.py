@@ -131,11 +131,12 @@ async def _resume_agent_run(settings, run_id, approval_id, *, session_factory=No
             run = await session.scalar(
                 select(AgentRun)
                 .options(undefer(AgentRun.subtask_checkpoints))
-                .where(AgentRun.id == run_id)
+                .where(AgentRun.id == run_id, AgentRun.is_evaluation.is_(False))
                 .with_for_update()
             )
             if (
                 run is None
+                or getattr(run, "is_evaluation", False)
                 or run.status != "WAITING_APPROVAL"
                 or run.waiting_approval_id not in (None, approval_id)
             ):
@@ -185,9 +186,15 @@ async def _execute_agent_run(
             run = await session.scalar(
                 select(AgentRun)
                 .options(undefer(AgentRun.subtask_checkpoints))
-                .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.id == run_id,
+                    AgentRun.is_evaluation.is_(False),
+                )
                 .with_for_update()
             )
+            if getattr(run, "is_evaluation", False):
+                return
             if run is not None and run.status == "CANCEL_REQUESTED":
                 if not run.execution_owner:
                     claim = await session.scalar(

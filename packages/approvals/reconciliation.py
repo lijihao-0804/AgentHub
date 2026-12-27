@@ -42,6 +42,7 @@ from packages.approvals.completed_checkpoint import (
 )
 from packages.approvals.contracts import ApprovalDecisionStatus, compute_logical_action_id
 from packages.approvals.models import Approval
+from packages.approvals.service import _close_reconciled_run
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -78,6 +79,7 @@ def _due_approval_waits(now: datetime, limit: int):
             & (AgentVersion.id == AgentRun.agent_version_id),
         )
         .where(
+            AgentRun.is_evaluation.is_(False),
             AgentRun.status == "WAITING_APPROVAL",
             AgentRun.execution_owner.is_(None),
             AgentRun.execution_lease_expires_at.is_(None),
@@ -294,7 +296,11 @@ class ApprovalReconciliationService:
         query = (
             select(AgentRun)
             .options(undefer(AgentRun.subtask_checkpoints))
-            .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.id == run_id,
+                AgentRun.is_evaluation.is_(False),
+            )
             .with_for_update()
         )
         async with self.session_factory() as session:
@@ -307,7 +313,13 @@ class ApprovalReconciliationService:
                 return run, False, []
             if _fenced(run) and not durable:
                 return run, False, []
-            if run.execution_owner or checkpoint_exists is not None:
+            # Manual outcomes are terminal action facts. No saver read can
+            # authorize a replay or supply a missing model answer.
+            if (
+                run.execution_owner
+                or checkpoint_exists is not None
+                or (run.status == "NEEDS_ATTENTION" and not _fenced(run))
+            ):
                 changed, rows = await _reconcile_locked(
                     session,
                     run,
@@ -410,6 +422,7 @@ class ApprovalReconciliationService:
                 select(AgentRun)
                 .options(undefer(AgentRun.subtask_checkpoints))
                 .where(
+                    AgentRun.is_evaluation.is_(False),
                     AgentRun.execution_owner.is_not(None),
                     AgentRun.execution_lease_expires_at <= now,
                 )
@@ -459,6 +472,7 @@ class ApprovalReconciliationService:
                     select(AgentRun)
                     .options(undefer(AgentRun.subtask_checkpoints))
                     .where(
+                        AgentRun.is_evaluation.is_(False),
                         AgentRun.status.in_(
                             {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED", "NEEDS_ATTENTION"}
                         )
@@ -510,6 +524,7 @@ class ApprovalReconciliationService:
                     result["changed"] += int(changed)
                 if (
                     self.resume_dispatch is not None
+                    and not getattr(run, "is_evaluation", False)
                     and run.status == "WAITING_APPROVAL"
                     and run.execution_owner is None
                     and getattr(run, "resume_pending", False)
@@ -561,6 +576,17 @@ async def _reconcile_locked(
     before_wait = (run.waiting_approval_id, run.resume_pending)
     if approvals is None:
         approvals = list(await session.scalars(_actions(run).with_for_update()))
+    if (
+        run.status == "NEEDS_ATTENTION"
+        and any(a.execution_status in MANUAL_OUTCOMES for a in approvals)
+        and await _close_reconciled_run(session, run, now, locked_approvals=approvals)
+    ):
+        run.reconciled_at = now
+        await append_run_terminal_event(session, run, request_id=request_id)
+        await _append_reconciliation_step(
+            session, run, old_status=before[0], reason="action_reconciled"
+        )
+        return True, approvals
     if (
         fence
         and run.execution_owner
@@ -766,8 +792,18 @@ def _approval_state(
             and not pending
             and anchor is not None
             and anchor.agent_version_id == run.agent_version_id
-            and anchor.decision_status == "APPROVED"
-            and anchor.execution_status == "SUCCEEDED"
+            and (
+                (anchor.decision_status == "APPROVED" and anchor.execution_status == "SUCCEEDED")
+                or (
+                    anchor.decision_status in {"DENIED", "EXPIRED"}
+                    and never_claimed(anchor)
+                    and any(
+                        a.proposal_round == anchor.proposal_round
+                        and a.execution_status == "SUCCEEDED"
+                        for a in rows
+                    )
+                )
+            )
             and active == completed
         ):
             return _ApprovalState(

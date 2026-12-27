@@ -68,6 +68,57 @@ _KNOWN_GATE_METHOD_VERSIONS = frozenset(
 )
 
 
+def _constant_case_bounds(paired: Mapping[str, Any], delta: float) -> tuple[float, float] | None:
+    """Conservative two-sided 95% bounds for a complete constant success delta.
+
+    For independent case deltas X in [-1,1], P(min X >= d) is at most
+    ((1 + mean)/(1 + d))**n by Markov on X+1 and independence. Invert
+    this and the symmetric maximum bound at 0.025 per tail. Count cases,
+    never repetitions. A constant empirical delta is not a point guarantee.
+    """
+    cases = paired.get("cases")
+    if (
+        paired.get("method_version") != "matched_repetitions_v1"
+        or paired["interval"].get("method") != "paired_bootstrap"
+        or type(paired.get("missing_repetitions")) is not int
+        or paired.get("missing_repetitions") != 0
+        or type(paired.get("planned_repetitions")) is not int
+        or paired.get("missing_pairs")
+        or not isinstance(cases, list)
+        or len(cases) != paired["pair_count"]
+        or not -1 <= delta <= 1
+    ):
+        return None
+    seen = set()
+    planned = 0
+    for case in cases:
+        if not isinstance(case, Mapping):
+            return None
+        key = case.get("case_key")
+        count = case.get("planned_repetitions")
+        if (
+            not isinstance(key, str)
+            or not key
+            or key in seen
+            or type(count) is not int
+            or count <= 0
+            or type(case.get("matched_repetitions")) is not int
+            or case["matched_repetitions"] != count
+            or type(case.get("baseline_missing")) is not int
+            or type(case.get("candidate_missing")) is not int
+            or case.get("baseline_missing") != 0
+            or case.get("candidate_missing") != 0
+            or _number(case.get("delta")) != delta
+        ):
+            return None
+        seen.add(key)
+        planned += count
+    if planned != paired.get("planned_repetitions"):
+        return None
+    weight = 0.025 ** (1 / len(cases))
+    return (1 + delta) * weight - 1, 1 - (1 - delta) * weight
+
+
 def _decision_hash_payload(
     *,
     comparison_hash: str,
@@ -1281,6 +1332,26 @@ class EvaluationReleaseGateService:
     ) -> tuple[str, list[dict[str, Any]], list[str]]:
         metrics = metrics_override if metrics_override is not None else comparison.metrics
         paired = (statistics or {}).get("paired")
+        # A rescore's compact success projections omit sample counts. Only the
+        # matching server snapshot can supply those counts for a zero reference.
+        projections = (statistics or {}).get("metrics")
+        if (
+            isinstance(paired, Mapping)
+            and isinstance(projections, Mapping)
+            and paired.get("method_version") == "matched_repetitions_v1"
+            and not paired.get("invalid_reason")
+            and paired.get("missing_repetitions") == 0
+            and type(paired.get("pair_count")) is int
+            and paired["pair_count"] > 0
+        ):
+            for name in ("task_success", "profile_task_success_rate"):
+                point = metrics.get(name)
+                if (
+                    isinstance(point, Mapping)
+                    and point == projections.get(name)
+                    and "applicable_pairs" not in point
+                ):
+                    metrics = {**metrics, name: {**point, "applicable_pairs": paired["pair_count"]}}
         if (
             isinstance(paired, Mapping)
             and (paired.get("invalid_reason") or paired.get("missing_repetitions"))
@@ -1498,9 +1569,9 @@ class EvaluationReleaseGateService:
                 "rule": rule["rule"],
                 "status": "INCONCLUSIVE",
                 "reason": "incomplete_paired_repetitions",
-                "pair_count": paired["pair_count"],
+                "pair_count": paired.get("pair_count"),
                 "missing_repetitions": paired["missing_repetitions"],
-                "planned_repetitions": paired["planned_repetitions"],
+                "planned_repetitions": paired.get("planned_repetitions"),
             }
         if not isinstance(paired, Mapping) or not isinstance(paired.get("interval"), Mapping):
             return {
@@ -1509,18 +1580,18 @@ class EvaluationReleaseGateService:
                 "status": "INCONCLUSIVE",
                 "reason": "paired_interval_unavailable",
             }
-        lower = paired["interval"].get("lower")
-        upper = paired["interval"].get("upper")
-        delta = paired.get("delta")
+        lower = _number(paired["interval"].get("lower"))
+        upper = _number(paired["interval"].get("upper"))
+        delta = _number(paired.get("delta"))
         pair_count = paired.get("pair_count")
-        if lower is None or upper is None or delta is None:
+        if lower is None or upper is None or delta is None or lower > upper:
             return {
                 "metric": rule["metric"],
                 "rule": rule["rule"],
                 "status": "INCONCLUSIVE",
                 "reason": "paired_interval_unavailable",
             }
-        if pair_count is None or int(pair_count) < _MIN_PAIRED_CASES:
+        if type(pair_count) is not int or pair_count < _MIN_PAIRED_CASES:
             return {
                 "metric": rule["metric"],
                 "rule": rule["rule"],
@@ -1529,7 +1600,29 @@ class EvaluationReleaseGateService:
                 "pair_count": pair_count,
                 "minimum_pairs": _MIN_PAIRED_CASES,
             }
-        if float(lower) == float(upper):
+        if lower == upper:
+            bounds = _constant_case_bounds(paired, delta) if delta == lower else None
+            if bounds is not None:
+                low, high = bounds
+                threshold = float(rule["threshold"])
+                floor = threshold if rule["rule"] == "MIN_CI_LOWER_BOUND" else -threshold
+                status = "PASS" if low >= floor else "FAIL" if high < floor else "INCONCLUSIVE"
+                return {
+                    "metric": rule["metric"],
+                    "rule": rule["rule"],
+                    "status": status,
+                    "interval_method": "bounded_case_extrema_95_v1",
+                    "delta": delta,
+                    "ci_lower": low,
+                    "ci_upper": high,
+                    "threshold": threshold,
+                    "pair_count": pair_count,
+                    **(
+                        {"reason": "constant_interval_crosses_margin"}
+                        if status == "INCONCLUSIVE"
+                        else {}
+                    ),
+                }
             return {
                 "metric": rule["metric"],
                 "rule": rule["rule"],
@@ -1696,17 +1789,13 @@ class EvaluationReleaseGateService:
                 "status": "INCONCLUSIVE",
                 "reason": metric.get("reason") or "missing_metric_observations",
             }
-        baseline = metric.get("baseline", {})
-        candidate = metric.get("candidate", {})
+        baseline = metric.get("baseline") if isinstance(metric.get("baseline"), Mapping) else {}
+        candidate = metric.get("candidate") if isinstance(metric.get("candidate"), Mapping) else {}
         value_rule = rule["rule"] in {"MIN_VALUE", "MAX_VALUE"}
-        values_available = (
-            baseline.get("status") == "AVAILABLE"
-            and candidate.get("status") == "AVAILABLE"
-            and baseline.get("value") is not None
-            and candidate.get("value") is not None
-        )
         threshold_eligible = (
-            value_rule and values_available and metric.get("threshold_eligible", True) is not False
+            candidate.get("status") == "AVAILABLE"
+            and _number(candidate.get("value")) is not None
+            and metric.get("threshold_eligible", True) is True
         )
         if metric.get("candidate_value_is_lower_bound") and rule["rule"] != "NO_REGRESSION":
             return {
@@ -1733,8 +1822,19 @@ class EvaluationReleaseGateService:
                 "status": "INCONCLUSIVE",
                 "reason": metric.get("reason", "metric_unavailable"),
             }
-        before = _number(baseline.get("value"))
+        before = _number(baseline.get("value")) if baseline.get("status") == "AVAILABLE" else None
         after = _number(candidate.get("value"))
+        if value_rule and after is not None:
+            threshold = float(rule["threshold"])
+            passed = after >= threshold if rule["rule"] == "MIN_VALUE" else after <= threshold
+            return {
+                "metric": rule["metric"],
+                "rule": rule["rule"],
+                "status": "PASS" if passed else "FAIL",
+                "baseline": before,
+                "candidate": after,
+                **({"threshold_basis": "candidate_only_v1"} if before is None else {}),
+            }
         if before is None or after is None:
             return {
                 "metric": rule["metric"],
@@ -1768,30 +1868,44 @@ class EvaluationReleaseGateService:
             passed = regression <= 0
         elif rule["rule"] == "MAX_ABSOLUTE_REGRESSION":
             passed = regression <= float(rule["tolerance"])
-        elif rule["rule"] == "MAX_RELATIVE_REGRESSION":
-            relative_regression = _relative_regression(before, after, direction)
-            if relative_regression is None:
+        elif rule["rule"] in {"MAX_RELATIVE_REGRESSION", "TRADEOFF"}:
+            if before == 0 and after != 0:
+                # A finite tolerance applied to a zero reference permits no
+                # absolute loss. Never assign an artificial percentage. Old
+                # projections without observation evidence cannot prove a gain.
+                supported = (
+                    metric.get("threshold_eligible") is True
+                    or all(
+                        type(side.get("sample_count")) is int and side["sample_count"] > 0
+                        for side in (baseline, candidate)
+                    )
+                    or (
+                        type(metric.get("applicable_pairs")) is int
+                        and metric["applicable_pairs"] > 0
+                    )
+                )
+                if (
+                    metric.get("missing_pairs")
+                    or metric.get("status") != "COMPLETE"
+                    or (improvement > 0 and not supported)
+                ):
+                    return {
+                        "metric": rule["metric"],
+                        "rule": rule["rule"],
+                        "status": "INCONCLUSIVE",
+                        "reason": "relative_regression_baseline_zero",
+                    }
                 return {
                     "metric": rule["metric"],
                     "rule": rule["rule"],
-                    "status": "INCONCLUSIVE",
-                    "reason": "relative_regression_baseline_zero",
+                    "status": "PASS"
+                    if _relative_regression(before, after, direction) == 0
+                    else "FAIL",
+                    "baseline": before,
+                    "candidate": after,
+                    "regression_basis": "zero_reference_direction_v1",
                 }
-            passed = relative_regression <= float(rule["tolerance"])
-        elif rule["rule"] == "TRADEOFF":
-            relative_regression = _relative_regression(before, after, direction)
-            if relative_regression is None:
-                return {
-                    "metric": rule["metric"],
-                    "rule": rule["rule"],
-                    "status": "INCONCLUSIVE",
-                    "reason": "relative_regression_baseline_zero",
-                }
-            passed = relative_regression <= float(rule["tolerance"])
-        elif rule["rule"] == "MIN_VALUE":
-            passed = after >= float(rule["threshold"])
-        elif rule["rule"] == "MAX_VALUE":
-            passed = after <= float(rule["threshold"])
+            passed = _relative_regression(before, after, direction) <= float(rule["tolerance"])
         else:
             passed = None
         return {
@@ -1829,12 +1943,15 @@ class EvaluationReleaseGateService:
                 "status": "INCONCLUSIVE",
                 "reason": "missing_metric",
             }
-        baseline = metric.get("baseline", {})
-        candidate = metric.get("candidate", {})
+        baseline = metric.get("baseline") if isinstance(metric.get("baseline"), Mapping) else {}
+        candidate = metric.get("candidate") if isinstance(metric.get("candidate"), Mapping) else {}
         if (
             metric.get("status") not in {None, "COMPLETE"}
             or baseline.get("status") != "AVAILABLE"
             or candidate.get("status") != "AVAILABLE"
+            or metric.get("missing_pairs")
+            or metric.get("candidate_value_is_lower_bound")
+            or metric.get("threshold_eligible", True) is not True
             or metric.get("reason")
             in {
                 "currency_mismatch",
@@ -1846,7 +1963,7 @@ class EvaluationReleaseGateService:
             return {
                 "metric": rule["compensation_metric"],
                 "status": "INCONCLUSIVE",
-                "reason": metric.get("reason", "metric_unavailable"),
+                "reason": metric.get("reason") or "metric_unavailable",
             }
         before = _number(baseline.get("value"))
         after = _number(candidate.get("value"))
@@ -2076,12 +2193,15 @@ def _number(value: Any) -> float | None:
     return float(value)
 
 
-def _relative_regression(before: float, after: float, direction: str) -> float | None:
-    if before == 0:
-        return 0.0 if after == before else None
+def _relative_regression(before: float, after: float, direction: str) -> float:
+    if before == after:
+        return 0.0
     improvement = (
         after - before if direction == MetricDirection.HIGHER_IS_BETTER.value else before - after
     )
+    if before == 0:
+        # Comparison-only sentinel, never a serialized percentage.
+        return 0.0 if improvement >= 0 else math.inf
     return max(0.0, -improvement / abs(before))
 
 

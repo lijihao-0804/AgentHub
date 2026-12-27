@@ -12,10 +12,12 @@ from packages.agent_runtime.adapters.langgraph import (
     interrupt_payloads,
 )
 from packages.agent_runtime.models import AgentRun
+from packages.approvals.claim_state import never_claimed
 from packages.approvals.contracts import compute_logical_action_id
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
-from packages.tools.contracts import ToolDefinition, ToolEffect
+from packages.tools.contracts import ToolDefinition, ToolEffect, ToolResult, ToolResultStatus
+from packages.tools.policy import ToolPolicy, ToolPolicyDecision
 
 _ACTION = "branch:to:action_execute"
 _GLOBAL_TASK = str(UUID(int=0))
@@ -122,8 +124,161 @@ def frozen_sources_match(run: AgentRun, channels: Mapping[str, Any]) -> bool:
     return True
 
 
-def completed_action_matches(run: AgentRun, approval: Approval, checkpoint) -> bool:
-    """Only replay an unconsumed action node whose *only* effect already has a receipt."""
+def _receipt_matches(row: Approval, definition: ToolDefinition) -> bool:
+    if (
+        row.decision_status != "APPROVED"
+        or row.execution_status != "SUCCEEDED"
+        or type(row.execution_attempt_count) is not int
+        or row.execution_attempt_count != 1
+        or not row.claimed_at
+        or not row.executed_at
+        or row.failure_code
+        or not isinstance(row.safe_result, Mapping)
+    ):
+        return False
+    if definition.effect is ToolEffect.READ:
+        return row.dispatch_started_at is None and row.claimed_at <= row.executed_at
+    return (
+        definition.effect is ToolEffect.WRITE
+        and row.dispatch_started_at is not None
+        and row.claimed_at <= row.dispatch_started_at <= row.executed_at
+    )
+
+
+def _round_matches(run, anchor, rows, state, *, preflight: bool) -> bool:
+    """Partition proposals by their original ordinal, never by provider call ID."""
+    number = state["model_round_count"]
+    proposals = state["proposed_tool_calls"]
+    actions = state["action_calls"]
+    observed = state.get("pre_observations", {})
+    if (
+        type(number) is not int
+        or number < 1
+        or anchor.proposal_round != number
+        or anchor.id != run.waiting_approval_id
+        or not isinstance(proposals, list)
+        or not 1 <= len(proposals) <= 1000
+        or not isinstance(actions, list)
+        or not actions
+        or not isinstance(observed, Mapping)
+        or len({row.id for row in rows}) != len(rows)
+        or len({row.logical_action_id for row in rows}) != len(rows)
+    ):
+        return False
+    current = {}
+    for row in rows:
+        if (
+            row.run_id != run.id
+            or row.workspace_id != run.workspace_id
+            or row.agent_version_id != run.agent_version_id
+            or row.requested_by != run.created_by
+            or type(row.proposal_round) is not int
+            or not 1 <= row.proposal_round <= number
+            or not row.logical_action_id
+            or row.idempotency_key != row.logical_action_id
+            or canonical_json_hash(row.canonical_arguments) != row.canonical_args_hash
+        ):
+            return False
+        if row.proposal_round == number:
+            current[row.logical_action_id] = row
+        elif not (
+            (row.decision_status in {"DENIED", "EXPIRED"} and never_claimed(row))
+            or (
+                row.decision_status == "APPROVED"
+                and row.execution_status in {"SUCCEEDED", "FAILED"}
+            )
+        ):
+            return False
+    if current.get(anchor.logical_action_id) is not anchor:
+        return False
+    pending, denied, seen_calls, seen_actions = [], set(), set(), set()
+    index = 0
+    for ordinal, call in enumerate(proposals):
+        call_id = call.get("tool_call_id")
+        definition = state["tool_definitions"][call["name"]]
+        if (
+            type(call["proposal_ordinal"]) is not int
+            or call["proposal_ordinal"] != ordinal
+            or call.get("invalid_code") is not None
+            or not isinstance(definition, ToolDefinition)
+            or definition.identity != call["name"]
+            or not isinstance(call["arguments"], dict)
+            or (len(proposals) > 1 and (not isinstance(call_id, str) or not call_id))
+            or call_id in seen_calls
+        ):
+            return False
+        seen_calls.add(call_id)
+        if ToolPolicy.decide(definition) is ToolPolicyDecision.ALLOW_AUTO:
+            pending.append(call)
+            continue
+        digest = canonical_json_hash(call["arguments"])
+        key = compute_logical_action_id(
+            workspace_id=run.workspace_id,
+            run_id=run.id,
+            tool_revision_id=definition.revision_id,
+            canonical_args_hash=digest,
+            proposal_ordinal=number * 1000 + ordinal,
+        )
+        row = current.pop(key, None)
+        if row is None:
+            if not preflight:
+                return False
+        elif (
+            definition.identity != row.tool_identity
+            or definition.revision_id != row.tool_revision_id
+            or digest != row.canonical_args_hash
+        ):
+            return False
+        if call_id in observed:
+            result = observed[call_id]
+            if (
+                not isinstance(result, ToolResult)
+                or result.status is not ToolResultStatus.ERROR
+                or result.error_code != "TOOL_APPROVAL_DENIED"
+                or result.approval_decision not in {"DENIED", "EXPIRED"}
+                or result.approval_execution != "NOT_STARTED"
+                or (
+                    row is not None
+                    and (row.decision_status != result.approval_decision or not never_claimed(row))
+                )
+            ):
+                return False
+            denied.add(call_id)
+            continue
+        item = actions[index]
+        index += 1
+        identity = item["approval_id"]
+        if (
+            item["call"] != call
+            or canonical_json_hash(item["call"]) != canonical_json_hash(call)
+            or str(UUID(identity)) != identity
+            or identity in seen_actions
+            or (
+                row is not None
+                and (identity != str(row.id) or not _receipt_matches(row, definition))
+            )
+            or (row is None and identity == str(anchor.id))
+        ):
+            return False
+        seen_actions.add(identity)
+    return (
+        not current
+        and index == len(actions)
+        and denied == set(observed)
+        and pending == state.get("pending_tool_calls", [])
+        and canonical_json_hash(pending) == canonical_json_hash(state.get("pending_tool_calls", []))
+    )
+
+
+def completed_action_matches(
+    run: AgentRun, approval: Approval, checkpoint, *, approvals: Sequence[Approval] | None = None
+) -> bool:
+    """Validate the anchor on preliminary reads and every receipt on locked reads.
+
+    A WAITING_APPROVAL preflight is not permission to execute. Both the recovery
+    probe and the final RUNNING verification must supply the whole locked set
+    for a batch. A missing sibling is never a new dispatch opportunity.
+    """
     if getattr(checkpoint, "pending_writes", None) not in ([], ()):
         return False
     try:
@@ -140,63 +295,24 @@ def completed_action_matches(run: AgentRun, approval: Approval, checkpoint) -> b
             or not frozen_sources_match(run, state)
             or state["run_id"] != str(run.id)
             or state["agent_version_id"] != str(run.agent_version_id)
-            or state.get("pending_tool_calls")
-            or state.get("pre_observations")
             or state.get("executed_observations")
             or state.get("run_status")
             or state.get("failure_code")
             or state.get("final_output") is not None
         ):
             return False
-        (item,) = state["action_calls"]
-        call = item["call"]
-        definition = state["tool_definitions"][call["name"]]
-        round_number = state["model_round_count"]
-        if (
-            state["proposed_tool_calls"] != [call]
-            or type(round_number) is not int
-            or round_number < 1
-            or type(call["proposal_ordinal"]) is not int
-            or call["proposal_ordinal"] != 0
-            or call.get("invalid_code") is not None
-            or not isinstance(definition, ToolDefinition)
-            or definition.effect is not ToolEffect.WRITE
-            or definition.identity != call["name"]
-            or definition.identity != approval.tool_identity
-            or definition.revision_id != approval.tool_revision_id
-            or item["approval_id"] != str(approval.id)
-            or approval.id != run.waiting_approval_id
-            or approval.run_id != run.id
-            or approval.workspace_id != run.workspace_id
-            or approval.agent_version_id != run.agent_version_id
-            or approval.requested_by != run.created_by
-            or approval.proposal_round != round_number
-            or approval.decision_status != "APPROVED"
-            or approval.execution_status != "SUCCEEDED"
-            or approval.execution_attempt_count != 1
-            or not approval.claimed_at
-            or not approval.dispatch_started_at
-            or not approval.executed_at
-            or not approval.claimed_at <= approval.dispatch_started_at <= approval.executed_at
-            or approval.failure_code
-            or not isinstance(approval.safe_result, Mapping)
-        ):
-            return False
-        digest = canonical_json_hash(call["arguments"])
-        return (
-            digest == approval.canonical_args_hash
-            and digest == canonical_json_hash(approval.canonical_arguments)
-            and approval.idempotency_key == approval.logical_action_id
-            and approval.logical_action_id
-            == compute_logical_action_id(
-                workspace_id=run.workspace_id,
-                run_id=run.id,
-                tool_revision_id=definition.revision_id,
-                canonical_args_hash=digest,
-                proposal_ordinal=round_number * 1000,
-            )
+        return _round_matches(
+            run,
+            approval,
+            [approval] if approvals is None else approvals,
+            state,
+            preflight=(
+                approvals is None
+                and getattr(run, "status", None) == "WAITING_APPROVAL"
+                and run.resume_pending
+            ),
         )
-    except (AttributeError, KeyError, TypeError, ValueError):
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return False
 
 
@@ -206,10 +322,12 @@ async def completed_anchor(
     """Probe outside row locks. Reconciliation and resume recheck mutable inputs."""
     if not isinstance(probe, PostgresCheckpointProbe) or run.waiting_approval_id is None:
         return None
-    if len(approvals) != 1 or approvals[0].id != run.waiting_approval_id:
+    anchor = next((a for a in approvals if a.id == run.waiting_approval_id), None)
+    if anchor is None:
         return None
     adapter = probe.adapter
     async with adapter.checkpointer() as saver:
         checkpoint = await saver.aget_tuple(adapter.config_for_run(run.workspace_id, run.id))
-    anchor = approvals[0]
-    return anchor.id if completed_action_matches(run, anchor, checkpoint) else None
+    if completed_action_matches(run, anchor, checkpoint, approvals=approvals):
+        return anchor.id
+    return None
