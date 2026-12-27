@@ -103,7 +103,8 @@ async def test_only_before_write_utc_rollover_allows_new_keys():
 
 
 @pytest.mark.skipif(not shutil.which("docker"), reason="requires Docker Compose CLI only")
-def test_container_settings_are_parseable_with_optional_services(tmp_path):
+@pytest.mark.parametrize("configured", [False, True])
+def test_container_settings_are_parseable_with_optional_services(tmp_path, configured):
     envfile = tmp_path / "config"
     envfile.write_text(
         "AGENTHUB_AUTH_JWT_SECRET="
@@ -114,6 +115,14 @@ def test_container_settings_are_parseable_with_optional_services(tmp_path):
         encoding="utf-8",
     )
     env = {k: v for k, v in os.environ.items() if not k.startswith("AGENTHUB_")}
+    workspace = "00000000-0000-4000-8000-000000000001"
+    values = {
+        "AGENTHUB_VECTOR_GC": {workspace: {"apply": False}},
+        "AGENTHUB_RUN_RETENTION_DAYS": {workspace: 30},
+        "AGENTHUB_APPROVAL_WEBHOOKS": {workspace: {"secret": "synthetic"}},
+    }
+    if configured:
+        env.update({key: json.dumps(value) for key, value in values.items()})
     config = json.loads(
         subprocess.check_output(
             [
@@ -150,5 +159,8 @@ def test_container_settings_are_parseable_with_optional_services(tmp_path):
             if name == "api":
                 assert settings.auth_allowed_origins == ("http://127.0.0.1:3000",)
             else:
-                assert json.loads(os.environ["AGENTHUB_VECTOR_GC"]) == {}
+                for key, expected in values.items():
+                    if key == "AGENTHUB_APPROVAL_WEBHOOKS" and name == "beat":
+                        continue
+                    assert json.loads(os.environ[key]) == (expected if configured else {})
         assert "healthcheck" in role

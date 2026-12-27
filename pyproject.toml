@@ -49,6 +49,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+cuda = ["torch>=2.14,<2.15; sys_platform == 'win32'"]
 layout = ["pdfminer.six>=20231228"]
 legacy-gateway = ["litellm>=1.60,<2", "openai>=2.54,<3"]
 ocr = [
@@ -58,7 +59,12 @@ ocr = [
   "tesserocr>=2.7,<3",
 ]
 
+[tool.uv]
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { extra = "cuda" }]]
+
 [dependency-groups]
+cpu = ["torch>=2.14,<2.15; sys_platform == 'win32'"]
 dev = [
   "pre-commit>=4,<5",
   "pytest>=8.3,<9",
@@ -81,7 +87,8 @@ markers = [
 
 [tool.uv.sources]
 torch = [
-  { index = "pytorch-cu130", marker = "sys_platform == 'win32'" },
+  { index = "pytorch-cpu", group = "cpu", marker = "sys_platform == 'win32'" },
+  { index = "pytorch-cu130", extra = "cuda", marker = "sys_platform == 'win32'" },
   { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
 ]
 
