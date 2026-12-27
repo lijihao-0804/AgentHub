@@ -682,6 +682,8 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
     if b := evidence.measurements:
+        if isinstance(b, project_binding.IndexedBrief) and b.unconfirmed_owner:
+            labels += "项目归属尚待核实。"
         selector = project_binding if evidence.bound and b.notes else project_followup
         focus = selector.next_focus(b, selection)
         # An inferred link is an interviewing hypothesis, never a certified result.
