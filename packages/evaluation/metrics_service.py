@@ -968,6 +968,7 @@ class EvaluationMetricsService:
         closed_items = set()
         by_category: dict[str, list[tuple[Any, Any, Any]]] = defaultdict(list)
         latencies: dict[Any, list[float]] = defaultdict(list)
+        usage_items = set()
         usage = {"input_tokens": [], "output_tokens": [], "total_tokens": [], "cached_tokens": []}
         costs: dict[str, list[Decimal]] = defaultdict(list)
         successful_costs: dict[str, list[Decimal]] = defaultdict(list)
@@ -988,6 +989,8 @@ class EvaluationMetricsService:
                 by_category[str(item.category)].append((case, item, variant))
             if case.latency_ms is not None:
                 latencies[item_key].append(float(case.latency_ms))
+            # Usage coverage includes untimed items, even when all their token counts are unknown.
+            usage_items.add(item_key)
             for field, values in usage.items():
                 value = getattr(case, field)
                 if value is not None:
@@ -1052,23 +1055,23 @@ class EvaluationMetricsService:
             output[name] = _scalar_metric(
                 name,
                 sum(values) if values else None,
-                len(latencies),
+                len(usage_items),
                 self.registry.version_for_metric(name),
-                details={"execution_count": len(values), "dataset_item_count": len(latencies)},
+                details={"execution_count": len(values), "dataset_item_count": len(usage_items)},
             )
             output[known_name] = _scalar_metric(
                 known_name,
                 len(values),
-                len(latencies),
+                len(usage_items),
                 "v1",
-                details={"execution_count": len(values), "dataset_item_count": len(latencies)},
+                details={"execution_count": len(values), "dataset_item_count": len(usage_items)},
             )
         output["unknown_usage_count"] = _scalar_metric(
             "unknown_usage_count",
             len(rows) - len(usage["total_tokens"]),
-            len(latencies),
+            len(usage_items),
             self.registry.version_for_metric("unknown_usage_count"),
-            details={"execution_count": len(rows), "dataset_item_count": len(latencies)},
+            details={"execution_count": len(rows), "dataset_item_count": len(usage_items)},
         )
         output["unexpected_failure_rate"] = _rate_scalar(
             "unexpected_failure_rate",
