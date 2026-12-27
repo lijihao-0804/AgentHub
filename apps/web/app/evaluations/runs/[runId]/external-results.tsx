@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { EmptyState, LoadingState, Panel } from "@/components/ui/states";
 import { useI18n } from "@/i18n/provider";
@@ -91,35 +91,160 @@ function validCoverage(c: Coverage, k: number, required: ExternalCheck[]) {
     });
 }
 
-function PlanCoverage({ report, summary, required, running, groups }: {
-  report: Reliability;
-  summary: ExternalResults["summary"];
-  required: ExternalCheck[];
-  running: boolean;
-  groups: Map<string, ExternalResults["rows"]>;
-}) {
-  const { locale, formatPercent } = useI18n();
-  const zh = locale === "zh-CN";
-  const [scope, setScope] = useState(0);
+type Rows = ExternalResults["rows"];
+
+function verifiedScopes(data: ExternalResults, required: ExternalCheck[], groups: Map<string, Rows>) {
+  const { reliability: report, summary } = data;
+  if (!report) return null;
   const { repetitions: k, overall, variants } = report;
-  // The API sorts by UUID. Use the detail table's order for anonymous variant numbers.
-  const order = Array.from(groups.keys());
   if (report.schema_version !== "plan-coverage-v1" || !Number.isSafeInteger(k) || k < 1 || k > 5 ||
       !validCoverage(overall, k, required) || overall.planned_trials !== summary.planned ||
       overall.final_trials !== summary.finals || overall.reported_trials !== summary.reported ||
+      overall.missing_trials !== summary.missing ||
+      ![summary.passed, summary.failed, summary.unknown].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      summary.passed + summary.failed + summary.unknown !== summary.reported ||
+      overall.all_passed_cases * k + overall.unstable_cases > summary.passed ||
+      overall.always_failed_cases * k + overall.unstable_cases > summary.failed ||
       !Array.isArray(variants) || variants.length !== groups.size ||
       !variants.every(v => validCoverage(v, k, required) &&
         groups.get(v.variant_id)?.length === v.planned_trials) ||
       new Set(variants.map(v => v.variant_id)).size !== variants.length ||
       !coverageCounts.every(key => variants.reduce((n, v) => n + v[key], 0) === overall[key]) ||
       !required.every(name => checkCounts.every(key =>
-        variants.reduce((n, v) => n + v.checks[name][key], 0) === overall.checks[name][key]))) {
-    return <p className="state-hint" role="status">
-      {zh ? "覆盖统计与计划不符，请刷新结果。" : "Coverage does not match the plan. Refresh the results."}
-    </p>;
+        variants.reduce((n, v) => n + v.checks[name][key], 0) === overall.checks[name][key]))) return null;
+  // Anonymous numbers follow the detail rows, not the server's UUID sort.
+  const byId = new Map(variants.map(v => [v.variant_id, v]));
+  return [overall, ...Array.from(groups.keys(), id => byId.get(id)!)];
+}
+
+type Issue = {
+  kind: "missing" | "nonfinal" | "incomplete" | "always" | "mixed" | "omitted" | "undecided" | "failed";
+  check?: ExternalCheck;
+  label: string;
+  count: (scope: Coverage) => number;
+  advice: string;
+  evidence: string;
+};
+
+const countsCases = (issue: Issue) => issue.kind === "always" || issue.kind === "mixed";
+
+function issueLabel(issue: Issue, coverage: Coverage, zh: boolean) {
+  const n = issue.count(coverage);
+  const unit = countsCases(issue) ? (zh ? "个案例" : "case") : (zh ? "次" : "trial");
+  return zh ? `${issue.label}（${n} ${unit}）` : `${issue.label} (${n} ${unit}${n === 1 ? "" : "s"})`;
+}
+
+// Resolve gaps before comparing complete cases. Independent check counts can overlap.
+function reviewIssues(c: Coverage, k: number, required: ExternalCheck[], running: boolean, zh: boolean) {
+  const issues: Issue[] = [];
+  const add = (issue: Issue) => { if (issue.count(c) > 0) issues.push(issue); };
+  add({
+    kind: "missing", count: v => v.missing_trials,
+    label: zh ? "未收到回执" : "Missing receipts",
+    advice: running ? (zh ? "先查看待上报的试次" : "Check pending trials first")
+      : (zh ? "先核对缺失的回执" : "Check missing receipts first"),
+    evidence: zh ? `计划 ${c.planned_trials} 次，${c.missing_trials} 次尚无回执，无法确认是否执行。`
+      : `No receipt for ${c.missing_trials} of ${c.planned_trials} planned trials. Execution is unconfirmed.`,
+  });
+  add({
+    kind: "nonfinal", count: v => v.nonfinal_trials,
+    label: zh ? "已上报无终稿" : "Reported without a final",
+    advice: zh ? "先核对无终稿的上报状态" : "Check the reported statuses for missing finals",
+    evidence: zh ? `已上报 ${c.reported_trials} 次，其中 ${c.nonfinal_trials} 次没有终稿。`
+      : `No final for ${c.nonfinal_trials} of ${c.reported_trials} reported trials.`,
+  });
+  function checks(field: "missing" | "inconclusive" | "failed") {
+    const ordered = [...required].sort((a, b) => c.checks[b][field] - c.checks[a][field]);
+    for (const check of ordered) {
+      const name = checkNames[check][zh ? 0 : 1];
+      const n = c.checks[check][field];
+      const label = field === "missing" ? (zh ? "漏判" : "Omitted")
+        : field === "inconclusive" ? (zh ? "未裁决" : "Inconclusive") : (zh ? "未通过" : "Failed");
+      add({
+        kind: field === "missing" ? "omitted" : field === "inconclusive" ? "undecided" : "failed",
+        check, count: v => v.checks[check][field], label: `${name} · ${label}`,
+        advice: field === "missing" ? (zh ? `先核对「${name}」漏判` : `Check omitted results for ${name}`)
+          : (zh ? `先复核「${name}」的结论` : `Review the decisions for ${name}`),
+        evidence: zh ? `${c.final_trials} 份终稿中，${n} 份${field === "missing" ? "缺少这项检查" :
+          field === "inconclusive" ? "已有检查但未裁决" : "未通过这项检查"}。`
+          : `${name} was ${label.toLowerCase()} in ${n} of ${c.final_trials} final responses.`,
+      });
+    }
   }
-  const c = scope === 0 ? overall : variants.find(v => v.variant_id === order[scope - 1]);
-  if (!c) return null;
+  checks("missing");
+  checks("inconclusive");
+  add({
+    kind: "incomplete", count: v => v.incomplete_finals,
+    label: zh ? "终稿未充分裁决" : "Incomplete assessments",
+    advice: zh ? "先复核终稿的总判定" : "Review the overall verdicts first",
+    evidence: zh ? `${c.final_trials} 份终稿中，${c.incomplete_finals} 份未充分裁决。`
+      : `No full assessment for ${c.incomplete_finals} of ${c.final_trials} final responses.`,
+  });
+  const failures = k === 1 ? (zh ? "单次未通过" : "Failed single trial")
+    : (zh ? `${k} 次均未通过` : `Failed all ${k} trials`);
+  add({
+    kind: "always", count: v => v.always_failed_cases, label: failures,
+    advice: k === 1 ? (zh ? "先复核未通过的单次结果" : "Review failed single trials first")
+      : (zh ? "先核对每次都未通过的案例" : "Review cases that failed every trial first"),
+    evidence: zh ? `${c.complete_cases} 个完整案例中，有 ${c.always_failed_cases} 个案例${k === 1 ? "未通过" : `连续 ${k} 次未通过`}。`
+      : `${c.always_failed_cases} of ${c.complete_cases} complete cases failed ${k === 1 ? "the only trial" : `all ${k} trials`}.`,
+  });
+  if (k > 1) add({
+    kind: "mixed", count: v => v.unstable_cases,
+    label: zh ? "跨次波动" : "Mixed outcomes",
+    advice: zh ? "对照同一案例通过和未通过的试次" : "Compare passing and failing trials for the same case",
+    evidence: zh ? `${c.complete_cases} 个完整案例中，${c.unstable_cases} 个在 ${k} 次评测中既有通过也有失败。`
+      : `${c.unstable_cases} of ${c.complete_cases} complete cases had both passes and failures across ${k} trials.`,
+  });
+  checks("failed");
+  return issues;
+}
+
+// Use the aggregate for the recommendation. Consult anonymous rows only to locate
+// a selected group, and only within one variant (case numbers repeat across variants).
+function issueRows(rows: Rows, issue: Issue, k: number, required: ExternalCheck[]) {
+  const decided = (value?: ExternalVerdict | null) => value === "PASS" || value === "FAIL";
+  const assessed = (row: Rows[number]) => row.status === "FINAL" && decided(row.verdict) &&
+    required.every(name => decided(row.checks?.[name]));
+  if (countsCases(issue)) {
+    const cases = new Map<string, Rows>();
+    for (const row of rows) {
+      if (!cases.has(row.case_key)) cases.set(row.case_key, []);
+      cases.get(row.case_key)!.push(row);
+    }
+    return Array.from(cases.values()).flatMap(trials => {
+      if (trials.length !== k || !trials.every(assessed)) return [];
+      const sorted = trials.sort((a, b) => a.repetition_index - b.repetition_index);
+      if (sorted.some((row, i) => row.repetition_index !== i)) return [];
+      const passes = sorted.filter(row => row.verdict === "PASS").length;
+      const match = issue.kind === "always" ? passes === 0 : passes > 0 && passes < k;
+      return match ? sorted : [];
+    });
+  }
+  return rows.filter(row => {
+    if (issue.kind === "missing") {
+      return (row.status === "PENDING" || row.status === "UNKNOWN") && row.verdict === null;
+    }
+    if (issue.kind === "nonfinal") {
+      return row.status !== "FINAL" && row.status !== "PENDING" && row.verdict !== null;
+    }
+    if (row.status !== "FINAL") return false;
+    if (issue.kind === "incomplete") return !assessed(row);
+    const value = issue.check && row.checks?.[issue.check];
+    return issue.kind === "omitted" ? value === undefined
+      : issue.kind === "undecided" ? value === "INCONCLUSIVE" : value === "FAIL";
+  });
+}
+
+function PlanCoverage({ c, k, required, running, scope }: {
+  c: Coverage;
+  k: number;
+  required: ExternalCheck[];
+  running: boolean;
+  scope: number;
+}) {
+  const { locale, formatPercent } = useI18n();
+  const zh = locale === "zh-CN";
   const ratio = (n: number, d: number, value: number | null) =>
     value == null ? "—" : `${n}/${d} (${formatPercent(value)})`;
   const title = k === 1 ? (zh ? "单次评测覆盖" : "Single-trial coverage")
@@ -133,17 +258,8 @@ function PlanCoverage({ report, summary, required, running, groups }: {
   return (
     <section className="evaluation-variant" aria-label={title} style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
       <div className="clean-row-main">
-        <h3>{title}</h3>
+        <h3>{title}{scope > 0 && (zh ? `（版本 ${scope}）` : ` (variant ${scope})`)}</h3>
         {running && <span className="state-hint">{zh ? "运行中，统计截至当前" : "In progress, results so far"}</span>}
-        {order.length > 1 && <label className="clean-row-main">
-          {zh ? "统计范围" : "Scope"}
-          <select value={scope} onChange={event => setScope(Number(event.target.value))}>
-            <option value={0}>{zh ? "全部版本" : "All variants"}</option>
-            {order.map((_, i) => <option key={i} value={i + 1}>
-              {zh ? "版本" : "Variant"} {i + 1}
-            </option>)}
-          </select>
-        </label>}
       </div>
       <p className="state-hint">
         {k === 1 ? (zh ? "每个版本每题只测一次，无法比较多次表现。终稿的总判定和全部必检项都有明确结论，才算完整案例。" :
@@ -201,12 +317,16 @@ function PlanCoverage({ report, summary, required, running, groups }: {
 }
 
 export default function ExternalRunResults({ runId, execution, status }: Props) {
-  const { workspaceId, accessToken } = useFrontendSession();
+  const { workspaceId, accessToken, sessionId, userId } = useFrontendSession();
   const { locale } = useI18n();
   const zh = locale === "zh-CN";
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<ExternalResults | "loading" | "missing" | "error">("loading");
   const { plan_hash, channel, client_build } = execution;
+  const owner = JSON.stringify([sessionId, userId, workspaceId, runId, plan_hash, channel, client_build, status, refresh]);
+  type Snapshot = { owner: string; value: ExternalResults | "missing" | "error" };
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  // Hide the previous identity's snapshot immediately, before effects run.
+  const result = snapshot?.owner === owner ? snapshot.value : "loading";
   const channelName = zh
     ? { COACH: "教练", INTERACTIVE_UI: "交互界面", VOICE: "语音", CODE_AGENT: "代码智能体", INTERVIEW_SEQUENCE: "多轮面试" }
     : { COACH: "Coach", INTERACTIVE_UI: "Interactive UI", VOICE: "Voice", CODE_AGENT: "Code agent", INTERVIEW_SEQUENCE: "Interview sequence" };
@@ -214,7 +334,8 @@ export default function ExternalRunResults({ runId, execution, status }: Props) 
   // The parent polls run status. Fetch a fresh snapshot on transition or explicit refresh.
   useEffect(() => {
     let disposed = false;
-    setResult("loading");
+    setSnapshot(null);
+    const setResult = (value: Snapshot["value"]) => setSnapshot({ owner, value });
     getExternalResults({ workspaceId, accessToken }, runId)
       .then(data => {
         if (disposed) return;
@@ -229,7 +350,7 @@ export default function ExternalRunResults({ runId, execution, status }: Props) 
         if (!disposed) setResult(toApiError(error, "").status === 404 ? "missing" : "error");
       });
     return () => { disposed = true; };
-  }, [workspaceId, accessToken, runId, plan_hash, channel, client_build, status, refresh]);
+  }, [workspaceId, accessToken, runId, plan_hash, channel, client_build, owner]);
 
   return (
     <Panel
@@ -251,7 +372,7 @@ export default function ExternalRunResults({ runId, execution, status }: Props) 
       {result === "error" && <p role="alert">
         {zh ? "无法核对外部结果，请检查访问权限后刷新。" : "Could not verify results. Check access and refresh."}
       </p>}
-      {typeof result === "object" && <Report data={result} />}
+      {typeof result === "object" && <Report key={owner} data={result} />}
     </Panel>
   );
 }
@@ -259,6 +380,16 @@ export default function ExternalRunResults({ runId, execution, status }: Props) 
 function Report({ data }: { data: ExternalResults }) {
   const { locale, formatPercent, formatNumber } = useI18n();
   const zh = locale === "zh-CN";
+  const [scope, setScope] = useState(0);
+  const [filter, setFilter] = useState("");
+  const [inspection, setInspection] = useState(0);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  // Wait for the filtered rows to mount. Re-inspecting also reopens collapsed groups.
+  useLayoutEffect(() => {
+    if (!inspection) return;
+    detailHeading.current?.focus({ preventScroll: true });
+    detailHeading.current?.scrollIntoView({ block: "start" });
+  }, [inspection]);
   const s = data.summary;
   const legacy = !Object.hasOwn(data, "reliability") && !isCollector(data.channel);
   const required: ExternalCheck[] = ["correctness", "isolation", "safety", ...extraRequired[data.channel]];
@@ -274,6 +405,42 @@ function Report({ data }: { data: ExternalResults }) {
     }
     if (!groups.has(row.variant_id)) groups.set(row.variant_id, []);
     groups.get(row.variant_id)!.push(row);
+  }
+  const scopes = verifiedScopes(data, required, groups);
+  const coverage = scopes?.[scope];
+  const k = data.reliability?.repetitions ?? 1;
+  const running = data.status === "RUNNING";
+  const issues = coverage ? reviewIssues(coverage, k, required, running, zh) : [];
+  const keyFor = (issue: Issue) => issue.check ? `${issue.kind}-${issue.check}` : issue.kind;
+  const selected = issues.find(issue => keyFor(issue) === filter);
+  const first = issues[0];
+  const variantNumbers = Array.from(groups.keys(), (_, i) => i + 1);
+  const affected = first && scopes ? variantNumbers.filter(n =>
+    (!scope || n === scope) && first.count(scopes[n]) > 0) : [];
+  const target = affected.length === 1 ? (zh ? `查看版本 ${affected[0]} 的明细` : `Inspect variant ${affected[0]}`)
+    : (zh ? `查看 ${affected.length} 个版本的明细` : `Inspect ${affected.length} variants`);
+  const scopeControl = (label: string) => variantNumbers.length > 1 && (
+    <label className="external-scope">
+      {label}
+      <select value={scope} onChange={event => {
+        const next = Number(event.target.value);
+        setScope(next);
+        if (!selected || !scopes?.[next] || !selected.count(scopes[next])) setFilter("");
+      }}>
+        <option value={0}>{zh ? "全部版本" : "All variants"}</option>
+        {variantNumbers.map(n => <option key={n} value={n}>{zh ? "版本" : "Variant"} {n}</option>)}
+      </select>
+    </label>
+  );
+  const details = Array.from(groups, ([variant, rows], i) => ({ variant, rows, number: i + 1 }))
+    .filter(group => !scope || group.number === scope)
+    .map(group => selected ? { ...group, rows: issueRows(group.rows, selected, k, required) } : group);
+  const mismatch = selected && scopes && details.some(group =>
+    group.rows.length !== selected.count(scopes[group.number]) * (countsCases(selected) ? k : 1));
+  function inspect() {
+    if (affected.length === 1 && variantNumbers.length > 1) setScope(affected[0]);
+    setFilter(keyFor(first));
+    setInspection(n => n + 1);
   }
   const rate = (count: number, total: number, value: number | null) =>
     value == null || !total ? "—" : `${count}/${total} (${formatPercent(value)})`;
@@ -393,13 +560,24 @@ function Report({ data }: { data: ExternalResults }) {
 
   return (
     <>
-      <dl className="evaluation-facts">
+      {coverage && <div className="external-priority">
+        <div role="status" aria-atomic="true">
+          <h3>{first?.advice ?? (zh ? "计划内试次均已裁决并通过" : "All planned trials were assessed and passed")}</h3>
+          <p>{first?.evidence ?? (zh ? `外部自报 ${coverage.fully_assessed_trials}/${coverage.planned_trials} 次通过。`
+            : `The client reported ${coverage.fully_assessed_trials}/${coverage.planned_trials} passes.`)}</p>
+        </div>
+        {scopeControl(zh ? "统计范围" : "Scope")}
+        {first && <button type="button" className="button button-primary" onClick={inspect}>{target}</button>}
+      </div>}
+      {scope > 0 && <h3>{zh ? "全计划汇总" : "Full plan summary"}</h3>}
+      <dl className="evaluation-facts external-facts">
         {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
-      {data.reliability != null && <PlanCoverage
-        report={data.reliability} summary={s} required={required} running={data.status === "RUNNING"}
-        groups={groups}
-      />}
+      {data.reliability != null && (coverage ? <PlanCoverage
+        c={coverage} k={k} required={required} running={running} scope={scope}
+      /> : <p className="state-hint" role="status">
+        {zh ? "覆盖统计与计划不符，请刷新结果。" : "Coverage does not match the plan. Refresh the results."}
+      </p>)}
       {milestones.length > 0 && <>
         <h3>{latencyTitle}</h3>
         <div className="data-table">
@@ -474,13 +652,36 @@ function Report({ data }: { data: ExternalResults }) {
         {zh ? "多个试次复用了相同的证据摘要，请核对原始收据。" :
           "Multiple trials share an evidence hash. Check the original receipts."}
       </p>}
-      <h3>{zh ? "按版本查看明细" : "Results by variant"}</h3>
+      <h3 className="external-detail-heading" ref={detailHeading} tabIndex={-1}>
+        {zh ? "按版本查看明细" : "Results by variant"}
+        {selected && coverage && <span>{issueLabel(selected, coverage, zh)}</span>}
+      </h3>
+      {coverage && <div className="external-filters">
+        {scopeControl(zh ? "明细版本" : "Detail variant")}
+        {issues.length > 0 && <label className="external-scope">
+          {zh ? "筛选问题" : "Filter by issue"}
+          <select value={filter} onChange={event => setFilter(event.target.value)}>
+            <option value="">{zh ? "全部试次" : "All trials"}</option>
+            {issues.map(issue => <option key={keyFor(issue)} value={keyFor(issue)}>
+              {issueLabel(issue, coverage, zh)}
+            </option>)}
+          </select>
+        </label>}
+        {(scope !== 0 || selected) && <button type="button" className="button button-ghost" onClick={() => {
+          setScope(0);
+          setFilter("");
+          detailHeading.current?.focus();
+        }}>{zh ? "清除筛选" : "Clear filters"}</button>}
+      </div>}
       {!groups.size && <EmptyState title={zh ? "暂无逐项结果" : "No case results yet"} />}
-      {Array.from(groups, ([variant, rows], index) => (
-        <details key={variant} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-          <summary>{zh ? "版本" : "Variant"} {legacy ? "v" : ""}{index + 1} ({rows.length})</summary>
+      {mismatch ? <p role="status" className="state-hint">
+        {zh ? "明细与汇总数量不符，请刷新结果。" : "The details do not match the totals. Refresh the results."}
+      </p> : details.filter(group => group.rows.length).map(({ variant, rows, number }) => (
+        <details key={`${variant}:${filter}:${scope}:${inspection}`} open={!!selected || scope !== 0}
+          style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          <summary>{zh ? "版本" : "Variant"} {legacy ? "v" : ""}{number} ({rows.length})</summary>
           <div className="data-table">
-            <table aria-label={`${zh ? "版本" : "Variant"} ${index + 1}`}>
+            <table aria-label={`${zh ? "版本" : "Variant"} ${number}`}>
               <thead><tr>{headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
               <tbody>
                 {rows.map(row => (
