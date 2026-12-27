@@ -63,7 +63,9 @@ def evaluate(material: str, arm: str, draft: str | None = None) -> dict:
             raise ValueError("Invalid draft")
         selector = project_binding if b.notes else project_followup
         if b.notes:
-            out["status"] = project_binding.resolve(b, draft)
+            # The rubric consumes JSON arrays. Keep live and persisted scores identical.
+            status = project_binding.resolve(b, draft)
+            out["status"] = list(status) if status is not None else None
         out["focus"] = asdict(selector.next_focus(b, draft))
         out["reply"] = cited_probe(ev, draft)
     return out

@@ -1,5 +1,7 @@
 """Synthetic oral project probes. No user data, no calls to a provider."""
 
+import json
+
 import pytest
 
 from packages.core import project_binding as binding
@@ -130,7 +132,9 @@ def test_day_and_units():
 def test_synthetic_adapter_no_free_text_generated():
     raw = material("试验。装填率下限是百分之八十，破损率上限是百分之五", "装填率为百分之八十一")
     x = evaluate(raw, "C", "1,0")
-    assert x["status"] == ("Y", "U") and x["focus"]["goal"] == "check"
+    assert x["status"] == ["Y", "U"] and x["focus"]["goal"] == "check"
+    assert json.loads(json.dumps(x)) == x
+    assert evaluate(raw, "C", "malicious")["status"] is None
     assert "装填率" not in x["reply"]
     assert "⟦1⟧" in x["message"]
     assert "malicious" not in evaluate(raw, "C", "malicious")["reply"]
