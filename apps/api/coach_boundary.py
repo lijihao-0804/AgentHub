@@ -66,6 +66,10 @@ class CoachBoundary:
         if scope.get("root_path") or not path.isascii() or scope.get("raw_path") != path.encode():
             return False
         method = scope["method"]
+        if (method, path) == ("POST", "/api/v1/coach/intent/plan"):
+            return not scope.get("query_string") and not any(
+                name.lower() in (b"origin", b"cookie") for name, _ in scope["headers"]
+            )
         if (method, path) in self.allowed:
             return True
         if not path.startswith(_CONVERSATIONS):
