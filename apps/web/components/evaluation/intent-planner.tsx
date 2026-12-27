@@ -106,8 +106,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
     if (value === model) return;
     // Move visible local context into the editable draft. Never retain a hidden
     // copy that could return after removal, or transfer context between models.
-    if (value && canHandOff) setGoal(previous);
-    else if (value && !model && previous && line) setGoal(combined);
+    if (value && !model && previous) setGoal(line ? combined : previous);
     exitModel();
     setModel(value);
     if (value) box.current?.focus();

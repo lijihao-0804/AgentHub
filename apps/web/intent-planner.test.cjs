@@ -253,6 +253,8 @@ test("local by default, first Enter targets consent, only confirmed follow-ups a
   assert.deepEqual(h.calls[0].body, { goal: "核对事实" });
   await h.select();
   assert.equal(h.get("bdi"), undefined);
+  assert.equal(h.get("input").value, "核对事实");
+  assert.equal(h.calls.length, 1);
   h.type("评估客服");
   const enter = (isComposing = false) => {
     let prevented = false;
