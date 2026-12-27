@@ -5,6 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from packages.core import project_followup
 from packages.core.project_checks import Verification, find_verification, verification
 from packages.core.project_evidence import comparison, denies_role, effective_fact, separate_scopes
 from packages.core.redaction import redact_value
@@ -419,9 +420,27 @@ class ProjectEvidence:
     fourth: Source | None = None
     summary_only: bool = False
     progressive: bool = False
+    measured: bool = False
+
+    @property
+    def measurements(self) -> project_followup.Brief | None:
+        if not self.measured:
+            return None
+        b = project_followup.brief(self.sources)
+        if (
+            b is None
+            or self.progressive
+            or self.summary_only
+            or (self.test and not self.related)
+            or (self.fourth and not self.test)
+        ):
+            raise ValueError("Invalid interview measurements.")
+        return b
 
     @property
     def check(self) -> Verification | None:
+        if self.measurements is not None:
+            return None
         if self.progressive:
             from packages.core.interview_probes import choices
 
@@ -462,6 +481,10 @@ class ProjectEvidence:
         return check
 
     def question(self, *, variant: int = 0) -> str:
+        if b := self.measurements:
+            return project_followup.next_focus(
+                b, "U" * (len(b.metrics) if b.notes else 0) + ("A", "B")[variant]
+            ).question()
         if self.progressive:
             from packages.core.interview_probes import choices
 
@@ -527,6 +550,10 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
 
 def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> ProjectEvidence:
     """One server-selected strategy. Repository projections retain stricter source contracts."""
+    if strategy == "measured" and sources:
+        if project_followup.brief(sources) is not None:
+            return ProjectEvidence(*sources, measured=True)
+        return select_evidence(sources)
     if strategy == "current":
         return select_evidence(sources)
     if strategy != "progressive" or not sources:
@@ -548,6 +575,8 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
 
 
 def selection_task(source: ProjectEvidence) -> str:
+    if b := source.measurements:
+        return f"{PROJECT_REQUEST}\n{project_followup.instruction(b)}"
     if check := source.text_check():
         return f"{PROJECT_REQUEST}\n{check.task()}"
     if source.progressive:
@@ -572,6 +601,18 @@ def selection_task(source: ProjectEvidence) -> str:
 
 def selection_data(source: ProjectEvidence) -> str:
     # Keep source mapping and all other material outside the model request.
+    if b := source.measurements:
+        return json.dumps(
+            {
+                "第一段": {
+                    "对象": b.subject,
+                    "指标": [{"名称": m.field, "预期": m.number + m.unit} for m in b.metrics],
+                },
+                "观测陈述": b.notes,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
     if isinstance(check := source.text_check(), RepositoryProbe):
         if isinstance(check, RuleProbe):
             return json.dumps(
@@ -628,6 +669,8 @@ def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     """Rebuild a question from public words before any event or history write."""
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
+    if b := evidence.measurements:
+        return labels + project_followup.next_focus(b, selection).question()
     if check := evidence.text_check():
         if _review_link(check) and _review_only(_brief(evidence.primary)):
             return labels + check.fallback()
