@@ -65,7 +65,12 @@ from packages.agent_runtime.work_layer import (
 )
 from packages.approvals.models import Approval
 from packages.artifacts.models import Artifact
-from packages.control_plane.models import OrganizationMembership, Workspace, WorkspaceMembership
+from packages.control_plane.models import (
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
 from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -447,17 +452,6 @@ class _RuntimeGraphSummaryMixin:
         ):
             raise _SummaryBindingRejected("SUMMARY_TRIGGER_RUN_BINDING_CHANGED")
 
-        resolver = getattr(self.service, "_authoritative_run_context", None)
-        if resolver is None:
-            raise _SummaryBindingRejected("SUMMARY_CURRENT_PERMISSION_UNAVAILABLE")
-        current_context = await resolver(self.context, persisted)
-        if (
-            current_context.user_id != str(persisted.created_by)
-            or current_context.user_id != self.context.user_id
-            or current_context.permissions != self.context.permissions
-        ):
-            raise _SummaryBindingRejected("SUMMARY_CURRENT_PERMISSION_CHANGED")
-
         frozen_spec = parse_frozen_agent_spec(
             version.resolved_spec, workspace_id=binding.workspace_id
         )
@@ -527,10 +521,13 @@ class _RuntimeGraphSummaryMixin:
             raise _SummaryBindingRejected("SUMMARY_SOURCE_SCOPE_CHANGED")
 
         provider = self.service.thread_context_provider
-        if provider is None or not callable(getattr(provider, "replay_history_sources", None)):
+        if provider is None or not callable(
+            getattr(provider, "replay_history_sources_in_session", None)
+        ):
             raise _SummaryBindingRejected("SUMMARY_SOURCE_PROVIDER_UNAVAILABLE")
         try:
-            conversation = await provider.replay_history_sources(
+            conversation = await provider.replay_history_sources_in_session(
+                session,
                 manifest=snapshot["source"],
                 summary_source_policy=PLAIN_TEXT_PREFIX_V1,
             )
@@ -641,15 +638,42 @@ class _RuntimeGraphSummaryMixin:
     ) -> tuple[dict[UUID, AgentRun], WorkspaceExecutionContext]:
         """Lock mutable authorization/source rows through the DB dispatch fence.
 
-        Summary operations hold their job row first.  This loader then locks
-        current/trigger/source Runs by UUID, membership rows, the Thread, its
-        selected Turns and Artifacts, then existing Approval and blocking step
-        rows.  Provider replay uses a separate read-only REPEATABLE READ
-        session while these rows are locked; its SELECTs do not wait on the
-        caller's locks.  The outer transaction commits at mark_dispatched,
-        before the network request begins.
+        Under the job lock, serialize on the Thread before taking Turns
+        and then Runs in UUID order. Shared membership locks protect current
+        grants without serializing independent Threads in the same Workspace.
+        Replay reads these exact rows on this connection, before dispatch.
         """
         sources = manifest.selected_sources
+        thread_row = await session.scalar(
+            select(AgentThread.id)
+            .where(
+                AgentThread.workspace_id == binding.workspace_id,
+                AgentThread.id == binding.thread_id,
+            )
+            .with_for_update()
+        )
+        if thread_row is None:
+            raise _SummaryBindingRejected("SUMMARY_FROZEN_SOURCE_CHANGED")
+        # Replay also checks the trigger's sequence and reverse pointer.
+        trigger_turn = trigger_run.thread_turn_id
+        if trigger_turn is None:
+            raise _SummaryBindingRejected("SUMMARY_FROZEN_SOURCE_CHANGED")
+        turn_ids = {trigger_turn, *(source.turn_id for source in sources)}
+        locked_turn_ids = set(
+            await session.scalars(
+                select(ThreadTurn.id)
+                .where(
+                    ThreadTurn.workspace_id == binding.workspace_id,
+                    ThreadTurn.thread_id == binding.thread_id,
+                    ThreadTurn.id.in_(turn_ids),
+                )
+                .order_by(ThreadTurn.id)
+                .with_for_update()
+            )
+        )
+        if locked_turn_ids != turn_ids:
+            raise _SummaryBindingRejected("SUMMARY_FROZEN_SOURCE_CHANGED")
+
         run_ids = {
             self.run.id,
             trigger_run.id,
@@ -660,6 +684,7 @@ class _RuntimeGraphSummaryMixin:
                 select(AgentRun)
                 .where(
                     AgentRun.workspace_id == binding.workspace_id,
+                    AgentRun.thread_id == binding.thread_id,
                     AgentRun.id.in_(run_ids),
                 )
                 .order_by(AgentRun.id)
@@ -668,15 +693,27 @@ class _RuntimeGraphSummaryMixin:
             )
         )
         locked_runs = {row.id: row for row in run_rows}
-        if set(locked_runs) != run_ids:
+        if (
+            set(locked_runs) != run_ids
+            or locked_runs[trigger_run.id].thread_turn_id != trigger_turn
+        ):
             raise _SummaryBindingRejected("SUMMARY_FROZEN_SOURCE_CHANGED")
         try:
             await self._assert_summary_run_lease(run_row=locked_runs.get(self.run.id))
         except AgentHubError as error:
             raise _SummaryBindingRejected(error.code) from None
 
+        # Resolve the original actor in this transaction. The standalone
+        # resolver opens its own connection and cannot see our row fences.
+        active = await session.scalar(
+            select(User.is_active)
+            .where(User.id == trigger_run.created_by)
+            .with_for_update(read=True)
+        )
+        if not active:
+            raise _SummaryBindingRejected("RUN_ACTOR_ACCESS_REVOKED")
         workspace = await session.scalar(
-            select(Workspace).where(Workspace.id == binding.workspace_id).with_for_update()
+            select(Workspace).where(Workspace.id == binding.workspace_id).with_for_update(read=True)
         )
         if workspace is None:
             raise _SummaryBindingRejected("RUN_ACTOR_ACCESS_REVOKED")
@@ -686,7 +723,7 @@ class _RuntimeGraphSummaryMixin:
                 OrganizationMembership.organization_id == workspace.organization_id,
                 OrganizationMembership.user_id == trigger_run.created_by,
             )
-            .with_for_update()
+            .with_for_update(read=True)
         )
         if organization_membership is None:
             raise _SummaryBindingRejected("RUN_ACTOR_ACCESS_REVOKED")
@@ -696,7 +733,7 @@ class _RuntimeGraphSummaryMixin:
                 WorkspaceMembership.workspace_id == binding.workspace_id,
                 WorkspaceMembership.user_id == trigger_run.created_by,
             )
-            .with_for_update()
+            .with_for_update(read=True)
         )
 
         principal = PrincipalContext(
@@ -721,35 +758,16 @@ class _RuntimeGraphSummaryMixin:
             or current_context.user_id != self.context.user_id
         ):
             raise _SummaryBindingRejected("RUN_ACTOR_ACCESS_REVOKED")
+        if "agent_run" not in current_context.permissions:
+            raise _SummaryBindingRejected("RUN_ACTOR_ACCESS_REVOKED")
+        current_context = await self.service._restore_origin(session, current_context, trigger_run)
+        if (
+            self.context.execution_origin == "EVALUATION"
+            and current_context.execution_origin != "EVALUATION"
+        ):
+            raise _SummaryBindingRejected("EVALUATION_BINDING_MISSING")
         if current_context.permissions != self.context.permissions:
             raise _SummaryBindingRejected("SUMMARY_CURRENT_PERMISSION_CHANGED")
-
-        thread_row = await session.scalar(
-            select(AgentThread.id)
-            .where(
-                AgentThread.workspace_id == binding.workspace_id,
-                AgentThread.id == binding.thread_id,
-            )
-            .with_for_update()
-        )
-        if thread_row is None:
-            raise _SummaryBindingRejected("SUMMARY_FROZEN_SOURCE_CHANGED")
-        turn_ids = tuple(sorted(source.turn_id for source in sources))
-        if turn_ids:
-            locked_turn_ids = set(
-                await session.scalars(
-                    select(ThreadTurn.id)
-                    .where(
-                        ThreadTurn.workspace_id == binding.workspace_id,
-                        ThreadTurn.thread_id == binding.thread_id,
-                        ThreadTurn.id.in_(turn_ids),
-                    )
-                    .order_by(ThreadTurn.id)
-                    .with_for_update()
-                )
-            )
-            if locked_turn_ids != set(turn_ids):
-                raise _SummaryBindingRejected("SUMMARY_FROZEN_SOURCE_CHANGED")
 
         artifact_ids = tuple(
             sorted(

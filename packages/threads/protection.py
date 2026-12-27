@@ -32,6 +32,12 @@ class ThreadProtectionPort(Protocol):
         """Budgeted threads accept only the executor's reserved turn."""
         ...
 
+    async def lock_run_scope(
+        self, session: AsyncSession, *, workspace_id: UUID, thread_id: UUID
+    ) -> None:
+        """Fence a budgeted reservation and its Thread before locking a Turn."""
+        ...
+
     async def require_run_creation(
         self,
         session: AsyncSession,

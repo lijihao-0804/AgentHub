@@ -23,7 +23,7 @@ from packages.core.project_material import ProjectEvidence
 from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import has_visible_content
 from packages.threads.coach_binding import CoachBindings
-from packages.threads.service import ThreadService
+from packages.threads.service import PreparedTurnRun, ThreadService
 
 # HTTP reads must include the reservation and live binding in the Run query.
 require_coach_run = partial(coach_scope.require_coach_run, live_request=True)
@@ -184,7 +184,7 @@ async def submit_coach_turn(
     ):
         raise _missing()
     await require_coach_version(factory, access, version_id)
-    turn = await service.open_turn(
+    turn, new_run = await service.open_submission(
         context,
         thread_id,
         user_input=input_text,
@@ -205,9 +205,12 @@ async def submit_coach_turn(
         if turn.agent_run_id is None:
             raise _missing()
         await require_coach_version(factory, access, turn.agent_version_id, attached_replay=True)
-    prepared = await service.ensure_stream_run(
-        context, thread_id=thread_id, agent_version_id=turn.agent_version_id, turn=turn
-    )
+    if new_run is not None:
+        prepared = PreparedTurnRun(turn, new_run.id, new_run, reused=False)
+    else:
+        prepared = await service.ensure_stream_run(
+            context, thread_id=thread_id, agent_version_id=turn.agent_version_id, turn=turn
+        )
     # ThreadService permits a generic retry to claim an apparently unstarted
     # Run. A Coach reconnect is a reader even before the first producer claims
     # its lease. It cannot supply material or close the original producer.

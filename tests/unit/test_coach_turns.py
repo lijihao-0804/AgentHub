@@ -43,7 +43,7 @@ def case(monkeypatch):
     bindings = NS(require=AsyncMock(return_value=thread.id))
     service = NS(
         resolve_agent_version=AsyncMock(return_value=(thread, version)),
-        open_turn=AsyncMock(return_value=turn),
+        open_submission=AsyncMock(return_value=(turn, None)),
         ensure_stream_run=AsyncMock(return_value=prepared),
     )
     monkeypatch.setattr(sut, "get_coach_runtime", Mock(return_value=runtime))
@@ -77,7 +77,7 @@ async def test_execute_and_unstarted_disconnect(case):
     assert response.headers["X-AgentHub-Agent-Version-Id"] == str(c.version)
     assert response.media_type == "text/event-stream"
     assert isinstance(sut.ThreadService.call_args.kwargs["thread_protection"], ThreadProtection)
-    c.service.open_turn.assert_awaited_once_with(
+    c.service.open_submission.assert_awaited_once_with(
         c.context,
         c.thread.id,
         user_input=c.args[3],
@@ -173,7 +173,7 @@ async def test_denied_before_open(case, reason):
         setattr(c.thread, reason, uuid4())
     with pytest.raises(AgentHubError):
         await sut.submit_coach_turn(*c.args)
-    c.service.open_turn.assert_not_awaited()
+    c.service.open_submission.assert_not_awaited()
 
 
 @pytest.mark.parametrize("field", ["thread_id", "client_token"])

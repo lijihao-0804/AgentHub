@@ -58,9 +58,9 @@ class _ThreadService:
     async def resolve_agent_version(self, _context, thread_id):
         return SimpleNamespace(id=thread_id), _VERSION_ID
 
-    async def open_turn(self, _context, thread_id, **kwargs):
+    async def open_submission(self, _context, thread_id, **kwargs):
         assert thread_id == _THREAD_ID
-        return SimpleNamespace(id=_TURN_ID, user_input=kwargs["user_input"])
+        return SimpleNamespace(id=_TURN_ID, user_input=kwargs["user_input"]), None
 
     async def ensure_stream_run(self, _context, **kwargs):
         self.ensure_calls.append(kwargs)

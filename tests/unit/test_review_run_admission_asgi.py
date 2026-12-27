@@ -49,7 +49,9 @@ def api(monkeypatch):
     prepared = SimpleNamespace(run_id=RUN, run=run)
     turns = SimpleNamespace(
         resolve_agent_version=AsyncMock(return_value=(None, VERSION)),
-        open_turn=AsyncMock(return_value=SimpleNamespace(id=uuid4(), user_input="hello")),
+        open_submission=AsyncMock(
+            return_value=(SimpleNamespace(id=uuid4(), user_input="hello"), None)
+        ),
         ensure_stream_run=AsyncMock(return_value=prepared),
     )
     lifecycle = []

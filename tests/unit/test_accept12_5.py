@@ -63,7 +63,11 @@ async def test_attach_rejects_conflicts(entry, field):
     elif field != "missing":
         setattr(run, field, uuid4())
     original = turn.agent_run_id
-    session.scalar.side_effect = [turn, None if field == "missing" else run, None]
+    session.scalar.side_effect = [
+        SimpleNamespace(id=turn.thread_id),
+        turn,
+        None if field == "missing" else run,
+    ]
     with pytest.raises(AgentHubError) as err:
         await ThreadService(lambda: session).attach_run(ctx, turn_id=turn.id, run_id=run.id)
     assert err.value.status_code == 409
@@ -73,7 +77,8 @@ async def test_attach_rejects_conflicts(entry, field):
 
 async def test_valid_attach_then_replay(entry):
     session, ctx, turn, run = entry
-    session.scalar.side_effect = [turn, run, None, turn, run]
+    thread = SimpleNamespace(id=turn.thread_id)
+    session.scalar.side_effect = [thread, turn, run, thread, turn, run]
     service = ThreadService(lambda: session)
     for _ in range(2):
         await service.attach_run(ctx, turn_id=turn.id, run_id=run.id)

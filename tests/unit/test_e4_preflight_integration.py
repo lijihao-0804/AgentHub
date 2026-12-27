@@ -54,8 +54,9 @@ def native_case(monkeypatch):
     scenarios = native.ScriptedScenarioDriver(runtime, driver_kind="runtime")
     scenarios._bind = AsyncMock()
     scenarios.threads.create_thread = AsyncMock()
-    scenarios.threads.open_turn = AsyncMock(return_value=SimpleNamespace(id=uuid4()))
-    scenarios.threads.attach_run = AsyncMock()
+    scenarios.threads.open_submission = AsyncMock(
+        return_value=(SimpleNamespace(id=uuid4()), runtime.prepare_run.return_value)
+    )
 
     # Attestation reads the price binding. Account creation and ledger writes
     # are separate operations and must be unreachable on a rejected fixture.
@@ -153,7 +154,7 @@ def native_case(monkeypatch):
             lifecycle.create_fixture,
             lifecycle.reserve_turn,
             scenarios.threads.create_thread,
-            scenarios.threads.open_turn,
+            scenarios.threads.open_submission,
             runtime.prepare_run,
             lifecycle.dispatch,
             runtime.execute_prepared_run,

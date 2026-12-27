@@ -872,6 +872,24 @@ class SqlAlchemyThreadContextProvider:
         Turn/Run or Artifact must still exist and match its frozen identity.
         """
 
+        async with self.session_factory() as session:
+            await self._begin_frozen_read(session)
+            return await self.replay_history_sources_in_session(
+                session, manifest=manifest, summary_source_policy=summary_source_policy
+            )
+
+    async def replay_history_sources_in_session(
+        self,
+        session: AsyncSession,
+        *,
+        manifest: Mapping[str, object],
+        summary_source_policy: str | None = None,
+    ) -> ThreadConversation:
+        """Replay within the caller's snapshot or locked summary source set.
+
+        Never start a second transaction or change the isolation of a caller
+        that has already locked the watermark, selected sources and blockers.
+        """
         _validate_summary_source_policy(summary_source_policy)
         try:
             frozen = ThreadHistorySourceManifest.from_manifest(manifest)
@@ -880,38 +898,35 @@ class SqlAlchemyThreadContextProvider:
                 "The frozen thread history manifest is invalid."
             ) from error
         scope = frozen.scope
-        async with self.session_factory() as session:
-            await self._begin_frozen_read(session)
-            current_sequence = await self._m3_current_sequence(
-                session,
-                workspace_id=scope.workspace_id,
-                thread_id=scope.thread_id,
-                run_id=scope.before_run_id,
+        current_sequence = await self._m3_current_sequence(
+            session,
+            workspace_id=scope.workspace_id,
+            thread_id=scope.thread_id,
+            run_id=scope.before_run_id,
+        )
+        if current_sequence != scope.before_sequence:
+            raise ThreadHistorySourceIntegrityError(
+                "The frozen thread history watermark no longer matches its Run."
             )
-            if current_sequence != scope.before_sequence:
+        if scope.before_sequence == 1:
+            if (
+                frozen.status != HISTORY_SOURCE_COMPLETE
+                or frozen.selected_sources
+                or frozen.available_source_count != 0
+                or frozen.available_eligible_source_count != 0
+                or frozen.available_artifact_count != 0
+            ):
                 raise ThreadHistorySourceIntegrityError(
-                    "The frozen thread history watermark no longer matches its Run."
+                    "The frozen empty history does not match its watermark."
                 )
-            if scope.before_sequence == 1:
-                if (
-                    frozen.status != HISTORY_SOURCE_COMPLETE
-                    or frozen.selected_sources
-                    or frozen.available_source_count != 0
-                    or frozen.available_eligible_source_count != 0
-                    or frozen.available_artifact_count != 0
-                ):
-                    raise ThreadHistorySourceIntegrityError(
-                        "The frozen empty history does not match its watermark."
-                    )
-                return ThreadConversation(source_manifest=frozen)
-            baseline = await self._materialize_frozen_sources(
-                session,
-                scope=scope,
-                manifest=frozen,
-                sources=frozen.selected_sources,
-                summary_source_policy=summary_source_policy,
-            )
-        return baseline
+            return ThreadConversation(source_manifest=frozen)
+        return await self._materialize_frozen_sources(
+            session,
+            scope=scope,
+            manifest=frozen,
+            sources=frozen.selected_sources,
+            summary_source_policy=summary_source_policy,
+        )
 
     @staticmethod
     async def _begin_frozen_read(session: AsyncSession) -> None:

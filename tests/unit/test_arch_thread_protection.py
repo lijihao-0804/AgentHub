@@ -91,7 +91,7 @@ async def test_thread_label_cannot_bypass_executor_check(entry):
 async def test_delete_checks_locked_thread_in_same_transaction(entry):
     session, runtime, context, thread = entry
     protection = AsyncMock(spec=ThreadProtectionPort)
-    session.scalar.side_effect = [thread, None, None, None]
+    session.scalar.side_effect = [thread, None, None, None, None]
     service = ThreadService(runtime.session_factory, thread_protection=protection)
     await service.delete_thread(context, thread.id)
     assert "FOR UPDATE" in str(session.scalar.await_args_list[0].args[0])

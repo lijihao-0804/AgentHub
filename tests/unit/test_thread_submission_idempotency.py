@@ -56,8 +56,8 @@ class _RetryService(ThreadService):
     async def resolve_agent_version(self, *_args, **_kwargs):
         return SimpleNamespace(id=_THREAD_ID), _LATEST_VERSION_ID
 
-    async def open_turn(self, *_args, **_kwargs):
-        return self.existing_turn
+    async def open_submission(self, *_args, **_kwargs):
+        return self.existing_turn, None
 
     async def _require_token_turn(self, *_args, **_kwargs):
         return self.existing_turn

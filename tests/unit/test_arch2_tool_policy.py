@@ -30,7 +30,7 @@ async def test_open_turn_cannot_insert_without_executor_reservation(configured):
     service = ThreadService(
         lambda: session, thread_protection=ThreadProtection() if configured else None
     )
-    session.scalar.side_effect = [thread, thread, uuid4(), None]
+    session.scalar.side_effect = [thread, uuid4(), None]
     service._by_token = AsyncMock(return_value=None)
     with pytest.raises(AgentHubError) as rejected:
         await service.open_turn(context, thread.id, user_input="question", client_token="other")
@@ -142,12 +142,12 @@ async def test_budgeted_opening_checks_reservation_before_replay():
         workspace_id=str(uuid4()), user_id=str(actor), permissions={"agent_run", "evaluation_run"}
     )
     service = ThreadService(lambda: session, thread_protection=ThreadProtection())
-    session.scalar.side_effect = [thread, thread, case_id, case_id, None, 1]
+    session.scalar.side_effect = [thread, case_id, case_id, thread, None, 1]
     turn = await service.open_turn(
         context, thread.id, user_input="question", client_token="reserved"
     )
     assert turn.sequence == 1
-    query = session.scalar.await_args_list[3].args[0].compile()
+    query = session.scalar.await_args_list[2].args[0].compile()
     assert {case_id, actor, "reserved", "RESERVED"} <= set(
         v for v in query.params.values() if not isinstance(v, list)
     )

@@ -221,19 +221,22 @@ async def stream_turn(
     service = _service(request)
     run_service = get_production_agent_run_service(request)
     _, agent_version_id = await service.resolve_agent_version(context, thread_id)
-    turn = await service.open_turn(
+    turn, new_run = await service.open_submission(
         context,
         thread_id,
         user_input=payload.input_text,
         client_token=payload.client_token,
         agent_version_id=agent_version_id,
     )
-    prepared_run = await service.ensure_stream_run(
-        context,
-        thread_id=thread_id,
-        agent_version_id=agent_version_id,
-        turn=turn,
-    )
+    if new_run is not None:
+        prepared_run = PreparedTurnRun(turn, new_run.id, new_run, reused=False)
+    else:
+        prepared_run = await service.ensure_stream_run(
+            context,
+            thread_id=thread_id,
+            agent_version_id=agent_version_id,
+            turn=turn,
+        )
     # The service returns a Run only when it is a newly prepared Run or a
     # RUNNING Run with no owner, the two safe states for dispatch. Every other
     # existing Run is followed so an owner is never bypassed.

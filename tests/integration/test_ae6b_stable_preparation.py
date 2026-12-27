@@ -290,7 +290,13 @@ async def test_prepare_first_recovers_an_unbound_turn_run_from_reserved_identity
         thread_id=thread.id,
         thread_turn_id=turn.id,
     )
-    assert turn.agent_run_id is None
+    # Simulate the persisted pre-upgrade crash window. New prepares
+    # already write the reverse pointer inside their transaction.
+    async with db_factory() as session:
+        unbound = await session.get(ThreadTurn, turn.id)
+        assert unbound is not None and unbound.agent_run_id == run.id
+        unbound.agent_run_id = None
+        await session.commit()
 
     prepared = await ScriptedScenarioDriver(runtime, driver_kind="controlled").prepare_first(
         context,
@@ -433,6 +439,7 @@ class _CapturingFrozenRuntime(AgentRunService):
         execution_overrides=None,
         thread_id=None,
         thread_turn_id=None,
+        turn_session=None,
     ):
         assert execution_overrides is not None
         knowledge = [dict(item) for item in execution_overrides.effective_knowledge_snapshots]
@@ -445,15 +452,16 @@ class _CapturingFrozenRuntime(AgentRunService):
             execution_overrides=AgentRunExecutionOverrides.for_evaluation([]),
             thread_id=thread_id,
             thread_turn_id=thread_turn_id,
+            turn_session=turn_session,
         )
         # The fixture version intentionally has no live Wiki/KB resources. Persist
         # the supplied frozen envelope here to test the driver/runtime seam.
-        async with self.session_factory() as session:
-            stored = await session.get(AgentRun, run.id)
-            assert stored is not None
-            stored.effective_knowledge_snapshots = knowledge
-            stored.effective_wiki_publications = wiki
-            await session.commit()
+        assert turn_session is not None
+        stored = await turn_session.get(AgentRun, run.id)
+        assert stored is not None
+        stored.effective_knowledge_snapshots = knowledge
+        stored.effective_wiki_publications = wiki
+        await turn_session.flush()
         return run
 
     async def execute_prepared_run(self, context, *, run_id):

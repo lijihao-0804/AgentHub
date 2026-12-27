@@ -4,6 +4,7 @@ import hashlib
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -16,6 +17,7 @@ from packages.evaluation.models import (
     InteractiveEpisode,
     InteractiveEpisodeTurn,
 )
+from packages.threads.models import AgentThread
 
 
 class ThreadProtection:
@@ -47,6 +49,36 @@ class ThreadProtection:
     ) -> None:
         await self._check_submission(
             session, workspace_id, thread_id, executor_id, client_token, user_input
+        )
+
+    async def lock_run_scope(
+        self, session: AsyncSession, *, workspace_id: UUID, thread_id: UUID
+    ) -> None:
+        """Take the lifecycle's parent fence before the Thread and its Turn.
+
+        A lifecycle writer must first obtain an exclusive Eval Run lock.
+        Lock that single relation explicitly, independent of join order.
+        The later reservation query still checks every identity field.
+        """
+        run = EvaluationExperimentRun
+        case = EvaluationExperimentCaseResult
+        episode = InteractiveEpisode
+        await session.execute(
+            select(run.id)
+            .join(case, case.experiment_run_id == run.id)
+            .join(episode, episode.case_id == case.id)
+            .where(
+                run.workspace_id == workspace_id,
+                case.workspace_id == workspace_id,
+                episode.workspace_id == workspace_id,
+                episode.reserved_thread_id == thread_id,
+            )
+            .with_for_update(read=True, of=run)
+        )
+        await session.execute(
+            select(AgentThread.id)
+            .where(AgentThread.workspace_id == workspace_id, AgentThread.id == thread_id)
+            .with_for_update()
         )
 
     async def require_run_creation(
@@ -146,7 +178,9 @@ class ThreadProtection:
                     run.created_by == executor_id,
                     run.status == "RUNNING",
                 )
-                .with_for_update(read=True, of=(run, case, turn))
+                # A late reservation or a direct caller may already hold
+                # ThreadTurn. Never wait on an inverse lifecycle dependency.
+                .with_for_update(read=True, of=(run, case, turn), nowait=True)
             )
             if agent_version_id is not None:
                 reservation_query = reservation_query.join(
@@ -157,7 +191,14 @@ class ThreadProtection:
                 )
             if turn_index is not None:
                 reservation_query = reservation_query.where(turn.turn_index == turn_index)
-            reservation = await session.scalar(reservation_query)
+            try:
+                reservation = await session.scalar(reservation_query)
+            except DBAPIError as error:
+                if getattr(error.orig, "sqlstate", None) != "55P03":
+                    raise
+                raise AgentHubError(
+                    "INTERACTIVE_CASE_BUSY", "The evaluation reservation is changing.", 409
+                ) from error
             if reservation is not None:
                 return True
         raise AgentHubError(

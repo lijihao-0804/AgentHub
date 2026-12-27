@@ -704,6 +704,23 @@ class InteractiveLifecycle:
             await session.refresh(turn)
             return turn
 
+    @staticmethod
+    async def _lock_bound_thread(session: AsyncSession, episode: InteractiveEpisode) -> None:
+        """After lifecycle rows, fence the parent before any Turns or Runs."""
+        parent = await session.scalar(
+            select(AgentThread.id)
+            .where(
+                AgentThread.workspace_id == episode.workspace_id,
+                AgentThread.id == episode.thread_id,
+                AgentThread.id == episode.reserved_thread_id,
+            )
+            .with_for_update()
+        )
+        if parent is None:
+            raise _error(
+                "INTERACTIVE_THREAD_BINDING_INVALID", "The bound Thread is unavailable."
+            )
+
     async def bind_turn(
         self,
         identity: CaseExecutionIdentity,
@@ -747,6 +764,7 @@ class InteractiveLifecycle:
                     "The episode is not accepting turn bindings.",
                 )
 
+            await self._lock_bound_thread(session, episode)
             thread_turn = await session.scalar(
                 select(ThreadTurn)
                 .where(
@@ -849,6 +867,7 @@ class InteractiveLifecycle:
                     "INTERACTIVE_DISPATCH_BINDING_MISSING",
                     "A turn must bind its ThreadTurn and AgentRun before dispatch.",
                 )
+            await self._lock_bound_thread(session, episode)
             thread_turn = await session.scalar(
                 select(ThreadTurn)
                 .where(
@@ -2348,6 +2367,9 @@ class InteractiveLifecycle:
         if episode.thread_id is None:
             return
 
+        # Recovery may alternate Turn and Run lookups across several
+        # reservations. Serialize that batch with the same parent fence.
+        await self._lock_bound_thread(session, episode)
         for turn in turns:
             thread_turn = None
             if turn.thread_turn_id is not None:

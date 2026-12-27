@@ -334,8 +334,8 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
     scenarios.runtime.execute_prepared_run.side_effect = [
         SimpleNamespace(run_id=r, status="SUCCEEDED") for r in (first.run_id, second)
     ]
-    scenarios.runtime.prepare_run.return_value = SimpleNamespace(id=second)
-    scenarios.threads.open_turn.return_value = SimpleNamespace(id=uuid4())
+    next_turn = SimpleNamespace(id=uuid4())
+    scenarios.threads.open_submission.return_value = (next_turn, SimpleNamespace(id=second))
     persisted.id = first.run_id
     persisted.thread_id = first.thread_id
     persisted.thread_turn_id = first.turn_id
@@ -343,7 +343,7 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
         **{
             **vars(persisted),
             "id": second,
-            "thread_turn_id": scenarios.threads.open_turn.return_value.id,
+            "thread_turn_id": next_turn.id,
         }
     )
     session.scalar.side_effect = [manifest, session.scalar.return_value, persisted, later]
@@ -388,7 +388,7 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
     assert lifecycle.reserve.await_args.kwargs["policy_hash"] == simulator_binding(
         args["config"], raw
     )
-    assert scenarios.threads.open_turn.await_args.kwargs["user_input"] == "please retry"
+    assert scenarios.threads.open_submission.await_args.kwargs["user_input"] == "please retry"
     assert observation.observation["stop_reason"] == "goal_met"
     assert observation.observation["environment"]["kind"] == "ops_fixture"
     assert observation.observation["environment_lifecycle_status"] == "TEARDOWN_COMPLETE"

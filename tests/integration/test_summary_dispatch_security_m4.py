@@ -557,17 +557,18 @@ async def test_concurrent_permission_revocation_waits_for_dispatch_validation_lo
     dispatch_fenced = asyncio.Event()
     resume_after_fence = asyncio.Event()
     in_dispatch_fence = contextvars.ContextVar("in_summary_dispatch_fence", default=False)
-    replay_original = SqlAlchemyThreadContextProvider.replay_history_sources
+    replay_original = SqlAlchemyThreadContextProvider.replay_history_sources_in_session
     mark_original = SummaryJobService.mark_dispatched
 
     async def pause_during_frozen_source_validation(
-        provider, *, manifest, summary_source_policy=None
+        provider, session, *, manifest, summary_source_policy=None
     ):
         if in_dispatch_fence.get() and not fence_validation_paused.is_set():
             fence_validation_paused.set()
             await resume_validation.wait()
         return await replay_original(
             provider,
+            session,
             manifest=manifest,
             summary_source_policy=summary_source_policy,
         )
@@ -586,7 +587,7 @@ async def test_concurrent_permission_revocation_waits_for_dispatch_validation_lo
 
     monkeypatch.setattr(
         SqlAlchemyThreadContextProvider,
-        "replay_history_sources",
+        "replay_history_sources_in_session",
         pause_during_frozen_source_validation,
     )
     monkeypatch.setattr(SummaryJobService, "mark_dispatched", pause_after_dispatch_commit)

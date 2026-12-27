@@ -8,12 +8,13 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from types import EllipsisType
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -298,6 +299,7 @@ class AgentRunService:
         execution_overrides: AgentRunExecutionOverrides | None = None,
         thread_id: UUID | None = None,
         thread_turn_id: UUID | None = None,
+        turn_session: AsyncSession | None = None,
     ) -> AgentRun:
         """Persist a durable AgentRun before any external model/tool work begins."""
 
@@ -308,6 +310,7 @@ class AgentRunService:
             input_text,
             execution_overrides=execution_overrides,
             thread_id=thread_id,
+            turn_session=turn_session,
             thread_turn_id=thread_turn_id,
         )
 
@@ -325,6 +328,11 @@ class AgentRunService:
             run_id,
             allowed_statuses={"RUNNING", "CANCEL_REQUESTED"},
             case_id=case_budget.case_id if case_budget is not None else None,
+            evaluation_actor=(
+                UUID(str(context.user_id))
+                if getattr(context, "execution_origin", "API") == "EVALUATION"
+                else None
+            ),
         ) as owner:
             if owner is None:
                 return _run_result(await self.get_run(context, run_id))
@@ -446,7 +454,18 @@ class AgentRunService:
             final_output = final_state.get("final_output") if not failure_code else None
         except AgentHubError as error:
             failure_code = error.code
-            status = "NEEDS_ATTENTION" if failure_code == "RUN_ACTOR_ACCESS_REVOKED" else "FAILED"
+            status = (
+                "NEEDS_ATTENTION"
+                if failure_code in {"RUN_ACTOR_ACCESS_REVOKED", "RUN_EXECUTION_LEASE_LOST"}
+                else "FAILED"
+            )
+            if graph is not None:
+                state = {
+                    **state,
+                    "model_round_count": graph.model_round_count,
+                    "tool_call_count": graph.tool_call_count,
+                    "usage_records": graph.usage_records,
+                }
             final_output = None
         except ModelGatewayError as error:
             failure_code = error.code.value
@@ -518,6 +537,11 @@ class AgentRunService:
             run_id,
             allowed_statuses={"WAITING_APPROVAL"},
             case_id=case_budget.case_id if case_budget is not None else None,
+            evaluation_actor=(
+                UUID(str(context.user_id))
+                if getattr(context, "execution_origin", "API") == "EVALUATION"
+                else None
+            ),
         ) as owner:
             if owner is None:
                 return _run_result(await self.get_run(context, run_id))
@@ -744,6 +768,28 @@ class AgentRunService:
                 raise
             if runtime_context is None and error.status_code not in {403, 404}:
                 raise
+            if graph is not None and error.code in {
+                "RUN_CANCELLED",
+                "RUN_ACTOR_ACCESS_REVOKED",
+                "RUN_EXECUTION_LEASE_LOST",
+            }:
+                # A blocked read after approval resume is still cancellable.
+                # Let the locked terminal writer check claims and spend first.
+                try:
+                    return await self._complete_run(
+                        runtime_context,
+                        run.id,
+                        execution_owner_token=execution_owner_token,
+                        status="FAILED" if error.code == "RUN_CANCELLED" else "NEEDS_ATTENTION",
+                        failure_code=error.code,
+                        final_output=None,
+                        model_step_count=graph.model_round_count,
+                        tool_call_count=graph.tool_call_count,
+                        usage_records=graph.usage_records,
+                    )
+                finally:
+                    if recorder is not None:
+                        await recorder.aclose()
             failure_code = (
                 "RUN_ACTOR_ACCESS_REVOKED"
                 if runtime_context is None
@@ -1300,8 +1346,7 @@ class AgentRunService:
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
-            if run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
-                return _run_result(run)
+            previous_status = run.status
             claimed_action = await session.scalar(
                 select(Approval.id)
                 .where(
@@ -1314,6 +1359,8 @@ class AgentRunService:
             request_cancel(
                 run, claimed=isinstance(claimed_action, UUID), force=True, now=datetime.now(UTC)
             )
+            if previous_status == run.status and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+                return _run_result(run)
             await cancel_pending_in_session(session, context, run.id)
             terminal_event = await append_run_terminal_event(
                 session, run, request_id=context.request_id
@@ -1417,9 +1464,13 @@ class AgentRunService:
             return _run_result(persisted)
 
     async def close_unstarted_stream(
-        self, context: WorkspaceExecutionContext, *, run_id: UUID
-    ) -> None:
-        """Finish an abandoned local preparation only if no executor owns it."""
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        run_id: UUID,
+        failure_code: str = "AGENT_STREAM_CANCELLED",
+    ) -> bool:
+        """Fence late deliveries. A live worker or a settled Run wins the race."""
         async with run_execution_lease(
             self.session_factory,
             UUID(context.workspace_id),
@@ -1432,7 +1483,7 @@ class AgentRunService:
                     run_id,
                     execution_owner_token=owner,
                     status="FAILED",
-                    failure_code="AGENT_STREAM_CANCELLED",
+                    failure_code=failure_code,
                     final_output=None,
                     model_step_count=0,
                     tool_call_count=0,
@@ -1443,6 +1494,8 @@ class AgentRunService:
                 await RunEventRecorder(
                     self.session_factory, workspace_id=UUID(context.workspace_id), run_id=run_id
                 ).aclose()
+                return True
+            return False
 
     async def open_stream(
         self,
@@ -1451,18 +1504,13 @@ class AgentRunService:
         agent_version_id: UUID,
         input_text: str,
         prepared_run: AgentRun | None = None,
-        detached: bool = False,
+        detached: bool = True,
     ) -> RunStreamHub:
         """Start a run and hand back the hub that owns it.
 
-        The caller subscribes to the returned hub; it does not own the run.
-        Dropping the subscription starts the hub's grace window instead of
-        aborting, so a disconnected client can come back -- or a different one
-        can take over -- without the work being thrown away.
-
-        ``detached`` removes the grace window altogether, for a caller that is
-        executing the run rather than watching it (the worker): there, having
-        no subscribers is the normal state, not a sign of abandonment.
+        Replayable runs are detached by default. A registry cannot distinguish
+        abandonment from a subscriber following the durable log on a different
+        replica. Only single-owner callers opt in to process-local idle expiry.
         """
 
         self._require_permission(context, "agent_run")
@@ -1490,8 +1538,11 @@ class AgentRunService:
             before_publish=recorder.arecord,
         )
         graph_holder: dict[str, _AgentRunGraph] = {}
-        producer = asyncio.create_task(
-            self._produce_stream(
+        producer_started = asyncio.Event()
+
+        async def produce() -> None:
+            producer_started.set()
+            await self._produce_stream(
                 context,
                 run,
                 run.agent_version_id,
@@ -1499,7 +1550,8 @@ class AgentRunService:
                 emitter,
                 graph_holder,
             )
-        )
+
+        producer = asyncio.create_task(produce())
 
         async def abort_if_active() -> None:
             if producer.done():
@@ -1511,21 +1563,16 @@ class AgentRunService:
                 return
             producer.cancel()
             await asyncio.gather(producer, return_exceptions=True)
-            graph = graph_holder.get("graph")
-            await asyncio.shield(
-                self._complete_run(
-                    context,
-                    run.id,
-                    execution_owner_token=graph.execution_owner_token if graph else None,
-                    status="FAILED",
-                    final_output=None,
-                    failure_code="AGENT_STREAM_CANCELLED",
-                    model_step_count=graph.model_round_count if graph else 0,
-                    tool_call_count=graph.tool_call_count if graph else 0,
-                    usage_records=graph.usage_records if graph else [],
-                    after_sequence=emitter.sequence,
-                )
-            )
+            # _produce_stream_owned closes while still fenced. Do not finalize
+            # again after the lease exits. A task cancelled before it first ran
+            # never acquired a lease and needs the unstarted claim path.
+            if not producer_started.is_set():
+                try:
+                    await self.close_unstarted_stream(context, run_id=run.id)
+                finally:
+                    # A coroutine cancelled before its first tick never runs
+                    # the producer's own queue-closing finally.
+                    _close_event_queue(queue)
 
         hub = RunStreamHub(
             run_id=run.id,
@@ -1552,8 +1599,8 @@ class AgentRunService:
         """Run the same LangGraph execution path while publishing AgentHub events.
 
         Direct callers receive deterministic cancellation when their consumer
-        closes. HTTP routes opt into the hub's reconnect grace window because
-        their SSE connection can be replaced by ``attach_stream``.
+        closes. HTTP connections are replaceable across replicas, so those
+        runs continue until explicit cancellation or a normal execution bound.
         """
 
         hub = await self.open_stream(
@@ -1561,6 +1608,7 @@ class AgentRunService:
             agent_version_id=agent_version_id,
             input_text=input_text,
             prepared_run=prepared_run,
+            detached=graceful_disconnect,
         )
         subscription = hub.subscribe()
         try:
@@ -1740,6 +1788,7 @@ class AgentRunService:
         waiting forever.
         """
 
+        entered = False
         try:
             async with run_execution_lease(
                 self.session_factory,
@@ -1747,6 +1796,7 @@ class AgentRunService:
                 run.id,
                 allowed_statuses={"RUNNING", "CANCEL_REQUESTED"},
             ) as owner:
+                entered = True
                 if owner is None:
                     return
                 await self._produce_stream_owned(
@@ -1758,6 +1808,10 @@ class AgentRunService:
                     graph_holder,
                     execution_owner_token=owner,
                 )
+        except asyncio.CancelledError:
+            if not entered:
+                await asyncio.shield(self.close_unstarted_stream(context, run_id=run.id))
+            raise
         finally:
             # Only signal EOF once the lease transaction has released the Run.
             # A second sentinel inside the lease let a subscriber reconnect or
@@ -1893,7 +1947,12 @@ class AgentRunService:
             failure_code = error.code
             status = (
                 "NEEDS_ATTENTION"
-                if failure_code in {"RUN_ACTOR_ACCESS_REVOKED", "WIKI_PUBLICATION_UNAVAILABLE"}
+                if failure_code
+                in {
+                    "RUN_ACTOR_ACCESS_REVOKED",
+                    "RUN_EXECUTION_LEASE_LOST",
+                    "WIKI_PUBLICATION_UNAVAILABLE",
+                }
                 else "FAILED"
             )
             final_output = None
@@ -2021,6 +2080,7 @@ class AgentRunService:
         execution_overrides: AgentRunExecutionOverrides | None = None,
         thread_id: UUID | None = None,
         thread_turn_id: UUID | None = None,
+        turn_session: AsyncSession | None = None,
     ) -> AgentRun:
         try:
             workspace_id = UUID(context.workspace_id)
@@ -2041,10 +2101,24 @@ class AgentRunService:
                 "A thread-bound run requires input text.",
                 422,
             )
-        async with self.session_factory() as session:
+        if turn_session is not None and thread_turn_id is None:
+            raise AgentHubError(
+                "THREAD_TURN_BINDING_INVALID", "A submission transaction requires a Turn.", 422
+            )
+        # The outer submission owns commit/rollback when it just inserted
+        # the Turn. Standalone callers retain their own short transaction.
+        owner = self.session_factory() if turn_session is None else nullcontext(turn_session)
+        async with owner as session:
             turn = None
             budgeted_turn = False
             if thread_id is not None and thread_turn_id is not None:
+                if self.thread_protection is None:
+                    raise AgentHubError(
+                        "THREAD_PROTECTION_UNAVAILABLE", "Thread protection is not configured.", 503
+                    )
+                await self.thread_protection.lock_run_scope(
+                    session, workspace_id=workspace_id, thread_id=thread_id
+                )
                 turn = await self._validate_thread_turn_binding(
                     session,
                     workspace_id=workspace_id,
@@ -2058,10 +2132,6 @@ class AgentRunService:
                         "THREAD_TURN_BINDING_INVALID",
                         "The requested version does not match the version recorded for the turn.",
                         409,
-                    )
-                if self.thread_protection is None:
-                    raise AgentHubError(
-                        "THREAD_PROTECTION_UNAVAILABLE", "Thread protection is not configured.", 503
                     )
                 budget = execution_overrides.case_budget if execution_overrides else None
                 can_execute = (
@@ -2119,6 +2189,11 @@ class AgentRunService:
                         raise AgentHubError(
                             "THREAD_TURN_BINDING_INVALID", "The Run executor does not match.", 409
                         )
+                    # Recover a pre-upgrade crash between Run and backlink.
+                    turn.agent_run_id = existing.id
+                    if turn_session is None:
+                        await session.commit()
+                        await session.refresh(existing)
                     return existing
             version = await session.scalar(
                 select(AgentVersion).where(
@@ -2222,8 +2297,25 @@ class AgentRunService:
                 if execution_overrides is not None and execution_overrides.case_budget is not None:
                     await session.flush()
                     await execution_overrides.case_budget.create_run_account(session, run)
+                if turn is not None:
+                    await session.flush()
+                    turn.agent_run_id = run.id
+                    await session.flush()
+                    await session.execute(
+                        update(AgentThread)
+                        .where(
+                            AgentThread.workspace_id == workspace_id,
+                            AgentThread.id == thread_id,
+                        )
+                        .values(updated_at=datetime.now(UTC))
+                    )
+                if turn_session is not None:
+                    return run
                 await session.commit()
             except IntegrityError as error:
+                if turn_session is not None:
+                    # Never roll back or retry a caller's transaction here.
+                    raise
                 if turn is None or not self._is_thread_turn_unique_violation(error):
                     raise
                 await session.rollback()
@@ -2801,7 +2893,11 @@ class AgentRunService:
             if uncertain:
                 effective_status = "NEEDS_ATTENTION"
                 effective_output = None
-                effective_failure = failure_code or "ACTION_RECONCILIATION_REQUIRED"
+                effective_failure = (
+                    "ACTION_RECONCILIATION_REQUIRED"
+                    if failure_code in {None, "RUN_CANCELLED"}
+                    else failure_code
+                )
             elif unknown_child:
                 effective_status = "NEEDS_ATTENTION"
                 effective_output = None

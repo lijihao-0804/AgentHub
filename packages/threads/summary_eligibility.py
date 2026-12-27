@@ -306,7 +306,6 @@ class SummaryEligibilityService:
                 AgentRun.thread_id == thread_id,
                 AgentRun.id == trigger_run_id,
             )
-            .with_for_update(read=True)
         )
         if (
             thread is None
@@ -333,22 +332,12 @@ class SummaryEligibilityService:
         )
         if source is None:
             raise ThreadHistorySourceIntegrityError("Source is absent from the frozen manifest.")
+        await lock_review_sources(session, trigger=trigger, manifest=manifest)
         current = await self.provider._m3_current_sequence(
             session, workspace_id=workspace_id, thread_id=thread_id, run_id=trigger_run_id
         )
         if current != scope.before_sequence:
             raise ThreadHistorySourceIntegrityError("Frozen watermark changed.")
-        # Lock every mutable persisted component before replaying the manifest.
-        await session.scalar(
-            select(ThreadTurn.id)
-            .where(ThreadTurn.workspace_id == workspace_id, ThreadTurn.id == source.turn_id)
-            .with_for_update(read=True)
-        )
-        await session.scalar(
-            select(AgentRun.id)
-            .where(AgentRun.workspace_id == workspace_id, AgentRun.id == source.run_id)
-            .with_for_update(read=True)
-        )
         if source.artifact_ids:
             await session.execute(
                 select(Artifact.id)
@@ -363,6 +352,59 @@ class SummaryEligibilityService:
             raise ThreadHistorySourceIntegrityError("Frozen source could not be replayed.")
         turn = conversation.turns[0]
         return source, turn, stable_summary_source_identity(source, turn)
+
+
+async def lock_review_sources(
+    session: AsyncSession, *, trigger: AgentRun, manifest: ThreadHistorySourceManifest
+) -> None:
+    """Under the Thread fence, take Turns then Runs, including the watermark.
+
+    Read the manifest optimistically to discover IDs. Re-read the trigger
+    after waiting and reject drift rather than using a stale ORM snapshot.
+    """
+    scope = manifest.scope
+    if trigger.thread_turn_id is None:
+        raise ThreadHistorySourceIntegrityError("Missing frozen watermark.")
+    turn_ids = {trigger.thread_turn_id, *(item.turn_id for item in manifest.selected_sources)}
+    run_ids = {trigger.id, *(item.run_id for item in manifest.selected_sources)}
+    locked_turns = set(
+        await session.scalars(
+            select(ThreadTurn.id)
+            .where(
+                ThreadTurn.workspace_id == scope.workspace_id,
+                ThreadTurn.thread_id == scope.thread_id,
+                ThreadTurn.id.in_(turn_ids),
+            )
+            .order_by(ThreadTurn.id)
+            .with_for_update(read=True)
+        )
+    )
+    locked_runs = set(
+        await session.scalars(
+            select(AgentRun.id)
+            .where(
+                AgentRun.workspace_id == scope.workspace_id,
+                AgentRun.thread_id == scope.thread_id,
+                AgentRun.id.in_(run_ids),
+            )
+            .order_by(AgentRun.id)
+            .with_for_update(read=True)
+        )
+    )
+    current = await session.scalar(
+        select(AgentRun.effective_thread_history_snapshot).where(
+            AgentRun.workspace_id == scope.workspace_id,
+            AgentRun.thread_id == scope.thread_id,
+            AgentRun.id == trigger.id,
+            AgentRun.thread_turn_id == trigger.thread_turn_id,
+        )
+    )
+    if (
+        locked_turns != turn_ids
+        or locked_runs != run_ids
+        or current != trigger.effective_thread_history_snapshot
+    ):
+        raise ThreadHistorySourceIntegrityError("A frozen source row changed.")
 
 
 async def _permissions(

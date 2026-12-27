@@ -113,15 +113,12 @@ class ScriptedScenarioDriver:
             kind="support",
             thread_id=thread_id,
         )
-        turn = await self.threads.open_turn(
-            context, thread.id, user_input=first_input, client_token=turn_token
-        )
-        run = await self.runtime.prepare_run(
+        turn, run = await self.threads.open_submission(
             context,
+            thread.id,
+            user_input=first_input,
+            client_token=turn_token,
             agent_version_id=agent_version_id,
-            input_text=first_input,
-            thread_id=thread.id,
-            thread_turn_id=turn.id,
             execution_overrides=AgentRunExecutionOverrides.for_evaluation(
                 list(knowledge_snapshots),
                 wiki_publications=list(wiki_publications),
@@ -129,7 +126,8 @@ class ScriptedScenarioDriver:
                 require_evaluation_origin=experiment_run_id is not None,
             ),
         )
-        await self.threads.attach_run(context, turn_id=turn.id, run_id=run.id)
+        if run is None:
+            raise RuntimeError("EVALUATION_TURN_PREPARATION_MISSING")
         await self._bind(
             context,
             run.id,
@@ -310,25 +308,20 @@ class ScriptedScenarioDriver:
                 if ordinal == 0:
                     turn_id, prepared_id = handle.turn_id, handle.run_id
                 else:
-                    turn = await self.threads.open_turn(
+                    turn, prepared = await self.threads.open_submission(
                         context,
                         handle.thread_id,
                         user_input=text,
                         client_token=f"{instance_id}:{ordinal}",
-                    )
-                    prepared = await self.runtime.prepare_run(
-                        context,
                         agent_version_id=agent_version_id,
-                        input_text=text,
-                        thread_id=handle.thread_id,
-                        thread_turn_id=turn.id,
                         execution_overrides=AgentRunExecutionOverrides.for_evaluation(
                             list(knowledge_snapshots),
                             wiki_publications=list(wiki_publications),
                             require_evaluation_origin=experiment_run_id is not None,
                         ),
                     )
-                    await self.threads.attach_run(context, turn_id=turn.id, run_id=prepared.id)
+                    if prepared is None:
+                        raise RuntimeError("EVALUATION_TURN_PREPARATION_MISSING")
                     await self._bind(
                         context,
                         prepared.id,

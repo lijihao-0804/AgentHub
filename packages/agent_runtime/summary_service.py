@@ -27,7 +27,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_object_session, async_sessionmaker
 
 from packages.agent_runtime.frozen import (
     SUMMARY_NON_THINKING_MODE,
@@ -2272,11 +2272,8 @@ class SummaryJobService:
             try:
                 async with self._session_factory() as session:
                     async with session.begin():
-                        # Match the dispatch/recovery lock order: summary job,
-                        # then the verifier's current Run, permission and
-                        # frozen source rows. Provider replay stays read-only
-                        # in its own session and this transaction ends before
-                        # the caller can issue a model request.
+                        # Dispatch and recovery also take the job first.
+                        # Replay uses this transaction's locked source rows.
                         job = await self._lock_job(session, candidate.key)
                         if (
                             job is None
@@ -2500,9 +2497,27 @@ class SummaryJobService:
                 "Exact LangGraph checkpoint verification is not configured.",
             )
         anchor = _checkpoint_anchor(job)
+        # Preserve the exact checkpoint re-read, including fresh Run/Version
+        # state, without another pool checkout under the summary job lock.
+        # A separate identity map avoids replaying stale ORM objects. A
+        # savepoint keeps the reader's session from owning the outer commit.
+        # In-memory repositories can supply value records without an ORM
+        # identity map. Mapped jobs must always have a live owner.
+        reader = self._session_factory
+        if isinstance(job, ThreadSummaryJob):
+            owner = async_object_session(job)
+            if owner is None:
+                raise SummaryServiceError(
+                    "SUMMARY_CHECKPOINT_BINDING_INVALID", "The summary job is detached."
+                )
+            reader = async_sessionmaker(
+                bind=await owner.connection(),
+                expire_on_commit=False,
+                join_transaction_mode="create_savepoint",
+            )
         try:
             return await verify_fixed_checkpoint_binding(
-                self._session_factory,
+                reader,
                 checkpoint_adapter=adapter,
                 expected=anchor,
             )

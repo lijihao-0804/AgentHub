@@ -1201,18 +1201,12 @@ class InteractiveScenarioDriver:
                         turn_index=turn_index + 1,
                         input_hash=canonical_json_hash(user_text),
                     )
-                    next_turn = await self.scenarios.threads.open_turn(
+                    next_turn, next_run = await self.scenarios.threads.open_submission(
                         context,
                         prepared.thread_id,
                         user_input=user_text,
                         client_token=reserved_turn.client_token,
-                    )
-                    next_run = await self.scenarios.runtime.prepare_run(
-                        context,
                         agent_version_id=variant.agent_version_id,
-                        input_text=user_text,
-                        thread_id=prepared.thread_id,
-                        thread_turn_id=next_turn.id,
                         execution_overrides=AgentRunExecutionOverrides.for_evaluation(
                             list(variant.effective_knowledge_snapshots),
                             wiki_publications=list(variant.effective_wiki_publications),
@@ -1220,9 +1214,8 @@ class InteractiveScenarioDriver:
                             require_evaluation_origin=True,
                         ),
                     )
-                    await self.scenarios.threads.attach_run(
-                        context, turn_id=next_turn.id, run_id=next_run.id
-                    )
+                    if next_run is None:
+                        raise RuntimeError("EVALUATION_TURN_PREPARATION_MISSING")
                     await self.scenarios._bind(
                         context,
                         next_run.id,

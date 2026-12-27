@@ -108,7 +108,7 @@ async def test_thread_api_uses_runtime_factory_and_dispatches_once(monkeypatch, 
     monkeypatch.setattr(
         service, "resolve_agent_version", AsyncMock(return_value=(uuid4(), run.agent_version_id))
     )
-    monkeypatch.setattr(service, "open_turn", AsyncMock(return_value=turn))
+    monkeypatch.setattr(service, "open_submission", AsyncMock(return_value=(turn, None)))
     monkeypatch.setattr(service, "_turn_run", AsyncMock(return_value=run if recover else None))
     attach = AsyncMock()
     monkeypatch.setattr(service, "attach_run", attach)
@@ -183,14 +183,12 @@ async def test_scenario_driver_uses_pinned_runtime_for_first_turn_and_resume(mon
     assert driver.threads.session_factory is factory
     assert driver.threads.run_service is runtime
     assert isinstance(driver.threads.thread_protection, ThreadProtection)
-    create, open_turn, attach = (
-        AsyncMock(return_value=thread),
-        AsyncMock(return_value=turn),
-        AsyncMock(),
-    )
+    run.thread_turn_id = turn.id
+    session.commit = AsyncMock()
+    create = AsyncMock(return_value=thread)
+    record_turn = AsyncMock(return_value=(turn, True))
     monkeypatch.setattr(driver.threads, "create_thread", create)
-    monkeypatch.setattr(driver.threads, "open_turn", open_turn)
-    monkeypatch.setattr(driver.threads, "attach_run", attach)
+    monkeypatch.setattr(driver.threads, "_record_turn", record_turn)
 
     result = await driver.execute(
         context,
@@ -211,8 +209,13 @@ async def test_scenario_driver_uses_pinned_runtime_for_first_turn_and_resume(mon
         kind="support",
         thread_id=None,
     )
-    open_turn.assert_awaited_once_with(
-        context, thread.id, user_input="hello", client_token=f"{instance}:0"
+    record_turn.assert_awaited_once_with(
+        context,
+        thread.id,
+        user_input="hello",
+        client_token=f"{instance}:0",
+        agent_version_id=version.id,
+        turn_session=session,
     )
     runtime.prepare_run.assert_awaited_once_with(
         context,
@@ -220,11 +223,13 @@ async def test_scenario_driver_uses_pinned_runtime_for_first_turn_and_resume(mon
         input_text="hello",
         thread_id=thread.id,
         thread_turn_id=turn.id,
+        turn_session=session,
         execution_overrides=AgentRunExecutionOverrides.for_evaluation(
             snapshots, wiki_publications=wiki
         ),
     )
-    attach.assert_awaited_once_with(context, turn_id=turn.id, run_id=run.id)
+    assert turn.agent_run_id == run.id
+    session.commit.assert_awaited_once()
     runtime.execute_prepared_run.assert_awaited_once_with(context, run_id=run.id)
     runtime.approval_service.decide.assert_awaited_once_with(
         approver, approval.id, decision=ApprovalDecisionStatus.APPROVED

@@ -11,6 +11,7 @@ extraction where configured.
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import NoReturn
@@ -22,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import load_only, with_expression
 
 from packages.agent_runtime.models import Agent, AgentRun, AgentVersion
-from packages.agent_runtime.runtime import AgentRunService
+from packages.agent_runtime.runtime import AgentRunExecutionOverrides, AgentRunService
 from packages.approvals.models import Approval
 from packages.control_plane.rbac import SUPPORT_RECORDS_READ, WORKSPACE_READ
 from packages.core.errors.exceptions import AgentHubError
@@ -385,6 +386,28 @@ class ThreadService:
                     "The thread contains retained summary evidence.",
                     409,
                 )
+            # The parent FOR UPDATE excludes new Run FK references until
+            # deletion commits. Check the forward link even when a Turn has
+            # not yet acquired its reverse pointer. Unknown states fail closed.
+            blocking_run = await session.scalar(
+                select(AgentRun.id)
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.thread_id == thread_id,
+                    AgentRun.status.not_in(("SUCCEEDED", "FAILED", "CANCELLED"))
+                    | AgentRun.execution_owner.is_not(None)
+                    | AgentRun.execution_lease_expires_at.is_not(None)
+                    | AgentRun.waiting_approval_id.is_not(None)
+                    | AgentRun.resume_pending.is_(True),
+                )
+                .limit(1)
+            )
+            if blocking_run is not None:
+                raise AgentHubError(
+                    "THREAD_RUN_ACTIVE",
+                    "The thread contains a Run that is active or needs attention.",
+                    409,
+                )
             await session.delete(thread)
             await session.commit()
 
@@ -477,6 +500,25 @@ class ThreadService:
         when it deliberately asks the same question again.
         """
 
+        turn, _ = await self._record_turn(
+            context,
+            thread_id,
+            user_input=user_input,
+            client_token=client_token,
+            agent_version_id=agent_version_id,
+        )
+        return turn
+
+    async def _record_turn(
+        self,
+        context: WorkspaceExecutionContext,
+        thread_id: UUID,
+        *,
+        user_input: str,
+        client_token: str | None,
+        agent_version_id: UUID | None,
+        turn_session: AsyncSession | None = None,
+    ) -> tuple[ThreadTurn, bool]:
         workspace_id = _require(context, AGENT_RUN)
         text = _validated_input(user_input)
         requested_token = client_token.strip() if client_token else None
@@ -486,22 +528,20 @@ class ThreadService:
             raise AgentHubError("THREAD_TURN_INVALID", "The client token is invalid.", 422)
         token = _request_token(requested_token)
         digest = _input_hash(text)
-        async with self.session_factory() as session:
+        owner = self.session_factory() if turn_session is None else nullcontext(turn_session)
+        async with owner as session:
             # One writer per thread owns "max(sequence) + 1". Without this
             # lock two new tokens can read the same next number; retrying that
             # collision as though it were an idempotency replay would silently
             # discard one request.
             async def lock_and_check() -> None:
-                await session.scalar(
-                    select(AgentThread)
-                    .where(
-                        AgentThread.workspace_id == workspace_id,
-                        AgentThread.id == thread_id,
-                        thread_scope(AgentThread.id, coach_only=self._coach_only),
-                    )
-                    .with_for_update()
-                )
+                # Check visibility without a row lock before touching a
+                # reservation. Lifecycle writers acquire Eval before Thread.
                 await self._load(session, workspace_id, thread_id)
+                if turn_session is not None:
+                    await self._protection().lock_run_scope(
+                        session, workspace_id=workspace_id, thread_id=thread_id
+                    )
                 await self._protection().require_turn_opening(
                     session,
                     workspace_id=workspace_id,
@@ -512,6 +552,17 @@ class ThreadService:
                     client_token=token,
                     user_input=text,
                 )
+                locked = await session.scalar(
+                    select(AgentThread.id)
+                    .where(
+                        AgentThread.workspace_id == workspace_id,
+                        AgentThread.id == thread_id,
+                        thread_scope(AgentThread.id, coach_only=self._coach_only),
+                    )
+                    .with_for_update()
+                )
+                if locked is None:
+                    _not_found()
 
             await lock_and_check()
             existing = self._require_matching_turn(
@@ -519,8 +570,9 @@ class ThreadService:
                 digest=digest,
             )
             if existing is not None:
-                session.expunge(existing)
-                return existing
+                if turn_session is None:
+                    session.expunge(existing)
+                return existing, False
             next_sequence = await session.scalar(
                 select(func.coalesce(func.max(ThreadTurn.sequence), 0) + 1).where(
                     ThreadTurn.workspace_id == workspace_id,
@@ -537,6 +589,10 @@ class ThreadService:
                 agent_version_id=agent_version_id,
             )
             session.add(turn)
+            if turn_session is not None:
+                # The caller will bind the Run before either row is visible.
+                await session.flush()
+                return turn, True
             try:
                 await session.commit()
             except IntegrityError:
@@ -548,7 +604,7 @@ class ThreadService:
                 )
                 if existing is not None:
                     session.expunge(existing)
-                    return existing
+                    return existing, False
                 # A different request raced this one for the same sequence.
                 # Retry once now that the winning row is committed.
                 next_sequence = await session.scalar(
@@ -575,21 +631,93 @@ class ThreadService:
                             409,
                         ) from None
                     session.expunge(existing)
-                    return existing
+                    return existing, False
             await session.refresh(turn)
             session.expunge(turn)
-            return turn
+            return turn, True
+
+    async def open_submission(
+        self,
+        context: WorkspaceExecutionContext,
+        thread_id: UUID,
+        *,
+        user_input: str,
+        client_token: str | None,
+        agent_version_id: UUID,
+        execution_overrides: AgentRunExecutionOverrides | None = None,
+    ) -> tuple[ThreadTurn, AgentRun | None]:
+        """Commit a new Turn, Run and backlink together, before any dispatch.
+
+        Existing ordinary tokens go through the established replay path.
+        In particular, Coach must check its historical pin before recovery.
+        Evaluation rechecks the executor and frozen reservation on every call.
+        """
+        if self.run_service is None:
+            raise AgentHubError("DATABASE_NOT_CONFIGURED", "Runs are not configured.", 503)
+        async with self.session_factory() as session:
+            turn, created = await self._record_turn(
+                context,
+                thread_id,
+                user_input=user_input,
+                client_token=client_token,
+                agent_version_id=agent_version_id,
+                turn_session=session,
+            )
+            if not created and execution_overrides is None:
+                session.expunge(turn)
+                return turn, None
+            run = await self.run_service.prepare_run(
+                context,
+                agent_version_id=agent_version_id,
+                input_text=turn.user_input,
+                thread_id=thread_id,
+                thread_turn_id=turn.id,
+                execution_overrides=execution_overrides,
+                turn_session=session,
+            )
+            if (
+                run.thread_id != thread_id
+                or run.thread_turn_id != turn.id
+                or run.agent_version_id != agent_version_id
+                or run.input_text != turn.user_input
+                or turn.agent_run_id not in (None, run.id)
+            ):
+                raise AgentHubError(
+                    "THREAD_TURN_RECOVERY_REQUIRED", "The turn and Run bindings disagree.", 409
+                )
+            turn.agent_run_id = run.id
+            await session.commit()
+            return turn, run
 
     async def attach_run(
         self, context: WorkspaceExecutionContext, *, turn_id: UUID, run_id: UUID
     ) -> None:
         workspace_id = _require(context, AGENT_RUN)
         async with self.session_factory() as session:
+            # The final timestamp update also takes a Thread lock. Acquire
+            # it first, then recheck the Turn under lock before reading Run.
+            parent = (
+                select(ThreadTurn.thread_id)
+                .where(ThreadTurn.workspace_id == workspace_id, ThreadTurn.id == turn_id)
+                .scalar_subquery()
+            )
+            thread = await session.scalar(
+                select(AgentThread)
+                .where(
+                    AgentThread.workspace_id == workspace_id,
+                    AgentThread.id == parent,
+                    thread_scope(AgentThread.id, coach_only=self._coach_only),
+                )
+                .with_for_update()
+            )
+            if thread is None:
+                _not_found()
             turn = await session.scalar(
                 select(ThreadTurn)
                 .where(
                     ThreadTurn.workspace_id == workspace_id,
                     ThreadTurn.id == turn_id,
+                    ThreadTurn.thread_id == thread.id,
                     thread_scope(ThreadTurn.thread_id, coach_only=self._coach_only),
                 )
                 .with_for_update()
@@ -620,15 +748,7 @@ class ThreadService:
             if turn.agent_run_id == run_id:
                 return
             turn.agent_run_id = run_id
-            thread = await session.scalar(
-                select(AgentThread).where(
-                    AgentThread.workspace_id == workspace_id,
-                    AgentThread.id == turn.thread_id,
-                    thread_scope(AgentThread.id, coach_only=self._coach_only),
-                )
-            )
-            if thread is not None:
-                thread.updated_at = datetime.now(UTC)
+            thread.updated_at = datetime.now(UTC)
             await session.commit()
 
     async def submit_turn(
@@ -644,13 +764,16 @@ class ThreadService:
         if self.run_service is None:
             raise AgentHubError("DATABASE_NOT_CONFIGURED", "Runs are not configured.", 503)
         _, agent_version_id = await self.resolve_agent_version(context, thread_id)
-        turn = await self.open_turn(
+        turn, prepared = await self.open_submission(
             context,
             thread_id,
             user_input=user_input,
             client_token=client_token,
             agent_version_id=agent_version_id,
         )
+        if prepared is not None:
+            await self.run_service.execute_prepared_run(context, run_id=prepared.id)
+            return SubmittedTurn(turn, prepared.id, prepared.agent_version_id, reused=False)
         return await self._submit_prepared_turn(
             context,
             thread_id=thread_id,

@@ -62,13 +62,14 @@ from packages.threads.context import (
     SqlAlchemyThreadContextProvider,
     ThreadHistorySourceIntegrityError,
 )
-from packages.threads.models import AgentThread, ThreadTurn
+from packages.threads.models import AgentThread
 from packages.threads.summary_eligibility import (
     EligibilityDecision,
     EligibilityResult,
     SummaryEligibilityService,
     ThreadSummaryEligibilityRecord,
     _permissions,
+    lock_review_sources,
 )
 from packages.threads.summary_review_manifest import (
     SummaryProtectedExcerptRequest,
@@ -740,7 +741,6 @@ class SummaryReviewService:
                 AgentRun.thread_id == thread_id,
                 AgentRun.id == trigger_run_id,
             )
-            .with_for_update(read=True)
         )
         if (
             thread is None
@@ -767,10 +767,10 @@ class SummaryReviewService:
                 "A protected review requires at least one frozen source.",
                 422,
             )
-        await self._lock_selected_source_rows(
-            session,
-            manifest=manifest,
-        )
+        try:
+            await lock_review_sources(session, trigger=trigger, manifest=manifest)
+        except ThreadHistorySourceIntegrityError:
+            raise self._stale_error("A frozen source row is unavailable.") from None
         current_sequence = await self.provider._m3_current_sequence(
             session,
             workspace_id=workspace_id,
@@ -789,40 +789,6 @@ class SummaryReviewService:
         except (ThreadHistorySourceIntegrityError, TypeError, ValueError):
             raise self._stale_error("The frozen Thread sources changed.") from None
         return manifest, conversation.turns
-
-    async def _lock_selected_source_rows(
-        self,
-        session: AsyncSession,
-        *,
-        manifest: ThreadHistorySourceManifest,
-    ) -> None:
-        turn_ids = tuple(source.turn_id for source in manifest.selected_sources)
-        run_ids = tuple(source.run_id for source in manifest.selected_sources)
-        locked_turns = set(
-            await session.scalars(
-                select(ThreadTurn.id)
-                .where(
-                    ThreadTurn.workspace_id == manifest.scope.workspace_id,
-                    ThreadTurn.thread_id == manifest.scope.thread_id,
-                    ThreadTurn.id.in_(turn_ids),
-                )
-                .order_by(ThreadTurn.id)
-                .with_for_update(read=True)
-            )
-        )
-        locked_runs = set(
-            await session.scalars(
-                select(AgentRun.id)
-                .where(
-                    AgentRun.workspace_id == manifest.scope.workspace_id,
-                    AgentRun.id.in_(run_ids),
-                )
-                .order_by(AgentRun.id)
-                .with_for_update(read=True)
-            )
-        )
-        if locked_turns != set(turn_ids) or locked_runs != set(run_ids):
-            raise self._stale_error("A frozen source row is unavailable.")
 
     async def _lock_permissions(
         self,
