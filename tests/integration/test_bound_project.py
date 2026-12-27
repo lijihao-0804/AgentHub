@@ -143,3 +143,42 @@ async def test_bound_split_draft_cannot_forge_a_source_or_publish_raw_text(db_fa
         private = (*_PRIVATE, body["learning_context"]["signature"])
         _absent(private, (live, status, replay))
         await _check_storage(db_factory, thread, {run: (turn, PROJECT_REQUEST)}, private)
+
+
+async def test_narrative_objective_exposes_only_field_labels_and_current_signed_observations(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    monkeypatch.setattr(client._transport.app.state.settings, "coach_project_strategy", "bound")
+    heading = (
+        "【S1】团队：周二 09:00 入仓75箱，其中31箱安排复验。预计 16:00 前复验合格28箱，返工3箱。"
+    )
+    seen = "【S2】团队：周二 13:40 查验，合格的实际有二十八箱。"
+    changed = "【S3】团队：同日 15:35 统计，返工了四箱。"
+    unknown = "【S4】团队：上周的合格记录是二十八箱，本周尚无记录。"
+    _script(monkeypatch, model, ("A",), ("1,0",), ("1,2",), ("1,0",))
+    secret = ("入仓", "75箱", "31箱", "16:00", "28箱", "3箱")
+    async with client:
+        path, thread = await _open(client, owner)
+        records = {}
+        for extra, focus in [
+            ("", "第一项"),
+            (seen, "第二项"),
+            (seen + changed, "偏差"),
+            (unknown, "第一项"),
+        ]:
+            body = _body(owner, path, heading + extra)
+            run, turn, events = await _post(client, path, owner, body)
+            records[run] = turn, PROJECT_REQUEST
+            text = events[-1]["payload"]["output"]
+            assert focus in text
+            _absent((*secret, "二十八箱", "四箱", "⟦"), events)
+            contents = [m.content for m in model.requests[-1].messages]
+            assert "合格" in contents[-1] and "返工" in contents[-1]
+            _absent(secret, contents)
+            repeated, rt, replay = await _post(client, path, owner, body)
+            assert (repeated, rt, len(model.requests)) == (run, turn, len(records))
+            _check_text(replay, text, live=False)
+        await _check_storage(db_factory, thread, records, secret)
+        assert (await client.delete(path, headers=owner)).status_code == 204
+        await _hidden(client, path, owner, run, body, text)

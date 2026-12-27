@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from unicodedata import normalize
 
 from packages.core.project_evidence import separate_scopes
+from packages.core.project_goals import GoalList, in_narrative_scope, parse_goal_list
 from packages.core.project_observation import match_observation
 from packages.core.project_quantities import comparable_literals, quantity_literals
 from packages.core.repository_evidence import source_kind
@@ -50,6 +51,7 @@ class Brief:
     subject: str
     metrics: tuple[Metric, ...]
     notes: tuple[str, ...]
+    plan: GoalList | None = None
 
 
 def _narration(text: str, subject: str, metrics: list[Metric]) -> bool:
@@ -82,14 +84,22 @@ def brief(records: tuple["Source", ...], *, clauses: bool = False) -> Brief | No
     if not 1 <= len(records) <= 4 or any(r.ownership != "团队" or source_kind(r) for r in records):
         return None
     heading = normalize("NFKC", records[0].fact.strip()).removesuffix("。")
-    if not (goal := _HEADER.fullmatch(heading)):
-        return None
-    subject, body = goal.groups()
+    plan = None
+    goal = _HEADER.fullmatch(heading)
     metrics = []
-    for part in re.split("[,、;]", body):
-        if not (match := _COUNT.fullmatch(part.strip())) or _QUALIFIED.search(match[3]):
+    if goal:
+        subject, body = goal.groups()
+        for part in re.split("[,、;]", body):
+            if not (match := _COUNT.fullmatch(part.strip())) or _QUALIFIED.search(match[3]):
+                metrics = []
+                break
+            metrics.append(Metric(*match.groups()))
+    narrative = not metrics
+    if narrative:
+        if not clauses or not (plan := parse_goal_list(heading)):
             return None
-        metrics.append(Metric(*match.groups()))
+        subject = plan.context
+        metrics = [Metric(*parts) for parts in plan.fields]
     fields = [m.field for m in metrics]
     if not 2 <= len(metrics) <= 4 or any(
         a in b or b in a for i, a in enumerate(fields) for b in fields[i + 1 :]
@@ -104,13 +114,18 @@ def brief(records: tuple["Source", ...], *, clauses: bool = False) -> Brief | No
             not note
             or len(note) > 420
             or separate_scopes(heading, rec.fact)
-            or not (
-                _narration(note, subject, metrics) or (clauses and _implicit_report(note, metrics))
+            or (narrative and not in_narrative_scope(note, subject, tuple(fields)))
+            or (
+                not narrative
+                and not _narration(note, subject, metrics)
+                and not (clauses and _implicit_report(note, metrics))
             )
         ):
             return None
         notes.append(note)
-    return Brief(subject, tuple(metrics), tuple(notes))
+    return Brief(
+        plan.scope or "本次团队任务" if plan else subject, tuple(metrics), tuple(notes), plan
+    )
 
 
 def instruction(b: Brief) -> str:

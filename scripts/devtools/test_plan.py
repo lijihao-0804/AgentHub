@@ -187,6 +187,8 @@ PLATFORM_EVALUATION = (
     "project_binding",
     "project_binding_source",
     "bound_scoping",
+    "narrative_goals",
+    "project_narrative_boundaries",
     "eval_recovery_plan",
     "intent_effort30",
     "action_completion",

@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from packages.core.project_evidence import separate_scopes
 from packages.core.project_followup import _QUALIFIED, Brief, Focus
+from packages.core.project_goals import current_observation
 from packages.core.project_spans import spans
 
 _MAX_REFERENCES = 24
@@ -100,11 +101,15 @@ def _in_scope(b: Brief, ref: Position, field: int) -> bool:
     if ref.values[field] is None:
         return False
     note = b.notes[ref.note]
+    if b.plan and not current_observation(b.plan, note):
+        return False
     prefix = note[: ref.start]
     left = _BREAK.split(prefix)[-1]
     right = _BREAK.split(note[ref.end :])[0].lstrip()
     # A lexical adjective ending in 正 followed by the locative 在 does not
     # necessarily mean work is in progress. Preserve all other qualifiers.
+    if b.plan and re.match(r"\s*(?:排除|不包括|不含|不是|并非)", left):
+        return False
     qualified = any(
         not (m.group() == "正在" and left[: m.start()].endswith("真"))
         for m in _QUALIFIED.finditer(left)
