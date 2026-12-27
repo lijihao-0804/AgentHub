@@ -3,15 +3,6 @@
 from collections.abc import Mapping
 from typing import Any
 
-from packages.model_gateway.adapters.openai_compatible.providers.aliyun import (
-    aliyun_options,
-    beijing_modes,
-)
-from packages.model_gateway.adapters.openai_compatible.providers.deepseek import (
-    flash_modes,
-    flash_text_options,
-)
-from packages.model_gateway.adapters.openai_compatible.providers.openai import openai_modes
 from packages.model_gateway.capabilities import capabilities_from_mapping
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
@@ -20,6 +11,13 @@ from packages.model_gateway.contracts import (
 )
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.provider_modes import (
+    aliyun_options,
+    beijing_modes,
+    flash_modes,
+    flash_text_options,
+    openai_modes,
+)
 
 _POLICY_FIELDS = frozenset(
     {

@@ -1,4 +1,4 @@
-"""Extractive selection over an already authorized, chronological event view.
+"""Offline CTX experiment selection over an authorized chronological event view.
 
 This is a per-question candidate, not checkpoint state. Reauthorize the original
 events each turn and admit the full assembled request, including tool exchanges,
@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Callable
 from math import sqrt
 
-_PROTECTED = frozenset({"user", "policy", "state"})
+PROTECTED_KINDS = frozenset({"user", "policy", "state"})
 _SENTENCE = re.compile(r"[。！？!?；;\n]+|[.](?=\s|$)")
 _TOKEN = re.compile(r"[a-z0-9]+(?:[-_./][a-z0-9]+)*|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]")
@@ -56,7 +56,7 @@ def select_events(
     """
     if type(recent) is not int or recent < 0:
         raise ValueError("recent must be a non-negative integer")
-    keep = {i for i, event in enumerate(events) if event["kind"] in _PROTECTED}
+    keep = {i for i, event in enumerate(events) if event["kind"] in PROTECTED_KINDS}
 
     def snapshot(indices: set[int]) -> list[dict]:
         return [events[i].copy() for i in sorted(indices)]

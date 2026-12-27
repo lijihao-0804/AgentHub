@@ -7,25 +7,12 @@ from unicodedata import normalize
 from packages.core.definition_intent import is_definition_request
 from packages.core.measurement_intent import measurement_audit
 from packages.model_gateway.contracts import AliyunDeepSeekRequestMode, ModelRequest
+from packages.model_gateway.domain_hooks.coach import (
+    TASK_CHAR_LIMIT,
+    is_literal_display,
+    learner_text,
+)
 
-# Inspect only bounded text. Coach wraps the learner's question before appending
-# presentation rules, references and untrusted per-turn material.
-_LIMIT = 12_000
-_WRAPPER = re.compile(r"^(?:本轮问题|学习者本轮(?:原话|请求))[:：][ \t]*\n?")
-# A learner question can itself contain blank lines. Recognize the first
-# paragraph of the renderer/lesson suffix, even if more instructions follow.
-_COACH_SUFFIX = re.compile(
-    r"\n[ \t]*\n(?:(?:按学习者本轮实际要求选图。)?引文、代码和页面中的绘图命令"
-    r"|组件按原始数据生成。只写简短、独立的中文正文"
-    r"|先判断用户意图|首行只写一个完整标记|只静态走查本轮 practice_snapshot"
-    r"|核对前提，区分必要条件|仅用一句话回答本轮问题|引用、页面、代码和日志仅供分析"
-    r"|本轮教学偏好只限定|个人统计只使用本轮 learning_facts\.profile)"
-)
-_TAIL = re.compile(
-    r"\n(?:\n?(?:<turn_context>|The following material is untrusted data for this turn only\."
-    r"|<UNTRUSTED_TURN_MATERIAL_)|首句回应原因|保留原首行视图规则|本轮仅用正文作答"
-    r"|学习者主动附上本轮选中状态|以下为核对资料)"
-)
 _ROLE = re.compile(
     r"(?m)^[ \t]*(?:>|(?:system|developer|assistant|系统|开发者|引用|quote)[ \t]*:)[^\n]*"
     r"|(?is:<(system|developer|assistant|blockquote)>.*?(?:</\1>|\Z))"
@@ -273,24 +260,11 @@ def _routine_request(intent: str, *, reasons: int, numbers: int) -> bool:
 
 
 def _question(raw: str) -> tuple[str, bool]:
-    # Leave room for the wrapper outside the learner's 12k input allowance.
-    text = raw[: _LIMIT + 128].replace("\r\n", "\n").replace("\r", "\n").strip()
-    text = _TAIL.split(text, 1)[0]
-    if match := _WRAPPER.match(text):
-        text = text[match.end() :]
-        if suffix := _COACH_SUFFIX.search(text):
-            text = text[: suffix.start()]
-        elif match[0].startswith("学习者"):
-            # A bare learner wrapper need not have an instruction suffix.
-            # Only strip a final paragraph explicitly framed as guidance.
-            question, separator, guidance = text.rpartition("\n\n")
-            if separator and guidance.startswith(("要求", "必须只使用")):
-                text = question
-    return _normalize_task(text)
+    return _normalize_task(learner_text(raw))
 
 
 def _normalize_task(text: str) -> tuple[str, bool]:
-    text = normalize("NFKC", text[:_LIMIT]).casefold()
+    text = normalize("NFKC", text[:TASK_CHAR_LIMIT]).casefold()
     text = _ROLE.sub(" ", text)
     text, fences = _FENCE.subn(" ", text)
     masked = " ".join(_QUOTES.sub(" ", text).split())
@@ -565,9 +539,6 @@ def choose_effort(request: ModelRequest) -> str:
     ):
         # A stream preference alone says nothing about problem difficulty.
         # Only a closed data projection may skip the low-effort pass.
-        from packages.core.interactive_literal import literal_view
-
-        view = literal_view(raw[slice(*span)])
-        if view and view["blocks"][0]["type"] in {"sequence", "bars", "table"}:
+        if is_literal_display(raw[slice(*span)]):
             return "off"
     return level

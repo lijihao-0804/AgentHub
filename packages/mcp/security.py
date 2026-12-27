@@ -15,12 +15,14 @@ import asyncio
 import base64
 import hashlib
 import ipaddress
+import os
 import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from packages.core.config.settings import DEVELOPMENT_ENVIRONMENTS, Settings, get_settings
 from packages.core.network_address import is_strict_global_address
@@ -60,59 +62,144 @@ class McpEndpoint:
     port: int
 
 
-class McpSecretCipher:
-    """Fernet encryption for MCP bearer tokens.
+_LOCAL_DEFAULT = b"agenthub-local-credential-master-key"
+_KEY_ERROR = "MCP secret encryption is not configured."
 
-    This is deliberately not the provider-credential cipher. The two share a
-    master key, which is the part that genuinely must be shared, but they own
-    independent ciphertext versions so that a future change to one secret
-    format cannot silently reinterpret the other's rows. The provider
-    credential path is frozen; reaching into it to save thirty lines here
-    would put that guarantee at risk for no functional gain.
+
+def _setting_bytes(value: object) -> bytes:
+    unwrap = getattr(value, "get_secret_value", None)
+    raw = unwrap() if callable(unwrap) else value
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return raw.encode("utf-8")
+        except UnicodeError:
+            pass
+    raise McpSecretError(_KEY_ERROR)
+
+
+def _canonical_key(raw: bytes) -> bytes:
+    # Fernet accepts noncanonical Base64. Require exactly one serialization
+    # per key so duplicate and retirement checks compare actual key material.
+    if isinstance(raw, bytes) and len(raw) == 44:
+        try:
+            decoded = base64.urlsafe_b64decode(raw)
+            if len(decoded) == 32 and base64.urlsafe_b64encode(decoded) == raw:
+                return decoded
+        except ValueError:
+            pass
+    raise McpSecretError(_KEY_ERROR)
+
+
+def _local_cipher(password: bytes, salt: bytes) -> Fernet:
+    if len(salt) != 16:
+        raise ValueError
+    key = Scrypt(salt=salt, length=32, n=2**14, r=8, p=1).derive(password)
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+class McpSecretCipher:
+    """MCP owns its v1 envelope, independently of provider credentials.
+
+    Only the current key encrypts. Reading old ciphertext never updates a
+    connection, its audit fields or its credential version.
     """
 
-    def __init__(self, key: bytes) -> None:
-        self._fernet = Fernet(key)
+    def __init__(self, key: bytes, *, previous_keys: tuple[bytes, ...] = ()) -> None:
+        if not isinstance(previous_keys, (list, tuple)) or len(previous_keys) > 7:
+            raise McpSecretError(_KEY_ERROR)
+        keys = (key, *previous_keys)
+        for candidate in keys:
+            _canonical_key(candidate)
+        if len(set(keys)) != len(keys):
+            raise McpSecretError(_KEY_ERROR)
+        self._fernet = MultiFernet([Fernet(candidate) for candidate in keys])
+        self._local_passwords: tuple[bytes, ...] = ()
+        self._write_password: bytes | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings | None = None) -> McpSecretCipher:
         settings = settings or get_settings()
+        local = settings.environment.lower() in DEVELOPMENT_ENVIRONMENTS
         configured = settings.credential_master_key
-        if not configured:
-            if settings.environment.lower() not in DEVELOPMENT_ENVIRONMENTS:
-                raise McpSecretError("MCP secret encryption is not configured.")
-            configured = "agenthub-local-credential-master-key"
-        try:
-            decoded = base64.urlsafe_b64decode(configured.encode("ascii"))
-        except (UnicodeError, ValueError):
-            decoded = b""
-        key = configured.encode("ascii") if len(decoded) == 32 else _derived_key(configured)
-        try:
-            return cls(key)
-        except (TypeError, ValueError) as exc:
-            raise McpSecretError("MCP secret encryption is not configured.") from exc
+        if local and configured in (None, ""):
+            configured = _LOCAL_DEFAULT.decode("ascii")
+        previous = getattr(settings, "credential_previous_master_keys", ())
+        if not isinstance(previous, (tuple, list)) or len(previous) > 7:
+            raise McpSecretError(_KEY_ERROR)
+        raw = tuple(_setting_bytes(item) for item in (configured, *previous))
+        if not local:
+            jwt = getattr(settings, "auth_jwt_secret", None)
+            if jwt and _setting_bytes(jwt) in raw:
+                raise McpSecretError(_KEY_ERROR)
+            for key in raw:
+                material = _canonical_key(key)
+                # Refuse obvious repeated placeholders and the public local
+                # default even when encoded as a syntactically valid key.
+                if material == hashlib.sha256(_LOCAL_DEFAULT).digest() or any(
+                    material == material[:n] * (32 // n) for n in (1, 2, 4, 8, 16)
+                ):
+                    raise McpSecretError(_KEY_ERROR)
+            return cls(raw[0], previous_keys=raw[1:])
+
+        # Old local v1 accepted arbitrary passphrases (including the bundled
+        # development fixtures). Keep the old digest for reads only. The first
+        # password, if it is the active key, writes salted scrypt envelopes.
+        keys: list[bytes] = []
+        passwords: list[bytes] = []
+        for key in raw:
+            try:
+                decoded = base64.urlsafe_b64decode(key.decode("ascii"))
+            except (UnicodeError, ValueError):
+                decoded = b""
+            if len(decoded) != 32:
+                passwords.append(key)
+                decoded = hashlib.sha256(key).digest()
+            keys.append(base64.urlsafe_b64encode(decoded))
+        cipher = cls(keys[0], previous_keys=tuple(keys[1:]))
+        cipher._local_passwords = tuple(passwords)
+        if raw[0] in passwords:
+            cipher._write_password = raw[0]
+        return cipher
 
     def encrypt(self, secret: str) -> str:
         if not isinstance(secret, str) or not secret:
             raise McpSecretError("MCP secret is invalid.")
         try:
-            token = self._fernet.encrypt(secret.encode("utf-8")).decode("ascii")
-        except (UnicodeError, ValueError) as exc:
-            raise McpSecretError("MCP secret encryption failed.") from exc
-        return f"v{MCP_SECRET_CIPHERTEXT_VERSION}:{token}"
+            plain = secret.encode("utf-8")
+            prefix = f"v{MCP_SECRET_CIPHERTEXT_VERSION}:"
+            if self._write_password is not None:
+                salt = os.urandom(16)
+                token = _local_cipher(self._write_password, salt).encrypt(plain)
+                return f"{prefix}scrypt:{salt.hex()}:{token.decode('ascii')}"
+            return prefix + self._fernet.encrypt(plain).decode("ascii")
+        except (UnicodeError, ValueError):
+            raise McpSecretError("MCP secret encryption failed.") from None
 
     def decrypt(self, ciphertext: str) -> str:
         prefix = f"v{MCP_SECRET_CIPHERTEXT_VERSION}:"
         if not isinstance(ciphertext, str) or not ciphertext.startswith(prefix):
             raise McpSecretError("MCP secret ciphertext is invalid.")
+        token = ciphertext[len(prefix) :]
         try:
-            return self._fernet.decrypt(ciphertext[len(prefix) :].encode("ascii")).decode("utf-8")
-        except (InvalidToken, UnicodeError, ValueError) as exc:
-            raise McpSecretError("MCP secret ciphertext could not be decrypted.") from exc
+            if token.startswith("scrypt:"):
+                _, salt_hex, body = token.split(":", 2)
+                if len(salt_hex) != 32 or not self._local_passwords:
+                    raise InvalidToken
+                salt = bytes.fromhex(salt_hex)
+                for password in self._local_passwords:
+                    try:
+                        plain = _local_cipher(password, salt).decrypt(body.encode("ascii"))
+                        return plain.decode("utf-8")
+                    except InvalidToken:
+                        continue
+                raise InvalidToken
+            return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
+        except (InvalidToken, UnicodeError, ValueError):
+            raise McpSecretError("MCP secret ciphertext could not be decrypted.") from None
 
-
-def _derived_key(value: str) -> bytes:
-    return base64.urlsafe_b64encode(hashlib.sha256(value.encode("utf-8")).digest())
+    def rotate(self, ciphertext: str) -> str:
+        """Explicitly rewrap one value. Persistence belongs to the connection owner."""
+        return self.encrypt(self.decrypt(ciphertext))
 
 
 def parse_endpoint_url(raw: str) -> McpEndpoint:

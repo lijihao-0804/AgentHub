@@ -1,4 +1,4 @@
-"""Rank already authorized history, without assuming a business-specific ID format.
+"""Rank authorized offline CTX experiment history without assuming a specific ID format.
 
 The optional filter is a relevance heuristic, never a source of authorization.
 Do not infer revision order or a change of permission from unstructured text.
@@ -10,10 +10,9 @@ import re
 import unicodedata
 from collections import defaultdict, deque
 
-from packages.agent_runtime.context.evidence_compaction import select_events
+from packages.agent_runtime.context.evidence_compaction import PROTECTED_KINDS, select_events
 
 _CODE = re.compile(r"[a-z0-9]+(?:[-_/][a-z0-9]+)*")
-_REQUIRED = frozenset({"user", "state", "policy"})
 
 
 def codes(text: str) -> set[str]:
@@ -40,7 +39,7 @@ def focused_history(events: list[dict], *, target: str, question: str) -> list[d
     keep = set()
     roots = target_tokens | codes(question)
     for i, (record, tokens) in enumerate(zip(events, keys, strict=True)):
-        if not tokens or record["kind"] in _REQUIRED:
+        if not tokens or record["kind"] in PROTECTED_KINDS:
             keep.add(i)
             roots.update(tokens)
         for key in tokens:
