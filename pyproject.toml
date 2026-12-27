@@ -66,6 +66,8 @@ conflicts = [[{ group = "cpu" }, { extra = "cuda" }]]
 [dependency-groups]
 cpu = ["torch>=2.14,<2.15; sys_platform == 'win32'"]
 dev = [
+  # Document checks decode image contents even without the optional OCR stack.
+  "Pillow>=10",
   "pre-commit>=4,<5",
   "pytest>=8.3,<9",
   "pytest-asyncio>=0.25,<1",

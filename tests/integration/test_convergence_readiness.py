@@ -12,6 +12,8 @@ from packages.core.config.settings import Settings
 from tests.support.worker_guard import require_worker, validate
 
 
+# This requires a live worker. CI stops it between integration and unit tests.
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_isolated_consumer_and_dependencies_are_visible():
     if not os.getenv("AGENTHUB_TEST_ISOLATION_ID"):

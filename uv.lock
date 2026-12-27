@@ -93,6 +93,7 @@ cpu = [
     { name = "torch", version = "2.14.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'win32' and extra == 'group-8-agenthub-cpu') or (extra == 'extra-8-agenthub-cuda' and extra == 'group-8-agenthub-cpu')" },
 ]
 dev = [
+    { name = "pillow" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -158,6 +159,7 @@ provides-extras = ["cuda", "layout", "legacy-gateway", "ocr"]
 bench = [{ name = "pdfplumber", specifier = ">=0.11,<0.12" }]
 cpu = [{ name = "torch", marker = "sys_platform == 'win32'", specifier = ">=2.14,<2.15", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "agenthub", group = "cpu" } }]
 dev = [
+    { name = "pillow", specifier = ">=10" },
     { name = "pre-commit", specifier = ">=4,<5" },
     { name = "pytest", specifier = ">=8.3,<9" },
     { name = "pytest-asyncio", specifier = ">=0.25,<1" },
