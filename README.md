@@ -52,6 +52,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[项目深挖与多跳检索验收](docs/reviews/close31/README.md) · [自然叙述与误拒复盘](docs/reviews/close31/interview.md) · [MuSiQue 与 SciFact 对照](docs/reviews/close31/retrieval.md) · [联合判分与迁移边界](docs/reviews/close31/reader.md)
+
 [项目证据与复核入口](docs/reviews/close30/README.md) · [意图规划的真实模型对照](docs/reviews/close30/intent.md) · [公开 RAG 基准](docs/reviews/close30/rag.md) · [双端发布验收](docs/reviews/close30/release.md)
 
 [用一句话准备评测](docs/reviews/evaluation-intent-20261227.md) · [模型接手与双端实测](docs/reviews/evaluation-intent-live.md)　在评测概览描述希望验证的结果，检查推荐的开发数据和评分档案。可以选用工作区模型，创建实验前仍需确认。结果页可直接定位漏收、缺判和重复运行不一致的记录。
