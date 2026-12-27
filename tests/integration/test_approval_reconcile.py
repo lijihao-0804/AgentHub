@@ -158,7 +158,9 @@ async def _workspace_context(factory, user_id, workspace_id):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["stable", "revoked", "operator", "no_dispatch"])
+@pytest.mark.parametrize(
+    "mode", ["stable", "revoked", "operator", "no_dispatch", "commit", "conflict"]
+)
 async def test_bound_ticket_probe_rechecks_live_grants_and_claim(db_factory, mode):
     from types import SimpleNamespace
 
@@ -207,7 +209,25 @@ async def test_bound_ticket_probe_rechecks_live_grants_and_claim(db_factory, mod
             return answer
 
     ledger = ChangingLedger("missing", "success", "success")
-    if mode == "stable":
+    if mode in ("commit", "conflict"):
+
+        async def confirm():
+            return await service.reconcile(
+                context,
+                approval.id,
+                conclusion=ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+                receipt_connector=ledger,
+            )
+
+        if mode == "conflict":
+            ledger = ChangingLedger("success", "different")
+            with pytest.raises(AgentHubError) as rejected:
+                await confirm()
+            assert rejected.value.code == "RECONCILE_RECEIPT_UNVERIFIED"
+        else:
+            assert (await confirm()).execution_status == "CONFIRMED_SUCCEEDED"
+            assert (await confirm()).execution_status == "CONFIRMED_SUCCEEDED"
+    elif mode == "stable":
         evidence = await service.query_external_receipt(
             context, approval.id, receipt_connector=ledger
         )
@@ -215,15 +235,13 @@ async def test_bound_ticket_probe_rechecks_live_grants_and_claim(db_factory, mod
     else:
         with pytest.raises(AgentHubError) as denied:
             await service.query_external_receipt(context, approval.id, receipt_connector=ledger)
-        assert denied.value.code == (
-            "FORBIDDEN" if mode == "revoked" else "ACTION_CLAIM_CHANGED"
-        )
-    assert ledger.calls == {"stable": 3, "no_dispatch": 0}.get(mode, 2)
+        assert denied.value.code == ("FORBIDDEN" if mode == "revoked" else "ACTION_CLAIM_CHANGED")
+    assert ledger.calls == {"stable": 3, "commit": 3, "no_dispatch": 0}.get(mode, 2)
     stored, _, tickets, audits = await _read(db_factory, approval.id, run_id, base["workspace_id"])
     assert stored.execution_attempt_count == 1 and not tickets
-    assert len(audits) == int(mode == "operator")
+    assert len(audits) == int(mode in {"operator", "commit"})
     assert stored.execution_status == (
-        "CONFIRMED_SUCCEEDED" if mode == "operator" else "UNKNOWN_OUTCOME"
+        "CONFIRMED_SUCCEEDED" if mode in {"operator", "commit"} else "UNKNOWN_OUTCOME"
     )
 
 

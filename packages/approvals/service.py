@@ -861,20 +861,14 @@ class ApprovalService:
         user_id = _user_uuid(context)
         note = (note or "").strip()[:500] or None
         evidence = None
+        adaptive = not manual and self._adaptive_ticket_workspace(workspace_id)
         if not manual:
-            (
-                execution_status,
-                workspace_id,
-                logical_action_id,
-                idempotency_key,
-            ) = await self._receipt_query_details(context, approval_id)
-            if execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME:
+            details = await self._receipt_query_details(context, approval_id)
+            if details[0] == ApprovalExecutionStatus.UNKNOWN_OUTCOME:
+                # Both GET and the automatic declaration must use the same verifier.
                 # Remote I/O takes place outside the Run and Approval row locks.
-                evidence = await query_action_receipt(
-                    receipt_connector,
-                    workspace_id=workspace_id,
-                    logical_action_id=logical_action_id,
-                    idempotency_key=idempotency_key,
+                evidence = await self._external_evidence(
+                    context, approval_id, details, receipt_connector
                 )
         async with self.session_factory() as session:
             # Match reconciliation/cancellation lock order: Run, then Approval.
@@ -938,6 +932,12 @@ class ApprovalService:
                 ) from None
             if run is None or not _has_claim_evidence(run, approval, workspace_id):
                 raise AgentHubError("ACTION_NOT_CLAIMED", "Invalid action claim.", 409)
+            if adaptive and (
+                run.status != "NEEDS_ATTENTION"
+                or approval.tool_identity != "create_ticket"
+                or approval.dispatch_started_at is None
+            ):
+                raise AgentHubError("ACTION_CLAIM_CHANGED", "Action claim changed.", 409)
             if manual:
                 if note is None:
                     raise AgentHubError(
@@ -1041,11 +1041,24 @@ class ApprovalService:
         """Read evidence without holding membership locks over remote I/O."""
 
         details = await self._receipt_query_details(context, approval_id)
+        return await self._external_evidence(context, approval_id, details, receipt_connector)
+
+    def _adaptive_ticket_workspace(self, workspace_id: UUID) -> bool:
+        return (
+            self.settings is not None and workspace_id in self.settings.adaptive_ticket_workspaces
+        )
+
+    async def _external_evidence(
+        self,
+        context: WorkspaceExecutionContext,
+        approval_id: UUID,
+        details: tuple[ApprovalExecutionStatus, UUID, str, str],
+        receipt_connector: ReceiptConnector | None,
+    ) -> ReceiptEvidence:
         status, workspace_id, logical_action_id, idempotency_key = details
         if (
             status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
-            and self.settings is not None
-            and workspace_id in self.settings.adaptive_ticket_workspaces
+            and self._adaptive_ticket_workspace(workspace_id)
         ):
 
             async def permitted() -> bool:
