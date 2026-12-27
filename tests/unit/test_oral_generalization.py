@@ -494,3 +494,139 @@ def test_e_batch_count_is_not_batch_identity():
     assert evaluate(h + n, "E", "1,2")["status"] == ["Y", "Y"]
     altered = n.replace("验收批数", "批次A，验收批数").replace("漏检批数", "批次B，漏检批数")
     assert not evaluate(h + altered, "E")["entered"]
+
+
+def test_f_server_votes_before_shadow_and_preserves_e():
+    material = TEAM + NOTE + FINAL
+    pre = evaluate(material, "F")
+    assert pre["decision"] == "server" and pre["dispatch"] is False
+    assert pre["effective_vote"] == "2,1"
+    assert pre["status"] == ["N", "Y"]
+    assert pre["focus"]["goal"] == "compare" and pre["focus"]["item"] == 0
+    assert [p["label"] for p in pre["selected"]] == ["S6", "S3"]
+    for vote in ("1,2", "0,0", "99,1", "0,X", "invent a result"):
+        assert evaluate(material, "F", vote, expected_snapshot=pre["snapshot"]) == pre
+    assert evaluate(material, "E", "1,2")["status"] is None
+    assert "effective_vote" not in evaluate(material, "D")
+
+
+@pytest.mark.parametrize(
+    ("notes", "vote", "status", "goal", "item"),
+    [
+        ("第二项实测为3件。", "0,1", ["U", "Y"], "check", 0),
+        ("第二项实测为4件。", "0,1", ["U", "N"], "compare", 1),
+        (
+            "第二项实测为3件。【S4】团队：余下那一项，实际是55件。",
+            "2,1",
+            ["Y", "Y"],
+            "audit",
+            -1,
+        ),
+        (
+            "送审总量是120件；退货数量收尾核对为3件。"
+            "【S6】团队：入库数量目标是50件，本轮最终实测49件。",
+            "4,2",
+            ["N", "Y"],
+            "compare",
+            0,
+        ),
+        (
+            "退货数量实测为2件。【S6】团队：之前入库数量是70件，本轮入库数量最终是2件。",
+            "3,1",
+            ["N", "Y"],
+            "compare",
+            0,
+        ),
+        (
+            "入库数量实测为47件。【S6】团队：退货数量实测为2件。【S4】团队：退货数量实测为1件。",
+            "1,X",
+            ["N", "X"],
+            "reconcile",
+            1,
+        ),
+    ],
+)
+def test_f_traceable_positions_and_focus(notes, vote, status, goal, item):
+    result = evaluate(TEAM + "【S8】团队：" + notes, "F")
+    assert result["effective_vote"] == vote
+    assert result["status"] == status
+    assert result["focus"]["goal"] == goal and result["focus"]["item"] == item
+    assert result["reply"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "这是原计划，退货数量是2件",
+        "据客户说，退货数量为2件",
+        "退货数量是2件，暂不确认",
+        "退货数量实测2件，非本组数据",
+        "退货数量实测2件，刚才记错了",
+        "退货数量是2件，待现场验证",
+        "退货数量是2件，暂记的",
+        "退货数量是2件，但没最终验收",
+        "退货数量实测2件，组长说还要看看",
+        "退货数量是2件，是演示数据",
+        "退货数量是2件，其实是外组的",
+        "退货数量实测2件，尚未复核",
+        "退货数量实测2件，来源待查",
+        "退货数量实测2件，但不保证准确",
+        "我朋友说，退货数量是2件",
+        "目标是，退货数量是2件",
+        "实验时，退货数量是2件",
+    ],
+)
+def test_f_suspend_unverified_records_before_projection(text):
+    result = evaluate(TEAM + "【S3】团队：" + text, "F", "0,1")
+    assert not result["entered"] and result["reason"] in ("ownership", "stage", "scope")
+    assert not {"message", "selected", "status", "effective_vote"} & result.keys()
+
+
+def test_f_same_project_does_not_establish_owner():
+    m = (
+        "【S1】印刷车间：我们约好入库数量至少50件，退货数量最多3件。"
+        "【S3】印刷车间：退货数量实测为2件。"
+    )
+    assert evaluate(m, "E")["attribution"] == "unconfirmed"
+    assert evaluate(m, "F", "0,1")["reason"] == "ownership"
+    assert evaluate(m.replace("印刷车间", "待确认：印刷车间"), "F")["reason"] == "ownership"
+
+
+def test_f_repeat_equal_record_requires_model_and_recheck():
+    m = TEAM + NOTE + "【S4】团队：退货数量实测为2件。"
+    p = evaluate(m, "F")
+    assert p["dispatch"] and p["effective_vote"] is None and p["status"] is None
+    assert evaluate(m, "F", "0,2", expected_snapshot=p["snapshot"])["status"] == ["U", "Y"]
+    assert evaluate(m, "F", "1,0")["status"] is None
+    assert evaluate(m, "F", "0,1", authorized=False)["reason"] == "revoked"
+    assert evaluate(m + "撤回授权。", "F", "0,2")["reason"] == "revoked"
+    assert (
+        evaluate(TEAM + NOTE, "F", "0,1", expected_snapshot=p["snapshot"])["reason"]
+        == "snapshot_changed"
+    )
+
+
+def test_f_goal_only_does_not_dispatch():
+    assert evaluate(TEAM, "F")["reason"] == "stage"
+
+
+def test_f_pending_other_field_is_not_a_measurement():
+    notes = "【S7】团队：退货数量是1件，入库数量还在清点。"
+    partial = evaluate(TEAM + notes, "F")
+    assert partial["status"] == ["U", "Y"]
+    assert partial["focus"]["goal"] == "check" and partial["selected"][0] is None
+    assert evaluate(TEAM + FINAL + notes, "F")["reason"] == "stage"
+    assert evaluate(TEAM + notes.replace("入库", "退货"), "F")["reason"] == "stage"
+    done = evaluate(TEAM + notes + FINAL, "F")
+    assert done["status"] == ["N", "Y"] and done["focus"]["goal"] == "compare"
+
+
+def test_f_cross_unit_and_witness_not_personal_ownership():
+    m = (
+        "【S2】团队：我们约定启动耗时必须等于1分钟，关闭耗时最多30秒。"
+        "【S4】团队：我查了计时器，关闭耗时实测为0.5分钟。"
+        "【S8】团队：启动耗时实测为60秒。"
+    )
+    result = evaluate(m, "F")
+    assert result["effective_vote"] == "2,1"
+    assert result["status"] == ["Y", "Y"] and result["attribution"] == "team"

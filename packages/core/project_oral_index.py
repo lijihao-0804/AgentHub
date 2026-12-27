@@ -24,7 +24,7 @@ from packages.core.project_material import (
     Source,
     parse_material,
 )
-from packages.core.project_oral_observations import license_brief
+from packages.core.project_oral_observations import confirmed_context, license_brief
 from packages.core.repository_evidence import source_kind
 
 Clarification = prior.Clarification
@@ -504,3 +504,80 @@ def prepare(sources: tuple[Source, ...]) -> IndexedEvidence | Clarification:
     if isinstance(result, Clarification):
         return result
     return IndexedEvidence(*records, measured=True, bound=True)
+
+
+# F never treats a shared topic name as permission to attribute a reading.
+# Screen whole records including trailing qualifications, before any projection.
+_OWNER_DOUBT = re.compile(
+    r"(?:并非|不是|非|不属(?:于)?|不算)(?:我们|咱们|我方|本组|本队|这组|我组|该组|本团队|团队|本项目)"
+    r"|归属(?:不清|不明|待|未|存疑)|外组|别组|外部团队|他组|对方|转述|代报|借用.{0,4}数据"
+    r"|他们|她们|他人|其他人|我个人|我自己|我独自|我单独|甲方的|乙方的|据.{1,8}说"
+)
+_PENDING = re.compile(
+    r"(?:尚?未|没有?|不曾|待|还要|需要|有待|尚需|等着?)(?:经|再|最终|正式|人工|现场|实际|做过|作过|过)*"
+    r"(?:复核|核[对实验查准]|验[收证完过算]|确[认定]|校[验准对]|查证|实测|验证|定稿|签字|审核|跑完)"
+    r"|(?:核验|验证|核对|复核|校验|审核|确认)(?:中|前|失败|不通过|未通过|尚未|没过)"
+    r"|暂(?:记|列|填|存|算|估|录|用|作|写|报)|预填|占位|未核|待核|未经|待查|待定|需复查"
+    r"|(?:说|报|写|抄|读|记|测|算|录|填)错|不可信|不可靠|不准确|仅供参考|不作数"
+    r"|猜测|猜的|估的|传闻|不保证|不确定|未证实|不一定|不属实|据传|演示数据|预想|初版"
+)
+
+
+def prepare_confirmed(sources: tuple[Source, ...]) -> IndexedEvidence | Clarification:
+    """Opt-in F. A disputed source suspends the entire multi-note decision."""
+    records = _selected(sources)
+    if isinstance(records, Clarification):
+        return records
+    if not records or any(s.ownership == "待确认" for s in records):
+        return prior._OWNER
+    for source in sources:
+        text = re.sub(r"\s+", "", normalize("NFKC", source.fact))
+        if prior._CONFLICT.search(text):
+            return prior._REVOKED
+        if _OWNER_DOUBT.search(text):
+            return prior._OWNER
+    ev = prepare(records)
+    if isinstance(ev, Clarification):
+        return ev
+    brief = ev.measurements
+    if not brief.notes:
+        return prior._STAGE
+    # An instruction to inspect a project is not an unverified reading.
+    # Reject qualifications attached to the actual target terms.
+    if any(
+        _PENDING.search(clause)
+        and (any(m.field in clause for m in brief.metrics) or prior._GOAL_CUE.search(clause))
+        for clause in re.split(r"[。;!]", re.sub(r"\s+", "", brief.plan.context))
+    ):
+        return prior._STAGE
+    for j, note in enumerate(brief.notes):
+        if _PENDING.search(re.sub(r"\s+", "", note)):
+            return prior._STAGE
+        refs = [p for p in brief.literals if p.note == j]
+        if not confirmed_context(brief, j):
+            return prior._STAGE
+        # Free-standing commentary after the final number can invalidate it.
+        # Never discard the suffix to obtain an apparently definitive fact.
+        suffix = note[refs[-1].end :].strip(" ,;。!\n")
+        # A pending *different* metric contributes no position. Keep the
+        # measured field and ask for the missing one until a new note arrives.
+        pending_other = any(
+            re.fullmatch(
+                re.escape(metric.field) + r"(?:还在|仍在|正在)(?:清点|核算|汇总|测量|计时)",
+                suffix,
+            )
+            and not any(k <= j and field == i for k, _, field in brief.anchors)
+            for i, metric in enumerate(brief.metrics)
+        )
+        if (
+            suffix
+            and not pending_other
+            and not re.fullmatch(
+                r"(?:已|已经)?(?:复核|核实|核对|确认|验证|验收)(?:通过|无误|过了|完毕)", suffix
+            )
+        ):
+            return prior._STAGE
+        prefix = note[: refs[0].start]
+        if re.search(r"计划|预期|猜想|设想|打算|据称|转告|听来的", prefix):
+            return prior._STAGE
+    return ev

@@ -372,3 +372,98 @@ def license_brief(b: binding.IndexedBrief) -> binding.IndexedBrief | None:
             if b.plan.operators[i] != "<=" or value > Decimal(b.metrics[i].number):
                 return None
     return result
+
+
+# F only. A field link is necessary but not sufficient for a server choice.
+# Recheck it without D's permissive legacy anchors. Account for every other
+# numerical mention, including those excluded from the final reading.
+_SUPERSEDED = re.compile(
+    r"目标|要求|原定|之前|此前|上一?轮|前一轮|初报|初测|快报|"
+    r"(?:送审|送检|输入|投料|进料)(?:总量|数量|总数|量|数)?"
+)
+
+_REPORT_CONTEXT = re.compile(
+    r"(?:我|我们)?(?:刚|刚才|又|重新)?(?:对|核对|复核|核实|查阅|核查|查|查看|回看|检查)"
+    r"(?:了|过|过了)?(?:原|原始|汇总|交接|签收|验收|计时|测量|现场|出厂|出库|入库)?"
+    r"(?:计时器|仪器|秤|表|单|日志|记录|单据|台账)|"
+    r"(?:我)?(?:再|先)?(?:说|补充|说明)(?:一下|下)|"
+    r"(?:最终|最后|实测|实际|目前|本批|本轮|这轮|这批|正式|现场|复核|复查|测量|核对|结果|记录显示)"
+    r"(?:过|完了|后|无误|通过|完毕|了)?|"
+    r"(?:早班|晚班|中班|白班|夜班|上午|下午|晚上|中午|(?:周|星期)[一二三四五六日天])"
+)
+
+
+def confirmed_context(b: binding.IndexedBrief, j: int) -> bool:
+    """A detached preamble can qualify the reading on the far side of a comma."""
+    note = b.notes[j]
+    refs = [p for p in b.literals if p.note == j]
+    if not refs:
+        return False
+    if _transition(b, j) or _within_note(b, j):
+        return True
+    for previous, ref in zip([None, *refs[:-1]], refs, strict=True):
+        start = previous.end if previous else 0
+        before = re.sub(r"\s+", "", note[start : ref.start])
+        if _SLOT.fullmatch(before):
+            continue
+        for clause in _DELIM.split(before)[:-1]:
+            if not clause or any(m.field in clause for m in b.metrics):
+                continue
+            if (
+                _REPORT_CONTEXT.fullmatch(clause)
+                or _WITNESS.fullmatch(clause.removeprefix("现场"))
+                or prior._WITNESS.fullmatch(clause)
+                or _FRAME.fullmatch(clause)
+                or _NEGATIVE_CONTEXT.fullmatch(clause)
+                or binding._BATCH.fullmatch(clause)
+                or re.fullmatch(r"[vV][0-9]+(?:\.[0-9]+)*", clause)
+            ):
+                continue
+            return False
+    return True
+
+
+def confirmed_vote(b: binding.IndexedBrief) -> str | None:
+    """Propose a complete vote only for unique links, never from model text."""
+    refs = binding.positions(b)
+    if b.unconfirmed_owner or not refs or not b.anchors:
+        return None
+    links: set[tuple[int, int, int]] = set()
+    by_field: list[list[int]] = [[] for _ in b.metrics]
+    for j, note in enumerate(b.notes):
+        ordered = _within_note(b, j)
+        transition = _transition(b, j)
+        for pos, ref in enumerate(refs, 1):
+            if ref.note != j:
+                continue
+            eligible = [i for i in range(len(b.metrics)) if binding._in_scope(b, ref, i)]
+            if not eligible:
+                prefix = _DELIM.split(note[: ref.start])[-1]
+                if not _SUPERSEDED.search(prefix):
+                    return None
+                continue
+            if len(eligible) != 1:
+                return None
+            i = eligible[0]
+            if transition:
+                if transition != (ref, i):
+                    return None
+            elif (j, ref.start) in ordered:
+                if ordered[j, ref.start] != i:
+                    return None
+            elif _linked(b, ref, links, frozenset()) != i:
+                return None
+            links.add((j, ref.start, i))
+            by_field[i].append(pos)
+    tokens = []
+    for i, ids in enumerate(by_field):
+        if len(ids) > 1:
+            # Contradiction is verifiable. Two identical observations do not
+            # authorize choosing one source over the other.
+            if len({refs[k - 1].values[i] for k in ids}) < 2:
+                return None
+            tokens.append("X")
+        else:
+            tokens.append(str(ids[0]) if ids else "0")
+    vote = ",".join(tokens)
+    return vote if links and binding.resolve(b, vote) is not None else None

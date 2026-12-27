@@ -33,7 +33,7 @@ def evaluate(
     """Synthetic snapshots only. Recheck authorization externally before both calls."""
     if authorized is not True:
         return {"entered": False, "reason": "revoked"}
-    if arm == "E":
+    if arm in ("E", "F"):
         from packages.core.project_oral_index import parse_snapshot
 
         sources = parse_snapshot(material)
@@ -42,10 +42,12 @@ def evaluate(
     snapshot = hashlib.sha256(material.encode()).hexdigest()
     if expected_snapshot is not None and snapshot != expected_snapshot:
         return {"entered": False, "reason": "snapshot_changed"}
-    if arm in ("D", "E"):
+    if arm in ("D", "E", "F"):
         from packages.core.project_oral_generalization import Clarification
 
-        if arm == "E":
+        if arm == "F":
+            from packages.core.project_oral_index import prepare_confirmed as prepare
+        elif arm == "E":
             from packages.core.project_oral_index import prepare
         else:
             from packages.core.project_oral_generalization import prepare
@@ -91,12 +93,25 @@ def evaluate(
         focus=None,
         reply=None,
     )
-    if arm in ("D", "E"):
+    if arm in ("D", "E", "F"):
         out["snapshot"] = snapshot
         out["note_labels"] = [s.label for s in ev.sources[len(ev.sources) - len(b.notes) :]]
-        if arm == "E":
+        if arm in ("E", "F"):
             assert isinstance(b, project_binding.IndexedBrief)
             out["attribution"] = "unconfirmed" if b.unconfirmed_owner else "team"
+    if arm == "F":
+        from packages.core.project_oral_observations import confirmed_vote
+
+        if draft is not None and not isinstance(draft, str):
+            raise ValueError("Invalid draft")
+        vote = confirmed_vote(b)
+        # A shadow model response is never a source of evidence and cannot
+        # change an independent server decision. Callers score it separately.
+        out["dispatch"] = vote is None
+        out["decision"] = "model" if vote is None else "server"
+        if vote is not None:
+            draft = vote
+        out["effective_vote"] = draft
     if draft is not None:
         if not isinstance(draft, str):
             raise ValueError("Invalid draft")
@@ -105,7 +120,7 @@ def evaluate(
             # The rubric consumes JSON arrays. Keep live and persisted scores identical.
             status = project_binding.resolve(b, draft)
             out["status"] = list(status) if status is not None else None
-            if arm == "E" and status is not None:
+            if arm in ("E", "F") and status is not None:
                 out["selected"] = []
                 for token in draft.strip().split(","):
                     if token.strip() in ("0", "X"):
@@ -122,18 +137,23 @@ def evaluate(
                     )
         out["focus"] = asdict(selector.next_focus(b, draft))
         out["reply"] = cited_probe(ev, draft)
+        if arm == "F" and out["status"] and "X" in out["status"]:
+            # A conflict must be reconciled before diagnosing a target miss.
+            conflict = project_binding.Focus(out["status"].index("X"), "reconcile", "A")
+            out["focus"] = asdict(conflict)
+            out["reply"] = "".join(f"【{s.label}】" for s in ev.sources) + conflict.question()
     return out
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", required=True, choices=("B", "C", "D", "E"))
+    parser.add_argument("--arm", required=True, choices=("B", "C", "D", "E", "F"))
     arm = parser.parse_args().arm
     for line in sys.stdin.buffer:
         try:
             row = json.loads(line.decode("utf-8-sig"))
             keys = {"material", "draft"}
-            if arm in ("D", "E"):
+            if arm in ("D", "E", "F"):
                 keys.update(("authorized", "expected_snapshot"))
             if not isinstance(row, dict) or set(row) - keys:
                 raise ValueError("Unexpected request")
