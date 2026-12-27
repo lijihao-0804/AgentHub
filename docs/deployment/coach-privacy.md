@@ -17,7 +17,9 @@ Only the IF backend calls `127.0.0.1:18084/api/v1/coach/conversations/{conversat
 Use `Authorization: Bearer <IF_COACH_TOKEN>` and the persisted random subject UUID
 in `X-Coach-Subject`. IF assigns the conversation UUID and stable per-request
 32-character lowercase hex `client_token`. AH uses `AGENTHUB_COACH_TOKEN` with
-the same secret. Keep the [route boundary](../../apps/api/coach_boundary.py)
+the same service credential. Use a separate server-side signing value shared with
+`AGENTHUB_COACH_LEARNING_KEY` for learning claims. `learning_key` below
+denotes that value, unavailable to the browser. Keep the [route boundary](../../apps/api/coach_boundary.py)
 enabled. A compromised signer can assert other subjects. AH cannot infer consent
 from a valid signature.
 
@@ -69,7 +71,7 @@ import json
 
 payload = json.dumps(unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 signature = hmac.new(
-    IF_COACH_TOKEN.encode(), b"coach-learning-v1\n" + payload.encode(), hashlib.sha256
+    learning_key.encode(), b"coach-learning-v1\n" + payload.encode(), hashlib.sha256
 ).hexdigest()
 ```
 

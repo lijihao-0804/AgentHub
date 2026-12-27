@@ -17,7 +17,7 @@ AgentHub 记录每次执行使用的模型、知识版本、工具权限与动�
 
 ## 快速开始
 
-需要 Python 3.12、[uv](https://docs.astral.sh/uv/) 和 Docker Compose。运行 Web 工作台还需 Node.js 20 或更高版本。在仓库根目录执行以下命令，启动阶段无需模型密钥。
+需要 Python 3.12、[uv](https://docs.astral.sh/uv/) 和 Docker Compose。运行 Web 工作台还需 Node.js 24（CI 使用版本）。在仓库根目录执行以下命令，启动阶段无需模型密钥。
 
 ```sh
 uv sync --locked
@@ -25,6 +25,10 @@ uv run --locked python -m scripts.local_setup init
 docker compose up --build -d --wait --wait-timeout 120
 curl --fail http://127.0.0.1:8000/api/v1/ready
 ```
+
+Windows 和 Linux 默认安装 CPU 版 PyTorch。已使用 Windows CUDA 13.0 的开发者应在同步前选择 `uv sync --locked --no-group cpu --extra cuda`。后续使用项目解释器或 `uv run --no-sync`，避免普通同步切回 CPU。原有数据库、凭据和数据卷升级前，先看[运行环境切换清单](docs/deployment/review27-upgrade.md)。
+
+也可用 `docker compose --profile web up --build -d --wait` 启动容器版工作台，此时跳过下面的本机 npm 启动步骤。
 
 服务就绪后打开 [API 文档](http://127.0.0.1:8000/docs)。在另一个终端启动工作台。
 
