@@ -59,6 +59,7 @@ def _child():
     assert celery_app.conf.beat_schedule["reconcile-approval-runs"] == {
         "task": TASK,
         "schedule": 30.0,
+        "options": {"expires": 30},
     }
     # Leave production cadence intact. No consumers for unrelated periodic jobs.
     celery_app.conf.task_routes = {TASK: {"queue": "rt07"}}
