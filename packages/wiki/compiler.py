@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import time
+from collections import Counter
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
 from packages.agent_runtime.context_budget import (
     ContextBudgetConfig,
@@ -30,6 +31,7 @@ from packages.model_gateway.contracts import (
 )
 from packages.model_gateway.public_errors import public_model_error
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
+from packages.wiki.contracts import MAX_COMPILATION_CLAIMS
 
 _CONTEXT_BUDGET_ERROR = "WIKI_COMPILER_CONTEXT_BUDGET_EXCEEDED"
 _INVALID_INPUT_ERROR = "WIKI_COMPILER_INVALID_INPUT"
@@ -127,6 +129,20 @@ class Extraction(BaseModel):
     claims: list[ClaimProposal] = Field(default_factory=list, max_length=_MAX_CLAIMS)
 
 
+class RevisionExtraction(BaseModel):
+    """Multiple validated calls, one per chunk, in the revision cache."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+    claims: list[ClaimProposal] = Field(default_factory=list, max_length=MAX_COMPILATION_CLAIMS)
+
+    @field_validator("claims")
+    @classmethod
+    def _bounded_per_chunk(cls, claims):
+        if any(n > _MAX_CLAIMS for n in Counter(c.chunk_id for c in claims).values()):
+            raise ValueError("Chunk exceeds extraction budget")
+        return claims
+
+
 def compiler_manifest() -> dict:
     return {
         "schema_version": 1,
@@ -194,8 +210,12 @@ class GatewayWikiCompiler:
             response = await self._generate(context, request)
             responses.append(response)
             claims.extend(_validated_claims(response, chunk))
+            if len(claims) > MAX_COMPILATION_CLAIMS:
+                raise AgentHubError(
+                    "WIKI_CAPACITY_EXCEEDED", "This revision exceeds the claim limit.", 422
+                )
 
-        extraction = Extraction(claims=claims)
+        extraction = RevisionExtraction(claims=claims)
         return extraction.model_dump(mode="json"), _telemetry(
             self.plan,
             responses,
@@ -372,4 +392,4 @@ def _telemetry(
     }
 
 
-__all__ = ["ClaimProposal", "Extraction", "GatewayWikiCompiler"]
+__all__ = ["ClaimProposal", "Extraction", "GatewayWikiCompiler", "RevisionExtraction"]

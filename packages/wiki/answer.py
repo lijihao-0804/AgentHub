@@ -31,7 +31,10 @@ from packages.model_gateway.public_errors import public_model_error
 
 _INSUFFICIENT_ANSWER = "Insufficient evidence to answer from the selected knowledge binding."
 _CITATION_MARKER = re.compile(r"\[(-?\d+)\]")
-_SENTENCE_SPLIT = re.compile(r"(?<=[。！？；])\s*|(?<=[.!?;])\s+|\n+")
+_SENTENCE_SPLIT = re.compile(
+    r"(?<=[。！？；])\s*|(?<=[.!?;])(?<!\bDr\.)(?<!\be\.g\.)(?<!\bi\.e\.)\s+|\n+",
+    re.IGNORECASE,
+)
 _LIST_PREFIX = re.compile(r"^\s*(?:[-+*]|\d+[.)])\s+")
 _MAX_ANSWER_CHARS = 8_000
 

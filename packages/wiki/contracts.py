@@ -13,6 +13,9 @@ from packages.model_gateway.contracts import (
 )
 
 COMPILER_VERSION = "wiki-extractive-v1"
+# Keep aggregate work bounded independently of the per-call output schema
+# and the smaller single-prompt conflict review budget.
+MAX_COMPILATION_CLAIMS = 2000
 
 
 def freeze_plan(plan: ResolvedModelExecutionPlan) -> dict:

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.models import (
+    Document,
     DocumentChunk,
     DocumentRevision,
     KnowledgeBase,
@@ -22,9 +23,33 @@ from packages.knowledge.models import (
     RevisionIngestionStatus,
     RevisionLifecycleStatus,
 )
+from packages.wiki.models import WikiSourceRevocation
 
 KNOWLEDGE_SNAPSHOT_SCHEMA_VERSION = 1
 LATEST_SELECTOR = "LATEST"
+
+
+def readable_snapshot_revision(source):
+    """Filter access after membership verification, without rewriting a frozen pin."""
+    return (
+        exists()
+        .where(
+            DocumentRevision.workspace_id == source.workspace_id,
+            DocumentRevision.knowledge_base_id == source.knowledge_base_id,
+            DocumentRevision.document_id == source.document_id,
+            DocumentRevision.id == source.document_revision_id,
+            DocumentRevision.ingestion_status == RevisionIngestionStatus.READY,
+            DocumentRevision.lifecycle_status.in_(
+                (RevisionLifecycleStatus.ACTIVE, RevisionLifecycleStatus.RETIRED)
+            ),
+            ~exists().where(
+                WikiSourceRevocation.workspace_id == DocumentRevision.workspace_id,
+                WikiSourceRevocation.knowledge_base_id == DocumentRevision.knowledge_base_id,
+                WikiSourceRevocation.document_revision_id == DocumentRevision.id,
+            ),
+        )
+        .correlate(source)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +124,7 @@ class KnowledgeSnapshotService:
                 KnowledgeSnapshotItem.workspace_id == snapshot.workspace_id,
                 KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
                 KnowledgeSnapshotItem.snapshot_id == snapshot_id,
+                readable_snapshot_revision(DocumentChunk),
             )
         )
         total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
@@ -138,12 +164,16 @@ class KnowledgeSnapshotService:
         session: AsyncSession,
         context: WorkspaceExecutionContext,
         knowledge_base_id: UUID,
+        *,
+        exclude_superseded: bool = False,
     ) -> ResolvedKnowledgeSnapshot:
         """Flush a complete snapshot. The caller owns commit and rollback."""
         self._require_permission(context)
         workspace_id = self._workspace_id(context)
         await self._require_knowledge_base(session, workspace_id, knowledge_base_id)
-        revisions = await self._current_revisions(session, workspace_id, knowledge_base_id)
+        revisions = await self._current_revisions(
+            session, workspace_id, knowledge_base_id, exclude_superseded=exclude_superseded
+        )
         membership = [(revision.document_id, revision.id) for revision in revisions]
         content_hash = _content_hash(knowledge_base_id, membership)
 
@@ -265,16 +295,28 @@ class KnowledgeSnapshotService:
         session: AsyncSession,
         workspace_id: UUID,
         knowledge_base_id: UUID,
+        *,
+        exclude_superseded: bool = False,
     ) -> list[DocumentRevision]:
-        result = await session.scalars(
-            select(DocumentRevision)
-            .where(
-                DocumentRevision.workspace_id == workspace_id,
-                DocumentRevision.knowledge_base_id == knowledge_base_id,
-                DocumentRevision.ingestion_status == RevisionIngestionStatus.READY,
-                DocumentRevision.lifecycle_status == RevisionLifecycleStatus.ACTIVE,
+        statement = select(DocumentRevision).where(
+            DocumentRevision.workspace_id == workspace_id,
+            DocumentRevision.knowledge_base_id == knowledge_base_id,
+            DocumentRevision.ingestion_status == RevisionIngestionStatus.READY,
+            DocumentRevision.lifecycle_status == RevisionLifecycleStatus.ACTIVE,
+        )
+        # Wiki publication requires current documents. General retrieval has a
+        # separate supersession ranking policy and keeps its existing scope.
+        if exclude_superseded:
+            statement = statement.where(
+                exists().where(
+                    Document.workspace_id == workspace_id,
+                    Document.knowledge_base_id == knowledge_base_id,
+                    Document.id == DocumentRevision.document_id,
+                    Document.superseded_by_document_id.is_(None),
+                )
             )
-            .order_by(
+        result = await session.scalars(
+            statement.order_by(
                 DocumentRevision.document_id,
                 DocumentRevision.revision_number,
                 DocumentRevision.id,
@@ -378,4 +420,5 @@ __all__ = [
     "LATEST_SELECTOR",
     "KnowledgeSnapshotService",
     "ResolvedKnowledgeSnapshot",
+    "readable_snapshot_revision",
 ]

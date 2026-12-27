@@ -9,12 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.api.dependencies import get_db_session
+from apps.api.dependencies import get_db_session, get_db_session_factory
 from apps.api.knowledge_dependencies import (
     get_model_gateway,
     get_retrieval_components,
     get_workspace_context,
 )
+from packages.control_plane.services import TenantService
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.retrieval import HybridKnowledgeRetriever
 from packages.model_gateway.contracts import ModelGateway
@@ -75,6 +76,7 @@ def _redact_compiler_secrets(data: Any) -> Any:
                 "credential_id",
                 "provider_credential_id",
                 "credential_ref",
+                "manual_conflict_groups",
             }:
                 continue
             redacted[k] = _redact_compiler_secrets(v)
@@ -243,12 +245,28 @@ async def query(
 ):
     from packages.wiki.query import query_wiki
 
+    async def recheck():
+        current = await TenantService().get_workspace_access(
+            session, principal=context.organization.principal, workspace_id=workspace_id
+        )
+        await WikiService().validate_binding(
+            session,
+            current.context,
+            knowledge_base_id,
+            compilation_id,
+            payload.source_snapshot_id,
+            require_current=payload.require_current,
+        )
+
     class LazyRawRetriever:
         async def retrieve(self, context, query):
+            # Binding and exclusion checks above are reads only. The retriever
+            # opens short, independent scopes for membership and hydration.
+            await session.rollback()
             components = await get_retrieval_components(request)
             settings = request.app.state.settings
-            return await HybridKnowledgeRetriever(
-                session=session,
+            evidence = await HybridKnowledgeRetriever(
+                session_factory=get_db_session_factory(request),
                 dense_embedder=components.dense,
                 sparse_encoder=components.sparse,
                 reranker=components.reranker,
@@ -257,6 +275,21 @@ async def query(
                 superseded_rank_penalty=settings.knowledge_superseded_rank_penalty,
                 min_rerank_score=settings.knowledge_min_rerank_score,
             ).retrieve(context, query)
+            await recheck()
+            return evidence
+
+    class DetachedGenerator:
+        async def generate_resolved(self, context, plan, request):
+            # Resolve credentials under the request's existing quota and
+            # workspace scope, release its connection before provider I/O.
+            prepare = getattr(gateway, "prepare_resolved", None)
+            prepared = (
+                await prepare(context, plan, request, operation="generate")
+                if prepare is not None
+                else gateway
+            )
+            await session.rollback()
+            return await prepared.generate_resolved(context, plan, request)
 
     result = await query_wiki(
         session,
@@ -275,6 +308,7 @@ async def query(
 
         plan = await resolve_model_plan(session, context, payload.model_profile_id)
         result["generated_answer"] = await answer_from_evidence(
-            gateway, plan, context, payload.query, result
+            DetachedGenerator(), plan, context, payload.query, result
         )
+        await recheck()
     return result

@@ -179,7 +179,6 @@ class _RuntimeGraphHistoryMixin:
                 ThreadConversation(turns=(current_turn,)),
                 workspace_id=workspace_id,
                 follow_links=False,
-                current_read=True,
             )
         if deterministic:
             history = await self._frozen_thread_history(
@@ -705,7 +704,6 @@ class _RuntimeGraphHistoryMixin:
         workspace_id: UUID,
         follow_links: bool = True,
         dependencies=None,
-        current_read: bool = False,
     ):
         """Reauthorize compact historical evidence against the current Run binding."""
         if follow_links:
@@ -983,11 +981,13 @@ class _RuntimeGraphHistoryMixin:
                 for row in rows:
                     key = tuple(row[:4])
                     document_id, text, lifecycle, revoked, locator = row[4:9]
-                    # A new READY revision retires the previous one. A current
-                    # tool read of a pinned snapshot may still use it after the
-                    # run, digest and membership checks above. History cannot.
-                    pinned_read = current_read and lifecycle == RevisionLifecycleStatus.RETIRED
-                    if revoked or (lifecycle != RevisionLifecycleStatus.ACTIVE and not pinned_read):
+                    # The source and current Run have the same verified pin.
+                    # A new READY revision retires its predecessor without
+                    # revoking it. Tombstones and deletion still take priority.
+                    if revoked or lifecycle not in (
+                        RevisionLifecycleStatus.ACTIVE,
+                        RevisionLifecycleStatus.RETIRED,
+                    ):
                         raise AgentHubError("FORBIDDEN", "Historical source is unavailable.", 403)
                     if metadata:
                         name, effective_date, successor = row[9:]

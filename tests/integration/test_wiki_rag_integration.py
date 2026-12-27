@@ -117,6 +117,9 @@ async def test_api_modes_compose_current_rag_with_frozen_wiki_and_scope(
     monkeypatch.setattr("apps.api.routes.wiki.get_retrieval_components", components)
     settings = Settings(testing=True, database_url=TEST_DATABASE_URL)
     app = create_app(settings)
+    # ASGITransport does not run lifespan. Raw retrieval now releases the
+    # request transaction and uses the same factory for short read scopes.
+    app.state.db_session_factory = db_factory
     active_context = context
 
     async def context_dependency():

@@ -22,7 +22,11 @@ from packages.knowledge.models import (
     KnowledgeBase,
     KnowledgeSnapshotItem,
 )
-from packages.knowledge.snapshots import KnowledgeSnapshotService
+from packages.knowledge.snapshots import (
+    LATEST_SELECTOR,
+    KnowledgeSnapshotService,
+    readable_snapshot_revision,
+)
 from packages.model_gateway.contracts import (
     CapabilityRequirements,
     ResolvedModelExecutionPlan,
@@ -33,11 +37,12 @@ from packages.model_gateway.models import ProviderCredential
 from packages.model_gateway.profile_resolution import ModelProfileResolver
 from packages.model_gateway.public_errors import public_model_error, unknown_model_outcome
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
-from packages.wiki.contracts import COMPILER_VERSION, freeze_plan, page_key
+from packages.wiki.contracts import COMPILER_VERSION, MAX_COMPILATION_CLAIMS, freeze_plan, page_key
 from packages.wiki.models import WikiCompilation, WikiExtraction, WikiPage, WikiSourceRevocation
 
 LEASE_SECONDS = 180
 MAX_ATTEMPTS = 3
+DISPATCH_PENDING = "WIKI_DISPATCH_PENDING"
 
 
 def require(context, permission):
@@ -75,9 +80,12 @@ def _chunk_data(c):
 
 def validate_extraction(payload: dict, chunks: list[dict]) -> list[dict]:
     # Validate again at the persistence boundary, even for injected compiler adapters.
-    from packages.wiki.compiler import Extraction
+    from packages.wiki.compiler import RevisionExtraction
 
-    parsed = Extraction.model_validate(payload)
+    try:
+        parsed = RevisionExtraction.model_validate(payload)
+    except ValueError:
+        fail("WIKI_INVALID_PROPOSAL", "Invalid revision claim collection.", 422)
     by_id = {c["chunk_id"]: c for c in chunks}
     result = []
     for proposal in parsed.claims:
@@ -283,6 +291,23 @@ async def resolve_model_plan(session, context, profile_id, *, structured=False):
     return ResolvedModelExecutionPlan(profiles[0], tuple(profiles[1:]))
 
 
+async def _provider_routes(session, workspace_id, plan):
+    routes = {}
+    for profile in plan.chain:
+        credential = await session.scalar(
+            select(ProviderCredential)
+            .where(
+                ProviderCredential.workspace_id == workspace_id,
+                ProviderCredential.id == profile.provider_credential_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        if credential is None or not credential.enabled:
+            fail("WIKI_MODEL_UNAVAILABLE", "The selected model is unavailable.")
+        routes[str(profile.provider_credential_id)] = credential.base_url
+    return routes
+
+
 class WikiService:
     async def revoke_source(self, session, context, kb_id, revision_id):
         require(context, "knowledge_edit")
@@ -338,9 +363,13 @@ class WikiService:
             fail("WIKI_INVALID_REVIEW_MODE", "Invalid conflict review mode.", 422)
         if output_mode not in {"JSON_SCHEMA", "PROMPT_JSON"}:
             fail("WIKI_INVALID_OUTPUT_MODE", "Invalid compiler output mode.", 422)
-        snapshot = await KnowledgeSnapshotService().resolve_snapshot(
-            session, context, kb_id, selector
-        )
+        snapshots = KnowledgeSnapshotService()
+        if isinstance(selector, str) and selector.upper() == LATEST_SELECTOR:
+            snapshot = await snapshots.create_current_snapshot(
+                session, context, kb_id, exclude_superseded=True
+            )
+        else:
+            snapshot = await snapshots.resolve_snapshot(session, context, kb_id, selector)
         plan = await resolve_model_plan(
             session, context, model_profile_id, structured=output_mode == "JSON_SCHEMA"
         )
@@ -353,17 +382,7 @@ class WikiService:
 
         spec["manifest"] = compiler_manifest()
         spec["manifest_hash"] = compiler_manifest_hash()
-        routes = {}
-        for profile in plan.chain:
-            credential = await session.scalar(
-                select(ProviderCredential).where(
-                    ProviderCredential.workspace_id == UUID(context.workspace_id),
-                    ProviderCredential.id == profile.provider_credential_id,
-                )
-            )
-            base_url = credential.base_url if credential else None
-            routes[str(profile.provider_credential_id)] = base_url
-        spec["provider_routes"] = routes
+        spec["provider_routes"] = await _provider_routes(session, UUID(context.workspace_id), plan)
         excluded = await session.scalars(
             select(WikiSourceRevocation.document_revision_id)
             .join(
@@ -397,16 +416,9 @@ class WikiService:
             else plan
         )
         spec["review_plan"] = freeze_plan(review_plan)
-        review_routes = {}
-        for profile in review_plan.chain:
-            credential = await session.scalar(
-                select(ProviderCredential).where(
-                    ProviderCredential.workspace_id == UUID(context.workspace_id),
-                    ProviderCredential.id == profile.provider_credential_id,
-                )
-            )
-            review_routes[str(profile.provider_credential_id)] = credential.base_url
-        spec["review_provider_routes"] = review_routes
+        spec["review_provider_routes"] = await _provider_routes(
+            session, UUID(context.workspace_id), review_plan
+        )
         spec["review_mode"] = review_mode
         declared = manual_conflict_groups or []
         if not isinstance(declared, list) or len(declared) > 50:
@@ -420,6 +432,7 @@ class WikiService:
                     not isinstance(ref, dict)
                     or set(ref) != {"chunk_id", "quote"}
                     or not isinstance(ref["chunk_id"], str)
+                    or not 1 <= len(ref["chunk_id"]) <= 128
                     or not isinstance(ref["quote"], str)
                     or not ref["quote"].strip()
                     or len(ref["quote"]) > 2000
@@ -435,8 +448,11 @@ class WikiService:
             [{"chunk_id": c, "quote": q} for c, q in group] for group in sorted(normalized)
         ]
         if declared:
-            source_chunks = await session.scalars(
-                select(DocumentChunk)
+            # At most 50 groups of 8 anchors. Never load an entire snapshot
+            # just to check editor-supplied quotations.
+            requested = {chunk_id for group in normalized for chunk_id, _ in group}
+            source_chunks = await session.execute(
+                select(DocumentChunk.chunk_id, DocumentChunk.text)
                 .join(
                     KnowledgeSnapshotItem,
                     (
@@ -444,15 +460,18 @@ class WikiService:
                         == KnowledgeSnapshotItem.document_revision_id
                     )
                     & (DocumentChunk.workspace_id == KnowledgeSnapshotItem.workspace_id)
+                    & (DocumentChunk.document_id == KnowledgeSnapshotItem.document_id)
                     & (DocumentChunk.knowledge_base_id == KnowledgeSnapshotItem.knowledge_base_id),
                 )
                 .where(
                     KnowledgeSnapshotItem.snapshot_id == snapshot.snapshot_id,
                     DocumentChunk.workspace_id == UUID(context.workspace_id),
                     DocumentChunk.knowledge_base_id == kb_id,
+                    DocumentChunk.chunk_id.in_(requested),
+                    readable_snapshot_revision(DocumentChunk),
                 )
             )
-            available = {c.chunk_id: c.text for c in source_chunks}
+            available = {chunk_id: text for chunk_id, text in source_chunks}
             for group in normalized:
                 if any(c not in available or q not in available[c] for c, q in group):
                     fail(
@@ -569,7 +588,7 @@ class WikiService:
             fail("WIKI_SOURCE_REVOKED", "A Wiki source is unavailable or revoked.")
         if require_current:
             current = await KnowledgeSnapshotService()._current_revisions(
-                session, row.workspace_id, row.knowledge_base_id
+                session, row.workspace_id, row.knowledge_base_id, exclude_superseded=True
             )
             superseded = await session.scalar(
                 select(Document.id)
@@ -787,13 +806,22 @@ async def claim_job(session, job_id):
         .where(
             WikiCompilation.id == job_id,
             WikiCompilation.attempt_count < MAX_ATTEMPTS,
+            WikiCompilation.error_code.is_distinct_from(DISPATCH_PENDING),
+            WikiCompilation.error_code.is_distinct_from("UNKNOWN_OUTCOME"),
             or_(
-                WikiCompilation.status == "PENDING",
+                # A retry has no owner. The old lease deadline acts as the
+                # not-before time, including for a duplicate broker delivery.
+                (WikiCompilation.status == "PENDING")
+                & (
+                    WikiCompilation.lease_expires_at.is_(None)
+                    | (WikiCompilation.lease_expires_at <= now)
+                ),
                 (WikiCompilation.status == "PROCESSING") & (WikiCompilation.lease_expires_at < now),
             ),
         )
         .values(
             status="PROCESSING",
+            error_code=None,
             lease_token=token,
             lease_expires_at=now + timedelta(seconds=LEASE_SECONDS),
             attempt_count=WikiCompilation.attempt_count + 1,
@@ -829,6 +857,7 @@ async def execute_job(factory, context, job_id, token, compiler):
                 WikiCompilation.workspace_id == UUID(context.workspace_id),
                 WikiCompilation.lease_token == token,
                 WikiCompilation.status == "PROCESSING",
+                WikiCompilation.lease_expires_at > func.now(),
             )
         )
         if row is None:
@@ -906,8 +935,14 @@ async def execute_job(factory, context, job_id, token, compiler):
                     .values(telemetry=dict(telemetry))
                 )
             all_claims.extend(validate_extraction(payload, inputs))
-            if row.compiler_spec.get("review_manifest") and len(all_claims) > 200:
+            if (
+                row.compiler_spec.get("review_manifest")
+                and row.compiler_spec.get("review_mode", "MODEL") == "MODEL"
+                and len(all_claims) > 200
+            ):
                 fail("WIKI_REVIEW_CAPACITY_EXCEEDED", "This Wiki exceeds the reviewed claim limit.")
+            if len(all_claims) > MAX_COMPILATION_CLAIMS:
+                fail("WIKI_CAPACITY_EXCEEDED", "This compilation exceeds the claim limit.")
         all_claims.sort(
             key=lambda c: (
                 c["document_revision_id"],
@@ -969,6 +1004,9 @@ async def execute_job(factory, context, job_id, token, compiler):
         # Install while the parent is PROCESSING; SQLAlchemy otherwise flushes the
         # parent UPDATE before child INSERTs. The enclosing transaction stays atomic.
         await session.flush()
+        if owned.lease_expires_at <= datetime.now(UTC):
+            await session.rollback()
+            return "stale"
         owned.content_hash = publication_hash(owned, pages)
         owned.telemetry = telemetry
         owned.status = "READY"

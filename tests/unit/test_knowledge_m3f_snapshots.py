@@ -79,7 +79,10 @@ async def test_snapshot_preview_is_frozen_paginated_and_bounded():
     assert result["items"][0]["truncated"] is True
     query = str(session.scalars.call_args.args[0])
     assert "document_revision_id" in query and "snapshot_id" in query
-    assert "lifecycle_status" not in query  # Retired historical revisions remain readable.
+    assert "wiki_source_revocations" in query
+    # Retired historical revisions remain readable. Deleted sources do not.
+    params = session.scalars.call_args.args[0].compile().params
+    assert any(value == ["ACTIVE", "RETIRED"] for value in params.values())
 
 
 @pytest.mark.asyncio
