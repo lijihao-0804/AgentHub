@@ -126,7 +126,8 @@ def _receipts(workspace_id: UUID, start: datetime, end: datetime):
             ),
         )
         .where(
-            *_candidates(workspace_id),
+            # Pending reconciliation stays visible as a non-judgeable outcome.
+            *_candidates(workspace_id, include_attention=True),
             run.completed_at >= start,
             run.completed_at < end,
             binding.thread_id.is_not(None)

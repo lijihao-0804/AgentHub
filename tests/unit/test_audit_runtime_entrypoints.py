@@ -96,6 +96,8 @@ async def test_publish_routes_use_application_configuration(monkeypatch, method,
     monkeypatch.setattr(agents.AgentPublishService, action, verify_settings)
     path = f"/api/v1/workspaces/{uuid4()}/agents" + suffix.format(id=uuid4())
     payload = {"name": "test", "system_prompt": "safe", "model_profile_id": str(uuid4())}
+    if action == "publish":
+        payload = {"expected_resolved_spec_hash": "a" * 64}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.request(method, path, json=payload)
     assert response.status_code == 409
