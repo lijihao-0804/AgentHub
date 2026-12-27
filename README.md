@@ -52,6 +52,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[项目指标绑定与证据校准](docs/reviews/close32/README.md) · [追问双遍对照](docs/reviews/close32/interview.md) · [检索收益与迁移退化](docs/reviews/close32/retrieval.md) · [缺证拒答三臂实验](docs/reviews/close32/reader.md) · [发布记录](docs/reviews/close32/release.md)
+
 [项目深挖与多跳检索验收](docs/reviews/close31/README.md) · [自然叙述与误拒复盘](docs/reviews/close31/interview.md) · [MuSiQue 与 SciFact 对照](docs/reviews/close31/retrieval.md) · [联合判分与迁移边界](docs/reviews/close31/reader.md)
 
 [项目证据与复核入口](docs/reviews/close30/README.md) · [意图规划的真实模型对照](docs/reviews/close30/intent.md) · [公开 RAG 基准](docs/reviews/close30/rag.md) · [双端发布验收](docs/reviews/close30/release.md)
