@@ -13,7 +13,7 @@ function harness(locale = "zh-CN") {
   const calls = [], slots = [];
   let cursor, cleanup, key, tree;
   const state = {
-    session, calls, win, models: ["a", "b"], reads: [],
+    session, calls, win, models: ["a", "b"], reads: [], routes: [], drafts: [],
     reply: () => Response.json({ source: "model", task: "CLARIFY", options: [], status: "CLARIFY" }),
   };
   const imports = {
@@ -26,9 +26,12 @@ function harness(locale = "zh-CN") {
       useRef(value) { return slots[cursor++] ??= { current: value }; },
       useEffect(fn) { cleanup ??= fn(); },
     },
-    "next/link": "a", "next/navigation": {}, "@/components/ui/select": "select",
-    "@/components/evaluation/profile-builder": { recipeKeys: ["FACT_QA"] },
-    "@/lib/evaluation-intent-handoff": {},
+    "next/link": "a", "next/navigation": { useRouter: () => ({ push: url => state.routes.push(url) }) },
+    "@/components/ui/select": "select",
+    "@/components/evaluation/profile-builder": { recipeKeys: ["FACT_QA"], recipeTitle: key => key },
+    "@/lib/evaluation-intent-handoff": {
+      rememberEvaluationHandoff: (scope, value) => state.drafts.push({ scope, value }),
+    },
     "@/components/providers/session-provider": { useFrontendSession: () => session },
     "@/i18n/provider": { useI18n: () => ({ locale }) },
   };
@@ -82,15 +85,115 @@ function harness(locale = "zh-CN") {
   const type = value => get("input").onChange({ target: { value } });
   const send = () => get("form").onSubmit({ preventDefault() {} });
   const controls = () => nodes(render()).find(el => el.props.className === "intent-controls").props.children[0].props;
-  const recommendation = () => nodes(render()).find(el => el.props.revise)?.props;
+  const result = () => nodes(render()).find(el => el.props.revise);
+  const recommendation = () => result()?.props;
+  function actions() {
+    const el = result();
+    if (!el) return [];
+    // Evaluate the real nested recommendation with separate hook slots.
+    cursor = slots.length;
+    const items = nodes(el.type(el.props));
+    return items.filter(n => n.type === "a" || n.type === "button").map(n => n.props);
+  }
   async function select() {
     await controls().onClick();
     get("select").onChange("a");
   }
   const tick = () => new Promise(resolve => setImmediate(resolve));
-  return Object.assign(state, { get, click, type, send, select, tick, render, controls, recommendation,
+  return Object.assign(state, { get, click, type, send, select, tick, render, controls, recommendation, actions,
+    clear: () => nodes(render()).find(el => el.props.className === "intent-clear").props.onClick(),
     submit: () => nodes(render()).find(el => el.props.type === "submit").props });
 }
+
+test("a definite local match opens the only model in one click, including cached re-entry", async () => {
+  const h = harness();
+  h.models = ["a"];
+  h.reply = () => Response.json({ source: "local", status: "OK", task: "RESULTS", options: [] });
+  h.type("看上次的结果"); h.send(); await h.tick();
+  const button = h.controls();
+  assert.equal(button.children, "交给模型规划");
+  await Promise.all([button.onClick(), button.onClick()]);
+  assert.equal(h.get("input").value, "看上次的结果");
+  assert.equal(h.get("select").value, "a");
+  assert.equal(h.submit().children[0], "同意并用模型规划");
+  assert.equal(h.recommendation(), undefined);
+  h.click("切回本地");
+  h.send(); await h.tick();
+  await h.click("交给模型规划");
+  assert.equal(h.get("input").value, "看上次的结果");
+  assert.equal(h.get("select").value, "a");
+  assert.equal(h.reads.length, 2);
+  assert.deepEqual(h.calls.map(c => c.body), [{ goal: "看上次的结果" }, { goal: "看上次的结果" }]);
+  assert.deepEqual(h.routes, []);
+});
+
+test("a local follow-up keeps two removable lines, never a hidden or recursive model prompt", async () => {
+  const h = harness();
+  h.models = ["a"];
+  h.reply = () => Response.json({ source: "local", status: "CLARIFY", task: "CLARIFY", options: [] });
+  for (const goal of ["淘汰", "上一句", "当前句"]) { h.type(goal); h.send(); await h.tick(); }
+  assert.equal(h.calls.at(-1).body.goal, "上一句 — 当前句");
+  await h.click("交给模型规划");
+  assert.equal(h.get("bdi").children, "上一句");
+  assert.equal(h.get("input").value, "当前句");
+  h.clear();
+  assert.equal(h.submit().disabled, true);
+  assert.equal(h.get("bdi").children, "上一句");
+  h.type("改写"); h.click("移除");
+  assert.equal(h.get("input").value, "改写");
+  assert.equal(h.get("bdi"), undefined);
+  h.reply = () => Response.json({ source: "model", status: "OK", task: "VOICE", options: [] });
+  h.send(); h.send(); await h.tick();
+  assert.equal(h.calls.length, 4);
+  assert.deepEqual(h.calls[3].body, { goal: "改写", model_consent: true, model_profile_id: "a" });
+  assert.deepEqual(h.routes, []);
+  assert.deepEqual(h.actions().filter(a => a.href).map(a => a.href), ["/evaluations/voice"]);
+});
+
+test("model routes are fixed, a complete DEV draft opens once and changing scope retires both", async () => {
+  const h = harness();
+  await h.select();
+  const recipe = { key: "FACT_QA", channel: "native", evidence: [] };
+  const matches = { datasets: [{ id: "v", dataset_id: "d", name: "Demo", version: 1 }],
+    profiles: [{ id: "p", name: "Score", version: 2 }], datasets_more: false, profiles_more: false };
+  h.reply = () => Response.json({ source: "model", status: "OK", task: recipe.key, options: [],
+    recipe, matches, url: "/evaluations/release-gates", purpose: "HOLDOUT_VALIDATION" });
+  h.type("只核对答案"); h.send(); await h.tick();
+  const actions = h.actions();
+  assert.deepEqual(actions.filter(a => a.href).map(a => a.href), ["/evaluations/platform?recipe=FACT_QA"]);
+  assert.equal(h.routes.length + h.drafts.length, 0);
+  const open = actions.find(a => a.children === "带入开发实验 →");
+  assert.equal(open.disabled, false);
+  open.onClick(); open.onClick();
+  assert.deepEqual(h.routes, ["/evaluations/experiments"]);
+  assert.deepEqual(h.drafts, [{ scope: { workspaceId: "w", userId: "u", sessionId: "2" },
+    value: { recipe: "FACT_QA", datasetId: "d", versionId: "v", profileVersionId: "p",
+      name: "FACT_QA · Demo v1", checkTurns: false } }]);
+  h.session.sessionId++;
+  assert.deepEqual(h.actions(), []);
+  assert.equal(h.get("bdi"), undefined);
+  assert.equal(h.calls.length, 1);
+});
+
+test("uncertain, malformed or conflicting suggestions never select a task or leave a draft", async () => {
+  const h = harness();
+  for (const response of [
+    { task: "CLARIFY", status: "CLARIFY", options: ["FACT_QA"] },
+    { task: "CLARIFY", status: "CLARIFY", options: ["PUBLISH"] },
+    { task: "RESULTS", status: "EMPTY_RESPONSE" },
+    { task: "FACT_QA", recipe: { key: "APPROVAL", channel: "native", evidence: [] } },
+    { task: "HOLDOUT_VALIDATION" },
+  ]) {
+    await h.select();
+    h.reply = () => Response.json({ source: "model", status: "OK", options: [], ...response });
+    h.type("未定"); h.send(); await h.tick();
+    assert.equal(h.actions().some(a => a.href), false);
+    assert.equal(!!h.recommendation(), response.options?.[0] === "FACT_QA");
+    h.click("新会话");
+  }
+  assert.equal(h.calls.length, 5);
+  assert.equal(h.routes.length + h.drafts.length, 0);
+});
 
 async function localClarify(h, goal) {
   const reply = h.reply;
@@ -194,11 +297,25 @@ test("local edit restores a single editable copy, and removal never resurrects t
   assert.equal(h.get("bdi"), undefined);
   await localClarify(h, "原话改写");
   h.click("移除");
-  h.recommendation().revise();
+  assert.equal(h.recommendation(), undefined, "removed goal also retires the previous action");
   await h.select();
   assert.equal(h.get("input").value, "");
   assert.equal(h.submit().disabled, true);
   h.send(); await h.tick();
+  assert.equal(h.calls.length, 2);
+});
+
+test("removing the older local line before model selection retires its result and hands over only the edit", async () => {
+  const h = harness();
+  h.models = ["a"];
+  await localClarify(h, "不再考虑");
+  h.reply = () => Response.json({ source: "local", task: "RESULTS", options: [], status: "OK" });
+  h.type("只看已有报告"); h.send(); await h.tick();
+  h.click("移除上一轮");
+  assert.equal(h.recommendation(), undefined);
+  await h.click("交给模型规划");
+  assert.equal(h.get("bdi"), undefined);
+  assert.equal(h.get("input").value, "只看已有报告");
   assert.equal(h.calls.length, 2);
 });
 

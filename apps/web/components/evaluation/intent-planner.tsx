@@ -28,13 +28,29 @@ function title(key: string, zh: boolean) {
   return Object.hasOwn(destinations, key) ? destinations[key][zh ? 0 : 1] : recipeTitle(key, zh);
 }
 
+function isTask(key: string) {
+  return typeof key === "string" && (recipeKeys.includes(key) || Object.hasOwn(destinations, key));
+}
+
 function validatePlan(body: EvaluationGoal, value: EvaluationIntentPlan) {
   const source = "choice" in body ? "choice" : body.model_profile_id ? "model" : "local";
-  if (value?.source !== source || !Array.isArray(value.options) ||
-      !(value.status === "EMPTY_RESPONSE" || value.status === "CLARIFY" && value.task === "CLARIFY" ||
-        value.status === "OK" && (recipeKeys.includes(value.task) || Object.hasOwn(destinations, value.task)))) {
+  if (value?.source !== source || !Array.isArray(value.options) || !value.options.every(isTask) ||
+      ("choice" in body && value.task !== body.choice)) {
     throw new Error("Invalid planning response");
   }
+  const { task, status, options, recipe, matches } = value;
+  if (task === "CLARIFY") {
+    const empty = source === "model" && status === "EMPTY_RESPONSE" && !options.length;
+    if (recipe || matches || (status !== "CLARIFY" && !empty)) throw new Error("Invalid clarification");
+    return;
+  }
+  if (status !== "OK" || !isTask(task) || options.length) throw new Error("Invalid task");
+  if (recipe && (!recipeKeys.includes(task) || recipe.key !== task ||
+      !["native", "collector"].includes(recipe.channel) || !Array.isArray(recipe.evidence))) {
+    throw new Error("Invalid recipe");
+  }
+  if (matches && (recipe?.channel !== "native" || !Array.isArray(matches.datasets) ||
+      !Array.isArray(matches.profiles))) throw new Error("Invalid matches");
 }
 
 function failureHint(code: string | undefined, usedModel: boolean, zh: boolean) {
@@ -67,6 +83,9 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   const input = { workspaceId: scope.workspaceId, accessToken: token };
   const [goal, setGoal] = useState("");
   const [previous, setPrevious] = useState("");
+  // Only the immediately displayed local result can be handed off as a pair.
+  // Starting a new turn retires its older line.
+  const [localContext, setLocalContext] = useState("");
   const [continuing, setContinuing] = useState(false);
   const line = goal.replace(/[\r\n\u2028\u2029]+/gu, " ").trim();
   const combined = previous && line ? previous + " — " + line : line;
@@ -75,8 +94,8 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   const [model, setModel] = useState("");
   const [phase, setPhase] = useState<"models" | "planning" | null>(null);
   const [plan, setPlan] = useState<EvaluationIntentPlan | null>(null);
-  const canHandOff = plan?.source === "local" && plan.status === "CLARIFY" && !!previous;
   const [error, setError] = useState("");
+  const canHandOff = !model && !!(previous || line) && !error && plan?.status !== "EMPTY_RESPONSE";
   const request = useRef<AbortController | null>(null);
   const box = useRef<HTMLInputElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
@@ -88,7 +107,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   function reset() {
     request.current?.abort();
     request.current = null;
-    setPhase(null); setPlan(null); setError("");
+    setPhase(null); setPlan(null); setError(""); setLocalContext("");
   }
 
   function exitModel() {
@@ -104,10 +123,12 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
 
   function changeModel(value: string) {
     if (value === model) return;
-    // Move visible local context into the editable draft. Never retain a hidden
-    // copy that could return after removal, or transfer context between models.
-    if (value && !model && previous) setGoal(line ? combined : previous);
     exitModel();
+    if (value && !model && previous) {
+      // Keep the two lines independently removable, never flatten them into history.
+      if (!line) setGoal(previous);
+      setPrevious(line ? previous : localContext);
+    }
     setModel(value);
     if (value) box.current?.focus();
   }
@@ -116,7 +137,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
     reset();
     if (!model && previous) {
       setGoal(previous);
-      setPrevious("");
+      setPrevious(localContext);
     }
     box.current?.focus();
   }
@@ -126,7 +147,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
       request.current?.abort();
       request.current = null;
       composing.current = false;
-      setPhase(null); setGoal(""); setPrevious(""); setContinuing(false);
+      setPhase(null); setGoal(""); setPrevious(""); setLocalContext(""); setContinuing(false);
       setPlan(null); setError(""); setModel(""); setModels(null);
     }
     window.addEventListener("pagehide", clear);
@@ -164,7 +185,8 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
   }
 
   async function ask(choice?: string, example?: string) {
-    if (request.current || (example && model) || (!choice && !example && (!line || length > 400))) return;
+    if (request.current || (example && model) || (choice !== undefined && !isTask(choice)) ||
+        (!choice && !example && (!line || length > 400))) return;
     const text = example || combined;
     const body: EvaluationGoal = choice ? { choice } : model
       ? { goal: text, model_profile_id: model, model_consent: true } : { goal: text };
@@ -178,6 +200,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
           setModel(""); setContinuing(false); setPrevious("");
         } else if (!choice) {
           // Only the last user line, never recursively include a composed request.
+          setLocalContext(!model && !example ? previous : "");
           setPrevious(example || line);
           setGoal("");
           setContinuing(!!model);
@@ -187,7 +210,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
     } catch (err) {
       if (request.current !== controller) return;
       const code = err instanceof ApiError && err.status === 401 ? "SESSION_REQUIRED" : (err as { code?: string })?.code;
-      setModel(""); setModels(null); setPrevious(""); setContinuing(false);
+      setModel(""); setModels(null); setPrevious(""); setLocalContext(""); setContinuing(false);
       if (err instanceof ApiError && [401, 403].includes(err.status)) setGoal("");
       setError(failureHint(code, !!model && !choice, zh));
     } finally {
@@ -208,10 +231,18 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
       event.preventDefault();
       if (!composing.current) void ask();
     }}>
-      {previous && <div className="intent-context" id="intent-context">
-        <span>{zh ? "随本轮发送的上一轮目标" : "Previous goal included with this request"}</span>
+      {localContext && <div className="intent-context">
+        <span>{zh ? "上一轮目标 · 交给模型时一并带入" : "Previous goal included in the model draft"}</span>
         <button type="button" className="intent-switch" disabled={!!phase} onClick={() => {
-          setPrevious(""); box.current?.focus();
+          reset(); setGoal(previous); setPrevious(""); box.current?.focus();
+        }}>{zh ? "移除上一轮" : "Remove previous goal"}</button>
+        <bdi>{localContext}</bdi>
+      </div>}
+      {previous && <div className="intent-context" id="intent-context">
+        <span>{localContext ? (zh ? "当前目标" : "Current goal") :
+          (zh ? "随本轮发送的上一轮目标" : "Previous goal included with this request")}</span>
+        <button type="button" className="intent-switch" disabled={!!phase} onClick={() => {
+          reset(); setPrevious(localContext); box.current?.focus();
         }}>{zh ? "移除" : "Remove"}</button>
         <bdi>{previous}</bdi>
       </div>}
@@ -229,25 +260,33 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
         {model && <button type="button" className="intent-switch" onClick={exitModel}>
           {zh ? "切回本地" : "Switch to local"}</button>}
         <span id="intent-notice" className={model ? "intent-fees" : undefined} aria-live="polite">{model
-          ? (zh ? "本会话沿用所选模型，每次发送目标都可能计费。请勿填写隐私信息。" : "This chat keeps your model. Each goal you send may incur charges. Omit personal data.")
+          ? continuing
+            ? (zh ? "本会话沿用所选模型，每次发送目标都可能计费。请勿填写隐私信息。" : "This chat keeps your model. Each goal you send may incur charges. Omit personal data.")
+            : (zh ? "待确认，可编辑。确认后本会话沿用此模型，每次发送都可能计费。请勿填写隐私信息。" : "Edit before confirming. This chat will use this model. Each send may incur charges. Omit personal data.")
           : canHandOff && models?.length !== 0
-            ? (zh ? "选好模型后可编辑原话，确认前不会发送或计费。" : "Edit your goal after selecting a model. Nothing is sent or charged until you agree.")
+            ? (zh ? "选好模型后可编辑原话，确认前不会发给模型或计费。" : "Edit your goal before confirming. No model call or charge until you agree.")
             : (zh ? "不调用模型，仅匹配开发数据，不启动实验。" : "No model calls. Preview development data without starting a run.")}</span>
       </div>
       <div className="intent-line">
-        <input ref={box} value={goal} readOnly={phase === "planning"} aria-invalid={length > 400}
-          aria-describedby={previous ? "intent-context intent-notice" : "intent-notice"} aria-label={zh ? "评测目标" : "Evaluation goal"}
-          placeholder={previous ? (zh ? "补充条件或改写目标…" : "Clarify or revise your goal…") : (zh ? "例如，工单被驳回后，助手还会执行吗？" : "Does the agent stop when approval is denied?")}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-          onKeyDown={e => {
-            if (e.key !== "Enter") return;
-            if (e.nativeEvent.isComposing || e.keyCode === 229 || e.repeat) e.preventDefault();
-            else if (model && !continuing) {
-              e.preventDefault();
-              confirm.current?.focus();
-            }
-          }}
-          onChange={e => { reset(); setGoal(e.target.value); }} />
+        <div className="intent-draft">
+          <input ref={box} value={goal} readOnly={phase === "planning"} aria-invalid={length > 400}
+            aria-describedby={previous ? "intent-context intent-notice" : "intent-notice"} aria-label={zh ? "评测目标" : "Evaluation goal"}
+            placeholder={previous ? (zh ? "补充条件或改写目标…" : "Clarify or revise your goal…") : (zh ? "例如，工单被驳回后，助手还会执行吗？" : "Does the agent stop when approval is denied?")}
+            onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+            onKeyDown={e => {
+              if (e.key !== "Enter") return;
+              if (e.nativeEvent.isComposing || e.keyCode === 229 || e.repeat) e.preventDefault();
+              else if (model && !continuing) {
+                e.preventDefault();
+                confirm.current?.focus();
+              }
+            }}
+            onChange={e => { reset(); setGoal(e.target.value); }} />
+          {goal && <button type="button" className="intent-clear" disabled={phase === "planning"}
+            aria-label={zh ? "清空当前目标" : "Clear current goal"} onClick={() => {
+              reset(); setGoal(""); box.current?.focus();
+            }}><span aria-hidden="true">×</span></button>}
+        </div>
         <button ref={confirm} type="submit" aria-describedby="intent-notice" disabled={!!phase || !line || length > 400}
           onKeyDown={e => { if (e.key === "Enter" && e.repeat) e.preventDefault(); }}>
           {phase === "planning" ? (zh ? "规划中…" : "Planning…") : model
@@ -275,6 +314,7 @@ function Recommendation({ scope, plan, zh, choose, revise }: {
   scope: Scope; plan: EvaluationIntentPlan; zh: boolean; choose: (key: string) => void; revise: () => void;
 }) {
   const router = useRouter();
+  const opening = useRef(false);
   const { recipe, matches, task, meter } = plan;
   const [dataId, setDataId] = useState(matches && !matches.datasets_more && matches.datasets.length === 1 ? matches.datasets[0].id : "");
   const [profileId, setProfileId] = useState(matches && !matches.profiles_more && matches.profiles.length === 1 ? matches.profiles[0].id : "");
@@ -283,10 +323,12 @@ function Recommendation({ scope, plan, zh, choose, revise }: {
   const name = title(task, zh);
   const alternatives = [...recipeKeys, ...Object.keys(destinations)].filter(k => k !== task);
   const dest = Object.hasOwn(destinations, task) ? destinations[task][2] : null;
+  const recipeUrl = "/evaluations/platform?recipe=" + encodeURIComponent(task);
   const options = (rows: EvaluationMatch[]) => rows.map(r => ({ label: r.name + " · v" + r.version, value: r.id }));
 
   function open() {
-    if (!profile || !data || !recipe || recipe.key !== task || recipe.channel !== "native") return;
+    if (opening.current || !profile || !data || !recipe || recipe.key !== task || recipe.channel !== "native") return;
+    opening.current = true;
     rememberEvaluationHandoff(scope, {
       recipe: task, name: name + " · " + data.name.slice(0, 40) + " v" + data.version,
       datasetId: data.dataset_id, versionId: data.id, profileVersionId: profile.id,
@@ -297,7 +339,15 @@ function Recommendation({ scope, plan, zh, choose, revise }: {
 
   return <section className="intent-result">
     <header>
-      <h3>{task === "CLARIFY" ? (zh ? "你最关心哪种结果？" : "Which outcome matters most?") : name}</h3>
+      <div className="intent-next">
+        <h3>{task === "CLARIFY" ? (zh ? "你最关心哪种结果？" : "Which outcome matters most?") : name}</h3>
+        {dest && <Link prefetch={false} href={"/evaluations/" + dest}>
+          {dest === "experiments" ? (zh ? "查看已有实验结果" : "View existing results")
+            : (zh ? "打开" + name : "Open " + name)} →</Link>}
+        {recipe && <Link prefetch={false} href={recipeUrl}>
+          {recipe.channel === "collector" ? (zh ? "查看证据要求" : "Check evidence requirements")
+            : (zh ? "打开评分配方" : "Open scoring template")} →</Link>}
+      </div>
       <div className="intent-adjust">
         <Select ariaLabel={zh ? "更换评测目标" : "Change evaluation task"}
           placeholder={zh ? "选择其他目标" : "Choose another task"}
@@ -309,7 +359,11 @@ function Recommendation({ scope, plan, zh, choose, revise }: {
       ? "模型没有返回有效文字，可能已计费。已切回本地规划，你可以直接选择目标。"
       : "No text returned. Charges may apply. Local planning selected. Choose a task below."}</p>}
     {task === "CLARIFY" && (plan.options.length ? <div className="intent-examples">
-      {plan.options.map(key => <button key={key} type="button" onClick={() => choose(key)}>{title(key, zh)}</button>)}
+      {plan.options.map(key => Object.hasOwn(destinations, key)
+        ? <Link key={key} prefetch={false} href={"/evaluations/" + destinations[key][2]}>
+            {title(key, zh)}{destinations[key][2] === "experiments" && key !== "RESULTS" &&
+              (zh ? " · 已有实验" : " · Existing experiments")} →</Link>
+        : <button key={key} type="button" onClick={() => choose(key)}>{title(key, zh)}</button>)}
     </div> : <p>{zh ? "请补充一个可以观察的结果，例如是否引错资料、重复建单或漏掉审批。" : "Describe one observable outcome, such as citations, duplicate tickets or missed approvals."}</p>)}
     {recipe && <ul>{recipe.evidence.map(k => <li key={k}>{evidenceText(k, zh)}</li>)}</ul>}
     {recipe?.channel === "native" && matches && <>
@@ -317,24 +371,22 @@ function Recommendation({ scope, plan, zh, choose, revise }: {
         {matches.datasets.length ? <div><strong>{zh ? "开发数据" : "Development data"}</strong>
           <Select ariaLabel={zh ? "开发数据" : "Development data"} value={dataId} options={options(matches.datasets)}
             placeholder={zh ? "选择数据版本" : "Choose a version"} onChange={setDataId} /></div>
-          : <Link href="/evaluations/datasets">{zh ? "准备匹配的开发数据 →" : "Prepare development data →"}</Link>}
+          : <Link prefetch={false} href="/evaluations/datasets">{zh ? "准备匹配的开发数据 →" : "Prepare development data →"}</Link>}
         {matches.profiles.length ? <div><strong>{zh ? "评分档案" : "Scoring profile"}</strong>
           <Select ariaLabel={zh ? "评分档案" : "Scoring profile"} value={profileId} options={options(matches.profiles)}
             placeholder={zh ? "选择评分版本" : "Choose a profile"} onChange={setProfileId} /></div>
-          : <Link href={"/evaluations/platform?recipe=" + encodeURIComponent(task)}>{zh ? "按推荐创建评分档案 →" : "Set up a scoring profile →"}</Link>}
+          : <span>{zh ? "暂无匹配档案，可打开评分配方准备草稿。" : "No matching profile. Open the template to prepare a draft."}</span>}
       </div>
       {(matches.datasets_more || matches.profiles_more) && <p>{zh ? "每类仅展示最近 6 个匹配版本。" : "Showing the latest six matches per list."}
-        {" "}<Link href="/evaluations/experiments">{zh ? "手动选择" : "Select manually"}</Link></p>}
+        {" "}<Link prefetch={false} href="/evaluations/experiments">{zh ? "手动选择" : "Select manually"}</Link></p>}
       {!!matches.datasets.length && !!matches.profiles.length && <footer>
         <span>{zh ? "下一步核对实验设置，确认后再创建。" : "Review the settings before creating an experiment."}</span>
         <button type="button" className="button button-primary" disabled={!data || !profile} onClick={open}>
           {zh ? "带入开发实验 →" : "Open experiment draft →"}</button>
       </footer>}
     </>}
-    {recipe?.channel === "collector" && <p>{zh ? "需要专用采集器提供实际业务结果。" : "This task needs an outcome collector."}{" "}
-      <Link href={"/evaluations/platform?recipe=" + encodeURIComponent(task)}>{zh ? "查看证据要求 →" : "Check evidence requirements →"}</Link></p>}
-    {dest && <p>{dest === "experiments" && task !== "RESULTS" && (zh ? "打开已有实验，检查对应渠道的回执和缺失项。" : "Inspect channel receipts and missing results in an existing experiment. ")}
-      <Link href={"/evaluations/" + dest}>{dest === "experiments" ? (zh ? "查看实验 →" : "View experiments →") : (zh ? "打开评测页 →" : "Open evaluations →")}</Link></p>}
+    {recipe?.channel === "collector" && <p>{zh ? "需要专用采集器提供实际业务结果。" : "This task needs an outcome collector."}</p>}
+    {dest === "experiments" && task !== "RESULTS" && <p>{zh ? "打开已有实验，检查对应渠道的回执和缺失项。" : "Inspect channel receipts and missing results in an existing experiment."}</p>}
     {meter && <small>{zh ? "模型用量" : "Model usage"} · {meter.input_tokens ?? "—"} / {meter.output_tokens ?? "—"} tokens · {meter.amount && meter.currency
       ? (zh ? "预估 " : "Estimate ") + meter.amount + " " + meter.currency : (zh ? "暂无价格" : "Cost unknown")}</small>}
   </section>;

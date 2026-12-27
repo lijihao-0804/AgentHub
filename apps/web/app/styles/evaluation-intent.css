@@ -29,7 +29,7 @@
   font-size: var(--text-xs);
 }
 .intent-context bdi { width: 100%; font-size: var(--text-sm); color: var(--text); line-height: 1.5; }
-.intent-panel button:focus-visible { outline: 2px solid var(--intent-violet); outline-offset: 2px; }
+.intent-panel :is(button, a):focus-visible { outline: 2px solid var(--intent-violet); outline-offset: 2px; }
 .intent-panel > :empty { display: none; }
 .intent-line {
   display: flex;
@@ -42,6 +42,18 @@
   box-shadow: 0 4px 14px rgb(63 44 141 / 5%);
 }
 .intent-line:focus-within { border-color: var(--intent-violet); box-shadow: 0 0 0 3px var(--intent-soft); }
+.intent-draft { display: flex; align-items: center; flex: 1; min-width: 0; }
+.intent-clear {
+  background: transparent;
+  color: var(--text-muted);
+  border: none;
+  border-radius: 9px;
+  font-size: 20px;
+  line-height: 1;
+  width: 40px;
+  min-height: 40px;
+}
+.intent-clear:hover:enabled { background: var(--intent-soft); color: var(--intent-violet); }
 .intent-panel .intent-line input {
   background: transparent;
   flex: 1;
@@ -55,7 +67,7 @@
   font-size: 16px;
   text-overflow: ellipsis;
 }
-.intent-line button {
+.intent-line [type=submit] {
   background: #6344bd;
   color: white;
   min-height: 42px;
@@ -65,9 +77,9 @@
   border: none;
   border-radius: 9px;
 }
-.intent-line button span { margin-left: 10px; }
-.intent-line button:hover:enabled { background: #5133a3; }
-.intent-line button:disabled { cursor: default; background: var(--intent-soft); color: var(--text-muted); }
+.intent-line [type=submit] span { margin-left: 10px; }
+.intent-line [type=submit]:hover:enabled { background: #5133a3; }
+.intent-line [type=submit]:disabled { cursor: default; background: var(--intent-soft); color: var(--text-muted); }
 .intent-panel button:enabled { cursor: pointer; }
 .intent-controls, .intent-result header, .intent-result footer, .intent-examples {
   display: flex;
@@ -95,7 +107,9 @@
 }
 .intent-switch:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
 .intent-examples { justify-content: flex-start; gap: 8px; }
-.intent-examples button {
+.intent-examples :is(button, a) {
+  display: inline-flex;
+  align-items: center;
   min-height: 36px;
   color: var(--text-muted);
   background: var(--surface);
@@ -103,7 +117,7 @@
   border-radius: 999px;
   padding: 6px 13px;
 }
-.intent-examples button:hover { background: var(--intent-soft); color: var(--intent-violet); border-color: currentColor; }
+.intent-examples :is(button, a):hover { background: var(--intent-soft); color: var(--intent-violet); border-color: currentColor; }
 .intent-panel [role=alert] { margin: 0; color: var(--danger, var(--text)); }
 .intent-result { border-top: 1px solid var(--border); padding-top: 16px; }
 .intent-adjust { display: flex; align-items: center; gap: 12px; max-width: 100%; }
@@ -111,6 +125,18 @@
 .intent-adjust .intent-switch { flex: 0 0 auto; }
 .intent-result h3 { font-size: 17px; }
 .intent-result a { color: var(--intent-violet); text-underline-offset: 3px; }
+.intent-next { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.intent-next a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: var(--intent-soft);
+  text-decoration: none;
+  font-weight: 600;
+}
+.intent-next a:hover { text-decoration: underline; }
 .intent-result ul { padding-left: 1.3em; margin: 0; color: var(--text-muted); }
 .intent-result p { margin: 0; }
 .intent-result li::marker { color: var(--intent-violet); }
@@ -120,12 +146,12 @@
 @media (max-width: 650px) {
   .intent-panel { gap: 12px; padding: 16px; }
   .intent-line { flex-wrap: wrap; justify-content: flex-end; }
-  .intent-panel .intent-line input { flex-basis: 100%; }
+  .intent-draft { flex-basis: 100%; }
   .intent-controls { gap: 4px 10px; }
   .intent-controls .select-root { flex: 1 1 110px; }
   .intent-controls #intent-notice { flex-basis: 100%; }
-  .intent-line button { max-width: 100%; white-space: normal; min-height: 44px; }
+  .intent-line [type=submit] { max-width: 100%; white-space: normal; min-height: 44px; }
   .intent-result footer button { width: 100%; }
   .intent-pair { grid-template-columns: minmax(0, 1fr); }
-  .intent-examples button, .intent-switch { min-height: 40px; }
+  .intent-examples :is(button, a), .intent-next a, .intent-switch { min-height: 40px; }
 }
