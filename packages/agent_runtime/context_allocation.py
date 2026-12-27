@@ -104,6 +104,13 @@ def allocation_telemetry(usage: ContextBudgetUsage) -> dict[str, Any]:
     return {
         "allocation_profile": usage.allocation_profile,
         "available_input": usage.available_input,
+        # The production redactor drops every input-named field. Publish only
+        # the validated numeric budget under a content-free metric name too.
+        **(
+            {"window_capacity_tokens": usage.available_input}
+            if type(usage.available_input) is int and usage.available_input > 0
+            else {}
+        ),
         "window_utilization": usage.window_utilization,
         "window_utilization_basis": (
             "WORKING_INPUT_LIMIT" if usage.context_policy_version else "CONTEXT_LIMIT"

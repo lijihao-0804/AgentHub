@@ -5,6 +5,7 @@ import sys
 from contextlib import nullcontext
 from io import BytesIO
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from pypdf import PdfReader, PdfWriter, Transformation
@@ -166,6 +167,10 @@ def test_scan_v1_child_rejects_unavailable_ocr_without_partial_text(
     writer.append(BytesIO(scan_v1(_V1[0])))
     source, output = tmp_path / "scan-v1.pdf", tmp_path / "result.json"
     writer.write(source)
+    # This fixture injects OCR adapters in the pytest process. Never put
+    # pytest itself in a child-only Job or change its process-wide rlimits.
+    install_limits = Mock()
+    monkeypatch.setattr(parser_child, "limit_child", install_limits)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -179,9 +184,12 @@ def test_scan_v1_child_rejects_unavailable_ocr_without_partial_text(
             "0",
             "layout_ocr",
             "eng+missing",
+            "10",
+            str(source.stat().st_size),
         ],
     )
     parser_child.main()
+    install_limits.assert_called_once_with(10.0)
     result = json.loads(output.read_text(encoding="utf-8"))
     assert set(result) == {"ok", "code", "message"}
     assert result["ok"] is False and result["code"] == "PARSE_FAILED"

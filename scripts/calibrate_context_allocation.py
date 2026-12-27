@@ -82,7 +82,13 @@ def calibration_report(
                 raise ValueError
             profile = validate_profile(row["allocation_profile"])
             basis = row["window_utilization_basis"]
-            limit = row["available_input"]
+            # Accept older exports and the numeric production metric. Never
+            # infer a missing denominator or combine conflicting measurements.
+            limit = row.get("window_capacity_tokens", row.get("available_input"))
+            if "available_input" in row and (
+                type(row["available_input"]) is not int or row["available_input"] != limit
+            ):
+                raise ValueError
             utilization = row["window_utilization"]
             losses = row["truncated_by_category"]
             if (
