@@ -121,6 +121,12 @@ def _check(item: RetrievedEvidence, pool: CheckedPool) -> None:
             _require(row["document_id"] == doc_id)
     if "document_revision_id" in live:
         _require(live["document_revision_id"] == rev_id)
+    if "text" in live:
+        _require(live["text"] == item.text)
+    if "locator" in live:
+        _require(live["locator"] == item.locator)
+    if "name" in doc:
+        _require(doc["name"] == document.get("name"))
     if "ingestion_status" in rev:
         _require(rev["ingestion_status"] == "READY")
     if "lifecycle_status" in rev:
@@ -156,6 +162,7 @@ def rank_authorized_chains(
     max_hops: int = 4,
     max_bytes: int = 8000,
     adaptive: bool = False,
+    guarded: bool = False,
 ) -> tuple[RetrievedEvidence, ...]:
     """Select original, already delivered records only. No fallback or refill.
 
@@ -184,6 +191,8 @@ def rank_authorized_chains(
     )
     if (
         type(adaptive) is not bool
+        or type(guarded) is not bool
+        or (guarded and not adaptive)
         or type(evidence) is not tuple
         or len(evidence) > MAX_SELECTION_CANDIDATES
         or type(query.final_top_k) is not int
@@ -221,6 +230,10 @@ def rank_authorized_chains(
         from packages.knowledge.chain_adaptive import rank_adaptive
 
         rank = rank_adaptive
+        if guarded:
+            from packages.knowledge.chain_guarded import rank_guarded
+
+            rank = rank_guarded
     selected = rank(
         query.text,
         _Local(tuple(originals)),

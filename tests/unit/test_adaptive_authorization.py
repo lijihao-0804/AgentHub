@@ -179,3 +179,14 @@ def test_candidate_cannot_substitute_repeat_or_overspend(batch, candidate, fault
     limit = _cost(adapter._Text("Harbor", "Exports tea")) if fault == "overspend" else 8000
     with pytest.raises(PermissionError):
         select(pool, items, adaptive=True, max_bytes=limit)
+
+
+def test_guarded_ranking_requires_live_permission_and_server_opt_in(batch):
+    pool, items = batch
+    bridge, anchor = items
+    assert select(pool, items, adaptive=True, guarded=True) == (anchor, bridge)
+    with pytest.raises((ValueError, PermissionError)):
+        select(pool, items, guarded=True)
+    del pool.current[bridge.chunk_id]
+    with pytest.raises(PermissionError):
+        select(pool, items, adaptive=True, guarded=True)

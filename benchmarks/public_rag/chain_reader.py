@@ -17,6 +17,7 @@ from benchmarks.public_rag.chain_audit import CHAIN_OPTIONS, WEIGHTS
 from benchmarks.public_rag.experimental.attributed_reader import validate_reader_answer
 from benchmarks.public_rag.full_support_audit import CAP, LIMIT
 from packages.knowledge.chain_adaptive import rank_adaptive
+from packages.knowledge.chain_guarded import rank_guarded
 from packages.knowledge.chain_han import rank_han
 from packages.knowledge.chain_rank import rank_chains
 
@@ -49,7 +50,12 @@ def render(bridge, question: str, passages: list, arm: str) -> tuple[str, dict[s
     if len({p.key for p in passages}) != len(passages):
         raise ValueError("ambiguous evidence identity")
     index = bridge.LocalIndex(passages)
-    rankers = {"chain": rank_chains, "han": rank_han, "adaptive": rank_adaptive}
+    rankers = {
+        "chain": rank_chains,
+        "han": rank_han,
+        "adaptive": rank_adaptive,
+        "guarded": rank_guarded,
+    }
     if arm in rankers:
         ranker = rankers[arm]
         ranked = ranker(question, index, **CHAIN_OPTIONS)
