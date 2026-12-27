@@ -15,7 +15,7 @@ from scripts import night_dispatch as base
 from scripts import night_dispatch_c3 as exact
 
 ARMS = ("B", "C4", "C4-effort", "C4-budget")
-SUPPORTED_ARMS = (*ARMS, "C5")
+SUPPORTED_ARMS = (*ARMS, "C5", "C6")
 
 
 def prepare_answer(
