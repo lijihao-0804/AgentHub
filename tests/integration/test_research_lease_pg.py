@@ -325,11 +325,33 @@ async def test_late_worker_cannot_replace_lease_terminal_or_clear_receipts(db_fa
 
 
 @pytest.mark.parametrize("with_ledger", [False, True])
-async def test_parent_wall_timeout_cannot_hide_unconfirmed_workers(db_factory, with_ledger):
+async def test_parent_wall_timeout_cannot_hide_unconfirmed_workers(
+    db_factory, with_ledger, monkeypatch
+):
+    from packages.agent_runtime import runtime_graph
+
+    class GraphTimers:
+        def __getattr__(self, name):
+            return getattr(asyncio, name)
+
+        def timeout(self, remaining):
+            self.deadline = asyncio.timeout(remaining)
+            return self.deadline
+
+    # Capture only the parent graph's real timer, leaving gateway and PG timers alone.
+    timers = GraphTimers()
+    monkeypatch.setattr(runtime_graph, "asyncio", timers)
+    dispatched = asyncio.Barrier(2)
+
     class Blocked(Provider):
         async def complete(self, profile, credential, request):
             response = await super().complete(profile, credential, request)
             if self.workers:
+                # Both workers have crossed the durable dispatch boundary. Expire the
+                # parent on the next loop turn while both calls are still unanswered.
+                if await dispatched.wait() == 1:
+                    timers.deadline.reschedule(asyncio.get_running_loop().time())
+                    self.committed.set()
                 await asyncio.Event().wait()
             return response
 
@@ -337,9 +359,11 @@ async def test_parent_wall_timeout_cannot_hide_unconfirmed_workers(db_factory, w
     service = _service(db_factory, provider)
     if not with_ledger:
         service.model_attempt_budget_factory = None
-    context, run = await _prepare(db_factory, service, wall_limit=3)
+    # The configured limit is only a watchdog for a missing dispatch on a slow CI host.
+    context, run = await _prepare(db_factory, service, wall_limit=30)
     result = await service.execute_prepared_run(context, run_id=run.id)
     assert provider.calls == 3 and provider.workers == 2
+    assert provider.committed.is_set() and timers.deadline.expired()
     assert result.status == "NEEDS_ATTENTION", result
     assert result.failure_code == "UNKNOWN_OUTCOME"
     assert result.final_output is None

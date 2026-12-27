@@ -1,9 +1,10 @@
 """Two independent Coach ASGI instances, one isolated PostgreSQL, scripted model."""
 
-from uuid import uuid4
+import asyncio
+from uuid import UUID, uuid4
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Headers
 
 from apps.api.app import create_app
 from packages.core.config.settings import Settings
@@ -25,16 +26,48 @@ pytestmark = [
 ]
 
 
+async def _seed_turn(client, path, body):
+    app = client._transport.app
+    started = False
+
+    async def seed(scope, receive, send):
+        run_id = None
+
+        async def handoff(message):
+            nonlocal run_id, started
+            if message["type"] == "http.response.start" and message["status"] == 200:
+                run_id = UUID(Headers(message["headers"])["X-AgentHub-Run-Id"])
+            await send(message)
+            # The first frame proves the live subscriber is attached. Let this
+            # short scripted producer finish its DB writes before the remaining
+            # delivery checks. _submit still validates the original SSE through EOF.
+            if message.get("body", b"").startswith(b"event: run.started\n"):
+                assert run_id is not None
+                started = True
+                if hub := app.state.coach_run_service.stream_registry.get(run_id):
+                    async with asyncio.timeout(30):
+                        await hub.wait_closed()
+
+        await app(scope, receive, handoff)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=seed), base_url=client.base_url, headers=client.headers
+    ) as setup:
+        result = await _submit(setup, path, body)
+        assert started
+        return result
+
+
 @pytest.mark.parametrize("target", ["status", "resolve", "replay", "retry"])
 async def test_remote_commit_between_asgi_handoffs(chat, db_factory, target):
     client, path, _, gateway, _ = chat
     key = {"client_token": uuid4().hex}
     body = {**key, "input_text": "First hint?"}
-    run, turn = await _submit(client, path, body)
+    run, turn = await _seed_turn(client, path, body)
     detail = f"{path}/runs/{run}"
     sibling = f"/api/v1/coach/conversations/{uuid4()}"
     assert (await client.put(sibling)).status_code == 200
-    second, _ = await _submit(client, sibling, body)
+    second, _ = await _seed_turn(client, sibling, body)
     assert second != run
     for suffix in ("", "/stream"):
         assert (await client.get(f"{sibling}/runs/{run}{suffix}")).status_code == 404

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -21,6 +22,7 @@ from packages.approvals.models import Approval
 from packages.control_plane.models import OrganizationMembership, User
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.case_budget_adapter import CaseBudgetAttemptAdapter
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
 from packages.evaluation.case_budget_models import (
     CaseBudgetAccount,
@@ -209,9 +211,7 @@ class _Provider:
         self.uncertain = uncertain
         self.calls = 0
 
-    async def complete(self, profile, credential, request):
-        self.calls += 1
-        assert profile.model == ROUTE_MODEL and credential.base_url == ROUTE_BASE_URL
+    async def _read_reservations(self):
         async with self.factory() as session:
             attempts = list(
                 await session.scalars(
@@ -221,12 +221,18 @@ class _Provider:
             parent = await session.scalar(
                 select(CaseBudgetAccount).where(CaseBudgetAccount.workspace_id == self.workspace)
             )
-            assert len(attempts) == self.calls
-            assert parent.reserved_amount == self.calls * self.hold
-            assert all(
-                attempt.status == "RESERVED" and attempt.reserved_amount == self.hold
-                for attempt in attempts
-            )
+            return attempts, parent
+
+    async def complete(self, profile, credential, request):
+        self.calls += 1
+        assert profile.model == ROUTE_MODEL and credential.base_url == ROUTE_BASE_URL
+        attempts, parent = await self._read_reservations()
+        assert len(attempts) == self.calls
+        assert parent.reserved_amount == self.calls * self.hold
+        assert all(
+            attempt.status == "RESERVED" and attempt.reserved_amount == self.hold
+            for attempt in attempts
+        )
         if self.uncertain:
             raise TimeoutError()
         return ModelResponse(
@@ -425,6 +431,28 @@ async def test_formal_worker_reserves_per_turn_and_blocks_unbudgeted_reentry(
     provider = _Provider(factory, setup.run.workspace_id)
     monkeypatch.setenv("AGENTHUB_BUILD_SHA", "d" * 40)
     _install_provider(monkeypatch, provider)
+
+    # Read committed holds in a separate session before the gateway starts the
+    # provider timeout. Each serial dispatch must consume exactly one snapshot.
+    snapshots = asyncio.Queue(maxsize=1)
+    reserve = CaseBudgetAttemptAdapter.reserve_attempt
+    read_reservations = provider._read_reservations
+
+    async def reserve_and_observe(adapter, *args, **kwargs):
+        hold = await reserve(adapter, *args, **kwargs)
+        attempts, parent = await read_reservations()
+        assert any(
+            row.run_id == hold.run_id and row.attempt_identity == hold.attempt_identity
+            for row in attempts
+        )
+        snapshots.put_nowait((attempts, parent))
+        return hold
+
+    async def consume_snapshot():
+        return snapshots.get_nowait()
+
+    monkeypatch.setattr(CaseBudgetAttemptAdapter, "reserve_attempt", reserve_and_observe)
+    monkeypatch.setattr(provider, "_read_reservations", consume_snapshot)
     dispatch = InteractiveLifecycle.dispatch
 
     async def assert_other_executors_denied(lifecycle, identity, **kwargs):
@@ -497,6 +525,7 @@ async def test_formal_worker_reserves_per_turn_and_blocks_unbudgeted_reentry(
             )
         )
         assert len(rows) == provider.calls == turns_funded
+        assert snapshots.empty()
         assert all(
             row.cost_currency == "USD" and row.cost_amount == Decimal("0.000000001") for row in rows
         )
