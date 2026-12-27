@@ -15,13 +15,19 @@ from scripts import night_dispatch as base
 from scripts import night_dispatch_c3 as exact
 
 ARMS = ("B", "C4", "C4-effort", "C4-budget")
+SUPPORTED_ARMS = (*ARMS, "C5")
 
 
 def prepare_answer(
     plan: ResolvedModelExecutionPlan, text: str, arm: str = "B"
 ) -> tuple[DispatchDecision, ModelRequest]:
     """Use the same admitted messages on every arm. No answer-key or ID input."""
-    if arm not in ARMS or not isinstance(text, str) or not text.strip() or len(text) > 12000:
+    if (
+        arm not in SUPPORTED_ARMS
+        or not isinstance(text, str)
+        or not text.strip()
+        or len(text) > 12000
+    ):
         raise ValueError("invalid arm or input")
     if plan.fallbacks or plan.retry_policy.max_attempts != 1:
         raise ValueError("experiment requires a single attempt")
@@ -72,7 +78,7 @@ def stream_answer(
 
 
 def _build(task: str, text: str, arm: str):
-    if arm not in ARMS:
+    if arm not in SUPPORTED_ARMS:
         raise ValueError("invalid arm")
     if task != "answer":
         # Voice B has a separate expert payload. Do not silently translate

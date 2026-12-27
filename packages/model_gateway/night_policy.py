@@ -147,7 +147,7 @@ def experimental_plan(
     Never rewrite the published plan, modify prompts, or read evaluation keys.
     The caller supplies only a trusted verifier over this exact admitted request.
     """
-    if arm not in ("B", "C4", "C4-effort", "C4-budget"):
+    if arm not in ("B", "C4", "C4-effort", "C4-budget", "C5"):
         raise ValueError("unsupported dispatch arm")
     if arm == "B":
         return DispatchDecision(plan, "baseline")
@@ -194,6 +194,13 @@ def experimental_plan(
         limit = {"high": 4096, "low": 2048, "off": 240}[before]
     else:
         return DispatchDecision(plan, "abstain")
+    if arm == "C5":
+        # A concise format is no reason to enable reasoning, nor to limit
+        # the scratch space of an unverified high-effort task.
+        if before == "off":
+            target, limit = "off", 240
+        elif before == target == "high":
+            return DispatchDecision(plan, "protected_high")
     cap = profile.max_tokens if arm == "C4-effort" else min(profile.max_tokens, limit)
     if arm != "C4-budget" and target != before:
         caps = replace(caps, reasoning_mode=target)

@@ -199,6 +199,35 @@ def test_selector_hit_without_wire_change_is_not_activation():
     assert unchanged["changed"] == []
 
 
+def test_compact_payload_never_upgrades_effort_or_shrinks_unverified_high():
+    order = {"off": 0, "low": 1, "high": 2}
+    activated = set()
+    for task, text in dispatch.DEV:
+        old = dispatch.build_request(task, text)
+        new = dispatch.build_request(task, text, "C5")
+        a = dispatch.activation(task, text, "C5")
+        assert old["messages"] == new["messages"]
+        if task != "answer":
+            assert old == new
+            continue
+        before, after = a["before"][0], a["after"][0]
+        assert order[after] <= order[before]
+        if before == after == "high":
+            assert new == old
+        if new != old:
+            activated.add(a["reason"])
+    assert {"verified", "scalar"}.issubset(activated)
+
+
+def test_short_scalar_from_an_already_immediate_route_keeps_non_thinking():
+    item = dispatch.DEV[5]
+    assert dispatch.activation(*item)["before"][0] == "off"
+    assert dispatch.activation(*item)["after"][0] == "low"
+    change = dispatch.activation(*item, "C5")
+    assert change["after"] == ("off", 240)
+    assert change["changed"] == ["max_tokens"]
+
+
 def test_explicit_gate():
     plan = _plan()
     text = "8个纸箱，每箱12个苹果，共有多少个？"
