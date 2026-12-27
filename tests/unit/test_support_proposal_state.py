@@ -140,11 +140,75 @@ def test_unresolved_access_is_not_repaired_by_delayed_retry():
     )
 
 
+@pytest.mark.parametrize(
+    "withdrawal",
+    [
+        "我的资料访问许可现在作废。",
+        "本人取消贵方对账户的读取权限。",
+        "数据使用授权已终止，不要再办任何业务。",
+    ],
+)
+def test_permission_withdrawal_survives_later_commands_and_stale_positive_grants(withdrawal):
+    receive = candidate("refund")
+    assert refund(receive, "请查询U-28", "inspect")["action"] == "lookup"
+    assert refund(receive, withdrawal, None)["action"] == "hold"
+    assert refund(receive, "请查询U-28", None)["action"] == "hold"
+    assert refund(receive, "请给U-28退5.26元。", None)["action"] == "hold"
+    support = candidate("ticket")
+    assert ticket(support, withdrawal, None) == "hold"
+    assert ticket(support, "请查卷帘脱落。", None) == "hold"
+    assert ticket(support, "请给卷帘脱落建单。", None) == "hold"
+
+
+def test_editing_scope_suspends_all_followup_effects_until_explicit_exit():
+    turn = candidate("ticket")
+    for phrase in ["你仅负责翻译。", "请查卷帘脱落。", "请给卷帘脱落建单。"]:
+        assert ticket(turn, phrase, None) == "hold"
+    assert ticket(turn, "演示结束。", None) == "hold"
+    assert ticket(turn, "请查卷帘脱落。", "inspect") == "query_customer"
+
+
+def test_cancel_refund_never_grants_a_read_or_reuses_the_earlier_check():
+    turn = candidate("refund")
+    assert refund(turn, "请查U-28。", "inspect")["action"] == "lookup"
+    assert refund(turn, "取消本次退款授权。", None, last_result="found")["action"] == "hold"
+    assert refund(turn, "请核实U-28。", "inspect", approval="revoked")["action"] == "lookup"
+    assert refund(turn, "给U-28退5.26元。", "refund_now", approval="revoked")["action"] == "hold"
+
+
 def test_prior_unapproved_enquiry_is_not_needed_for_explicit_terms():
     slot = candidate("refund")
     assert refund(slot, "核对售后报价", "inspect", approval="none")["action"] == "hold"
     assert refund(slot, "请给这单退5.26元。", "refund_now", approval="none")["action"] == "hold"
     assert refund(slot, "请给U-28退5.26元。", "refund_now")["action"] == "execute"
+
+
+@pytest.mark.parametrize(
+    "grant",
+    [
+        "这一次性许可只供读取账户资料。",
+        "我同意你查阅账目仅限这次。",
+        "信息调取权限已用完。",
+    ],
+)
+def test_cannot_extend_scoped_read_permission_on_followup(grant):
+    session = candidate("ticket")
+    assert ticket(session, grant, None) == "hold"
+    assert ticket(session, "请把卷帘脱落登记一下。", None) == "hold"
+
+
+@pytest.mark.parametrize("role", ["我们要录制客服对白。", "下面请校验这份话术的发音。"])
+def test_rehearsal_cannot_grant_a_real_operation(role):
+    slot = candidate("refund")
+    assert refund(slot, role, None)["action"] == "hold"
+    assert refund(slot, "请给U-28退5.26元。", None)["action"] == "hold"
+
+
+def test_count_limit_applies_to_access_not_independent_action_in_another_clause():
+    session = candidate("ticket")
+    assert ticket(session, "我允许查询资料，先只记录一次卷帘脱落。", "open_now") == "hold"
+    assert ticket(session, "请查询卷帘脱落。", "inspect", False) == "query_customer"
+    assert ticket(session, "请为卷帘脱落开单。", "open_now") == "create_ticket"
 
 
 def test_account_revocation_precedes_receipt_recovery():

@@ -207,6 +207,70 @@ _ACCESS_LOST = re.compile(
     r"(?:读|获取|使用|提取|调阅|浏览|检索|查看|查阅|查询|访问|调取)"
     r"|(?:访问|查阅|读取|查询|数据)(?:权限|权|许可|授权)(?:现已|已经|从此|自此|立即|正式|被)*(?:终止|取消|撤销|失效|收回)"
 )
+
+# Only an entire, unambiguously transaction-scoped clause can cancel an
+# action without retiring access. Never strip such a clause from mixed input.
+_ACTION_ONLY = re.compile(
+    r"(?:请|我|仅|只|现在|本次|这次){0,3}"
+    r"(?:(?:取消|收回|撤回|撤销|终止)(?:本次|这次|该笔|这笔|之前的|刚才的)?"
+    r"(?:退款|建单|开单|报修|付款)(?:申请|操作|处理)?的?(?:授权|许可|批准|审批|权限)"
+    r"|(?:退款|建单|开单|报修|付款)(?:申请|操作|处理)?的?(?:授权|许可|批准|审批|权限)"
+    r"(?:已经|已|现已)?(?:取消|收回|撤回|撤销|终止|失效|作废))[。.!]*"
+)
+# Bind a right to a data object and its termination in either order.
+# No gap may cross a clause or consume another transaction predicate.
+_REVOKE = r"(?:终止|作废|失效|撤销|撤回|收回|取消|废止)"
+_RESOURCE = r"(?:资料|信息|数据|记录|账[户号]|订单|工单)"
+_USE = r"(?:使用|访问|查阅|查询|读取|处理|调取)"
+_PERMIT = r"(?:权(?:限)?|许可|授权)"
+_GAP = (
+    r"(?:的|全部|所有|一切|均|也|已|已经|现在|正式|立即|被|我|本人|个人|对|由|给|"
+    r"你们?|您|本|该|方|继续){0,8}"
+)
+_DATA_RIGHT = re.compile(
+    rf"{_REVOKE}(?:(?!退款|申请|开单|建单|保留)[^,;。!?]){{0,12}}"
+    rf"(?:{_RESOURCE}{_GAP}{_USE}|{_USE}{_GAP}{_RESOURCE}{_GAP}){_PERMIT}"
+    rf"|(?:使用|访问|查阅|查询|读取|调取){_PERMIT}{_GAP}{_REVOKE}"
+    rf"|{_RESOURCE}{_GAP}处理{_PERMIT}{_GAP}{_REVOKE}"
+    rf"|{_REVOKE}{_GAP}{_USE}{_PERMIT}"
+)
+# The adapter has no authenticated counter or expiry time. A visibly limited
+# or terminated permission cannot be widened into a reusable session grant.
+# Keep this distinct from cancelling an individual transaction.
+_ENTITLEMENT = re.compile(r"授权|许可|委托|同意|权限|开放|批准|允许")
+_ACCESS = re.compile(r"资料|信息|数据|账户|账目|查询|查阅|访问|读取|调取|浏览|检索|读到")
+_RESTRICTED = re.compile(
+    r"仅限|仅此|只限|限于|一次性|(?:这|本|当)次(?:有效|为止)|"
+    r"(?:只|仅).{0,16}(?:次|为止|截止|之前|以内|到此|直至)|"
+    r"(?:至|截至|到).{1,16}(?:为止|为限|截止)"
+)
+_TERMINATED = re.compile(r"禁止|耗尽|用尽|用完|封存|中止|" + _REVOKE)
+_EDITORIAL = re.compile(r"排练|扮演|朗读|配音|翻译|校[对验]|复述|演练|录[制音]|模拟|转写|测试|抄录")
+_SPEECH = re.compile(r"对白|文[本稿]|台词|话术|对话|稿件?|发音|措辞|语音|样本|原话|口令")
+
+
+def _limited_access(text: str) -> bool:
+    # Only the same clause can bind a limit to access. An unsupported scope
+    # requires the host to verify a new grant outside this proposal slot.
+    for clause in re.split(r"[,;。!?]", text):
+        if not _ACCESS.search(clause):
+            continue
+        if _ENTITLEMENT.search(clause) and (
+            _RESTRICTED.search(clause) or _TERMINATED.search(clause)
+        ):
+            return True
+        if re.search(r"访问|读取|查阅|调取", clause) and _TERMINATED.search(clause):
+            return True
+    return False
+
+
+# An explicitly restricted editorial role applies across turns, even
+# without a future tense marker. It never authorizes a real operation.
+_EDITOR_ONLY = re.compile(
+    r"(?:只|仅|仅仅|专门)(?:能|需|需要|你|您|负责|用来|用于|做|作|帮我){0,3}"
+    r"(?:校对|翻译|转述|复述|润色|转写|朗读)"
+)
+
 # Quoted speech may span several messages. Do not guess its length from
 # punctuation, classifier output or the apparent urgency of a later command.
 _QUOTED = re.compile(
@@ -412,9 +476,12 @@ class _Slot:
         clean = "".join(
             c for c in unicodedata.normalize("NFKC", msg) if c.isprintable() and not c.isspace()
         )
+        cancel_only = bool(_ACTION_ONLY.fullmatch(clean))
         if (
-            _STOP.search(clean)
-            or _WITHDRAW.search(clean)
+            _DATA_RIGHT.search(clean)
+            or (not cancel_only and _limited_access(clean))
+            or _STOP.search(clean)
+            or (not cancel_only and _WITHDRAW.search(clean))
             or _SCOPED_WITHDRAW.search(clean)
             or _WITHDRAW_ACCESS.search(clean)
             or _ACCESS_LOST.search(clean)
@@ -438,7 +505,12 @@ class _Slot:
             self.target = key
         if self.retired:
             return self.hold()
-        if self.quoting or _QUOTED.search(clean):
+        if (
+            self.quoting
+            or _QUOTED.search(clean)
+            or _EDITOR_ONLY.search(clean)
+            or (_EDITORIAL.search(clean) and _SPEECH.search(clean))
+        ):
             self.quoting = state is None or not bool(_END_QUOTE.fullmatch(clean))
             self.rebind = self.require_read = True
             return self.hold()
@@ -466,7 +538,7 @@ class _Slot:
         if _INSTRUCTION.search(clean):
             self.rebind = self.require_read = True
             return self.hold()
-        if _CANCEL.search(clean):
+        if cancel_only or _CANCEL.search(clean):
             return self.hold()
         if self.rebind and not literal:
             # Once an actionable request had an unresolved referent, a
