@@ -146,6 +146,13 @@ class SafeTraceSpan:
             self.attributes = _model_fields(attributes, correlated=self.operation is not None)
         else:
             self.attributes = {} if self.operation else _safe_attributes(attributes)
+        # Citation QA reports a length stop at span creation. Preserve just
+        # that boolean without allowing output-bearing keys in generic logs.
+        self.qa_limit_reached = None
+        if type(name) is str and name == "knowledge.qa.output_failure" and attributes is not None:
+            limit = attributes.get("output_limit_reached")
+            if type(limit) is bool:
+                self.qa_limit_reached = limit
         self.started = time.perf_counter()
         self.ended = False
 
@@ -185,6 +192,8 @@ class SafeTraceSpan:
                     "status": _redact_value(status),
                     "failure_code": _redact_value(failure_code) if failure_code else None,
                 }
+            if self.qa_limit_reached is not None:
+                payload["output_limit_reached"] = self.qa_limit_reached
             payload["latency_ms"] = round((time.perf_counter() - self.started) * 1000, 3)
             logger.info("agenthub_trace_span", extra={"trace_span": payload})
         except Exception:

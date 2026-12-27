@@ -13,8 +13,9 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -53,7 +54,7 @@ from packages.knowledge.models import (
     KnowledgeSnapshot,
     KnowledgeSnapshotItem,
 )
-from packages.knowledge.snapshots import _content_hash
+from packages.knowledge.snapshots import _content_hash, readable_snapshot_revision
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink, TraceSpan
 
@@ -335,6 +336,11 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 query.document_title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             )
             title_match = Document.name.ilike(f"%{title}%", escape="\\")
+        # Verify every frozen member. Permission to *use* each revision can
+        # change after publication without changing the original membership.
+        eligible = readable_snapshot_revision(KnowledgeSnapshotItem)
+        if title_match is not None:
+            eligible = and_(eligible, title_match)
         if query.expected_snapshot_hash is not None:
             # Verify the exact membership used for recall, including nonmatching
             # titles. A separate preflight read could observe a different set.
@@ -343,7 +349,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     revision_query.with_only_columns(
                         KnowledgeSnapshotItem.document_id,
                         KnowledgeSnapshotItem.document_revision_id,
-                        title_match if title_match is not None else True,
+                        eligible,
                     )
                 )
             )
@@ -366,8 +372,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 knowledge_base_id,
                 tuple(sorted(str(rev) for _, rev, matches in rows if matches)),
             )
-        if title_match is not None:
-            revision_query = revision_query.where(title_match)
+        revision_query = revision_query.where(eligible)
         revision_ids = tuple(str(item) for item in await session.scalars(revision_query))
         return workspace_id, knowledge_base_id, revision_ids
 
@@ -381,10 +386,11 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         revision_ids: tuple[str, ...],
         chunk_ids: set[str],
         excluded_chunk_ids: tuple[str, ...] = (),
+        ids_only: bool = False,
     ) -> dict[str, tuple[DocumentChunk, Document, DocumentRevision]]:
         if not revision_ids or not chunk_ids:
             return {}
-        result = await session.execute(
+        stmt = (
             select(DocumentChunk, Document, DocumentRevision)
             .join(
                 Document,
@@ -416,8 +422,16 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 KnowledgeSnapshotItem.workspace_id == workspace_id,
                 KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
                 KnowledgeSnapshotItem.snapshot_id == snapshot_id,
+                readable_snapshot_revision(DocumentChunk),
             )
         )
+        if ids_only:
+            stmt = stmt.options(
+                load_only(DocumentChunk.chunk_id),
+                load_only(Document.id),
+                load_only(DocumentRevision.id),
+            )
+        result = await session.execute(stmt)
         allowed = set(revision_ids)
         return {
             chunk.chunk_id: (chunk, document, revision)
@@ -996,6 +1010,25 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     },
                 )
                 rerank_span = None
+            # A remote reranker can outlive the authorization checked before it.
+            # Recheck only the delivered chunk IDs. Never return a partial set
+            # carrying a proof or rank computed over now-withdrawn evidence.
+            if evidence:
+                selected = {item.chunk_id for item in evidence}
+                async with self._db_session() as session:
+                    current = await self._load_chunks(
+                        session,
+                        snapshot_id=UUID(query.knowledge_snapshot_id),
+                        workspace_id=workspace_id,
+                        knowledge_base_id=knowledge_base_id,
+                        revision_ids=tuple({item.document_revision_id for item in evidence}),
+                        chunk_ids=selected,
+                        ids_only=True,
+                    )
+                if not selected.issubset(current):
+                    raise KnowledgeProviderError(
+                        "KNOWLEDGE_EVIDENCE_WITHDRAWN", "Source unavailable."
+                    )
             total_latency_ms = (time.perf_counter() - started) * 1000
             await _safe_span_end(
                 snapshot_span,
@@ -1088,6 +1121,10 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             )
             if isinstance(exc, EvidenceProjectionError):
                 raise
+            if exc.code == "KNOWLEDGE_EVIDENCE_WITHDRAWN":
+                raise AgentHubError(
+                    exc.code, "Selected evidence is no longer available.", 403
+                ) from None
             if exc.code == "KNOWLEDGE_REINDEX_REQUIRED":
                 raise AgentHubError(
                     exc.code, "Reindex the snapshot for the selected retrieval profile.", 503
@@ -1165,9 +1202,7 @@ class RetrievalRanking:
                 and 0 <= penalty <= 100
             ):
                 return cls(k, floor, penalty)
-        raise AgentHubError(
-            "EVALUATION_PLAN_INVALID", "Invalid frozen retrieval ranking.", 409
-        )
+        raise AgentHubError("EVALUATION_PLAN_INVALID", "Invalid frozen retrieval ranking.", 409)
 
 
 class SessionScopedKnowledgeRetriever(KnowledgeRetriever):
