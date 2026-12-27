@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from packages.control_plane.models import OrganizationMembership, Workspace
-from packages.core.auth.security import issue_access_token
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation.models import (
     EvaluationExperimentCaseResult,
@@ -30,6 +29,7 @@ from tests.support.ae6b_queue import (
     queue_settings,
     seed_queue_agent,
 )
+from tests.support.team8_auth import session_token
 
 __all__ = ["db_factory", "migrated_database"]
 pytestmark = pytest.mark.integration
@@ -250,7 +250,7 @@ async def test_revoked_owner_is_rejected_before_episode_or_provider_allocation(
         audit_path=audit,
         extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
-    approver_token = issue_access_token(agent.approver_id, settings)
+    approver_token = await session_token(db_factory, agent.approver_id, settings)
     approver = httpx.AsyncClient(
         transport=httpx.ASGITransport(app=api.app),
         base_url="http://ae6b.test",

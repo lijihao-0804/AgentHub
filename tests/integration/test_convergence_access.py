@@ -11,7 +11,6 @@ import pytest
 from apps.api.app import create_app
 from packages.artifacts.schemas import SUPPORT_HANDOFF
 from packages.control_plane.models import WorkspaceMembership
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.tools.models import Customer, Ticket
 from tests.integration.test_handoff_lifecycle import member
@@ -19,6 +18,7 @@ from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m5a_approval_runtime import db_factory as db_factory
 from tests.integration.test_m5a_approval_runtime import migrated_database as migrated_database
 from tests.integration.test_thread_history_m3 import _add_exchange, _create_thread
+from tests.support.team8_auth import session_token
 
 pytestmark = [
     pytest.mark.integration,
@@ -77,7 +77,9 @@ async def test_content_access_after_downgrade_and_across_tenants(db_factory):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        client.headers["Authorization"] = f"Bearer {issue_access_token(actor.id, settings)}"
+        client.headers["Authorization"] = (
+            f"Bearer {await session_token(db_factory, actor.id, settings)}"
+        )
 
         async def read(root, path):
             if path == draft:
@@ -138,7 +140,7 @@ async def test_content_access_after_downgrade_and_across_tenants(db_factory):
         for mode, root in (("viewer", prefix), ("foreign", prefix), ("substituted", foreign)):
             if mode == "foreign":
                 client.headers["Authorization"] = (
-                    f"Bearer {issue_access_token(outsider.id, settings)}"
+                    f"Bearer {await session_token(db_factory, outsider.id, settings)}"
                 )
                 assert (await read(foreign, "/threads")).status_code == 200
             for path in expected:

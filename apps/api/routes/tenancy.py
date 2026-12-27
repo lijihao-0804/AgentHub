@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.auth_dependencies import get_current_principal
@@ -21,11 +25,31 @@ from apps.api.schemas.tenant import (
 )
 from packages.control_plane.models import User
 from packages.control_plane.services import TenantService
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
 
 router = APIRouter(tags=["tenant"])
 db_session_dependency = Depends(get_db_session)
 principal_dependency = Depends(get_current_principal)
+
+
+class InvitationReceipt(BaseModel):
+    status: Literal["received"] = "received"
+
+
+class PendingInvitation(BaseModel):
+    id: UUID
+    organization_id: UUID
+    organization_name: str
+    role: str
+    expires_at: datetime
+
+
+async def _member_email(session: AsyncSession, user_id: UUID) -> str:
+    email = await session.scalar(select(User.email).where(User.id == user_id))
+    if email is None:
+        raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
+    return email
 
 
 @router.post(
@@ -76,27 +100,54 @@ async def list_organization_members(
 
 @router.post(
     "/api/v1/organizations/{organization_id}/members",
-    response_model=OrganizationMemberResponse,
-    status_code=status.HTTP_201_CREATED,
+    response_model=InvitationReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
 )
 async def add_organization_member(
     organization_id: UUID,
     payload: OrganizationMemberCreateRequest,
     principal: PrincipalContext = principal_dependency,
     session: AsyncSession = db_session_dependency,
-) -> OrganizationMemberResponse:
-    membership = await TenantService().add_organization_member(
+) -> InvitationReceipt:
+    await TenantService().add_organization_member(
         session,
         principal=principal,
         organization_id=organization_id,
         user_id=payload.user_id,
         role=payload.role,
     )
-    user = await session.get(User, payload.user_id)
+    return InvitationReceipt()
+
+
+@router.get("/api/v1/organization-invitations")
+async def list_organization_invitations(
+    principal: PrincipalContext = principal_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[PendingInvitation]:
+    rows = await TenantService().list_organization_invitations(session, principal=principal)
+    return [
+        PendingInvitation(
+            id=invite.id,
+            organization_id=invite.organization_id,
+            organization_name=name,
+            role=invite.role,
+            expires_at=invite.expires_at,
+        )
+        for invite, name in rows
+    ]
+
+
+@router.post("/api/v1/organization-invitations/{invitation_id}/accept", status_code=201)
+async def accept_organization_invitation(
+    invitation_id: UUID,
+    principal: PrincipalContext = principal_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> OrganizationMemberResponse:
+    member = await TenantService().accept_organization_invitation(
+        session, principal=principal, invitation_id=invitation_id
+    )
     return OrganizationMemberResponse(
-        user_id=payload.user_id,
-        email=user.email,
-        role=membership.role,
+        user_id=member.user_id, email=await _member_email(session, member.user_id), role=member.role
     )
 
 
@@ -118,8 +169,9 @@ async def update_organization_member(
         target_user_id=user_id,
         new_role=payload.role,
     )
-    user = await session.get(User, user_id)
-    return OrganizationMemberResponse(user_id=user_id, email=user.email, role=membership.role)
+    return OrganizationMemberResponse(
+        user_id=user_id, email=await _member_email(session, user_id), role=membership.role
+    )
 
 
 @router.delete("/api/v1/organizations/{organization_id}/members/{user_id}", status_code=204)
@@ -206,8 +258,8 @@ async def list_workspace_members(
         session, principal=principal, workspace_id=workspace_id
     )
     return [
-        WorkspaceMemberResponse(user_id=user.id, email=user.email, role=membership.role)
-        for membership, user in members
+        WorkspaceMemberResponse(user_id=member.user_id, email=member.email, role=member.role)
+        for member in members
     ]
 
 
@@ -229,8 +281,11 @@ async def add_workspace_member(
         user_id=payload.user_id,
         role=payload.role,
     )
-    user = await session.get(User, payload.user_id)
-    return WorkspaceMemberResponse(user_id=payload.user_id, email=user.email, role=membership.role)
+    return WorkspaceMemberResponse(
+        user_id=payload.user_id,
+        email=await _member_email(session, payload.user_id),
+        role=membership.role,
+    )
 
 
 @router.patch(
@@ -251,8 +306,9 @@ async def update_workspace_member(
         user_id=user_id,
         role=payload.role,
     )
-    user = await session.get(User, user_id)
-    return WorkspaceMemberResponse(user_id=user_id, email=user.email, role=membership.role)
+    return WorkspaceMemberResponse(
+        user_id=user_id, email=await _member_email(session, user_id), role=membership.role
+    )
 
 
 @router.delete("/api/v1/workspaces/{workspace_id}/members/{user_id}", status_code=204)

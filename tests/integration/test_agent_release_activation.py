@@ -359,7 +359,13 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
             f"/api/v1/organizations/{base['organization_id']}/members",
             json={"user_id": str(publisher_id), "role": "MEMBER"},
         )
-        assert membership.status_code == 201, membership.text
+        assert membership.status_code == 202, membership.text
+        async with _client(app, publisher_id, settings) as publisher:
+            inbox = "/api/v1/organization-invitations"
+            (invite,) = (await publisher.get(inbox)).json()
+            assert invite["organization_id"] == str(base["organization_id"])
+            accepted = await publisher.post(f"{inbox}/{invite['id']}/accept")
+            assert accepted.status_code == 201, accepted.text
         assignment = await client.post(
             f"{prefix}/members", json={"user_id": str(publisher_id), "role": "RELEASE_MANAGER"}
         )

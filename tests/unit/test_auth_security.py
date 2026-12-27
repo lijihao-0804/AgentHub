@@ -41,10 +41,10 @@ def test_access_token_contains_only_identity_claims() -> None:
     settings = Settings(testing=True)
     now = datetime.now(UTC).replace(microsecond=0)
 
-    token = issue_access_token(user_id, settings, now)
+    token = issue_access_token(user_id, settings, now, family_id=uuid4())
     claims = decode_access_token(token, settings)
 
-    assert set(claims) == {"sub", "jti", "iat", "exp"}
+    assert set(claims) == {"sub", "jti", "iat", "exp", "iss", "aud", "fid"}
     assert claims["sub"] == str(user_id)
 
 
@@ -59,12 +59,15 @@ def test_access_token_rejects_extra_claims_and_expired_tokens() -> None:
             "iat": int(now.timestamp()),
             "exp": int((now + timedelta(minutes=5)).timestamp()),
             "role": "ADMIN",
+            "iss": "agenthub-auth",
+            "aud": "agenthub-api",
+            "fid": str(uuid4()),
         },
         settings.auth_jwt_secret,
         algorithm="HS256",
     )
     expired_token = issue_access_token(
-        user_id=uuid4(), settings=settings, now=now - timedelta(hours=2)
+        user_id=uuid4(), settings=settings, now=now - timedelta(hours=2), family_id=uuid4()
     )
 
     with pytest.raises(InvalidAccessToken):
@@ -84,8 +87,7 @@ def test_default_jwt_secret_is_allowed_only_for_dev_environments(
     # Hermetic: the developer's .env must not influence secret-default tests.
     monkeypatch.delenv("AGENTHUB_AUTH_JWT_SECRET", raising=False)
     assert (
-        Settings(environment=environment, _env_file=None).auth_jwt_secret
-        == DEFAULT_AUTH_JWT_SECRET
+        Settings(environment=environment, _env_file=None).auth_jwt_secret == DEFAULT_AUTH_JWT_SECRET
     )
 
 

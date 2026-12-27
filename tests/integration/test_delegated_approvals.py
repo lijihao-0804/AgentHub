@@ -21,7 +21,6 @@ from packages.approvals.delegation import DelegationLevel, read_preferences, wri
 from packages.approvals.models import Approval
 from packages.control_plane.models import AuditLog, OrganizationMembership, WorkspaceMembership
 from packages.control_plane.services import TenantService
-from packages.core.auth.security import issue_access_token
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.approval_adapter import ApprovalEvidence
@@ -36,6 +35,7 @@ from tests.integration.test_m5a_approval_runtime import db_factory as db_factory
 from tests.integration.test_m5a_approval_runtime import migrated_database as migrated_database
 from tests.support.approval_lease import approval_lease
 from tests.support.settings import declared_settings
+from tests.support.team8_auth import session_token
 
 pytestmark = [
     pytest.mark.integration,
@@ -492,7 +492,9 @@ async def test_http_preferences_use_token_workspace_scope_and_validated_payload(
     settings = declared_settings(testing=True, database_url=TEST_DATABASE_URL)
     application = create_app(settings)
     application.state.db_session_factory = db_factory
-    headers = {"Authorization": "Bearer " + issue_access_token(first["user"].id, settings)}
+    headers = {
+        "Authorization": "Bearer " + await session_token(db_factory, first["user"].id, settings)
+    }
     path = f"/api/v1/workspaces/{first['workspace_id']}/approval-preferences/me"
     payload = {"level": "LOW", "max_auto_denials": 1}
     async with httpx.AsyncClient(

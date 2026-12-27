@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.control_plane.audit import append_audit
+from packages.control_plane.denial_audit import record_denial
 from packages.control_plane.enums import OrganizationRole, WorkspaceRole
 from packages.control_plane.models import (
     Organization,
@@ -16,14 +18,17 @@ from packages.control_plane.models import (
     Workspace,
     WorkspaceMembership,
 )
+from packages.control_plane.organization_invitations import OrganizationInvitation
 from packages.control_plane.rbac import (
     WORKSPACE_ADMIN,
+    WORKSPACE_READ,
     ensure_not_last_owner,
     has_permission,
     resolve_permissions,
 )
 from packages.control_plane.repositories import SqlAlchemyTenantRepository
 from packages.control_plane.repository_contracts import TenantRepository
+from packages.core import workspace_rls
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import (
     OrganizationContext,
@@ -38,7 +43,22 @@ class WorkspaceAccess:
     context: WorkspaceExecutionContext
 
 
+@dataclass(frozen=True)
+class WorkspaceMember:
+    user_id: UUID
+    email: str
+    role: str
+
+
 class TenantService:
+    @classmethod
+    async def _active_user_id(cls, session: AsyncSession, principal: PrincipalContext) -> UUID:
+        user_id = cls._user_id(principal)
+        # A worker may still have the previously active User in its identity map.
+        if not await session.scalar(select(User.is_active).where(User.id == user_id)):
+            raise AgentHubError("AUTHENTICATION_REQUIRED", "Authentication is required.", 401)
+        return user_id
+
     async def create_organization(
         self,
         session: AsyncSession,
@@ -46,7 +66,7 @@ class TenantService:
         principal: PrincipalContext,
         name: str,
     ) -> Organization:
-        user_id = self._user_id(principal)
+        user_id = await self._active_user_id(session, principal)
         organization = Organization(name=name.strip(), created_by=user_id)
         session.add(organization)
         await session.flush()
@@ -80,7 +100,7 @@ class TenantService:
         self, session: AsyncSession, *, principal: PrincipalContext
     ) -> list[tuple[Organization, str]]:
         tenant: TenantRepository = SqlAlchemyTenantRepository(session)
-        return await tenant.list_organizations(self._user_id(principal))
+        return await tenant.list_organizations(await self._active_user_id(session, principal))
 
     async def list_organization_members(
         self,
@@ -103,7 +123,8 @@ class TenantService:
         organization_id: UUID,
         user_id: UUID,
         role: str,
-    ) -> OrganizationMembership:
+    ) -> None:
+        """Request an invitation without revealing whether a recipient exists."""
         if role not in set(OrganizationRole):
             raise AgentHubError("INVALID_ORGANIZATION_ROLE", "Organization role is invalid.", 422)
         memberships = await self._lock_organization_memberships(
@@ -120,21 +141,105 @@ class TenantService:
                 operation="organization_member_add_owner",
                 status_code=403,
             )
-        target_user = await session.get(User, user_id)
-        if target_user is None:
-            await self._deny(
-                session,
-                principal=principal,
-                resource_type="user",
-                resource_id=str(user_id),
-                organization_id=organization_id,
-                operation="organization_member_add",
-                status_code=404,
+        # The organization membership locks serialize replacement and acceptance.
+        # Replacing an invitation invalidates the previous role and confirmation ID.
+        if self._find_membership(memberships, user_id, required=False) is None:
+            await session.execute(
+                delete(OrganizationInvitation).where(
+                    OrganizationInvitation.organization_id == organization_id,
+                    OrganizationInvitation.user_id == user_id,
+                )
             )
-        if self._find_membership(memberships, user_id, required=False) is not None:
-            raise AgentHubError(
-                "ORGANIZATION_MEMBER_EXISTS", "User is already an organization member.", 409
+            active = await session.scalar(
+                select(User.is_active).where(User.id == user_id).with_for_update(read=True)
             )
+            if active:
+                session.add(
+                    OrganizationInvitation(
+                        organization_id=organization_id,
+                        inviter_id=self._user_id(principal),
+                        user_id=user_id,
+                        role=role,
+                        expires_at=datetime.now(UTC) + timedelta(days=7),
+                    )
+                )
+        append_audit(
+            session,
+            action="organization_invitation_request",
+            resource_type="organization",
+            resource_id=str(organization_id),
+            request_id=principal.request_id,
+            actor_user_id=self._user_id(principal),
+            organization_id=organization_id,
+            safe_metadata={"role": role},
+        )
+        await session.commit()
+
+    async def list_organization_invitations(
+        self, session: AsyncSession, *, principal: PrincipalContext
+    ) -> list[tuple[OrganizationInvitation, str]]:
+        user_id = await self._active_user_id(session, principal)
+        result = await session.execute(
+            select(OrganizationInvitation, Organization.name)
+            .join(Organization, Organization.id == OrganizationInvitation.organization_id)
+            .where(
+                OrganizationInvitation.user_id == user_id,
+                OrganizationInvitation.expires_at > datetime.now(UTC),
+            )
+            .order_by(OrganizationInvitation.expires_at, OrganizationInvitation.id)
+        )
+        return [(invite, name) for invite, name in result]
+
+    async def accept_organization_invitation(
+        self, session: AsyncSession, *, principal: PrincipalContext, invitation_id: UUID
+    ) -> OrganizationMembership:
+        user_id = self._user_id(principal)
+        invitation = select(OrganizationInvitation).where(
+            OrganizationInvitation.id == invitation_id,
+            OrganizationInvitation.user_id == user_id,
+        )
+        # Never lock another organization's members based on a client-supplied org ID.
+        organization_id = await session.scalar(
+            invitation.with_only_columns(OrganizationInvitation.organization_id)
+        )
+        if organization_id is None:
+            raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
+        memberships = await SqlAlchemyTenantRepository(
+            session
+        ).get_organization_memberships_for_update(organization_id)
+        pending = await session.scalar(
+            invitation.where(OrganizationInvitation.expires_at > datetime.now(UTC))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if pending is None:
+            raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
+        # Revalidate both people and the authority to grant this exact role.
+        active = set(
+            await session.scalars(
+                select(User.id)
+                .where(User.id.in_([user_id, pending.inviter_id]), User.is_active.is_(True))
+                .order_by(User.id)
+                .with_for_update(read=True)
+            )
+        )
+        inviter_role = await session.scalar(
+            select(OrganizationMembership.role).where(
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.user_id == pending.inviter_id,
+            )
+        )
+        role = pending.role
+        if (
+            active != {user_id, pending.inviter_id}
+            or not (
+                inviter_role == OrganizationRole.OWNER
+                or (inviter_role == OrganizationRole.ADMIN and role != OrganizationRole.OWNER)
+            )
+            or self._find_membership(memberships, user_id, required=False) is not None
+        ):
+            raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
+        await session.delete(pending)
         membership = OrganizationMembership(
             organization_id=organization_id,
             user_id=user_id,
@@ -203,7 +308,9 @@ class TenantService:
     async def list_workspaces(
         self, session: AsyncSession, *, principal: PrincipalContext
     ) -> list[Workspace]:
-        return await SqlAlchemyTenantRepository(session).list_workspaces(self._user_id(principal))
+        user_id = await self._active_user_id(session, principal)
+        await workspace_rls.bind_principal(session, principal)
+        return await SqlAlchemyTenantRepository(session).list_workspaces(user_id)
 
     async def get_workspace_access(
         self,
@@ -212,7 +319,8 @@ class TenantService:
         principal: PrincipalContext,
         workspace_id: UUID,
     ) -> WorkspaceAccess:
-        user_id = self._user_id(principal)
+        user_id = await self._active_user_id(session, principal)
+        await workspace_rls.bind_principal(session, principal)
         tenant: TenantRepository = SqlAlchemyTenantRepository(session)
         workspace = await tenant.get_workspace(workspace_id)
         if workspace is None:
@@ -225,10 +333,13 @@ class TenantService:
                 operation="workspace_access",
                 status_code=404,
             )
-        org_membership = await tenant.get_organization_membership(
-            workspace.organization_id, user_id
+        org_role = await session.scalar(
+            select(OrganizationMembership.role).where(
+                OrganizationMembership.organization_id == workspace.organization_id,
+                OrganizationMembership.user_id == user_id,
+            )
         )
-        if org_membership is None:
+        if org_role is None:
             await self._deny(
                 session,
                 principal=principal,
@@ -239,11 +350,16 @@ class TenantService:
                 operation="workspace_access",
                 status_code=404,
             )
-        if org_membership.role in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
+        if org_role in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
             workspace_role = None
         else:
-            membership = await tenant.get_workspace_membership(workspace_id, user_id)
-            if membership is None:
+            workspace_role = await session.scalar(
+                select(WorkspaceMembership.role).where(
+                    WorkspaceMembership.workspace_id == workspace_id,
+                    WorkspaceMembership.user_id == user_id,
+                )
+            )
+            if workspace_role is None:
                 await self._deny(
                     session,
                     principal=principal,
@@ -254,13 +370,24 @@ class TenantService:
                     operation="workspace_access",
                     status_code=404,
                 )
-            workspace_role = membership.role
-        permissions = resolve_permissions(org_membership.role, workspace_role)
+        permissions = resolve_permissions(org_role, workspace_role)
+        if not has_permission(permissions, WORKSPACE_READ):
+            await self._deny(
+                session,
+                principal=principal,
+                resource_type="workspace",
+                resource_id=str(workspace_id),
+                organization_id=workspace.organization_id,
+                workspace_id=workspace_id,
+                operation="workspace_access",
+                status_code=404,
+            )
+        await workspace_rls.bind_membership_workspace(session, workspace_id)
         context = WorkspaceExecutionContext(
             organization=OrganizationContext(
                 principal=principal,
                 organization_id=str(workspace.organization_id),
-                org_role=org_membership.role,
+                org_role=org_role,
             ),
             workspace_id=str(workspace.id),
             workspace_role=workspace_role,
@@ -274,9 +401,43 @@ class TenantService:
         *,
         principal: PrincipalContext,
         workspace_id: UUID,
-    ) -> list[tuple[WorkspaceMembership, User]]:
-        await self.get_workspace_access(session, principal=principal, workspace_id=workspace_id)
-        return await SqlAlchemyTenantRepository(session).list_workspace_members(workspace_id)
+    ) -> list[WorkspaceMember]:
+        access = await self.get_workspace_access(
+            session, principal=principal, workspace_id=workspace_id
+        )
+        admin = has_permission(access.context.permissions, WORKSPACE_ADMIN)
+        # An inherited admin is not an extra workspace assignment. Never load email
+        # (including for sorting) when the caller cannot administer this directory.
+        inherited = {OrganizationRole.OWNER, OrganizationRole.ADMIN}
+        rows = await session.execute(
+            select(
+                OrganizationMembership.user_id,
+                User.email if admin else literal(""),
+                OrganizationMembership.role,
+                WorkspaceMembership.role,
+            )
+            .select_from(OrganizationMembership)
+            .join(User, User.id == OrganizationMembership.user_id)
+            .outerjoin(
+                WorkspaceMembership,
+                and_(
+                    WorkspaceMembership.user_id == OrganizationMembership.user_id,
+                    WorkspaceMembership.workspace_id == workspace_id,
+                ),
+            )
+            .where(
+                OrganizationMembership.organization_id == access.workspace.organization_id,
+                or_(
+                    OrganizationMembership.role.in_(inherited),
+                    WorkspaceMembership.role.is_not(None),
+                ),
+            )
+            .order_by(User.normalized_email if admin else User.id)
+        )
+        return [
+            WorkspaceMember(uid, email, org if org in inherited else role)
+            for uid, email, org, role in rows
+        ]
 
     async def add_workspace_member(
         self,
@@ -302,10 +463,16 @@ class TenantService:
             raise AgentHubError(
                 "WORKSPACE_MEMBER_EXISTS", "User is already a workspace member.", 409
             )
-        target_user = await session.get(User, user_id)
-        if target_user is None or target_org_membership is None:
+        if target_org_membership is None or not await session.scalar(
+            select(User.is_active).where(User.id == user_id).with_for_update(read=True)
+        ):
             raise AgentHubError("USER_NOT_IN_ORGANIZATION", "User is not in the organization.", 404)
-        membership = WorkspaceMembership(workspace_id=workspace_id, user_id=user_id, role=role)
+        membership = WorkspaceMembership(
+            organization_id=access.workspace.organization_id,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            role=role,
+        )
         session.add(membership)
         try:
             await session.flush()
@@ -468,6 +635,8 @@ class TenantService:
         organization_id: UUID,
         target_user_id: UUID,
     ) -> None:
+        await self._active_user_id(session, principal)
+        await workspace_rls.bind_principal(session, principal)
         memberships = await self._lock_organization_memberships(
             session, organization_id, principal, operation="organization_member_mutation"
         )
@@ -527,6 +696,8 @@ class TenantService:
         workspace_id: UUID,
         operation: str,
     ) -> tuple[WorkspaceAccess, list[OrganizationMembership]]:
+        await self._active_user_id(session, principal)
+        await workspace_rls.bind_principal(session, principal)
         tenant: TenantRepository = SqlAlchemyTenantRepository(session)
         workspace = await tenant.get_workspace(workspace_id)
         if workspace is None:
@@ -588,6 +759,7 @@ class TenantService:
                 operation=operation,
                 status_code=403,
             )
+        await workspace_rls.bind_membership_workspace(session, workspace_id)
         context = WorkspaceExecutionContext(
             organization=OrganizationContext(
                 principal=principal,
@@ -629,6 +801,7 @@ class TenantService:
         organization_id: UUID,
         operation: str,
     ) -> tuple[Organization, OrganizationMembership]:
+        await self._active_user_id(session, principal)
         organization = await session.get(Organization, organization_id)
         if organization is None:
             await self._deny(
@@ -718,7 +891,7 @@ class TenantService:
         try:
             ensure_not_last_owner(owner_count, current_role, new_role)
         except AgentHubError:
-            append_audit(
+            record_denial(
                 session,
                 action="last_owner_protection",
                 resource_type="organization_membership",
@@ -728,7 +901,6 @@ class TenantService:
                 organization_id=organization_id,
                 safe_metadata={"outcome": "denied"},
             )
-            await session.commit()
             raise
 
     async def _deny(
@@ -743,7 +915,7 @@ class TenantService:
         status_code: int,
         workspace_id: UUID | None = None,
     ) -> None:
-        append_audit(
+        record_denial(
             session,
             action="authorization_denied",
             resource_type=resource_type,
@@ -754,7 +926,6 @@ class TenantService:
             workspace_id=workspace_id,
             safe_metadata={"operation": operation},
         )
-        await session.commit()
         code = "RESOURCE_NOT_FOUND" if status_code == 404 else "FORBIDDEN"
         message = "Resource was not found." if status_code == 404 else "You do not have permission."
         raise AgentHubError(code, message, status_code)

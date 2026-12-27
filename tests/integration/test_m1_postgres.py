@@ -95,7 +95,9 @@ async def app(db_resources: tuple[AsyncEngine, async_sessionmaker[AsyncSession]]
 @pytest_asyncio.fixture
 async def client(app):
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as value:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", headers={"Origin": "http://test"}
+    ) as value:
         yield value
 
 
@@ -116,6 +118,17 @@ async def register(
 
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+async def accept_invite(client, organization_id, token):
+    url = "/api/v1/organization-invitations"
+    invitations = await client.get(url, headers=bearer(token))
+    assert invitations.status_code == 200, invitations.text
+    (invitation,) = [i for i in invitations.json() if i["organization_id"] == str(organization_id)]
+    accepted = await client.post(f"{url}/{invitation['id']}/accept", headers=bearer(token))
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["role"] == invitation["role"]
+    return accepted.json()
 
 
 def error_code(response: httpx.Response) -> str:
@@ -261,7 +274,7 @@ async def test_auth_rotation_reuse_and_logout_are_postgres_backed(
         reused = await reused_client.post(
             "/api/v1/auth/refresh",
             cookies={COOKIE_NAME: old_refresh},
-            headers={"X-Request-ID": "m1-reuse"},
+            headers={"X-Request-ID": "m1-reuse", "Origin": "http://test"},
         )
     assert reused.status_code == 401
     assert error_code(reused) == "REFRESH_TOKEN_REUSE"
@@ -301,7 +314,7 @@ async def test_concurrent_refresh_only_one_request_succeeds(
             return await value.post(
                 "/api/v1/auth/refresh",
                 cookies={COOKIE_NAME: refresh_token},
-                headers={"X-Request-ID": request_id},
+                headers={"X-Request-ID": request_id, "Origin": "http://test"},
             )
 
     responses = await asyncio.gather(
@@ -319,7 +332,11 @@ async def test_concurrent_refresh_only_one_request_succeeds(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as fresh:
-        followup = await fresh.post("/api/v1/auth/refresh", cookies={COOKIE_NAME: replacement})
+        followup = await fresh.post(
+            "/api/v1/auth/refresh",
+            cookies={COOKIE_NAME: replacement},
+            headers={"Origin": "http://test"},
+        )
     assert followup.status_code == 401
     assert error_code(followup) == "REFRESH_TOKEN_REVOKED"
 
@@ -337,7 +354,7 @@ async def test_auth_failures_are_uniform_and_expired_credentials_rejected(
         json={"email": email, "password": "correct horse battery staple"},
     )
     assert duplicate.status_code == 409
-    assert error_code(duplicate) == "EMAIL_ALREADY_REGISTERED"
+    assert error_code(duplicate) == "REGISTRATION_UNAVAILABLE"
 
     wrong_password = await client.post(
         "/api/v1/auth/login",
@@ -352,7 +369,9 @@ async def test_auth_failures_are_uniform_and_expired_credentials_rejected(
     assert wrong_password.json()["error"]["message"] == unknown_email.json()["error"]["message"]
 
     settings = Settings(testing=True)
-    expired_access = issue_access_token(user_id, settings, datetime.now(UTC) - timedelta(hours=2))
+    expired_access = issue_access_token(
+        user_id, settings, datetime.now(UTC) - timedelta(hours=2), family_id=uuid4()
+    )
     expired_access_response = await client.get(
         "/api/v1/organizations", headers=bearer(expired_access)
     )
@@ -548,6 +567,7 @@ async def test_tenant_rbac_and_owner_protection_use_database_state(
                 new_role="ADMIN",
             )
 
+    async with factory() as session:
         logs = list(
             (
                 await session.scalars(
@@ -569,7 +589,7 @@ async def test_organization_membership_api_enforces_role_matrix_and_tenant_scope
     owner_id, owner_token, _, _ = await register(client)
     admin_id, admin_token, _, _ = await register(client)
     member_id, member_token, _, _ = await register(client)
-    second_owner_id, _, _, _ = await register(client)
+    second_owner_id, second_owner_token, _, _ = await register(client)
     outsider_id, outsider_token, _, _ = await register(client)
 
     organization_response = await client.post(
@@ -588,18 +608,21 @@ async def test_organization_membership_api_enforces_role_matrix_and_tenant_scope
     assert listed_payload[0]["user_id"] == str(owner_id)
     assert listed_payload[0]["role"] == "OWNER"
 
-    for user_id, role in (
-        (admin_id, "ADMIN"),
-        (member_id, "MEMBER"),
-        (second_owner_id, "OWNER"),
+    for user_id, token, role in (
+        (admin_id, admin_token, "ADMIN"),
+        (member_id, member_token, "MEMBER"),
+        (second_owner_id, second_owner_token, "OWNER"),
     ):
         added = await client.post(
             members_url,
             json={"user_id": str(user_id), "role": role},
             headers=bearer(owner_token),
         )
-        assert added.status_code == 201, added.text
-        assert added.json()["role"] == role
+        assert added.status_code == 202 and added.json() == {"status": "received"}
+        before = await client.get(members_url, headers=bearer(token))
+        assert before.status_code == 404
+        member = await accept_invite(client, organization_id, token)
+        assert member["role"] == role and member["user_id"] == str(user_id)
 
     member_denied = await client.get(members_url, headers=bearer(member_token))
     assert member_denied.status_code == 403
@@ -621,7 +644,7 @@ async def test_organization_membership_api_enforces_role_matrix_and_tenant_scope
         json={"user_id": str(uuid4()), "role": "MEMBER"},
         headers=bearer(owner_token),
     )
-    assert unknown_user.status_code == 404
+    assert unknown_user.status_code == 202 and unknown_user.json() == {"status": "received"}
 
     admin_owner_add = await client.post(
         members_url,
@@ -670,7 +693,8 @@ async def test_removing_org_membership_clears_workspace_access_in_same_transacti
         json={"user_id": str(user_id), "role": "MEMBER"},
         headers=bearer(owner_token),
     )
-    assert added_org.status_code == 201
+    assert added_org.status_code == 202
+    await accept_invite(client, organization_id, user_token)
     workspace_response = await client.post(
         "/api/v1/workspaces",
         json={"organization_id": str(organization_id), "name": f"Lifecycle {uuid4()}"},
@@ -694,7 +718,8 @@ async def test_removing_org_membership_clears_workspace_access_in_same_transacti
         json={"user_id": str(user_id), "role": "MEMBER"},
         headers=bearer(owner_token),
     )
-    assert readded.status_code == 201
+    assert readded.status_code == 202
+    await accept_invite(client, organization_id, user_token)
     access_after_rejoin = await client.get(
         f"/api/v1/workspaces/{workspace_id}", headers=bearer(user_token)
     )
@@ -720,7 +745,8 @@ async def test_workspace_creation_denials_distinguish_member_and_outsider(
         json={"user_id": str(member_id), "role": "MEMBER"},
         headers=bearer(owner_token),
     )
-    assert added.status_code == 201
+    assert added.status_code == 202
+    await accept_invite(client, organization_id, member_token)
 
     member_create = await client.post(
         "/api/v1/workspaces",
@@ -749,7 +775,7 @@ async def test_last_owner_protection_serializes_independent_postgres_transaction
 ) -> None:
     _, factory = db_resources
     owner_one_id, owner_one_token, _, _ = await register(client)
-    owner_two_id, _, _, _ = await register(client)
+    owner_two_id, owner_two_token, _, _ = await register(client)
     organization_response = await client.post(
         "/api/v1/organizations",
         json={"name": f"Concurrent owners {uuid4()}"},
@@ -761,7 +787,8 @@ async def test_last_owner_protection_serializes_independent_postgres_transaction
         json={"user_id": str(owner_two_id), "role": "OWNER"},
         headers=bearer(owner_one_token),
     )
-    assert added.status_code == 201
+    assert added.status_code == 202
+    await accept_invite(client, organization_id, owner_two_token)
 
     async def remove_owner(actor_user_id: UUID, target_user_id: UUID, request_id: str) -> str:
         async with factory() as session:

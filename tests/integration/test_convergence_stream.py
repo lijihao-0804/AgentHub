@@ -18,7 +18,6 @@ from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.control_plane.models import WorkspaceMembership
 from packages.control_plane.services import TenantService
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import ModelResponse
@@ -29,6 +28,7 @@ from tests.integration.test_hidden_turn_identity import _thread
 from tests.integration.test_m4c_agent_runtime import ScriptedGateway
 from tests.integration.test_m5a_approval_runtime import db_factory as db_factory
 from tests.integration.test_m5a_approval_runtime import migrated_database as migrated_database
+from tests.support.team8_auth import session_token
 
 pytestmark = [
     pytest.mark.integration,
@@ -94,7 +94,7 @@ async def test_stream_filters_frame_buffered_before_membership_downgrade(db_fact
     settings = Settings(testing=True)
     app = create_app(settings)
     app.state.db_session_factory = db_factory
-    token = issue_access_token(actor.id, settings)
+    token = await session_token(db_factory, actor.id, settings)
     request = Request(
         {
             "type": "http",

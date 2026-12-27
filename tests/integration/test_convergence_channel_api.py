@@ -7,7 +7,6 @@ import httpx
 from apps.api import online_coverage as endpoint
 from apps.api.app import create_app
 from packages.control_plane.models import User
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.evaluation.online import OnlineEvaluationService
 from packages.threads.models import AgentThread
@@ -18,6 +17,7 @@ from tests.integration.test_coach_chat import (
     migrated_database,
     pytestmark,
 )
+from tests.support.team8_auth import session_token
 
 __all__ = ["chat", "db_factory", "migrated_database", "pytestmark"]
 
@@ -50,7 +50,9 @@ async def test_coverage_control_plane_scope_and_revocation(chat, db_factory, mon
         base_url="http://test" + prefix,
     ) as client:
         assert (await client.get(uri)).status_code == 401
-        client.headers.update({"Authorization": "Bearer " + issue_access_token(actor, settings)})
+        client.headers.update(
+            {"Authorization": "Bearer " + await session_token(db_factory, actor, settings)}
+        )
         response = await client.get(uri)
         assert response.status_code == 200, response.status_code
         assert "no-store" in response.headers["Cache-Control"]

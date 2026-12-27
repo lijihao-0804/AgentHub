@@ -11,6 +11,7 @@ from packages.agent_runtime import summary_models as _summary_models  # noqa: F4
 from packages.approvals import models as _approval_models  # noqa: F401
 from packages.artifacts import models as _artifact_models  # noqa: F401
 from packages.control_plane import models as _control_plane_models  # noqa: F401
+from packages.control_plane import organization_invitations as _invitations  # noqa: F401
 from packages.core.config.settings import get_settings
 from packages.core.database import Base
 from packages.evaluation import env_registry as _evaluation_env_registry  # noqa: F401

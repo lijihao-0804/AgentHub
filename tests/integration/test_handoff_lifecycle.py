@@ -19,7 +19,6 @@ from packages.control_plane.models import (
 )
 from packages.control_plane.rbac import HANDOFF_HANDLE
 from packages.control_plane.services import TenantService
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.thread_adapter import ThreadProtection
@@ -29,6 +28,7 @@ from packages.threads.service import ThreadService
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m5a_approval_runtime import db_factory as db_factory
 from tests.integration.test_m5a_approval_runtime import migrated_database as migrated_database
+from tests.support.team8_auth import session_token
 
 pytestmark = [
     pytest.mark.integration,
@@ -181,14 +181,27 @@ async def test_two_members_claim_only_once_and_reassignment_revokes_handler(db_f
     winner = winners[0]
     old_ctx = first_ctx if winner.claimed_by == first.id else second_ctx
     target = second if winner.claimed_by == first.id else first
+    target_ctx = second_ctx if winner.claimed_by == first.id else first_ctx
     a = await service.assign(base["context"], a.id, expected_version=2, assignee_id=target.id)
     with pytest.raises(AgentHubError) as error:
         await service.close(
             old_ctx, a.id, expected_version=3, reason="wrong handler", unresolved_items=[]
         )
     assert error.value.status_code == 403
-    with pytest.raises(AgentHubError):
+    with pytest.raises(AgentHubError) as denied:
         await service.claim(old_ctx, a.id, expected_version=3)
+    assert denied.value.status_code == 403
+    with pytest.raises(AgentHubError) as conflict:
+        await service.close(
+            target_ctx, a.id, expected_version=3, reason="not claimed", unresolved_items=[]
+        )
+    assert conflict.value.status_code == 409 and conflict.value.code == "HANDOFF_STATE_CONFLICT"
+    await service.claim(target_ctx, a.id, expected_version=3)
+    with pytest.raises(AgentHubError) as wrong_handler:
+        await service.close(
+            old_ctx, a.id, expected_version=4, reason="wrong handler", unresolved_items=[]
+        )
+    assert wrong_handler.value.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -304,7 +317,7 @@ async def test_handoff_routes_real_auth_and_strict_envelope(db_factory):
     settings = Settings(testing=True)
     app = create_app(settings)
     app.state.db_session_factory = db_factory
-    token = issue_access_token(base["user"].id, settings)
+    token = await session_token(db_factory, base["user"].id, settings)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",

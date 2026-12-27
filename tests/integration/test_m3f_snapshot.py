@@ -23,7 +23,6 @@ from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_ingestion_queue, get_retrieval_components
 from apps.worker.tasks.knowledge import _process_knowledge_ingestion
 from packages.control_plane.models import Organization, OrganizationMembership, User, Workspace
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
@@ -49,6 +48,7 @@ from packages.knowledge.models import (
     RevisionLifecycleStatus,
 )
 from packages.knowledge.snapshots import KnowledgeSnapshotService
+from tests.support.team8_auth import session_token
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
 pytestmark = [
@@ -273,7 +273,7 @@ async def test_layout_upload_to_frozen_preview_and_retrieval(
     app.state.db_session_factory = db_factory
     app.dependency_overrides[get_ingestion_queue] = LocalQueue
     app.dependency_overrides[get_retrieval_components] = lambda: components
-    token = issue_access_token(bundle.user_id, settings)
+    token = await session_token(db_factory, bundle.user_id, settings)
     base = f"/api/v1/workspaces/{bundle.workspace_id}/knowledge-bases"
     ocr = [{"type": "text", "text": "第二页 2026", "page_idx": 1, "bbox": [57, 352, 321, 578]}]
     try:
@@ -350,7 +350,9 @@ async def test_overlapping_revision_uploads_both_publish_distinct_numbers(db_fac
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
-        headers={"Authorization": f"Bearer {issue_access_token(bundle.user_id, settings)}"},
+        headers={
+            "Authorization": f"Bearer {await session_token(db_factory, bundle.user_id, settings)}"
+        },
     ) as client:
         async with db_factory() as gate:
             # Pause inserts while allowing reads, so both requests overlap even on fast hosts.
@@ -401,7 +403,7 @@ async def test_snapshot_api_materializes_and_reuses_current_snapshot(
             yield session
 
     app.dependency_overrides[get_db_session] = override_db
-    token = issue_access_token(bundle.user_id, settings)
+    token = await session_token(db_factory, bundle.user_id, settings)
     path = (
         f"/api/v1/workspaces/{bundle.workspace_id}/"
         f"knowledge-bases/{bundle.knowledge_base_id}/snapshots"
@@ -604,8 +606,12 @@ class _BarrierSnapshotService(KnowledgeSnapshotService):
     def __init__(self, barrier: asyncio.Barrier) -> None:
         self.barrier = barrier
 
-    async def _current_revisions(self, session, workspace_id, knowledge_base_id):
-        revisions = await super()._current_revisions(session, workspace_id, knowledge_base_id)
+    async def _current_revisions(
+        self, session, workspace_id, knowledge_base_id, *, exclude_superseded=False
+    ):
+        revisions = await super()._current_revisions(
+            session, workspace_id, knowledge_base_id, exclude_superseded=exclude_superseded
+        )
         await self.barrier.wait()
         return revisions
 

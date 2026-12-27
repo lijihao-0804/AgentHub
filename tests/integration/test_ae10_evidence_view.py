@@ -14,7 +14,6 @@ from apps.api.app import create_app
 from packages.agent_runtime.models import AgentRun, RunStep
 from packages.approvals.models import Approval
 from packages.control_plane.models import OrganizationMembership, User, WorkspaceMembership
-from packages.core.auth.security import issue_access_token
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
@@ -34,6 +33,7 @@ from tests.integration.test_m7c_experiment_runner import (
     db_factory,
     migrated_database,
 )
+from tests.support.team8_auth import SessionAuth
 
 __all__ = ["db_factory", "migrated_database"]
 
@@ -454,11 +454,10 @@ async def _seed_evidence_case(db_factory):
 
 
 def _client(app, user_id: UUID, settings: Settings) -> httpx.AsyncClient:
-    token = issue_access_token(user_id, settings)
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://ae10.test",
-        headers={"Authorization": "Bearer " + token},
+        auth=SessionAuth(app, user_id, settings),
     )
 
 

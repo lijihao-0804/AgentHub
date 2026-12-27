@@ -52,6 +52,7 @@ class AuthService(Protocol):
         *,
         refresh_token: str | None,
         request_id: str,
+        access_token: str | None = None,
     ) -> None: ...
 
     async def logout_all(

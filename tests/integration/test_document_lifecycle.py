@@ -28,7 +28,6 @@ from apps.api.app import create_app
 from apps.api.dependencies import get_db_session
 from packages.control_plane.audit import AuditLog
 from packages.control_plane.models import Organization, OrganizationMembership, User, Workspace
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
@@ -39,6 +38,7 @@ from packages.core.execution_context.models import (
 )
 from packages.knowledge.models import Document, KnowledgeBase
 from packages.knowledge.services import KnowledgeService
+from tests.support.team8_auth import session_token
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
 pytestmark = [
@@ -348,7 +348,7 @@ async def test_the_document_listing_shows_a_document_was_superseded(db_factory) 
             yield session
 
     app.dependency_overrides[get_db_session] = override_db
-    token = issue_access_token(bundle.user_id, settings)
+    token = await session_token(db_factory, bundle.user_id, settings)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         listed = await client.get(
@@ -377,7 +377,7 @@ async def test_the_patch_route_applies_and_rejects_unknown_fields(db_factory) ->
             yield session
 
     app.dependency_overrides[get_db_session] = override_db
-    token = issue_access_token(bundle.user_id, settings)
+    token = await session_token(db_factory, bundle.user_id, settings)
     path = (
         f"/api/v1/workspaces/{bundle.workspace_id}/"
         f"knowledge-bases/{bundle.knowledge_base_id}/documents/{bundle.v1_document_id}"

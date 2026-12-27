@@ -23,7 +23,6 @@ from packages.agent_runtime.publish import AgentPublishService
 from packages.control_plane.models import OrganizationMembership, User
 from packages.control_plane.rbac import ORGANIZATION_ADMIN_PERMISSIONS
 from packages.control_plane.services import TenantService
-from packages.core.auth.security import issue_access_token
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.execution_context.models import PrincipalContext
@@ -36,6 +35,7 @@ from packages.model_gateway.credentials import (
 )
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.support.ae6b_worker_supervisor import AE6BWorkerSupervisor
+from tests.support.team8_auth import SessionAuth
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON = Path(sys.executable)
@@ -206,11 +206,10 @@ class ApiEvaluation:
         app = create_app(settings)
         app.state.db_session_factory = factory
         self.app = app
-        token = issue_access_token(agent.owner_id, settings)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://ae6b.test",
-            headers={"Authorization": "Bearer " + token},
+            auth=SessionAuth(app, agent.owner_id, settings),
         )
 
     async def close(self):

@@ -14,11 +14,11 @@ from sqlalchemy import func, select
 from apps.api.app import create_app
 from apps.api.dependencies import get_db_session
 from packages.agent_runtime.models import AgentRun
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.feedback.models import RunFeedback
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m7c_experiment_runner import db_factory, migrated_database
+from tests.support.team8_auth import session_token
 
 __all__ = ["db_factory", "migrated_database"]
 pytestmark = [
@@ -80,7 +80,9 @@ async def test_two_tenant_read_write_matrix_and_healthy_control(db_factory):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
-        headers={"Authorization": f"Bearer {issue_access_token(a['user'].id, settings)}"},
+        headers={
+            "Authorization": f"Bearer {await session_token(db_factory, a['user'].id, settings)}"
+        },
     ) as client:
         for kind, method, path, body in trials:
             response = await client.request(method, path, json=body)

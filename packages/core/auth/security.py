@@ -9,8 +9,18 @@ from uuid import UUID, uuid4
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from pydantic import SecretStr
 
 from packages.core.config.settings import Settings
+
+ACCESS_ISSUER = "agenthub-auth"
+ACCESS_AUDIENCE = "agenthub-api"
+_ACCESS_CLAIMS = ("sub", "jti", "iat", "exp", "iss", "aud", "fid")
+
+
+def _jwt_key(settings: Settings) -> str:
+    key = settings.auth_jwt_secret
+    return key.get_secret_value() if isinstance(key, SecretStr) else key
 
 
 class InvalidAccessToken(ValueError):
@@ -60,10 +70,15 @@ def issue_access_token(
     settings: Settings,
     now: datetime | None = None,
     *,
-    family_id: UUID | None = None,
+    family_id: UUID,
 ) -> str:
+    if not isinstance(family_id, UUID):
+        raise ValueError("access tokens require a session family")
     issued_at = now or datetime.now(UTC)
     claims = {
+        "iss": ACCESS_ISSUER,
+        "aud": ACCESS_AUDIENCE,
+        "fid": str(family_id),
         "sub": str(user_id),
         "jti": str(uuid4()),
         "iat": int(issued_at.timestamp()),
@@ -71,37 +86,33 @@ def issue_access_token(
             (issued_at + timedelta(seconds=settings.auth_access_token_ttl_seconds)).timestamp()
         ),
     }
-    # Bind the access token to its refresh-session family so it can be revoked
-    # before expiry (logout / reuse detection / admin revoke-all).
-    if family_id is not None:
-        claims["fid"] = str(family_id)
-    return jwt.encode(claims, settings.auth_jwt_secret, algorithm="HS256")
+    return jwt.encode(claims, _jwt_key(settings), algorithm="HS256")
 
 
 def decode_access_token(token: str, settings: Settings) -> dict[str, object]:
     try:
         claims = jwt.decode(
             token,
-            settings.auth_jwt_secret,
+            _jwt_key(settings),
             algorithms=["HS256"],
-            options={"require": ["sub", "jti", "iat", "exp"]},
+            issuer=ACCESS_ISSUER,
+            audience=ACCESS_AUDIENCE,
+            options={"require": list(_ACCESS_CLAIMS), "strict_aud": True},
         )
     except jwt.ExpiredSignatureError as exc:
         raise ExpiredAccessToken("access token expired") from exc
-    except jwt.InvalidTokenError as exc:
+    except (jwt.InvalidTokenError, TypeError, ValueError, OverflowError) as exc:
         raise InvalidAccessToken("invalid access token") from exc
 
-    if set(claims) - {"fid"} != {"sub", "jti", "iat", "exp"}:
+    if set(claims) != set(_ACCESS_CLAIMS):
         raise InvalidAccessToken("unsupported access token claims")
-    if not isinstance(claims["sub"], str) or not isinstance(claims["jti"], str):
-        raise InvalidAccessToken("invalid access token identity claims")
-    try:
-        UUID(claims["sub"])
-    except ValueError as exc:
-        raise InvalidAccessToken("invalid access token subject") from exc
-    if "fid" in claims:
+    if type(claims["iat"]) is not int or type(claims["exp"]) is not int:
+        raise InvalidAccessToken("invalid access token timestamps")
+    for field in ("sub", "jti", "fid"):
+        if not isinstance(claims[field], str):
+            raise InvalidAccessToken("invalid access token identity claims")
         try:
-            UUID(str(claims["fid"]))
-        except (ValueError, TypeError) as exc:
-            raise InvalidAccessToken("invalid access token family") from exc
+            UUID(claims[field])
+        except ValueError as exc:
+            raise InvalidAccessToken("invalid access token identity claims") from exc
     return claims

@@ -13,7 +13,6 @@ from sqlalchemy import select
 
 from apps.api.app import create_app
 from apps.api.knowledge_dependencies import get_retrieval_components
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.knowledge.adapters.fakes import (
     DeterministicFakeDenseEmbedder,
@@ -35,6 +34,7 @@ from tests.integration.test_coach_publish import (
     db_factory,
     migrated_database,
 )
+from tests.support.team8_auth import session_token
 from tests.support.wiki import add_source, seed_wiki
 
 __all__ = ["db_factory", "migrated_database"]
@@ -93,12 +93,12 @@ async def _retrieve(client, factory, index, user, outsider, kb):
     components = await _index_sources(factory, index, kb)
     app.dependency_overrides[get_retrieval_components] = lambda: components
 
-    def auth(context):
-        token = issue_access_token(UUID(str(context.user_id)), app.state.settings)
+    async def auth(context):
+        token = await session_token(factory, UUID(str(context.user_id)), app.state.settings)
         return {"Authorization": "Bearer " + token}
 
     base = f"/api/v1/workspaces/{user.workspace_id}/knowledge-bases/{kb}"
-    snapshot = await client.post(base + "/snapshots", headers=auth(user))
+    snapshot = await client.post(base + "/snapshots", headers=await auth(user))
     assert snapshot.status_code == 201, snapshot.text
     query = {
         "knowledge_snapshot_id": snapshot.json()["id"],
@@ -107,10 +107,10 @@ async def _retrieve(client, factory, index, user, outsider, kb):
         "final_top_k": 4,
     }
     path = base + "/retrieval/playground"
-    denied = await client.post(path, headers=auth(outsider), json=query)
+    denied = await client.post(path, headers=await auth(outsider), json=query)
     assert denied.status_code == 404
     _absent(("HEARTBEAT_TTL", "TeamOnly", "NotShared"), denied.text)
-    result = await client.post(path, headers=auth(user), json=query)
+    result = await client.post(path, headers=await auth(user), json=query)
     assert result.status_code == 200, result.text
     data = result.json()
     assert data["snapshot_id"] == query["knowledge_snapshot_id"]

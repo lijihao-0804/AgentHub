@@ -10,7 +10,6 @@ from sqlalchemy import func, select
 from apps.api.app import create_app
 from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.evaluation.online import OnlineEvaluationService, inclusion_bucket, terminal
 from packages.evaluation.online.models import EvaluationOnlineSample as Sample
@@ -24,6 +23,7 @@ from tests.integration.test_coach_chat import (
     migrated_database,
     pytestmark,
 )
+from tests.support.team8_auth import session_token
 
 __all__ = ["chat", "db_factory", "migrated_database", "pytestmark"]
 
@@ -54,7 +54,7 @@ async def test_terminal_receipt_repair_and_coach_revocation(chat, db_factory, mo
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url=prefix,
-            headers={"Authorization": "Bearer " + issue_access_token(actor, settings)},
+            headers={"Authorization": "Bearer " + await session_token(db_factory, actor, settings)},
         ) as client:
             opened = await client.post(f"agents/{agent}/threads", json={"title": "offline"})
             assert opened.status_code == 201

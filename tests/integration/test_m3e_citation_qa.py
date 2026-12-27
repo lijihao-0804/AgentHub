@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from apps.api.app import create_app
 from apps.api.knowledge_dependencies import get_citation_qa_generator, get_retrieval_components
 from packages.control_plane.models import Organization, OrganizationMembership, User, Workspace
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.knowledge.adapters.fakes import (
@@ -44,6 +43,7 @@ from packages.model_gateway.credentials import (
 )
 from packages.model_gateway.gateway import SessionScopedModelGenerator, SqlAlchemyModelGateway
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from tests.support.team8_auth import session_token
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
 TEST_QDRANT_URL = os.environ.get("AGENTHUB_TEST_QDRANT_URL", "http://127.0.0.1:6333").strip()
@@ -331,7 +331,7 @@ async def test_citation_qa_uses_real_tenant_postgres_and_qdrant(
 
     app.dependency_overrides[get_retrieval_components] = override_components
     app.dependency_overrides[get_citation_qa_generator] = override_gateway
-    token = issue_access_token(user_id, settings)
+    token = await session_token(db_factory, user_id, settings)
     model_profile_id = await _seed_model_profile(db_factory, workspace_id=workspace_id)
     payload = {
         "workspace_id": str(workspace_id),
@@ -395,7 +395,7 @@ async def test_citation_qa_rejects_cross_workspace_model_profile_before_adapter(
 
     app.dependency_overrides[get_retrieval_components] = override_components
     app.dependency_overrides[get_citation_qa_generator] = override_gateway
-    token = issue_access_token(user_id, settings)
+    token = await session_token(db_factory, user_id, settings)
     payload = {
         "workspace_id": str(workspace_id),
         "knowledge_base_id": str(knowledge_base_id),
@@ -485,7 +485,10 @@ async def test_sql_connection_available_while_rag_provider_waits(db_factory, mon
                 client.post(
                     url,
                     json=payload,
-                    headers={"Authorization": "Bearer " + issue_access_token(user_id, settings)},
+                    headers={
+                        "Authorization": "Bearer "
+                        + await session_token(db_factory, user_id, settings)
+                    },
                 )
             )
             entered_task = asyncio.create_task(entered.wait())

@@ -821,6 +821,16 @@ async def test_update_before_revoke_records_both_roles_and_rejoin_keeps_no_old_r
             role="MEMBER",
         )
     async with factory() as session:
+        recipient = PrincipalContext(
+            request_id=f"accept-{uuid4()}",
+            trace_id=f"accept-{uuid4()}",
+            user_id=str(member_fixture["target_id"]),
+        )
+        [(invite, _)] = await service.list_organization_invitations(session, principal=recipient)
+        await service.accept_organization_invitation(
+            session, principal=recipient, invitation_id=invite.id
+        )
+    async with factory() as session:
         with pytest.raises(AgentHubError) as denied:
             await service.get_workspace_access(
                 session,

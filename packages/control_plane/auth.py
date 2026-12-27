@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,8 +16,12 @@ from packages.control_plane.repositories import (
     SqlAlchemyUserRepository,
 )
 from packages.control_plane.repository_contracts import AuthSessionRepository, UserRepository
+from packages.core.auth.limits import MinuteBudget, password_work
 from packages.core.auth.security import (
+    ExpiredAccessToken,
+    InvalidAccessToken,
     PasswordService,
+    decode_access_token,
     hash_refresh_token,
     issue_access_token,
     new_refresh_token,
@@ -26,6 +30,8 @@ from packages.core.auth.security import (
 from packages.core.auth.service import INVALID_CREDENTIALS, AuthenticationResult, AuthService
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+
+_LOGIN_FAILURES = MinuteBudget()
 
 
 class _AuditWriter(Protocol):
@@ -77,14 +83,17 @@ class ControlPlaneAuthService:
     ) -> AuthenticationResult:
         users = self._users(session)
         normalized_email = normalize_email(email)
+        # Bound CPU/memory use before checking out a database connection and do
+        # the same password work for an existing address.
+        password_hash = await password_work(self.passwords.hash, password)
         if await users.get_by_normalized_email(normalized_email) is not None:
-            raise AgentHubError("EMAIL_ALREADY_REGISTERED", "Email is already registered.", 409)
+            raise AgentHubError("REGISTRATION_UNAVAILABLE", "Registration unavailable.", 409)
 
         user = users.add(
             User(
                 email=email.strip(),
                 normalized_email=normalized_email,
-                password_hash=await asyncio.to_thread(self.passwords.hash, password),
+                password_hash=password_hash,
             )
         )
         try:
@@ -92,7 +101,7 @@ class ControlPlaneAuthService:
         except IntegrityError as exc:
             await session.rollback()
             raise AgentHubError(
-                "EMAIL_ALREADY_REGISTERED", "Email is already registered.", 409
+                "REGISTRATION_UNAVAILABLE", "Registration unavailable.", 409
             ) from exc
         try:
             result = await self._create_session(
@@ -114,20 +123,23 @@ class ControlPlaneAuthService:
     ) -> AuthenticationResult:
         users = self._users(session)
         user = await users.get_by_normalized_email(normalize_email(email))
-        valid_password = await asyncio.to_thread(
+        valid_password = await password_work(
             self.passwords.verify, user.password_hash if user else None, password
         )
         if user is None or not user.is_active or not valid_password:
-            self._audit(
-                session,
-                action="login_failure",
-                resource_type="user",
-                resource_id=str(user.id) if user else None,
-                request_id=request_id,
-                actor_user_id=None,
-                safe_metadata={"reason": "invalid_credentials"},
-            )
-            await session.commit()
+            if _LOGIN_FAILURES.allow(user.id if user else None, 4) and _LOGIN_FAILURES.allow(
+                "all", 128
+            ):
+                self._audit(
+                    session,
+                    action="login_failure",
+                    resource_type="user",
+                    resource_id=str(user.id) if user else None,
+                    request_id=request_id,
+                    actor_user_id=None,
+                    safe_metadata={"reason": "invalid_credentials"},
+                )
+                await session.commit()
             raise AgentHubError("INVALID_CREDENTIALS", INVALID_CREDENTIALS, 401)
 
         result = await self._create_session(
@@ -221,14 +233,44 @@ class ControlPlaneAuthService:
         *,
         refresh_token: str | None,
         request_id: str,
+        access_token: str | None = None,
     ) -> None:
-        if not refresh_token:
-            return
         sessions = self._sessions(session)
-        current = await sessions.get_for_refresh_update(hash_refresh_token(refresh_token))
-        if current is None:
-            return
         now = datetime.now(UTC)
+        if access_token is not None:
+            try:
+                claims = decode_access_token(access_token, self.settings)
+            except ExpiredAccessToken as exc:
+                raise AgentHubError(
+                    "ACCESS_TOKEN_EXPIRED", "Access token has expired.", 401
+                ) from exc
+            except InvalidAccessToken as exc:
+                raise AgentHubError(
+                    "INVALID_ACCESS_TOKEN", "Access token is invalid.", 401
+                ) from exc
+            # Never revoke a different account or browser session on a mixed request.
+            user_id, family_id = UUID(str(claims["sub"])), UUID(str(claims["fid"]))
+            statement = select(AuthSession).where(
+                AuthSession.user_id == user_id,
+                AuthSession.family_id == family_id,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.expires_at > now,
+            )
+            if refresh_token:
+                statement = statement.where(
+                    AuthSession.token_hash == hash_refresh_token(refresh_token)
+                )
+            current = await session.scalar(
+                statement.order_by(AuthSession.id).limit(1).with_for_update()
+            )
+            if current is None:
+                raise AgentHubError("ACCESS_TOKEN_REVOKED", "Access token is not active.", 401)
+        elif refresh_token:
+            current = await sessions.get_for_refresh_update(hash_refresh_token(refresh_token))
+            if current is None or current.revoked_at is not None:
+                return
+        else:
+            return
         await sessions.revoke_family(current.family_id, now)
         self._audit(
             session,

@@ -15,7 +15,6 @@ from packages.control_plane.models import (
     Workspace,
     WorkspaceMembership,
 )
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.threads.models import AgentThread
 from tests.integration.test_coach_chat import (
@@ -28,6 +27,7 @@ from tests.integration.test_coach_chat import (
     pytestmark,
 )
 from tests.integration.test_thread_history_m3 import _add_exchange, _create_thread
+from tests.support.team8_auth import session_token
 
 __all__ = ["chat", "db_factory", "migrated_database", "pytestmark"]
 
@@ -126,7 +126,8 @@ async def test_workspace_readers_cannot_browse_active_or_revoked_coach(
     )
     app.state.agent_run_service = service
     identities = [
-        {"Authorization": "Bearer " + issue_access_token(reader, settings)} for reader in readers
+        {"Authorization": "Bearer " + await session_token(db_factory, reader, settings)}
+        for reader in readers
     ]
     try:
         async with httpx.AsyncClient(

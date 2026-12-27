@@ -17,7 +17,6 @@ from apps.api.dependencies import get_db_session
 from packages.agent_runtime.adapters.langgraph.checkpoint import checkpoint_config
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.control_plane.models import AuditLog
-from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.build_identity import StaticBuildIdentityProvider
@@ -43,6 +42,7 @@ from tests.integration.test_m7c_experiment_runner import (
     db_factory,
     migrated_database,
 )
+from tests.support.team8_auth import session_token
 
 __all__ = ["db_factory", "migrated_database"]
 pytestmark = [
@@ -556,7 +556,7 @@ async def test_feedback_public_api_routes_and_error_envelope(db_factory):
             yield session
 
     app.dependency_overrides[get_db_session] = db
-    token = issue_access_token(base["user"].id, settings)
+    token = await session_token(db_factory, base["user"].id, settings)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",

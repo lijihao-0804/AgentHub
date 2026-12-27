@@ -67,7 +67,9 @@ async def test_auth_routes_rotate_and_revoke_on_the_request_session():
     payload = {"email": "User@example.test", "password": "test-only-password"}
     cookie = settings.auth_refresh_cookie_name
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="https://test/api/v1/auth/"
+        transport=httpx.ASGITransport(app=app),
+        base_url="https://test/api/v1/auth/",
+        headers={"Origin": "https://test"},
     ) as client:
         session.execute.return_value = _row(None)
         registered = await client.post("register", json=payload)
