@@ -20,6 +20,7 @@ from packages.agent_runtime.models import (
     Tool,
 )
 from packages.agent_runtime.publish import AgentPublishService
+from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
@@ -137,7 +138,8 @@ async def test_h12_latest_keyset_paginates_past_ten_revoked_rows(
 
     import packages.agent_runtime.publish as publish_module
 
-    async def sources(_session, _context, row, **_kwargs):
+    async def sources(_session, context, row, **_kwargs):
+        assert context is owner
         if row.id in revoked_ids:
             raise AgentHubError("WIKI_SOURCE_REVOKED", "Revoked fixture.")
         return []
@@ -150,11 +152,28 @@ async def test_h12_latest_keyset_paginates_past_ten_revoked_rows(
     async with db_factory() as session:
         agent = await session.get(Agent, base["version"].agent_id)
         assert agent is not None
-        resolved = await AgentPublishService()._resolve_wiki_binding(
+        publisher = AgentPublishService()
+        # The shared run fixture deliberately limits even the seeded owner's access.
+        run_context = base["context"]
+        access = await TenantService().get_workspace_access(
             session,
-            base["context"],
-            agent,
+            principal=run_context.organization.principal,
+            workspace_id=base["workspace_id"],
         )
+        owner = access.context
+        assert owner.organization.org_role == "OWNER"
+        assert {"agent_edit", "knowledge_run"} <= owner.permissions
+        assert "knowledge_run" not in run_context.permissions
+        with pytest.raises(AgentHubError) as denied:
+            await publisher._resolve_wiki_binding(session, run_context, agent)
+        assert (denied.value.code, denied.value.status_code) == ("FORBIDDEN", 403)
+
+        resolved = await publisher._resolve_wiki_binding(session, owner, agent)
+        published = await publisher.publish(session, owner, agent.id)
+        stored = await session.get(AgentVersion, published.id)
+        assert stored is not None
+        assert stored.created_by == base["user"].id
+        assert stored.resolved_spec["wiki_binding"] == resolved
 
     assert resolved is not None
     assert resolved["wiki_publication_id"] == str(live.id)

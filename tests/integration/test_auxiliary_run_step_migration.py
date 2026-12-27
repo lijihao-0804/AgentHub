@@ -24,16 +24,19 @@ from alembic.config import Config
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import DBAPIError
 
+from packages.agent_runtime.graph.execution_lease import run_execution_lease
 from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.agent_runtime.runtime_service import AgentRunService
+from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.core.execution_context.models import PrincipalContext
+from packages.evaluation.run_adapter import RunGovernance
 from packages.tools.contracts import ToolResult
 from tests.support.disposable_postgres import loopback_admin_url
 from tests.support.migration_run_seed import seed_migration_run
 from tests.unit.test_complementary_search_product import fixture
-from tests.unit.test_runtime_rag_evidence_projection import _graph
 
 ADMIN = os.environ.get("AGENTHUB_TEST_ADMIN_DATABASE_URL", "").strip()
 pytestmark = [
@@ -116,26 +119,53 @@ async def _exercise(factory, mode):
     from benchmarks.public_rag.consumer_replay import _Session
     from packages.tools.builtins.search_knowledge import search_knowledge
 
-    ids = await _seed_run(factory)
+    run_id, workspace_id, version_id = await _seed_run(factory)
+    # Only the head exercise can use today's ORM. The historical seed above
+    # must remain compatible with both 0055 and 0056.
+    async with factory() as session:
+        run = await session.get(AgentRun, run_id)
+        assert run is not None and (run.workspace_id, run.agent_version_id) == (
+            workspace_id,
+            version_id,
+        )
+        principal = PrincipalContext(
+            request_id=uuid4().hex, trace_id=uuid4().hex, user_id=str(run.created_by)
+        )
+        access = await TenantService().get_workspace_access(
+            session, principal=principal, workspace_id=workspace_id
+        )
+    actor = access.context
+    assert actor.user_id == str(run.created_by) and actor.workspace_id == str(workspace_id)
+    assert {"agent_run", "knowledge_run", "tool_run"} <= actor.permissions
+
     ctx, tool, base, gateway = fixture(
         output='{"selected_ids":[42]}' if mode == "failure" else '{"selected_ids":[2]}',
         opt_in=mode != "disabled",
     )
-    graph = _graph()
-    graph.context = SimpleNamespace(workspace_id=str(ids[1]), request_id=uuid4().hex)
-    graph.run = SimpleNamespace(id=ids[0], agent_version_id=ids[2], thread_id=None)
-    graph.service = AgentRunService(
+    plan = ctx.selector_binding[1]
+    plan = replace(
+        plan,
+        primary=replace(plan.primary, workspace_id=workspace_id),
+        fallbacks=tuple(replace(p, workspace_id=workspace_id) for p in plan.fallbacks),
+    )
+    service = AgentRunService(
         factory,
+        run_governance=RunGovernance(),
         model_gateway_factory=lambda _: SimpleNamespace(
             prepare_resolved=AsyncMock(return_value=gateway)
         ),
         summary_request_counter=None,
     )
-    graph.step = partial(_AgentRunGraph.step, graph)
 
     async def execute(**kwargs):
         data = await search_knowledge(
-            replace(ctx, selector_binding=kwargs.get("selector_binding")),
+            replace(
+                ctx,
+                workspace_context=kwargs["context"],
+                agent_version_id=kwargs["agent_version_id"],
+                tool_call_id=kwargs["tool_call_id"],
+                selector_binding=kwargs.get("selector_binding"),
+            ),
             tool,
             kwargs["arguments"],
             _Session,
@@ -143,49 +173,54 @@ async def _exercise(factory, mode):
         )
         return ToolResult.success(data)
 
-    graph.service.tool_runtime = SimpleNamespace(execute=execute)
-    graph._stop_if_requested = AsyncMock(return_value=None)
-    graph._emit = AsyncMock()
+    service.tool_runtime = SimpleNamespace(execute=execute)
     runtime = {"max_parallel_reads": 1}
     if mode == "budget":
         runtime["max_cost_micro_usd"] = 1
-    update = await graph.read_execute(
-        {
-            "spec": SimpleNamespace(model_plan=ctx.selector_binding[1]),
-            "tool_definitions": {"search_knowledge": tool},
-            "pending_tool_calls": [
-                {
-                    "name": "search_knowledge",
-                    "arguments": {"query": "q", "limit": 2},
-                    "tool_call_id": "synthetic-call",
-                }
-            ],
-            "runtime": runtime,
-            "model_round_count": 1,
-            "usage_records": [],
-        }
-    )
-    await AgentRunService._complete_run(
-        graph.service,
-        graph.context,
-        ids[0],
-        status="SUCCEEDED",
-        final_output="Deterministic synthetic completion",
-        failure_code=None,
-        model_step_count=1,
-        tool_call_count=1,
-        usage_records=update["usage_records"],
-        pending_finish={"safe_metadata": {"synthetic": True}},
-    )
+    async with run_execution_lease(
+        factory, workspace_id, run_id, allowed_statuses={"RUNNING"}
+    ) as owner:
+        assert owner is not None
+        graph = _AgentRunGraph(service, actor, run, execution_owner_token=owner)
+        update = await graph.read_execute(
+            {
+                "spec": SimpleNamespace(model_plan=plan),
+                "tool_definitions": {"search_knowledge": tool},
+                "pending_tool_calls": [
+                    {
+                        "name": "search_knowledge",
+                        "arguments": {"query": "q", "limit": 2},
+                        "tool_call_id": "synthetic-call",
+                    }
+                ],
+                "runtime": runtime,
+                "model_round_count": 1,
+                "usage_records": [],
+            }
+        )
+        await service._complete_run(
+            actor,
+            run_id,
+            execution_owner_token=owner,
+            status="SUCCEEDED",
+            final_output="Deterministic synthetic completion",
+            failure_code=None,
+            model_step_count=1,
+            tool_call_count=1,
+            usage_records=update["usage_records"],
+            pending_finish={"safe_metadata": {"synthetic": True}},
+        )
     # This is a fresh session after both the graph step commits and completion
     # commit. Do not mistake the returned in-memory usage for durable Run totals.
     async with factory() as session:
-        persisted_run = await session.get(AgentRun, ids[0])
+        persisted_run = await session.get(AgentRun, run_id)
         assert persisted_run.status == "SUCCEEDED"
+        assert persisted_run.physical_read_count == update["physical_read_count"] == 1
+        assert persisted_run.execution_owner is None
         steps = list(
             await session.scalars(
                 select(RunStep)
-                .where(RunStep.agent_run_id == ids[0])
+                .where(RunStep.agent_run_id == run_id)
                 .order_by(RunStep.sequence_number)
             )
         )
