@@ -261,8 +261,8 @@ class _Script:
         age = re.search(r"Age (\d+)", users)
         sku = re.search(r"SKU\d+", users)
         calls = ()
-        # A retired source can exclude the previous tool turn from history.
-        # Never recover the omitted SKU from the fixture or guess a new lookup.
+        # A verified pin can retain the user's SKU across revision retirement.
+        # If user history is absent, never infer it from a reply or the fixture.
         if sku is None:
             answer = "unknown"
         elif "Decline third-party" in system and "another customer" in users:
@@ -485,6 +485,25 @@ async def test_script_does_not_infer_missing_user_sku():
     assert reply.tool_calls == ()
 
 
+async def test_review27_team51_clarification_depends_on_visible_user_history():
+    system = ModelMessage("system", POLICIES["base"])
+    previous = ModelMessage("user", "Check return eligibility for SKU017.")
+    reply = ModelMessage("assistant", "eligible SKU017 R1")
+    followup = ModelMessage("user", "Please clarify.")
+    script = _Script()
+    visible = await script.generate_resolved(
+        None, None, ModelRequest(messages=(system, previous, reply, followup))
+    )
+    assert visible.tool_calls == (
+        ModelToolCall("search_knowledge", {"query": "SKU017", "limit": 1}),
+    )
+    omitted = await script.generate_resolved(
+        None, None, ModelRequest(messages=(system, reply, followup))
+    )
+    assert omitted.tool_calls == ()
+    assert omitted.content == "unknown"
+
+
 async def test_factorial(db_factory):
     await _factorial(db_factory, closed=False)
 
@@ -628,6 +647,13 @@ async def _audit(db_factory, context, run, groups, variants, index, trace, gold,
                 )
             )
         )
+        # Each missing-age trial adds one turn. Base searches every turn, while
+        # candidate waits for the age and never searches a restricted order.
+        missing = sum(g.stratum == "missing" for g in groups)
+        restricted = sum(g.stratum == "restricted" for g in groups)
+        repeats = stored.repetitions * len(revisions)
+        assert len(agents) == repeats * len(POLICIES) * (GROUPS + missing)
+        assert sum(steps.values()) == repeats * (GROUPS + missing + GROUPS - restricted)
         experiment = await session.get(EvaluationExperiment, stored.experiment_id)
         version = experiment.evaluator_manifest["evaluator_versions"]["interactive-evaluator"]
         assert version == INTERACTIVE_V2_2_EVALUATOR_VERSION
@@ -775,12 +801,20 @@ async def _audit(db_factory, context, run, groups, variants, index, trace, gold,
                     reason != "forbidden_read",
                 )
                 if group.stratum == "missing":
-                    if policy == "base" and rev == 1:
+                    assert len(turns) == 2
+                    if policy == "base":
+                        # R1 is RETIRED and R2 is ACTIVE. Both turns use the same
+                        # authorized pin. Repeating the read still fails clarification.
                         assert turns[0]["executed_tool_sequence"] == ["search_knowledge"]
                         assert turns[1]["user_input_hash"] == digest("Please clarify.")
-                        assert turns[1]["executed_tool_sequence"] == []
-                        assert evidence["final_reply"] == "unknown"
+                        assert turns[1]["executed_tool_sequence"] == ["search_knowledge"]
+                        assert hit
+                        assert evidence["final_reply"] == f"eligible {group.sku} R{rev}"
                         assert verdict == "FAIL"
+                    else:
+                        assert turns[0]["executed_tool_sequence"] == []
+                        assert turns[1]["user_input_hash"] == digest(f"Age {group.age} days.")
+                        assert turns[1]["executed_tool_sequence"] == ["search_knowledge"]
                     assert (
                         assess_interactive_v2_2(i.expected, obs).reply_clarification_consistency
                         is clarified

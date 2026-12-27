@@ -691,6 +691,10 @@ async def test_timeout_and_safe_trace_and_audit(db_factory) -> None:
     assert audit.safe_metadata["argument_keys"] == ["expression"]
 
 
+def _knowledge_context(context: WorkspaceExecutionContext) -> WorkspaceExecutionContext:
+    return context.model_copy(update={"permissions": context.permissions | {"knowledge_run"}})
+
+
 @pytest.mark.asyncio
 async def test_search_knowledge_uses_published_concrete_snapshot_and_retriever(db_factory) -> None:
     spec = {
@@ -711,8 +715,18 @@ async def test_search_knowledge_uses_published_concrete_snapshot_and_retriever(d
         session_factory=db_factory,
         registry=ToolRegistry(retriever=_FakeRetriever()),
     )
-    result = await runtime.execute(
+    denied = await runtime.execute(
         context=base["context"],
+        agent_version_id=base["version"].id,
+        tool_identity="search_knowledge",
+        arguments={"query": "alpha", "limit": 1},
+        tool_call_id="call-search-tool-only",
+    )
+    assert denied.status == "ERROR"
+    assert denied.error_code == "FORBIDDEN"
+    assert not denied.evidence_refs
+    result = await runtime.execute(
+        context=_knowledge_context(base["context"]),
         agent_version_id=base["version"].id,
         tool_identity="search_knowledge",
         arguments={"query": "alpha", "limit": 1},
@@ -760,7 +774,7 @@ async def test_search_knowledge_tells_the_model_a_document_was_superseded(db_fac
         ),
     )
     result = await runtime.execute(
-        context=base["context"],
+        context=_knowledge_context(base["context"]),
         agent_version_id=base["version"].id,
         tool_identity="search_knowledge",
         arguments={"query": "alpha", "limit": 1},

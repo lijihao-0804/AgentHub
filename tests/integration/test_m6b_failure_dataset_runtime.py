@@ -354,15 +354,20 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
         session_factory=db_factory,
         audit_sink=SqlAlchemyToolAuditSink(db_factory),
     )
+    # Exercise an unavailable retriever after the caller passes both read checks.
+    knowledge_context = base["context"].model_copy(
+        update={"permissions": base["context"].permissions | {"knowledge_run"}}
+    )
     knowledge_result = await AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: knowledge_gateway,
         tool_runtime=knowledge_runtime,
         **run_policies(),
-    ).run(base["context"], agent_version_id=base["version"].id, input_text="synthetic")
+    ).run(knowledge_context, agent_version_id=base["version"].id, input_text="synthetic")
     assert knowledge_result.status == "SUCCEEDED"
     knowledge_evidence = await _read_runtime_evidence(db_factory, knowledge_result.run_id)
     assert "TOOL_EXECUTION_FAILED" in knowledge_evidence["tool_failure_codes"]
+    assert "FORBIDDEN" not in knowledge_evidence["tool_failure_codes"]
     results["knowledge-unavailable"] = knowledge_evidence
 
     async with db_factory() as session:
