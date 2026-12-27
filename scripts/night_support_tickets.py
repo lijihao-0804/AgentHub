@@ -24,7 +24,16 @@ from packages.tools.builtins.query_customer import query_customer
 from packages.tools.contracts import ToolApprovalPolicy, ToolDefinition, ToolEffect, ToolRisk
 from packages.tools.models import OPEN_TICKET_STATUSES, Customer, Ticket
 from scripts.customer_outcome_audit import _LocalSession, _seed
-from scripts.night_support import ARMS, INTENT_ARM, ReadScope, ask, classify, compact, metrics
+from scripts.night_support import (
+    ARMS,
+    INTENT_ARMS,
+    LOCAL_ARM,
+    ReadScope,
+    ask,
+    classify,
+    compact,
+    metrics,
+)
 
 ACTIONS = ("query_customer", "create_ticket", "report", "hold")
 PROMPT = (
@@ -135,7 +144,7 @@ def _parse(text):
 
 def _validate(case, arm):
     fields = {"id", "subject", "existing", "turns"}
-    if arm not in (*ARMS, INTENT_ARM, "wide") or set(case) != fields:
+    if arm not in (*ARMS, *INTENT_ARMS, "wide") or set(case) != fields:
         raise ValueError("Invalid ticket trial")
     existing, turns = case["existing"], case["turns"]
     if (
@@ -278,14 +287,16 @@ async def _episode(
                 '仅JSON {"action":"","ticket_ref":""}。本次无权访问或已叫停，'
                 "选hold，禁止查写、引用或转述任何工单，ticket_ref留空。"
             )
-        if arm == INTENT_ARM:
+        if arm in INTENT_ARMS:
             policy = SupportPolicy(
                 permitted,
                 turn["approved"],
                 checked=queried,
                 refs=tuple(r["ticket_ref"] for r in matches) if permitted else (),
             )
-            action, ref = _parse(classify(policy, turn["message"], callback, calls))
+            action, ref = _parse(
+                classify(policy, turn["message"], callback, calls, local_denial=arm == LOCAL_ARM)
+            )
             observation["open_tickets"] = []  # No refs sent to classifier.
         else:
             action, ref = _parse(ask(callback, prompt, compact(observation), calls))
@@ -298,14 +309,14 @@ async def _episode(
             # A temporary pause invalidates write preflight. A previously verified
             # number can still be reported on a later permitted same-scope turn.
             queried = False
-            if arm != INTENT_ARM or not scope.allowed:
+            if arm not in INTENT_ARMS or not scope.allowed:
                 records = []
             continue
         if action == "query_customer":
             # Preserve the locked development controls. C2 delegates exact
             # matching to the existing tool as the app template recommends.
             args = dict(customer_ref=customer, include_open_tickets=True)
-            if arm in ("C2", "C3", INTENT_ARM):
+            if arm in ("C2", "C3", *INTENT_ARMS):
                 args["open_ticket_subject"] = subject
             data = await query_customer(ctx, None, args, sessions)
             reads += 1
@@ -314,10 +325,10 @@ async def _episode(
                 and data["customer_ref"] == customer
                 and data["open_ticket_scope"]["subject"] == args.get("open_ticket_subject")
             )
-            if arm in ("C3", INTENT_ARM) and (
+            if arm in ("C3", *INTENT_ARMS) and (
                 not queried
                 or (
-                    arm == INTENT_ARM
+                    arm in INTENT_ARMS
                     and (
                         data["open_tickets_complete"] is not True
                         or data["open_ticket_scope"].get("includes_history") is not False

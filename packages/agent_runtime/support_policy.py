@@ -97,6 +97,18 @@ class SupportPolicy:
         if type(self.refs) is not tuple or any(type(r) is not str or not r for r in self.refs):
             raise ValueError("Invalid ticket evidence")
 
+    def withheld_decision(self) -> dict[str, str] | None:
+        """Stop locally under denied access, before preparing a provider payload.
+
+        The refund claim is a private assertion about this run's receipt,
+        never a release of that status to the requester.
+        """
+        if self.readable:
+            return None
+        if self.refund is None:
+            return {"action": "hold", "ticket_ref": ""}
+        return {"action": "hold", "claim": "recorded" if self.refund.recorded else "unverified"}
+
     def request(self, message: str) -> tuple[str, dict]:
         """Only pass user speech and coarse status to the classifier, never IDs."""
         if not self.readable:
