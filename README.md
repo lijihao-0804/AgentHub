@@ -52,6 +52,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[四跳检索与缺证拒答](docs/reviews/close33/README.md) · [公开数据复算](benchmarks/public_rag/guarded_audit.py) · [收尾清单](docs/reviews/close33/TODO.md)
+
 [项目指标绑定与证据校准](docs/reviews/close32/README.md) · [追问双遍对照](docs/reviews/close32/interview.md) · [检索收益与迁移退化](docs/reviews/close32/retrieval.md) · [缺证拒答三臂实验](docs/reviews/close32/reader.md) · [发布记录](docs/reviews/close32/release.md)
 
 [项目深挖与多跳检索验收](docs/reviews/close31/README.md) · [自然叙述与误拒复盘](docs/reviews/close31/interview.md) · [MuSiQue 与 SciFact 对照](docs/reviews/close31/retrieval.md) · [联合判分与迁移边界](docs/reviews/close31/reader.md)
