@@ -15,7 +15,7 @@ from scripts import night_dispatch as base
 from scripts import night_dispatch_c3 as exact
 
 ARMS = ("B", "C4", "C4-effort", "C4-budget")
-SUPPORTED_ARMS = (*ARMS, "C5", "C6")
+SUPPORTED_ARMS = (*ARMS, "C5", "C6", "C7")
 
 
 def prepare_answer(
@@ -38,6 +38,8 @@ def prepare_answer(
         proof = exact._prepare(plan, text, current)
         return proof if proof and proof.request is current else None
 
+    if arm == "C7":
+        return experimental_plan(plan, request, arm=arm, bound_task=text), request
     return experimental_plan(plan, request, arm=arm, verify=verify), request
 
 

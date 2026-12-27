@@ -140,6 +140,7 @@ def experimental_plan(
     request: ModelRequest,
     *,
     arm: str = "B",
+    bound_task: str | None = None,
     verify: Callable[[ModelRequest], Attestation | None] | None = None,
 ) -> DispatchDecision:
     """Select an experiment plan before gateway preparation and reservation.
@@ -147,7 +148,7 @@ def experimental_plan(
     Never rewrite the published plan, modify prompts, or read evaluation keys.
     The caller supplies only a trusted verifier over this exact admitted request.
     """
-    if arm not in ("B", "C4", "C4-effort", "C4-budget", "C5", "C6"):
+    if arm not in ("B", "C4", "C4-effort", "C4-budget", "C5", "C6", "C7"):
         raise ValueError("unsupported dispatch arm")
     if arm == "B":
         return DispatchDecision(plan, "baseline")
@@ -180,6 +181,20 @@ def experimental_plan(
     before = choose_effort(request)
     if before not in ("off", "low", "high"):
         return DispatchDecision(plan, "unknown_effort")
+    if arm == "C7":
+        from packages.model_gateway.short_quantity import short_proof
+
+        if before != "low" or request.prefer_balanced_text:
+            return DispatchDecision(plan, "protected_effort")
+        selected = select_profile(
+            profile,
+            request,
+            verify=lambda current: short_proof(current, bound_task=bound_task),
+            reduce_budget=False,
+        )
+        if selected is profile:
+            return DispatchDecision(plan, "abstain")
+        return DispatchDecision(replace(plan, primary=selected), "short_quantity")
     if arm == "C6":
         from packages.model_gateway.direct_quantity import exact_count
 
