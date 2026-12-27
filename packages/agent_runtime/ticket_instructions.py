@@ -6,7 +6,7 @@ approval, effect idempotency and reconciliation remain runtime responsibilities.
 
 from collections.abc import Mapping
 
-TICKET_POLICY_REVISION = "active-issue-v1"
+TICKET_POLICY_REVISION = "active-issue-v2"
 
 _FIELDS = {
     "query_customer": ("customer_ref",),
@@ -30,7 +30,15 @@ _POLICY = (
 )
 
 
-def ticket_instructions(definitions: Mapping[str, Mapping]) -> str:
+_FOLLOWUP = (
+    "对同一办理的连续追问，优先沿用本段实际创建成功的回执编号。查询列表没有先后保"
+    "证，第一条不代表刚办的事项。核对动作和问题归属后只返回匹配编号，不要附带无关旧号。"
+)
+
+
+def ticket_instructions(
+    definitions: Mapping[str, Mapping], *, revision: str = TICKET_POLICY_REVISION
+) -> str:
     """Return the versioned proposal instructions only for matching tool contracts."""
     if set(definitions) != set(_FIELDS):
         raise ValueError("Expected the complete ticket tool set")
@@ -54,4 +62,8 @@ def ticket_instructions(definitions: Mapping[str, Mapping]) -> str:
             or any(schema["properties"][field] != {"type": "string"} for field in fields)
         ):
             raise ValueError("Incompatible ticket tool contract")
-    return _POLICY
+    if revision == "active-issue-v1":
+        return _POLICY
+    if revision != TICKET_POLICY_REVISION:
+        raise ValueError("Unsupported ticket instruction revision")
+    return _POLICY + _FOLLOWUP

@@ -48,6 +48,17 @@ def test_ticket_instruction_publication_ignores_dynamic_descriptions():
     assert all(key in expected for key in tools)
 
 
+def test_followup_prefers_the_matching_receipt_but_does_not_change_existing_versions():
+    tools = _contracts()
+    original = ticket_instructions(tools, revision="active-issue-v1")
+    revised = ticket_instructions(tools, revision="active-issue-v2")
+    assert ticket_instructions(tools) == revised
+    assert revised.startswith(original)
+    assert "查询列表没有先后保证" in revised[len(original) :]
+    with pytest.raises(ValueError):
+        ticket_instructions(tools, revision="future")
+
+
 @pytest.mark.parametrize(
     "change",
     [
