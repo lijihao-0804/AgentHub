@@ -4,6 +4,7 @@ import multiprocessing
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -188,39 +189,62 @@ def test_invalid_seed(path, change):
         store.seed(**({**TERMS, "balance": 500} | change))
 
 
-def _worker(path, action_id, ready, results):
+def _worker(path, action_id, start, result):
     store = RefundStore(path, SCOPE)
-    ready.wait(timeout=30)
+    result.send("ready")
+    if not start.wait(timeout=90):
+        raise TimeoutError("Refund workers did not start together")
     try:
-        results.put(store.execute(**TERMS, action_id=action_id))
+        outcome = store.execute(**TERMS, action_id=action_id)
     except ValueError as exc:
         if exc.__cause__ is not None:  # A SQLite lock failure is not a business rejection.
             raise
-        results.put(None)
+        outcome = None
+    result.send(outcome)
+
+
+def _receive(worker, result, phase, deadline):
+    try:
+        if result.poll(max(0, deadline - monotonic())):
+            return result.recv()
+    except (EOFError, BrokenPipeError):
+        # On Windows even poll() can report a closed child pipe.
+        worker.join(timeout=1)
+        pytest.fail(f"Refund worker {worker.pid} exited during {phase}: exitcode={worker.exitcode}")
+    pytest.fail(f"Refund worker {worker.pid} timed out during {phase}: exitcode={worker.exitcode}")
 
 
 @pytest.mark.parametrize("second", ["refund-1", "refund-2"])
 def test_concurrent_processes_consume_one_approval(store, path, second):
     store.authorize(**TERMS)
     ctx = multiprocessing.get_context("spawn")
-    ready, results = ctx.Barrier(2), ctx.Queue()
-    workers = [
-        ctx.Process(target=_worker, args=(path, key, ready, results))
-        for key in (ACTION["action_id"], second)
-    ]
+    start = ctx.Event()
+    workers = []
     try:
-        for worker in workers:
-            worker.start()
-        outcomes = [results.get(timeout=45) for _ in workers]
-        for worker in workers:
+        for key in (ACTION["action_id"], second):
+            reader, writer = ctx.Pipe(duplex=False)
+            with writer:
+                worker = ctx.Process(target=_worker, args=(path, key, start, writer))
+                worker.start()
+            workers.append((worker, reader))
+        # Separate Windows spawn/import time from the actual SQLite race.
+        # Each synchronous pipe also reports child exit without a Queue feeder.
+        deadline = monotonic() + 90
+        for worker, reader in workers:
+            assert _receive(worker, reader, "startup", deadline) == "ready"
+        start.set()
+        deadline = monotonic() + 45
+        outcomes = [_receive(worker, reader, "execute", deadline) for worker, reader in workers]
+        for worker, _ in workers:
             worker.join(timeout=10)
             assert worker.exitcode == 0
     finally:
-        for worker in workers:
+        for worker, reader in workers:
+            reader.close()
             if worker.is_alive():
                 worker.terminate()
                 worker.join()
-        results.close()
+            worker.close()
     winner = next(result for result in outcomes if result)
     if second == ACTION["action_id"]:
         assert outcomes == [RECEIPT, RECEIPT]

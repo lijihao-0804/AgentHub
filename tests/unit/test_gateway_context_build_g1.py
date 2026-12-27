@@ -1,7 +1,7 @@
 """Exercise real round admission and detached gateway timing with no provider I/O."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 from uuid import uuid4
 
 import pytest
@@ -31,6 +31,7 @@ async def test_each_build_ends_before_gateway_prepare_and_generation(
     graph.context = context.model_copy(
         update={
             "execution_origin": origin,
+            "permissions": context.permissions | {"agent_run"},
             "organization": org.model_copy(update={"principal": principal}),
         }
     )
@@ -126,9 +127,12 @@ async def test_each_build_ends_before_gateway_prepare_and_generation(
     assert gateway.adapter.complete.await_count == (len(expected) if mode == "sync" else 0)
     gateway.repository.get_provider_credential.assert_awaited_once()
     assert governance.model_dispatch_scope.await_count == int(origin == "EVALUATION")
-    assert graph.service._authoritative_run_context.await_count == (
-        len(expected) if origin == "EVALUATION" else 0
-    )
+    # Every physical send rechecks the actor, including a compacted retry.
+    # Evaluation also revalidates its context binding before each dispatch.
+    checks_per_attempt = 2 if origin == "EVALUATION" else 1
+    assert graph.service._authoritative_run_context.await_args_list == [
+        call(graph.context, graph.run)
+    ] * (len(expected) * checks_per_attempt)
     assert all("context_build_ms" not in call.args[1] for call in graph._emit.await_args_list)
     deltas = [
         call.args[1]["delta"]

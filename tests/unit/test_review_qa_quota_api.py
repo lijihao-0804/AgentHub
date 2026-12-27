@@ -1,6 +1,6 @@
 """G6: exercise the public QA routes and asynchronous Wiki review failure surface."""
 
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -8,6 +8,8 @@ from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import insert
+from sqlalchemy.schema import CreateTable
 
 from apps.api.app import create_app
 from apps.api.routes import citation_qa, wiki
@@ -16,15 +18,24 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.model_gateway.contracts import ResolvedModelExecutionPlan, RetryPolicy
-from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
+from packages.model_gateway.errors import (
+    ModelGatewayError,
+    ModelGatewayErrorCode,
+    ProviderRejection,
+)
+from packages.model_gateway.models import ProviderCredential
 from packages.wiki.compiler import compiler_manifest_hash
 from packages.wiki.conflict_review import review_manifest
 from packages.wiki.contracts import freeze_plan
 from packages.wiki.models import WikiCompilation
+from packages.wiki.service import DISPATCH_PENDING, MAX_ATTEMPTS
 from tests.unit import test_knowledge_m3e_citation_qa as qa
+from tests.unit.test_g6_model_service_errors import compilation
 from tests.unit.test_plat04_quota import configured
 from tests.unit.test_wiki_answer import _retrieval
 from tests.unit.test_wiki_conflict_review import _claim
+
+__all__ = ["compilation"]
 
 pytestmark = pytest.mark.asyncio
 SECRET = "G6-private-provider-credential-7bd43"
@@ -115,11 +126,15 @@ async def test_qa_quota_http(scenario, code, status, retry, route, monkeypatch, 
         )
     else:
         path = s.path + "/query"
+        # DetachedGenerator releases the request's read transaction before dispatch.
+        s.db.rollback = AsyncMock()
         body.update(source_snapshot_id=str(s.db.snapshot_id))
         monkeypatch.setattr("packages.wiki.query.query_wiki", AsyncMock(return_value=_retrieval()))
         monkeypatch.setattr(wiki, "resolve_model_plan", AsyncMock(return_value=s.plan))
     async with s.client as client:
         response = await client.post(path, json=body)
+    if route == "wiki":
+        s.db.rollback.assert_awaited_once()
     _safe_response(response, caplog)
     assert response.status_code == status, response.text
     assert response.headers.get("Retry-After") == retry
@@ -131,19 +146,29 @@ async def test_qa_quota_http(scenario, code, status, retry, route, monkeypatch, 
 
 @pytest.mark.parametrize("code,status,retry", CASES)
 async def test_review_worker_error_and_compilation_detail(
-    scenario, code, status, retry, monkeypatch, caplog
+    scenario, code, status, retry, monkeypatch, caplog, compilation
 ):
     # Conflict review runs in the compiler, not in the HTTP submission transaction.
     s = scenario
-    row = WikiCompilation(
+    factory, _, _ = compilation
+    # Exercise the terminal attempt for retryable refusals. Ambiguous sends must
+    # terminate even on attempt one, with no automatic retry.
+    previous = MAX_ATTEMPTS - 1 if code in {"RATE_LIMITED", PROVIDER} else 0
+    if code == PROVIDER:
+        # A confirmed HTTP 503 releases the send marker. A timeout above does not.
+        s.gateway.adapter.complete.side_effect = ProviderRejection(
+            ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE, message=SECRET
+        )
+    job = insert(WikiCompilation).values(
         id=s.compilation_id,
         workspace_id=s.db.workspace_id,
         knowledge_base_id=s.db.knowledge_base_id,
         source_snapshot_id=s.db.snapshot_id,
+        source_snapshot_hash="a" * 64,
+        identity_hash="b" * 64,
         requested_by=s.context.user_id,
-        status="PROCESSING",
-        lease_token="lease",
-        attempt_count=1,
+        status="PENDING",
+        attempt_count=previous,
         telemetry={},
         compiler_spec={
             "plan": freeze_plan(s.plan),
@@ -154,6 +179,29 @@ async def test_review_worker_error_and_compilation_detail(
             "provider_routes": {str(s.plan.primary.provider_credential_id): SECRET},
         },
     )
+    async with factory() as session:
+        await session.execute(CreateTable(ProviderCredential.__table__))
+        await session.execute(
+            insert(ProviderCredential).values(
+                id=s.plan.primary.provider_credential_id,
+                workspace_id=s.db.workspace_id,
+                provider=s.plan.primary.provider,
+                name="review",
+                secret_ciphertext="synthetic",
+                base_url=SECRET,
+            )
+        )
+        await session.execute(job)
+        await session.commit()
+
+    sessions = []
+
+    @asynccontextmanager
+    async def tracked_factory():
+        async with factory() as session:
+            sessions.append(session)
+            yield session
+
     errors = []
 
     async def review_only(factory, context, job_id, token, compiler):
@@ -163,10 +211,6 @@ async def test_review_worker_error_and_compilation_detail(
             errors.append(exc)
             raise
 
-    db = AsyncMock()
-    db.scalar.side_effect = [SimpleNamespace(base_url=SECRET), {}]
-    monkeypatch.setattr(jobs, "claim_job", AsyncMock(return_value=row))
-    monkeypatch.setattr(jobs, "renew_job", AsyncMock(return_value=True))
     monkeypatch.setattr(jobs, "execute_job", review_only)
     monkeypatch.setattr(jobs, "SqlAlchemyModelGateway", lambda *a, **kw: s.gateway)
     monkeypatch.setattr(jobs.WikiService, "sources", AsyncMock())
@@ -177,7 +221,7 @@ async def test_review_worker_error_and_compilation_detail(
     )
     assert (
         await jobs.run_wiki_job(
-            str(row.id), settings=s.app.state.settings, session_factory=lambda: nullcontext(db)
+            str(s.compilation_id), settings=s.app.state.settings, session_factory=tracked_factory
         )
         == "failed"
     )
@@ -185,16 +229,32 @@ async def test_review_worker_error_and_compilation_detail(
     assert (error.code, error.status_code) == (code, status)
     assert (error.headers or {}).get("Retry-After") == retry
     assert SECRET not in error.message
-    db.execute.assert_awaited_once()
-    db.commit.assert_awaited_once()
-    update = db.execute.await_args.args[0].compile().params
-    for field in ("status", "error_code", "telemetry"):
-        setattr(row, field, update[field])
-    s.db.scalar = AsyncMock(return_value=row)
-    async with s.client as client:
+    # Claim, renewal, each dispatch fence and the locked failure write are
+    # independent transactions. Read the committed result through the API.
+    claim, renewal, *fences, failure = sessions
+    claim.scalar.assert_awaited_once()
+    renewal.execute.assert_awaited_once()
+    failure.scalar.assert_awaited_once()
+    assert str(failure.scalar.await_args.args[0]).endswith("FOR UPDATE")
+    failure.execute.assert_not_awaited()  # ORM flushes the locked row at commit.
+    for db in sessions:
+        db.commit.assert_awaited_once()
+    markers = []
+    for db in fences:
+        db.execute.assert_awaited_once()
+        markers.append(db.execute.await_args.args[0].compile().params["error_code"])
+    assert markers == {
+        PROVIDER: [DISPATCH_PENDING, None],
+        "UNKNOWN_OUTCOME": [DISPATCH_PENDING],
+    }.get(code, [])
+    async with factory() as reader, s.client as client:
+        s.app.dependency_overrides[wiki.get_db_session] = lambda: reader
         response = await client.get(s.path)
     _safe_response(response, caplog)
     assert response.status_code == 200
     assert "Retry-After" not in response.headers
     assert response.json()["status"] == "FAILED"
     assert response.json()["error_code"] == code
+    assert response.json()["attempt_count"] == previous + 1
+    assert response.json()["telemetry"]["cost_status"] == "UNKNOWN"
+    assert response.json()["telemetry"]["usage_status"] == "UNKNOWN"

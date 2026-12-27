@@ -145,7 +145,12 @@ async def post_wiki(monkeypatch, gateway):
     install_error_handlers(app)
     context = answer._context()
     app.dependency_overrides[wiki.get_workspace_context] = lambda: context
-    app.dependency_overrides[wiki.get_db_session] = lambda: object()
+
+    async def release_read_transaction():
+        assert not gateway.requests
+
+    session = SimpleNamespace(rollback=AsyncMock(side_effect=release_read_transaction))
+    app.dependency_overrides[wiki.get_db_session] = lambda: session
     app.dependency_overrides[wiki.get_model_gateway] = lambda: gateway
     monkeypatch.setattr(
         "packages.wiki.query.query_wiki", AsyncMock(return_value=answer._retrieval())
@@ -154,7 +159,7 @@ async def post_wiki(monkeypatch, gateway):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        return await client.post(
+        response = await client.post(
             f"{prefix}/compilations/{uuid4()}/query",
             json={
                 "query": "retention?",
@@ -162,6 +167,8 @@ async def post_wiki(monkeypatch, gateway):
                 "model_profile_id": str(uuid4()),
             },
         )
+    assert session.rollback.await_count == len(gateway.requests)
+    return response
 
 
 async def test_disabled_wiki_profile_is_rejected_before_dispatch(monkeypatch):

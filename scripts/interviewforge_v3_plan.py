@@ -67,6 +67,7 @@ class FreezeRequest(external.ExternalPlan):
         return {
             "holdout_max_exposures": 1,
             "max_cost_amount": self.max_cost_cny,
+            "max_cost_currency": "CNY",
             "max_wall_seconds": self.ttl_seconds,
         }
 

@@ -171,6 +171,10 @@ async def test_prepared_model_stream_runs_after_resolution_session_exits() -> No
     assert events[-1].event_type is ModelStreamEventType.COMPLETED
 
 
+def _search_context() -> WorkspaceExecutionContext:
+    return _context().model_copy(update={"permissions": frozenset({"knowledge_run", "tool_run"})})
+
+
 class _Retriever:
     def __init__(self, marker: _SessionMarker) -> None:
         self.marker = marker
@@ -226,9 +230,8 @@ async def test_search_knowledge_closes_snapshot_session_before_retrieval(monkeyp
         snapshot_refs=({"snapshot_id": str(uuid4()), "snapshot_hash": "hash"},),
         retrieval_config={"knowledge_binding_mode": "PINNED"},
     )
-    context = _context()
     execution_context = ToolExecutionContext(
-        workspace_context=context,
+        workspace_context=_search_context(),
         agent_version_id=uuid4(),
         tool_call_id="call",
     )
@@ -314,6 +317,7 @@ async def test_search_external_stages_do_not_see_tool_runtime_session(monkeypatc
 
     monkeypatch.setattr(retriever, "_snapshot_scope", fake_scope)
     monkeypatch.setattr(retriever, "_load_chunks", fake_load_chunks)
+
     async def fake_snapshot_queries(*_args, **_kwargs):
         return [
             RetrievalQuery(
@@ -342,7 +346,7 @@ async def test_search_external_stages_do_not_see_tool_runtime_session(monkeypatc
         retrieval_config={"knowledge_binding_mode": "PINNED"},
     )
     execution_context = ToolExecutionContext(
-        workspace_context=_context(),
+        workspace_context=_search_context(),
         agent_version_id=uuid4(),
         tool_call_id="call",
     )

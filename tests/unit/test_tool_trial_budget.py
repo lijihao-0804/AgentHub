@@ -248,7 +248,8 @@ def test_plan_arithmetic_and_prior_unknown_reservations():
     assert (trial.max_requests, trial.reserved_fen) == (824, 4120)
     limit = _admit(requests_per_turn=1, used_requests=840, other_fen=750)
     assert limit.max_requests == 10
-    assert limit.script_requests == eval4_gateway._MAX_CALLS
+    # The standard ledger derives its call ceiling from the reservation class.
+    assert limit.script_requests == eval4_gateway._LIMIT_FEN // eval4_gateway._RESERVE_FEN == 850
     assert limit.script_reserved_fen == eval4_gateway._LIMIT_FEN
     assert limit.reserved_fen == 10 * eval4_gateway._RESERVE_FEN
     assert limit.total_reserved_fen == 5000
