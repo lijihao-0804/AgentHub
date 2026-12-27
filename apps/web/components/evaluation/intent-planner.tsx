@@ -27,6 +27,22 @@ function title(key: string, zh: boolean) {
   return Object.hasOwn(destinations, key) ? destinations[key][zh ? 0 : 1] : recipeTitle(key, zh);
 }
 
+function failureHint(code: string | undefined, usedModel: boolean, zh: boolean) {
+  switch (code) {
+    case "FORBIDDEN": return zh ? "权限已变化，请刷新后重试。" : "Access changed. Refresh to continue.";
+    case "EVALUATION_PLANNER_MODEL_CHANGED":
+      return zh ? "模型配置已变化，请重新选择。" : "The model configuration changed. Select a model again.";
+    case "RATE_LIMITED": case "WORKSPACE_COST_LIMIT": case "WORKSPACE_QUOTA_UNAVAILABLE":
+      return zh ? "模型额度不足或暂时不可用，已切回本地规划。" : "Model quota unavailable. Local planning selected.";
+    case "EVALUATION_PLANNER_INPUT_TOO_LONG":
+      return zh ? "目标超出所选模型的上下文限制，请缩短后重试。" : "Shorten the goal to fit the model context.";
+    case "UNKNOWN_OUTCOME":
+      return zh ? "模型调用结果未知，可能已计费。请先核账，已切回本地规划。" : "Outcome unknown. Check usage before another model call. Local planning selected.";
+  }
+  if (usedModel) return zh ? "模型规划未完成，可能已计费。已切回本地规划。" : "Model request incomplete. Charges may apply. Local planning selected.";
+  return zh ? "未能生成计划。请只写评测目标，去掉个人信息或敏感内容后重试。" : "Try a short goal without personal details or credentials.";
+}
+
 export default function IntentPlanner() {
   const { workspaceId, userId, sessionId, connected, permissions, permissionsFailed, accessToken } = useFrontendSession();
   if (!connected || !workspaceId || !userId || permissionsFailed ||
@@ -100,15 +116,18 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
     setPhase("planning"); setError(""); setPlan(null);
     try {
       const result = await planEvaluation(input, body, controller.signal);
-      if (request.current === controller) setPlan(result);
+      if (request.current === controller) {
+        if (result.status === "EMPTY_RESPONSE") setModel("");
+        setPlan(result);
+      }
     } catch (err) {
       if (request.current !== controller) return;
       const code = (err as { code?: string })?.code;
-      setError(code === "FORBIDDEN"
-        ? (zh ? "权限已变化，请刷新后重试。" : "Access changed. Refresh to continue.")
-        : model && !choice
-          ? (zh ? "模型规划未完成，可能已计费。请检查模型设置或改用本地规划。" : "The model request may have incurred costs. Check settings or plan locally.")
-          : (zh ? "未能生成计划。请只写评测目标，去掉个人信息或敏感内容后重试。" : "Try a short goal without personal details or credentials."));
+      if (model && !choice) {
+        setModel("");
+        setModels(null);
+      }
+      setError(failureHint(code, !!model && !choice, zh));
     } finally {
       if (request.current === controller) { request.current = null; setPhase(null); }
     }
@@ -123,7 +142,7 @@ function Planner({ scope, token }: { scope: Scope; token: string }) {
       if (!composing.current) void ask(goal);
     }}>
       <div className="intent-line">
-        <input ref={box} value={goal} maxLength={400} aria-label={zh ? "评测目标" : "Evaluation goal"}
+        <input ref={box} value={goal} readOnly={!!model && phase === "planning"} maxLength={400} aria-label={zh ? "评测目标" : "Evaluation goal"}
           placeholder={zh ? "例如，工单被驳回后，助手还会执行吗？" : "Does the agent stop when approval is denied?"}
           onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={e => { if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault(); }}
@@ -194,6 +213,9 @@ function Recommendation({ scope, plan, zh, choose, revise }: {
         <button type="button" className="intent-switch" onClick={revise}>{zh ? "改写" : "Edit goal"}</button>
       </div>
     </header>
+    {plan.status === "EMPTY_RESPONSE" && <p role="status">{zh
+      ? "模型没有返回有效文字，可能已计费。已切回本地规划，你可以直接选择目标。"
+      : "No text returned. Charges may apply. Local planning selected. Choose a task below."}</p>}
     {task === "CLARIFY" && (plan.options.length ? <div className="intent-examples">
       {plan.options.map(key => <button key={key} type="button" onClick={() => choose(key)}>{title(key, zh)}</button>)}
     </div> : <p>{zh ? "请补充一个可以观察的结果，例如是否引错资料、重复建单或漏掉审批。" : "Describe one observable outcome, such as citations, duplicate tickets or missed approvals."}</p>)}

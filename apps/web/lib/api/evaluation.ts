@@ -342,6 +342,7 @@ export type EvaluationMatch = { id: string; name: string; version: number };
 export type EvaluationIntentPlan = {
   task: string;
   source: "local" | "choice" | "model";
+  status: "OK" | "CLARIFY" | "EMPTY_RESPONSE";
   options: string[];
   recipe: EvaluationProfileRecipe | null;
   matches: {

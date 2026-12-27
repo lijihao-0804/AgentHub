@@ -10,7 +10,9 @@ from apps.api.app import create_app
 from packages.core.config.settings import Settings
 from packages.evaluation.models import EvaluationExperiment, EvaluationExperimentHoldoutExposure
 from packages.evaluation.service import EvaluationDatasetService
-from packages.model_gateway.contracts import ModelResponse
+from packages.model_gateway.contracts import ModelResponse, ModelUsage
+from packages.model_gateway.errors import EmptyModelResponseError
+from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
 from tests.integration.test_ae10_evidence_view import _client
 from tests.integration.test_eval_profile_catalog import db_factory, migrated_database, pytestmark
 from tests.integration.test_m4c_agent_runtime import _seed
@@ -63,6 +65,7 @@ async def test_dev_only_plan_never_executes_or_ships_cases(db_factory, monkeypat
     counters = await totals()
     goal = "Can we check citations in research answers?"
     calls = []
+    outcome = "ok"
 
     async def generate(ctx, plan, req, *, before_provider_attempt):
         await before_provider_attempt()
@@ -75,7 +78,17 @@ async def test_dev_only_plan_never_executes_or_ships_cases(db_factory, monkeypat
             t not in repr(req.messages)
             for t in [name, version_id, str(user), "secret-dev-case", "secret-hidden-case"]
         )
-        return ModelResponse(content="RESEARCH_QA", provider="fake", model="test")
+        if outcome == "timeout":
+            raise ModelAttemptBudgetError("UNKNOWN_OUTCOME", "private dispatch details")
+        answer = ModelResponse(
+            content="" if outcome == "empty" else "RESEARCH_QA",
+            provider="fake",
+            model="test",
+            usage=ModelUsage(80, 5, 85),
+        )
+        if outcome == "empty":
+            raise EmptyModelResponseError(output_limit_reached=True, response=answer)
+        return answer
 
     async def generator(_):
         return SimpleNamespace(generate_resolved=generate)
@@ -101,19 +114,34 @@ async def test_dev_only_plan_never_executes_or_ships_cases(db_factory, monkeypat
         assert wrong.status_code == 422 and foreign_model_id not in wrong.text
         tool = await client.post(url, json={"choice": "TOOL_CALL"})
         assert tool.status_code == 200, tool.text
+        assert tool.json()["status"] == "OK" and tool.json()["meter"] is None
         assert tool.json()["matches"]["datasets"] == []
         manual = await client.post(url, json={"goal": goal})
         assert manual.status_code == 200 and manual.json()["task"] == "RESEARCH_QA"
+        assert manual.json()["status"] == "OK" and manual.json()["meter"] is None
         assert not calls
-        rendered = await client.post(
-            url, json={"goal": goal, "model_profile_id": str(model), "model_consent": True}
-        )
+        payload = {"goal": goal, "model_profile_id": str(model), "model_consent": True}
+        rendered = await client.post(url, json=payload)
         assert rendered.status_code == 200, rendered.text
         row = rendered.json()
         assert row["source"] == "model" and row["matches"] == manual.json()["matches"]
+        assert row["status"] == "OK" and row["meter"]["input_tokens"] == 80
         assert row["recipe"]["key"] == "RESEARCH_QA"
         assert [r["id"] for r in row["matches"]["datasets"]] == [version_id]
         assert "no-store" in rendered.headers["cache-control"]
         assert not any(v in rendered.text for v in ("secret-dev-case", "secret-hidden-case", goal))
-    assert len(calls) == 1
+        assert len(calls) == 1
+        outcome = "empty"
+        empty = await client.post(url, json=payload)
+        assert empty.status_code == 200
+        body = empty.json()
+        assert body["status"] == "EMPTY_RESPONSE" and body["task"] == "CLARIFY"
+        assert body["meter"] == row["meter"] and body["matches"] is body["recipe"] is None
+        assert len(calls) == 2
+        outcome = "timeout"
+        unknown = await client.post(url, json=payload)
+        assert unknown.status_code == 409
+        assert unknown.json()["error"]["code"] == "UNKNOWN_OUTCOME"
+        assert "private dispatch details" not in unknown.text
+    assert len(calls) == 3
     assert await totals() == counters == [0, 0]

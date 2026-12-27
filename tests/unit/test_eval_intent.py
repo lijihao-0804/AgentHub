@@ -1,14 +1,17 @@
 """Local evaluation planning, disambiguation and the single-call provider boundary."""
 
 from decimal import Decimal
+from functools import partial
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import Response
 from pydantic import ValidationError
 
 from apps.api import evaluation_assistant as advisor
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation import intent_service
 from packages.evaluation.intent import (
     MODEL_INSTRUCTION,
     OBJECTIVES,
@@ -121,12 +124,12 @@ def _plan(cap=8192):
 
 
 def test_budget_required_and_no_tools():
-    msg = advisor._classify_request(_plan(), "Test citations")
+    msg = intent_service._classify_request(_plan(), "Test citations")
     assert not msg.tools and msg.retry_policy.max_attempts == 1
     assert [m.content for m in msg.messages] == [MODEL_INSTRUCTION, "Test citations"]
     for limit in (None, 80):
         with pytest.raises(AgentHubError):
-            advisor._classify_request(_plan(limit), "Retrieval")
+            intent_service._classify_request(_plan(limit), "Retrieval")
 
 
 @pytest.mark.asyncio
@@ -199,14 +202,23 @@ async def test_explicit_model_only_sees_goal_and_static_taxonomy(monkeypatch, st
 
     monkeypatch.setattr(advisor, "get_citation_qa_generator", generator)
     monkeypatch.setattr(advisor, "get_db_session_factory", lambda r: Lease)
-    monkeypatch.setattr(advisor, "_resolve", resolve)
+    monkeypatch.setattr(intent_service, "_resolve", resolve)
+    context = SimpleNamespace(
+        workspace_id=str(plan.primary.workspace_id),
+        user_id=str(uuid4()),
+        permissions={"agent_run", "evaluation_manage", "workspace_read"},
+    )
+    call = partial(
+        advisor.plan_intent, plan.primary.workspace_id, source, request, Response(), context
+    )
     if status.startswith("revoke") or status == "drift":
         with pytest.raises(AgentHubError) as err:
-            await advisor._classify(request, object(), source)
+            await call()
         assert err.value.status_code == (409 if status == "drift" else 403)
         assert sends == int(status in {"revoke-after", "revoke-late401", "revoke-provider401"})
         return
-    result, meter = await advisor._classify(request, object(), source)
-    assert result.task == ("VOICE" if status == "ok" else "CLARIFY")
-    assert meter == dict(input_tokens=10, output_tokens=3, amount=None, currency=None)
+    result = await call()
+    assert result["task"] == ("VOICE" if status == "ok" else "CLARIFY")
+    assert result["status"] == ("OK" if status == "ok" else "CLARIFY")
+    assert result["meter"] == dict(input_tokens=10, output_tokens=3, amount=None, currency=None)
     assert sends == 1

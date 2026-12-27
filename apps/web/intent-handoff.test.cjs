@@ -296,7 +296,7 @@ async function exercise(factories) {
       if (!url.endsWith("/intent-plan")) return original(url, init);
       plans.push({ body: JSON.parse(init.body), signal: init.signal });
       if (pendingPlan) await pendingPlan;
-      return { ok: true, status: 200, json: async () => response };
+      return { ok: !response.error, status: response.error ? 409 : 200, json: async () => response };
     };
     const models = cache["@/lib/api/models"];
     const model = { model: "Test model", workspace_id: "ws", provider_credential_id: "cred",
@@ -352,6 +352,21 @@ async function exercise(factories) {
     check(q("input").value.includes("Later") && checks.at(-1).body.dataset_version_id === "v2" &&
       checks.at(-1).body.split === "DEV", "real overview handoff is independently checked");
     await overview();
+    await click(q(".intent-controls button"));
+    await pick(q(".intent-controls [role=combobox]"), "Test model");
+    await setGoal("ordinary question");
+    response = { task: "CLARIFY", status: "EMPTY_RESPONSE", options: [],
+      meter: { input_tokens: 120, output_tokens: 2, amount: "0.003", currency: "CNY" } };
+    await forceSubmit();
+    check(text().includes("没有返回有效文字") && text().includes("0.003 CNY") &&
+      !submit().textContent.includes("用模型"), "meter survives empty response and the next click is local");
+    await pick(q(".intent-controls [role=combobox]"), "Test model");
+    response = { error: { code: "UNKNOWN_OUTCOME", message: "private transport detail" } };
+    const countBefore = plans.length;
+    await forceSubmit();
+    check(plans.length === countBefore + 1 && !submit().textContent.includes("用模型") &&
+      !text().includes("private transport detail") && text().includes("先核账"), "unknown attempts are not replayed");
+    response = proposal;
     let finish;
     pendingPlan = new Promise(resolve => { finish = resolve; });
     await setGoal("text from the previous workspace");
