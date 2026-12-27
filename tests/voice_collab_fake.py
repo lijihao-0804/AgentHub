@@ -263,7 +263,7 @@ def check_collaboration(info, *, scenario="retry"):
                 check(bool(detail.get("final_output")), "prose")
             if material:
                 body = _project_request(
-                    info["token"],
+                    info["learning_key"],
                     headers["X-Coach-Subject"],
                     path.rsplit("/", 1)[1],
                     material=material,
@@ -313,7 +313,7 @@ def check_collaboration(info, *, scenario="retry"):
                     )
                     if digest:
                         frame = _signed_frame(
-                            info["token"],
+                            info["voice_source_key"],
                             headers["X-Coach-Subject"],
                             path.rsplit("/", 1)[1],
                             request,

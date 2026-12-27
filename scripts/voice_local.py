@@ -206,7 +206,16 @@ def serve(port, pg_port, coach, voice, ready, done, collab=None):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
     if coach:
-        os.environ.update({"AGENTHUB_COACH_" + k.upper(): v for k, v in coach.items()})
+        os.environ.update(
+            {
+                (
+                    "AGENTHUB_VOICE_SOURCE_KEY"
+                    if k == "voice_source_key"
+                    else "AGENTHUB_COACH_" + k.upper()
+                ): v
+                for k, v in coach.items()
+            }
+        )
     if voice:
         os.environ["AGENTHUB_VOICE_ENABLED"] = "1"
         # Local synthetic usage must not block interruption and recovery tests.
@@ -425,6 +434,15 @@ def _lab_endpoints(args, seeded):
         for k, v in info.items()
         if k in ("actor_id", "workspace_id", "agent_id", "version_id", "spec_hash", "token")
     }
+    if args.collab in ("github", "materials"):
+        # Exercise the actual key split. The server and this one disposable client
+        # share the two proofs, never the control listener or a real credential.
+        signing = {
+            "learning_key": secrets.token_urlsafe(36),
+            "voice_source_key": secrets.token_urlsafe(36),
+        }
+        coach.update(signing)
+        info.update(signing)
     targets = [(args.port, coach)]
     if args.collab == "github":
         # The repository lab only exercises the site-authorized Coach API.

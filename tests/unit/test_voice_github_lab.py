@@ -46,13 +46,16 @@ def test_github_lab_does_not_publish_a_management_listener_or_administrator():
         "admin_password": "unused",
     }
     info, targets = _lab_endpoints(_parser().parse_args(["--collab-github"]), seed)
-    assert set(info) == {"actor_id", "token", "base_url", "ws_url"}
+    fields = {"token", "learning_key", "voice_source_key"}
+    assert set(info) == {"actor_id", "base_url", "ws_url"} | fields
+    assert len({info[k] for k in fields}) == 3
     assert info["base_url"] == "http://127.0.0.1:18184"
     assert info["ws_url"] == "ws://127.0.0.1:18184"
-    assert targets == [(18184, {"actor_id": seed["actor_id"], "token": info["token"]})]
+    assert targets == [(18184, {"actor_id": seed["actor_id"], **{k: info[k] for k in fields}})]
     old, prior = _lab_endpoints(_parser().parse_args(["--collab-materials"]), seed)
     assert old["control_url"] == "http://127.0.0.1:18185"
     assert prior[0] == (18185, {}) and len(prior) == 2
+    assert len({old[k] for k in fields} | {info[k] for k in fields}) == 6
 
 
 @pytest.mark.asyncio
