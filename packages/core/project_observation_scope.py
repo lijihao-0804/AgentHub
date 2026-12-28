@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from unicodedata import normalize
 
+from packages.core import project_oral_veto as veto
+
 _WITHDRAW = re.compile(
     r"(?:禁止|别|不要|不得|不准|不许|不能|不允许|停止)(?:再|继续|拿来|拿去|用来|拿它|往下|用于|作|去|做){0,4}"
     r"(?:引[用述]|用作|使用|做面试|面试|提问|追问|问我|问答|当[成作]材料)"
@@ -29,8 +31,24 @@ _CUSTODY = re.compile(
 )
 
 
+_GRANT_TERM = re.compile(r"撤[回销]|收回|终止|中止|取消|废止|作废|失效")
+_GRANT_OBJECT = re.compile(r"授权|同意|许可|访[问阅]权|使用权|引用权")
+
+
 def withdrawn(text: str) -> bool:
-    return bool(_WITHDRAW.search(re.sub(r"\s+", "", normalize("NFKC", text))))
+    return veto.text_veto(text, _prior_veto)
+
+
+def _prior_veto(text: str) -> bool:
+    normalized = "".join(c for c in normalize("NFKC", text) if c.isprintable() and not c.isspace())
+    if _WITHDRAW.search(normalized):
+        return True
+    # A long object phrase between the action and its object must not
+    # turn a revocation into valid consent. Do not cross sentence boundaries.
+    return any(
+        _GRANT_TERM.search(clause) and _GRANT_OBJECT.search(clause)
+        for clause in re.split(r"[。;!?]", normalized)
+    )
 
 
 def custody(text: str) -> str:
@@ -234,6 +252,89 @@ def _shift(heading, clause, fields):
     )
 
 
+# The vote supplies offsets only. Local evidence can be defeated by the
+# surrounding statement, even after the sentence containing the number.
+_DISAVOW = re.compile(
+    r"(?:否认|否决|不认同|不承认|不认可|不能确认|不予确认|不敢肯定|不作保证|无法证实|没有依据|缺乏依据)"
+    r"|(?:根本|完全|从|压根|绝|也|并)(?:没有|没|未|不)(?:给出|见到|报|说|查|核|认|确认|承认|证实|测|做完|知道)"
+    r"|(?:数据|数字|取值|来源|依据|出处|凭据|结论)(?:还|仍)?(?:不明|不清|不足|不全|存疑|未知|空白)"
+    r"|(?:无人|没人|没有人)(?:能|可以)?(?:证明|核对|确认|知道|追溯)"
+)
+_OPEN_RESULT = re.compile(
+    r"(?:还|尚|仍|都|也|始终)?(?:没|未)(?:有|能|曾)?(?:到手|轮到|发来|拿到|查到|收到|检|看|开|得出|统计|导出|出齐|汇总|上报|完成|回来|验|确定|结[算束]|完)"
+    r"|(?:缺|缺少|拿不出|找不到|尚无)(?:可靠的?)?(?:证明|凭据|记录|报告|日志|结果|原件|依据|明细|数据|签字)"
+    r"|(?:仍|还)(?:在|正|得|要|有待)(?![约于有]|完成后|确认后|合格范围|预算|预期|[0-9])"
+    r"|(?:空着|没填|不详|不确定|看不清|没拿到|说不准|未出炉|待确认|待补)"
+)
+_IN_PROGRESS = re.compile(
+    r"(?:才|只|仅|刚).{0,10}(?:半程|半个|一半|一部分|半截|一批|个别|局部|部分)"
+    r"|(?:一半|前半|后半|刚开始|尚在|还在|仍在|正在)(?:进行|走|做|检|跑|处理|作业|统计|整理)"
+    r"|(?:才|只|仅).{0,5}(?:测|查|核|检查|清点|试|做|拿到).{1,14}(?:一[段批次侧部分排组]|样本|部分|局部)"
+)
+_RELAY = re.compile(
+    r"(?:听说|据说|转述|传话|传言|传闻|转载|道听途说|转达|有人说|据传|猜想|推断|可能是)"
+    r"|(?:群|网上|外面|内部|同事)(?:里|中|有人)?(?:传|说|提到)"
+)
+_VERIFIED = re.compile(
+    r"(?:我|本人|当场|随后|重新|亲自|逐项|现场|事后|最终|复查|复核).{0,10}(?:核[实验对定查]|查[实过完了]|查证|确认|验[收证]|测[得完]|看过|翻过|清点|对照|比对|复算)"
+    r"|(?:核|对照|查验|核算|清点)(?:完|对完|过|实后|无误)|(?:记录|清单|台账|原件)一致"
+)
+_REDIRECT = re.compile(
+    r"(?:转(?:去|到|向)|改[追做查去为]|换[成到去]|调(?:去|到)|轮到|接着说|接着是|说的(?:全|都)?是)"
+)
+# Complementary parts, a pending activity and no statement covering
+# the entire population leave an aggregate unproven.
+_SIDES = ("上下", "前后", "左右", "内外", "东西", "南北", "早晚", "首尾")
+_TOTAL = re.compile(
+    r"(?:全部|所有|整个|全体|整批|双方|两边|两侧|都|合计|合起来|一起)(?:已|都|也|一并|重新)?(?:核|查|验|算|检查|测|统计|记录|计入|完成|为|是|涵盖|纳入|计)"
+)
+_PENDING_PART = re.compile(r"(?:等|待|还|正|再|尚|仍|暂|未|没)")
+
+
+def _unfinished_parts(parts: list[str]) -> bool:
+    text = "，".join(parts)
+    if not _PENDING_PART.search(text) or _TOTAL.search(text):
+        return False
+    # A locative pair must share the same noun. Character co-occurrence alone
+    # cannot create a pair (e.g. a clock reading and a process description).
+    for first, second in _SIDES:
+        for noun in re.findall(first + r"([\u4e00-\u9fff])", text):
+            if second + noun in text:
+                return True
+    return False
+
+
+_SETTLE = re.compile(r"^(?:而?是|现在|其实|不过|但是|改为|更正|纠正|改成|修正|应该|后来|最终|重新)")
+
+
+def _qualification(lead: str, tail: str, field: str, fields: list[str]) -> bool:
+    """A competing or incomplete account cannot attest an individual value.
+
+    Bound the review to this field. Stop at a new named measurement and
+    permit an independently checked replacement to close earlier doubts.
+    Never infer a positive result from the absence of a veto.
+    """
+    before = _BREAK.split(lead)
+    after = []
+    for clause in _BREAK.split(tail):
+        if any(f != field and f in clause for f in fields):
+            break
+        after.append(clause)
+    if _VERIFIED.search(before[-1]) or _SETTLE.match(before[-1]):
+        before = before[-1:]
+    pieces = before + after
+    if _unfinished_parts(pieces):
+        return True
+    if any(_OPEN_RESULT.search(c) or _IN_PROGRESS.search(c) for c in pieces):
+        return True
+    for c in pieces:
+        if _DISAVOW.search(c) and not (re.search(r"(?:否认|否决)的是", c) and field not in c):
+            return True
+    return any(_RELAY.search(c) or _REDIRECT.search(c) for c in pieces) and not any(
+        _VERIFIED.search(c) for c in pieces
+    )
+
+
 def screen_anchors(heading, notes, metrics, literals, anchors):
     """Never add a link. Resolve direction of qualifications before comparing values."""
     allowed = set(anchors)
@@ -338,4 +439,8 @@ def screen_anchors(heading, notes, metrics, literals, anchors):
                 invalid = True
         if invalid:
             allowed.difference_update(keys)
-    return frozenset(allowed)
+        else:
+            for key in keys:
+                if _qualification(lead, tail, fields[key[2]], fields):
+                    allowed.discard(key)
+    return veto.narrow(notes, fields, literals, allowed)
