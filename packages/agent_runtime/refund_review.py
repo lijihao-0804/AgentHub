@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from uuid import UUID, uuid4
 
 from packages.agent_runtime import bound_support as host
@@ -139,8 +140,98 @@ def _may_review(text: str, span: str) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Nomination:
+    """Turn-local evidence flags only. No utterance, grant or payment details."""
+
+    explicit: bool
+    screened: bool
+    principal: bool
+    selected: bool
+    projected: bool = False
+    reason: str | None = None
+    veto: tuple[str, ...] = ()
+
+    @property
+    def baseline(self) -> bool:
+        return self.explicit or self.screened or self.principal
+
+    @property
+    def allowed(self) -> bool:
+        return self.selected and not self.veto
+
+
+def _veto(message: str, *, order: str, amount_fen: int) -> tuple[str, ...]:
+    from packages.agent_runtime.refund_constraints import check_constraints
+
+    veto = check_constraints(message, order=order, amount_fen=amount_fen)
+    if type(veto) is not tuple:
+        raise TypeError("Invalid review constraints")
+    return veto
+
+
+def _nominate(
+    message: str,
+    clean: str,
+    witness: str,
+    *,
+    order: str,
+    amount_fen: int,
+    screen: InviteScreen | None,
+    principal_review: bool,
+    mandate_review: bool,
+) -> _Nomination:
+    """With mandates enabled, legacy matches are diagnostic evidence only."""
+    from packages.agent_runtime.refund_evidence import reviewable
+
+    explicit = reviewable(message, witness, order=order, amount_fen=amount_fen)
+    screened = screen is not None and (
+        screen.accepts(message, witness)
+        or (_may_review(clean, witness) and screen.corroborates(message, witness))
+    )
+    principal = False
+    if principal_review and not explicit and not screened:
+        from packages.agent_runtime.refund_principal import principal_request
+
+        principal = principal_request(message, witness, amount_fen=amount_fen)
+    if not mandate_review:
+        return _Nomination(
+            explicit, screened, principal, selected=explicit or screened or principal
+        )
+
+    from packages.agent_runtime.refund_mandate import project_mandate
+
+    claim = project_mandate(message, witness, order=order, amount_fen=amount_fen)
+    veto = _veto(message, order=order, amount_fen=amount_fen)
+    if type(claim.eligible) is not bool:
+        raise TypeError("Invalid review evidence")
+    if claim.amount_fen is not None and (
+        type(claim.amount_fen) is not int or claim.amount_fen != amount_fen
+    ):
+        veto = (*veto, "binding_conflict")
+    if claim.eligible and (
+        claim.reason != "matched"
+        or (claim.explicit_full is not True and claim.amount_fen is None)
+        or claim.verb_range is None
+    ):
+        veto = (*veto, "incomplete_projection")
+    return _Nomination(
+        explicit,
+        screened,
+        principal,
+        selected=claim.eligible,
+        projected=claim.eligible,
+        reason=claim.reason,
+        veto=veto,
+    )
+
+
+_LEGACY_NOMINATION = partial(_nominate, mandate_review=False)
+_MANDATE_NOMINATION = partial(_nominate, mandate_review=True)
+
+
 class _ReviewSlot(host._BoundSlot):
-    """Retain only an eligibility bit after the unmodified host decision."""
+    """Retain only the current decision and non-content evidence flags."""
 
     def __init__(
         self,
@@ -148,10 +239,13 @@ class _ReviewSlot(host._BoundSlot):
         scoped: bool = False,
         screen: InviteScreen | None = None,
         principal_review: bool = False,
+        nominate: Callable[..., _Nomination] = _LEGACY_NOMINATION,
     ):
         super().__init__("refund", False, 1)
         self.scoped = scoped
         self.principal_review = principal_review
+        self._nominate = nominate
+        self.nomination: _Nomination | None = None
         self.screen = screen
         self.spoken_witness = True
         self.eligible = False
@@ -196,19 +290,16 @@ class _ReviewSlot(host._BoundSlot):
         ):
             return result
         if self.scoped:
-            from packages.agent_runtime.refund_evidence import reviewable
-
-            witness = vote[2]
-            explicit = reviewable(msg, witness, order=state["order"], amount_fen=state["amount"])
-            invited = self.screen is not None and (
-                self.screen.accepts(msg, witness)
-                or (_may_review(clean, witness) and self.screen.corroborates(msg, witness))
+            self.nomination = self._nominate(
+                msg,
+                clean,
+                vote[2],
+                order=state["order"],
+                amount_fen=state["amount"],
+                screen=self.screen,
+                principal_review=self.principal_review,
             )
-            if self.principal_review and not explicit and not invited:
-                from packages.agent_runtime.refund_principal import principal_request
-
-                explicit = principal_request(msg, witness, amount_fen=state["amount"])
-            if not (explicit or invited):
+            if not self.nomination.allowed:
                 return result
         elif not _may_review(clean, vote[2]):
             return result
@@ -228,6 +319,8 @@ class RefundReviewSession:
     scope and refund view. No decision result is a completed refund.
     """
 
+    _legacy_nomination = staticmethod(_LEGACY_NOMINATION)
+
     def __init__(
         self,
         scope: ReviewScope,
@@ -235,11 +328,15 @@ class RefundReviewSession:
         scoped_review: bool = False,
         screen: InviteScreen | None = None,
         principal_review: bool = False,
+        mandate_review: bool = False,
     ):
         """Enable scoped review only for a single authenticated, approved CNY order.
 
         In this mode even legacy direct instructions remain pending until the
         distinct authenticated confirmation. A provider vote is not a click.
+        mandate_review additionally requires a verified full principal in
+        CNY fen and its original payment route. A full mandate and clear
+        constraints are both required, even if a legacy screen agrees.
         """
         if type(scoped_review) is not bool:
             raise TypeError("Explicit host selection required")
@@ -250,8 +347,15 @@ class RefundReviewSession:
             raise ValueError("Screen requires an explicit full-order review")
         if type(principal_review) is not bool or (principal_review and not scoped_review):
             raise ValueError("Principal matching requires scoped review")
+        if type(mandate_review) is not bool:
+            raise TypeError("Explicit mandate review selection required")
+        if mandate_review and not scoped_review:
+            raise ValueError("Mandate matching requires scoped review")
         self._slot = _ReviewSlot(
-            scoped=scoped_review, screen=screen, principal_review=principal_review
+            scoped=scoped_review,
+            screen=screen,
+            principal_review=principal_review,
+            nominate=_MANDATE_NOMINATION if mandate_review else self._legacy_nomination,
         )
         self._pending: tuple[RefundReview, float] | None = None
         self._closed = False
@@ -275,6 +379,7 @@ class RefundReviewSession:
             self._busy = True
             self._pending = None
             self._slot.eligible = False
+            self._slot.nomination = None
         try:
             raw = self._slot(messages, ask)
             with self._lock:
