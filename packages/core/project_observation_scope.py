@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from unicodedata import normalize
 
 from packages.core import project_oral_guard, project_oral_revision
@@ -36,8 +38,33 @@ _GRANT_TERM = re.compile(r"撤[回销]|收回|终止|中止|取消|废止|作废
 _GRANT_OBJECT = re.compile(r"授权|同意|许可|访[问阅]权|使用权|引用权")
 
 
+# Cache only a deterministic lexical test during one synchronous selection.
+# Never store grants, owners, identifiers or access decisions. A copied
+# context must not retain text, or start collecting new material after exit.
+_lexical: ContextVar[list[dict[str, bool]] | None] = ContextVar("project_lexical", default=None)
+
+
+@contextmanager
+def lexical_pass():
+    local: list[dict[str, bool]] = [{}]
+    token = _lexical.set(local)
+    try:
+        yield
+    finally:
+        local[0].clear()
+        local.clear()
+        _lexical.reset(token)
+
+
 def withdrawn(text: str) -> bool:
-    return veto.text_veto(text, _prior_veto) or project_oral_guard.withdrawn(text)
+    active = _lexical.get()
+    cache = active[0] if active and type(text) is str and len(text) <= 1024 else None
+    if cache is not None and text in cache:
+        return cache[text]
+    deny = veto.text_veto(text, _prior_veto) or project_oral_guard.withdrawn(text)
+    if cache is not None and len(cache) < 16:
+        cache[text] = deny
+    return deny
 
 
 def _prior_veto(text: str) -> bool:

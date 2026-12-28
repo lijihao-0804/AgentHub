@@ -291,6 +291,10 @@ def read(sources: tuple[Source, ...]) -> Reading | None:
     return Reading(b, vote, scope) if vote else None
 
 
+class _Unbound(ValueError):
+    """A well-formed snapshot without a deterministic measurement."""
+
+
 @dataclass(frozen=True, repr=False)
 class VerifiedReadings(ProjectEvidence):
     revision: str = "checked-readings-v1"
@@ -316,7 +320,7 @@ class VerifiedReadings(ProjectEvidence):
         else:
             r = read(self.sources)
         if not r:
-            raise ValueError("Unbound project readings")
+            raise _Unbound("Unbound project readings")
         return r
 
     def reading(self) -> Reading:
@@ -369,11 +373,18 @@ def project(sources: tuple[Source, ...], *, align_named: bool = False) -> Projec
     existing = nom.project(sources)
     if isinstance(existing, restate.ScopedBrief):
         return existing
-    if align_named:
-        from packages.core.project_alignment import align
-
-        if align(sources):
-            return VerifiedReadings(*sources, revision="aligned-readings-v1")
-    if read(sources):
-        return VerifiedReadings(*sources)
+    if not 2 <= len(sources) <= 4:
+        return existing
+    revisions = (
+        ("aligned-readings-v1", "checked-readings-v1") if align_named else ("checked-readings-v1",)
+    )
+    # Compute and validate the reading on the very object that will be
+    # rendered. Dataclass replacement and fresh requests cannot inherit it.
+    for revision in revisions:
+        proposal = VerifiedReadings(*sources, revision=revision)
+        try:
+            proposal.reading()
+        except _Unbound:
+            continue
+        return proposal
     return existing

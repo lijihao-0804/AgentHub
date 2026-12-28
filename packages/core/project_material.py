@@ -568,12 +568,20 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
     """One server-selected strategy. Repository projections retain stricter source contracts."""
     from packages.core.project_observation_scope import withdrawn
 
-    if any(withdrawn(s.fact) for s in sources):
-        raise ValueError("Withdrawn project material")
-    if strategy in ("verified_oral", "aligned_oral") and sources:
+    if strategy == "aligned_oral" and sources:
+        from packages.core.project_observation_scope import lexical_pass
         from packages.core.project_readings import project
 
-        return project(sources, align_named=strategy == "aligned_oral")
+        with lexical_pass():
+            if any(withdrawn(s.fact) for s in sources):
+                raise ValueError("Withdrawn project material")
+            return project(sources, align_named=True)
+    if any(withdrawn(s.fact) for s in sources):
+        raise ValueError("Withdrawn project material")
+    if strategy == "verified_oral" and sources:
+        from packages.core.project_readings import project
+
+        return project(sources)
     if strategy == "evidence_oral" and sources:
         from packages.core.project_nomination import project as nominate
 
