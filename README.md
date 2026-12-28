@@ -52,6 +52,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[口述项目与退款独立复核](docs/reviews/night-1228/focus90.md) · [版本、分母与费用](docs/reviews/night-1228/focus90-results.json)　1,152 对快照输出一致，宿主处理 P95 从 39.01 降到 31.18 ms。模型连续正确率与退款安全仍未达到发布条件。
+
 [最终交付与五条技术主线](docs/reviews/final-1227/README.md) · [372 条量化记录](docs/reviews/final-1227/metrics.csv) · [生产链路与性能](docs/reviews/final-1227/production.md) · [面试深挖](docs/reviews/final-1227/interview-guide.md)
 
 [四跳检索与缺证拒答](docs/reviews/close33/README.md) · [公开数据复算](benchmarks/public_rag/guarded_audit.py) · [收尾清单](docs/reviews/close33/TODO.md)

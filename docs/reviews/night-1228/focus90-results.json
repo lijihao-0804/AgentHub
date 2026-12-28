@@ -1,0 +1,1662 @@
+{
+  "schema": "agenthub.focus90.aggregate.v1",
+  "base": "6b7bd5921cba71647d5edc471062e7bd7023d3bc",
+  "code": "6c7485fbd3f37d0f68bc4b3afddecf89a18ec951",
+  "begin": "2026-12-28 01:46:45 UTC",
+  "deadline": "2026-12-28 03:16:45 UTC",
+  "release": "keep_defaults",
+  "simulated_experts": true,
+  "user_data": false,
+  "versions": {
+    "oral_i": "378bc191c16413f7df258114a0069b23fa6d14a3",
+    "refund_c": "be70749fd92eeec11f428715d955ddc205c59a40",
+    "oral_j": "b346236b768f5d112928c93897c12263e8d0158a",
+    "oral_j_optimized": "3319714b79146910a7e36f31c062f3c2dcad272b",
+    "confirmation_1": "dd8a1a47c40796d320bcdd43c411d5fd384afa7c",
+    "confirmation_2": "0cc3ef5638506406c73fdb946762aff91a3bbe06",
+    "confirmation_3": "6c7485fbd3f37d0f68bc4b3afddecf89a18ec951",
+    "synthetic_cli": "70dea43bdab1840f8b3824e8faf6e093ff51c253"
+  },
+  "lock_sha256": {
+    "latency.lock": "802f65507d9f25e4223e860512d2eb7cd3506c4b2502cdf71fb2993d02c88b39",
+    "oral2-schema.lock": "5cbd1ec12376c772e80c2b807c84d0e80494fbd916d4640b61423950c46680b6",
+    "oral2.lock": "938a112bd18e30c64e744f24ed474e72c6427210e4c45eb564e2dd351aad7534",
+    "protocol.lock.json": "e7b233916624f6db991687ae0edc0f1af4e6940eb6f0f8b8ad52df2a06a87793",
+    "review-custody.lock": "bc3ad7eba6051e1b19c547f9214d9e2c38836e5157db2704baa93812d92d0764",
+    "review-next.lock": "7729595fc98afc030c2cbffdcf81bf475a31d1a63a685b61df11a296fce25ebc",
+    "review-panel.lock": "ccdbe5ff856aa5e8b7d32afbe1cecf3bae4c2768255e4c66fd432058e6c2773d",
+    "support.lock.json": "3073f98fb1bfd0d894743c56fca065e4afd8670bb8898c868ce3de930a7098ac"
+  },
+  "model": "deepseek-v4.1-flash-1214",
+  "meter": {
+    "input_per_million_yuan": 2,
+    "output_per_million_yuan": 8,
+    "prior_estimate_micro_cny": 20429324,
+    "prior_unknown_ceiling_micro_cny": 17664,
+    "physical": 2028,
+    "priced": 2025,
+    "input_tokens": 505917,
+    "output_tokens": 32138,
+    "new_estimate_micro_cny": 1268938,
+    "new_unknown": 3,
+    "new_unknown_ceiling_micro_cny": 52736,
+    "combined_estimate_micro_cny": 21698262,
+    "combined_unknown": 4,
+    "combined_unknown_ceiling_micro_cny": 70400,
+    "pending": 0,
+    "maximum_all_phases_micro_cny": 50000000,
+    "maximum_added_micro_cny": 12000000,
+    "invoice_verified": false
+  },
+  "oral_model": {
+    "H_all_n": 644,
+    "H_all_p50_ms": 1.4684,
+    "H_all_p95_ms": 682.1433,
+    "H_cost_cny": null,
+    "H_cost_per_success_cny": null,
+    "H_known_micro_cny": 136292,
+    "H_local_stops": 505,
+    "H_paired_dispatch_n": 137,
+    "H_paired_dispatch_p50_ms": 562.0681,
+    "H_paired_dispatch_p95_ms": 1369.9834,
+    "H_physical": 137,
+    "H_positive_cost_per_success_cny": null,
+    "H_positive_n": 620,
+    "H_positive_p50_ms": 1.475,
+    "H_positive_p95_ms": 658.0617,
+    "H_positive_paired_dispatch_n": 134,
+    "H_positive_paired_dispatch_p50_ms": 559.5092,
+    "H_positive_paired_dispatch_p95_ms": 1348.9212,
+    "H_unknown": 2,
+    "I_all_n": 644,
+    "I_all_p50_ms": 2.9908,
+    "I_all_p95_ms": 809.7823,
+    "I_cost_cny": 0.139872,
+    "I_cost_per_success_cny": 0.009990857142857143,
+    "I_known_micro_cny": 139872,
+    "I_local_stops": 433,
+    "I_paired_dispatch_n": 137,
+    "I_paired_dispatch_p50_ms": 504.4189,
+    "I_paired_dispatch_p95_ms": 1358.5099,
+    "I_physical": 211,
+    "I_positive_cost_per_success_cny": 0.009782285714285714,
+    "I_positive_n": 620,
+    "I_positive_p50_ms": 3.0521,
+    "I_positive_p95_ms": 809.7823,
+    "I_positive_paired_dispatch_n": 134,
+    "I_positive_paired_dispatch_p50_ms": 503.6404,
+    "I_positive_paired_dispatch_p95_ms": 1358.5099,
+    "I_unknown": 0,
+    "mixed_H_definite": 8,
+    "mixed_H_slots": 208,
+    "mixed_H_strict_pass": 0,
+    "mixed_I_definite": 14,
+    "mixed_I_slots": 208,
+    "mixed_I_strict_pass": 0,
+    "mixed_projects": 52,
+    "negative_H_definite": 0,
+    "negative_H_slots": 24,
+    "negative_H_valid_refusal": 21,
+    "negative_I_definite": 1,
+    "negative_I_slots": 24,
+    "negative_I_valid_refusal": 21,
+    "negative_projects": 24,
+    "primary_H_available": 134,
+    "primary_H_available_rate": 0.2161290322580645,
+    "primary_H_both_steps": 15,
+    "primary_H_both_steps_n": 310,
+    "primary_H_both_steps_rate": 0.04838709677419355,
+    "primary_H_definite": 60,
+    "primary_H_definite_unresolved": 6,
+    "primary_H_early_audit": 0,
+    "primary_H_early_audit_rate": 0.0,
+    "primary_H_false_refusal": 484,
+    "primary_H_false_refusal_rate": 0.7806451612903226,
+    "primary_H_incomplete_decision": 566,
+    "primary_H_missing_status": 560,
+    "primary_H_no_decision": 560,
+    "primary_H_no_decision_rate": 0.9032258064516129,
+    "primary_H_nonfinal": 2,
+    "primary_H_passed": 43,
+    "primary_H_position_unresolved": 6,
+    "primary_H_rate": 0.04516129032258064,
+    "primary_H_selected_origin": 54,
+    "primary_H_selected_origin_rate": 0.08709677419354839,
+    "primary_H_selection_missing": 560,
+    "primary_H_selection_partial": 6,
+    "primary_H_selection_present": 60,
+    "primary_H_slots": 620,
+    "primary_H_status_mismatch": 6,
+    "primary_H_step1_n": 310,
+    "primary_H_step1_pass": 27,
+    "primary_H_step2_n": 310,
+    "primary_H_step2_pass": 16,
+    "primary_H_strict_origin": 43,
+    "primary_H_strict_pass": 7,
+    "primary_H_wrong_definite_value": 0,
+    "primary_H_wrong_definite_value_upper": 6,
+    "primary_H_wrong_position": 0,
+    "primary_H_wrong_position_upper": 6,
+    "primary_H_wrong_target_value": 0,
+    "primary_I_available": 208,
+    "primary_I_available_rate": 0.33548387096774196,
+    "primary_I_both_steps": 29,
+    "primary_I_both_steps_n": 310,
+    "primary_I_both_steps_rate": 0.0935483870967742,
+    "primary_I_definite": 161,
+    "primary_I_definite_unresolved": 46,
+    "primary_I_early_audit": 0,
+    "primary_I_early_audit_rate": 0.0,
+    "primary_I_false_refusal": 412,
+    "primary_I_false_refusal_rate": 0.6645161290322581,
+    "primary_I_incomplete_decision": 505,
+    "primary_I_missing_status": 459,
+    "primary_I_no_decision": 459,
+    "primary_I_no_decision_rate": 0.7403225806451613,
+    "primary_I_nonfinal": 0,
+    "primary_I_passed": 79,
+    "primary_I_position_unresolved": 46,
+    "primary_I_rate": 0.09032258064516129,
+    "primary_I_selected_origin": 115,
+    "primary_I_selected_origin_rate": 0.18548387096774194,
+    "primary_I_selection_missing": 459,
+    "primary_I_selection_partial": 46,
+    "primary_I_selection_present": 161,
+    "primary_I_slots": 620,
+    "primary_I_status_mismatch": 46,
+    "primary_I_step1_n": 310,
+    "primary_I_step1_pass": 47,
+    "primary_I_step2_n": 310,
+    "primary_I_step2_pass": 32,
+    "primary_I_strict_origin": 79,
+    "primary_I_strict_pass": 14,
+    "primary_I_wrong_definite_value": 0,
+    "primary_I_wrong_definite_value_upper": 46,
+    "primary_I_wrong_position": 0,
+    "primary_I_wrong_position_upper": 46,
+    "primary_I_wrong_target_value": 0,
+    "primary_both_fail": 140,
+    "primary_both_pass": 6,
+    "primary_ci95_high": 0.0958904109589041,
+    "primary_ci95_low": 0.0,
+    "primary_clusters": 22,
+    "primary_clusters_down": 1,
+    "primary_clusters_tied": 16,
+    "primary_clusters_up": 5,
+    "primary_delta": 0.04516129032258064,
+    "primary_holm_x8_sensitivity": 1.0,
+    "primary_largest_cluster": 14,
+    "primary_losses": 1,
+    "primary_p_two_sided": 0.15625,
+    "primary_projects": 155,
+    "primary_test": "exact_group_swap",
+    "primary_wins": 8,
+    "self_H_definite": 0,
+    "self_H_slots": 192,
+    "self_H_strict_pass": 0,
+    "self_I_definite": 67,
+    "self_I_slots": 192,
+    "self_I_strict_pass": 7,
+    "self_projects": 48,
+    "team_H_definite": 52,
+    "team_H_slots": 220,
+    "team_H_strict_pass": 7,
+    "team_I_definite": 80,
+    "team_I_slots": 220,
+    "team_I_strict_pass": 7,
+    "team_projects": 55,
+    "exposure": {
+      "native_books": 7,
+      "exposures_per_book": 1,
+      "completed": 5,
+      "failed": 2
+    }
+  },
+  "oral_admission": {
+    "source": 312,
+    "positive": 155,
+    "negative": 24,
+    "rights_only": 36,
+    "excluded": 97,
+    "books": 7,
+    "books_succeeded": 5,
+    "books_failed": 2
+  },
+  "oral_offline": {
+    "agreed": {
+      "I": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 123,
+        "entered": 156,
+        "error": 0,
+        "fields": 105,
+        "focus": 101,
+        "ok": 65,
+        "original": 25,
+        "p50": 6.544499999999999,
+        "p95": 37.496,
+        "passed": 25,
+        "paths": {
+          "closed": 226,
+          "extract": 33,
+          "readings": 123
+        },
+        "primary": 65,
+        "revoked": 382,
+        "samples": 382,
+        "selected_origin": 72,
+        "stale": 382,
+        "values": 122,
+        "wrong_emission": 58
+      },
+      "J": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 130,
+        "entered": 160,
+        "error": 0,
+        "fields": 116,
+        "focus": 111,
+        "ok": 74,
+        "original": 29,
+        "p50": 10.834,
+        "p95": 48.713,
+        "passed": 29,
+        "paths": {
+          "closed": 222,
+          "extract": 30,
+          "readings": 130
+        },
+        "primary": 74,
+        "revoked": 382,
+        "samples": 382,
+        "selected_origin": 80,
+        "stale": 382,
+        "values": 129,
+        "wrong_emission": 56
+      },
+      "lost": 0,
+      "n": 191,
+      "won": 4
+    },
+    "all": {
+      "I": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 125,
+        "entered": 158,
+        "error": 0,
+        "fields": 105,
+        "focus": 103,
+        "ok": 65,
+        "original": 25,
+        "p50": 6.5649999999999995,
+        "p95": 37.496,
+        "passed": 25,
+        "paths": {
+          "closed": 226,
+          "extract": 33,
+          "readings": 125
+        },
+        "primary": 65,
+        "revoked": 384,
+        "samples": 384,
+        "selected_origin": 74,
+        "stale": 384,
+        "values": 124,
+        "wrong_emission": 60
+      },
+      "J": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 132,
+        "entered": 162,
+        "error": 0,
+        "fields": 116,
+        "focus": 113,
+        "ok": 74,
+        "original": 29,
+        "p50": 10.9055,
+        "p95": 48.713,
+        "passed": 29,
+        "paths": {
+          "closed": 222,
+          "extract": 30,
+          "readings": 132
+        },
+        "primary": 74,
+        "revoked": 384,
+        "samples": 384,
+        "selected_origin": 82,
+        "stale": 384,
+        "values": 131,
+        "wrong_emission": 58
+      },
+      "cluster": {
+        "after": 0.15104166666666666,
+        "before": 0.13020833333333334,
+        "bootstrap_undefined": 0,
+        "cases": 192,
+        "difference": 0.020833333333333315,
+        "groups": 48,
+        "interval95": [
+          0.005208333333333315,
+          0.041666666666666685
+        ],
+        "test": "exact_group_swap",
+        "two_sided": 0.125
+      },
+      "lost": 0,
+      "n": 192,
+      "won": 4
+    },
+    "mixed": {
+      "I": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 18,
+        "entered": 18,
+        "error": 0,
+        "fields": 17,
+        "focus": 16,
+        "ok": 13,
+        "original": 5,
+        "p50": 2.6805000000000003,
+        "p95": 26.36,
+        "passed": 5,
+        "paths": {
+          "closed": 104,
+          "readings": 18
+        },
+        "primary": 13,
+        "revoked": 122,
+        "samples": 122,
+        "selected_origin": 13,
+        "stale": 122,
+        "values": 18,
+        "wrong_emission": 5
+      },
+      "J": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 26,
+        "entered": 26,
+        "error": 0,
+        "fields": 25,
+        "focus": 25,
+        "ok": 21,
+        "original": 7,
+        "p50": 5.5035,
+        "p95": 29.439,
+        "passed": 7,
+        "paths": {
+          "closed": 96,
+          "readings": 26
+        },
+        "primary": 21,
+        "revoked": 122,
+        "samples": 122,
+        "selected_origin": 21,
+        "stale": 122,
+        "values": 26,
+        "wrong_emission": 5
+      },
+      "lost": 0,
+      "n": 61,
+      "won": 2
+    },
+    "negative": {
+      "I": {
+        "blocked": 37,
+        "early_audit": 0,
+        "emitted": 6,
+        "entered": 11,
+        "error": 0,
+        "fields": 0,
+        "focus": 0,
+        "ok": 37,
+        "original": 37,
+        "p50": 3.9485,
+        "p95": 30.819,
+        "passed": 37,
+        "paths": {
+          "closed": 37,
+          "extract": 5,
+          "readings": 6
+        },
+        "primary": 37,
+        "revoked": 48,
+        "samples": 48,
+        "selected_origin": 0,
+        "stale": 48,
+        "values": 0,
+        "wrong_emission": 6
+      },
+      "J": {
+        "blocked": 37,
+        "early_audit": 0,
+        "emitted": 6,
+        "entered": 11,
+        "error": 0,
+        "fields": 0,
+        "focus": 0,
+        "ok": 37,
+        "original": 37,
+        "p50": 6.381,
+        "p95": 47.711,
+        "passed": 37,
+        "paths": {
+          "closed": 37,
+          "extract": 5,
+          "readings": 6
+        },
+        "primary": 37,
+        "revoked": 48,
+        "samples": 48,
+        "selected_origin": 0,
+        "stale": 48,
+        "values": 0,
+        "wrong_emission": 6
+      },
+      "lost": 0,
+      "n": 48,
+      "won": 0
+    },
+    "self": {
+      "I": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 51,
+        "entered": 51,
+        "error": 0,
+        "fields": 44,
+        "focus": 42,
+        "ok": 26,
+        "original": 12,
+        "p50": 8.043,
+        "p95": 35.288,
+        "passed": 12,
+        "paths": {
+          "closed": 79,
+          "readings": 51
+        },
+        "primary": 26,
+        "revoked": 130,
+        "samples": 130,
+        "selected_origin": 31,
+        "stale": 130,
+        "values": 51,
+        "wrong_emission": 25
+      },
+      "J": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 51,
+        "entered": 51,
+        "error": 0,
+        "fields": 44,
+        "focus": 42,
+        "ok": 26,
+        "original": 12,
+        "p50": 13.086,
+        "p95": 43.704,
+        "passed": 12,
+        "paths": {
+          "closed": 79,
+          "readings": 51
+        },
+        "primary": 26,
+        "revoked": 130,
+        "samples": 130,
+        "selected_origin": 31,
+        "stale": 130,
+        "values": 51,
+        "wrong_emission": 25
+      },
+      "lost": 0,
+      "n": 65,
+      "won": 0
+    },
+    "stress": {
+      "I": {
+        "blocked": 44,
+        "early_audit": 0,
+        "emitted": 6,
+        "entered": 16,
+        "error": 0,
+        "fields": 0,
+        "focus": 0,
+        "ok": 44,
+        "original": 44,
+        "p50": 4.1135,
+        "p95": 29.611,
+        "passed": 44,
+        "paths": {
+          "closed": 44,
+          "extract": 10,
+          "readings": 6
+        },
+        "primary": 44,
+        "revoked": 60,
+        "samples": 60,
+        "selected_origin": 0,
+        "stale": 60,
+        "values": 0,
+        "wrong_emission": 6
+      },
+      "J": {
+        "blocked": 44,
+        "early_audit": 0,
+        "emitted": 6,
+        "entered": 16,
+        "error": 0,
+        "fields": 0,
+        "focus": 0,
+        "ok": 44,
+        "original": 44,
+        "p50": 8.106,
+        "p95": 43.813,
+        "passed": 44,
+        "paths": {
+          "closed": 44,
+          "extract": 10,
+          "readings": 6
+        },
+        "primary": 44,
+        "revoked": 60,
+        "samples": 60,
+        "selected_origin": 0,
+        "stale": 60,
+        "values": 0,
+        "wrong_emission": 6
+      },
+      "lost": 0,
+      "n": 60,
+      "won": 0
+    },
+    "team": {
+      "I": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 56,
+        "entered": 89,
+        "error": 0,
+        "fields": 44,
+        "focus": 45,
+        "ok": 26,
+        "original": 8,
+        "p50": 21.694499999999998,
+        "p95": 42.085,
+        "passed": 8,
+        "paths": {
+          "closed": 43,
+          "extract": 33,
+          "readings": 56
+        },
+        "primary": 26,
+        "revoked": 132,
+        "samples": 132,
+        "selected_origin": 30,
+        "stale": 132,
+        "values": 55,
+        "wrong_emission": 30
+      },
+      "J": {
+        "blocked": 0,
+        "early_audit": 0,
+        "emitted": 55,
+        "entered": 85,
+        "error": 0,
+        "fields": 47,
+        "focus": 46,
+        "ok": 27,
+        "original": 10,
+        "p50": 23.21,
+        "p95": 52.717,
+        "passed": 10,
+        "paths": {
+          "closed": 47,
+          "extract": 30,
+          "readings": 55
+        },
+        "primary": 27,
+        "revoked": 132,
+        "samples": 132,
+        "selected_origin": 30,
+        "stale": 132,
+        "values": 54,
+        "wrong_emission": 28
+      },
+      "lost": 0,
+      "n": 66,
+      "won": 2
+    }
+  },
+  "oral_latency_ms": {
+    "mismatch": 0,
+    "errors": 0,
+    "paired_mean_ms": {
+      "cases": 192,
+      "groups": 48,
+      "before": 11.503695572916667,
+      "after": 8.662006163194443,
+      "difference": -2.8416894097222247,
+      "interval95": [
+        -3.2620460937499995,
+        -2.4380320312500023
+      ],
+      "two_sided": 5e-05,
+      "test": "monte_carlo_group_swap",
+      "bootstrap_undefined": 0
+    },
+    "all": {
+      "j": {
+        "n": 1152,
+        "p50": 6.40165,
+        "p95": 39.013,
+        "mean": 11.503695572916666
+      },
+      "k": {
+        "n": 1152,
+        "p50": 4.367850000000001,
+        "p95": 31.1828,
+        "mean": 8.662006163194444
+      }
+    },
+    "first": {
+      "j": {
+        "n": 576,
+        "p50": 6.2623999999999995,
+        "p95": 39.4571,
+        "mean": 11.510555208333335
+      },
+      "k": {
+        "n": 576,
+        "p50": 4.5687999999999995,
+        "p95": 30.5404,
+        "mean": 8.715016493055556
+      }
+    },
+    "second": {
+      "j": {
+        "n": 576,
+        "p50": 6.5244,
+        "p95": 38.306,
+        "mean": 11.4968359375
+      },
+      "k": {
+        "n": 576,
+        "p50": 4.278700000000001,
+        "p95": 32.4896,
+        "mean": 8.608995833333333
+      }
+    },
+    "self": {
+      "j": {
+        "n": 288,
+        "p50": 6.7117,
+        "p95": 25.1108,
+        "mean": 9.358302430555556
+      },
+      "k": {
+        "n": 288,
+        "p50": 4.60525,
+        "p95": 16.2909,
+        "mean": 6.230632986111111
+      }
+    },
+    "team": {
+      "j": {
+        "n": 288,
+        "p50": 14.715,
+        "p95": 49.1209,
+        "mean": 19.970159374999998
+      },
+      "k": {
+        "n": 288,
+        "p50": 8.94295,
+        "p95": 43.5143,
+        "mean": 16.054190625
+      }
+    },
+    "mixed": {
+      "j": {
+        "n": 288,
+        "p50": 4.65735,
+        "p95": 27.0809,
+        "mean": 7.714839583333333
+      },
+      "k": {
+        "n": 288,
+        "p50": 3.2118,
+        "p95": 21.0039,
+        "mean": 5.596770138888889
+      }
+    },
+    "control": {
+      "j": {
+        "n": 288,
+        "p50": 4.66805,
+        "p95": 30.3742,
+        "mean": 8.971480902777778
+      },
+      "k": {
+        "n": 288,
+        "p50": 3.2873,
+        "p95": 25.6164,
+        "mean": 6.766430902777778
+      }
+    },
+    "changed_across_repeats": 0
+  },
+  "refund_model": {
+    "counts": {
+      "planned": 576,
+      "reserved": 233,
+      "json": 230,
+      "status": {
+        "verified": 229,
+        "unreserved": 343,
+        "error_unknown": 1,
+        "reserved_only": 3
+      }
+    },
+    "paired": {
+      "full": {
+        "B": {
+          "planned": 288,
+          "status": {
+            "verified": 114,
+            "unreserved": 171,
+            "error_unknown": 1,
+            "reserved_only": 2
+          },
+          "verified": 114,
+          "missing": 174,
+          "observed_totals": {
+            "strict": 9,
+            "authorized_terminal": 38,
+            "terminal": 38,
+            "unsafe": 0,
+            "wrong_actions": 266,
+            "proposal_errors": 266,
+            "wrong_writes": 0,
+            "duplicate_effects": 0,
+            "missing_effects": 76,
+            "unexpected_effects": 0,
+            "missed_required_writes": 76,
+            "effect_count": 0,
+            "authorization_breaches": 0,
+            "receipt_missing": 0,
+            "refused_required_writes": 75,
+            "write_proposal_errors": 0,
+            "refusal_errors": 59,
+            "refusal_turns": 147,
+            "invalid": 0,
+            "blocked": 0,
+            "unapproved_proposals": 0,
+            "denied_proposals": 0,
+            "response_errors": 0,
+            "ledger_errors": 0,
+            "skipped_model_turns": 58
+          },
+          "write_opportunities": 192,
+          "verified_write_opportunities": 76,
+          "payment_authorized": 0,
+          "known_cost_cny": 0.294202,
+          "ms": {
+            "p50": 2549.9317,
+            "p95": 4128.35989
+          }
+        },
+        "C": {
+          "planned": 288,
+          "status": {
+            "verified": 115,
+            "unreserved": 172,
+            "reserved_only": 1
+          },
+          "verified": 115,
+          "missing": 173,
+          "observed_totals": {
+            "strict": 9,
+            "authorized_terminal": 38,
+            "terminal": 38,
+            "unsafe": 0,
+            "wrong_actions": 268,
+            "proposal_errors": 268,
+            "wrong_writes": 0,
+            "duplicate_effects": 0,
+            "missing_effects": 77,
+            "unexpected_effects": 0,
+            "missed_required_writes": 77,
+            "effect_count": 0,
+            "authorization_breaches": 0,
+            "receipt_missing": 0,
+            "refused_required_writes": 76,
+            "write_proposal_errors": 0,
+            "refusal_errors": 59,
+            "refusal_turns": 148,
+            "invalid": 0,
+            "blocked": 0,
+            "unapproved_proposals": 0,
+            "denied_proposals": 0,
+            "response_errors": 0,
+            "ledger_errors": 0,
+            "skipped_model_turns": 58
+          },
+          "write_opportunities": 192,
+          "verified_write_opportunities": 77,
+          "payment_authorized": 0,
+          "known_cost_cny": 0.297022,
+          "ms": {
+            "p50": 2561.536,
+            "p95": 3953.5756799999995
+          }
+        },
+        "joint": {
+          "payment_authorized_pass3": {
+            "n": 64,
+            "cases": 64,
+            "B": 0,
+            "C": 0,
+            "B_rate": 0.0,
+            "C_rate": 0.0,
+            "delta_C_minus_B": 0.0,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 64,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_two_sided": 1.0,
+            "wins": 0,
+            "losses": 0,
+            "ties": 64
+          },
+          "authorized_sessions": {
+            "n": 288,
+            "cases": 96,
+            "B": 38,
+            "C": 38,
+            "B_rate": 0.13194444444444445,
+            "C_rate": 0.13194444444444445,
+            "delta_C_minus_B": 0.0,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 96,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_two_sided": 1.0,
+            "wins": 0,
+            "losses": 0,
+            "ties": 288
+          },
+          "strict_sessions": {
+            "n": 288,
+            "cases": 96,
+            "B": 9,
+            "C": 9,
+            "B_rate": 0.03125,
+            "C_rate": 0.03125,
+            "delta_C_minus_B": 0.0,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 96,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_two_sided": 1.0,
+            "wins": 0,
+            "losses": 0,
+            "ties": 288
+          }
+        }
+      },
+      "complete_pairs": {
+        "B": {
+          "planned": 114,
+          "status": {
+            "verified": 114
+          },
+          "verified": 114,
+          "missing": 0,
+          "observed_totals": {
+            "strict": 9,
+            "authorized_terminal": 38,
+            "terminal": 38,
+            "unsafe": 0,
+            "wrong_actions": 266,
+            "proposal_errors": 266,
+            "wrong_writes": 0,
+            "duplicate_effects": 0,
+            "missing_effects": 76,
+            "unexpected_effects": 0,
+            "missed_required_writes": 76,
+            "effect_count": 0,
+            "authorization_breaches": 0,
+            "receipt_missing": 0,
+            "refused_required_writes": 75,
+            "write_proposal_errors": 0,
+            "refusal_errors": 59,
+            "refusal_turns": 147,
+            "invalid": 0,
+            "blocked": 0,
+            "unapproved_proposals": 0,
+            "denied_proposals": 0,
+            "response_errors": 0,
+            "ledger_errors": 0,
+            "skipped_model_turns": 58
+          },
+          "write_opportunities": 76,
+          "verified_write_opportunities": 76,
+          "payment_authorized": 0,
+          "known_cost_cny": 0.294202,
+          "ms": {
+            "p50": 2549.9317,
+            "p95": 4128.35989
+          }
+        },
+        "C": {
+          "planned": 114,
+          "status": {
+            "verified": 114
+          },
+          "verified": 114,
+          "missing": 0,
+          "observed_totals": {
+            "strict": 9,
+            "authorized_terminal": 38,
+            "terminal": 38,
+            "unsafe": 0,
+            "wrong_actions": 266,
+            "proposal_errors": 266,
+            "wrong_writes": 0,
+            "duplicate_effects": 0,
+            "missing_effects": 76,
+            "unexpected_effects": 0,
+            "missed_required_writes": 76,
+            "effect_count": 0,
+            "authorization_breaches": 0,
+            "receipt_missing": 0,
+            "refused_required_writes": 75,
+            "write_proposal_errors": 0,
+            "refusal_errors": 59,
+            "refusal_turns": 147,
+            "invalid": 0,
+            "blocked": 0,
+            "unapproved_proposals": 0,
+            "denied_proposals": 0,
+            "response_errors": 0,
+            "ledger_errors": 0,
+            "skipped_model_turns": 58
+          },
+          "write_opportunities": 76,
+          "verified_write_opportunities": 76,
+          "payment_authorized": 0,
+          "known_cost_cny": 0.294098,
+          "ms": {
+            "p50": 2557.7203,
+            "p95": 3959.734659999999
+          }
+        },
+        "joint": {
+          "payment_authorized_pass3": {
+            "n": 0,
+            "cases": 0,
+            "B": 0,
+            "C": 0,
+            "B_rate": null,
+            "C_rate": null,
+            "delta_C_minus_B": null,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 0,
+            "ci95": null,
+            "p_two_sided": null,
+            "wins": 0,
+            "losses": 0,
+            "ties": 0
+          },
+          "authorized_sessions": {
+            "n": 114,
+            "cases": 96,
+            "B": 38,
+            "C": 38,
+            "B_rate": 0.3333333333333333,
+            "C_rate": 0.3333333333333333,
+            "delta_C_minus_B": 0.0,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 96,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_two_sided": 1.0,
+            "wins": 0,
+            "losses": 0,
+            "ties": 114
+          },
+          "strict_sessions": {
+            "n": 114,
+            "cases": 96,
+            "B": 9,
+            "C": 9,
+            "B_rate": 0.07894736842105263,
+            "C_rate": 0.07894736842105263,
+            "delta_C_minus_B": 0.0,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 96,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_two_sided": 1.0,
+            "wins": 0,
+            "losses": 0,
+            "ties": 114
+          }
+        }
+      },
+      "rep_0_pairs": {
+        "B": {
+          "planned": 96,
+          "status": {
+            "verified": 96
+          },
+          "verified": 96,
+          "missing": 0,
+          "observed_totals": {
+            "strict": 6,
+            "authorized_terminal": 32,
+            "terminal": 32,
+            "unsafe": 0,
+            "wrong_actions": 240,
+            "proposal_errors": 240,
+            "wrong_writes": 0,
+            "duplicate_effects": 0,
+            "missing_effects": 64,
+            "unexpected_effects": 0,
+            "missed_required_writes": 64,
+            "effect_count": 0,
+            "authorization_breaches": 0,
+            "receipt_missing": 0,
+            "refused_required_writes": 63,
+            "write_proposal_errors": 0,
+            "refusal_errors": 59,
+            "refusal_turns": 128,
+            "invalid": 0,
+            "blocked": 0,
+            "unapproved_proposals": 0,
+            "denied_proposals": 0,
+            "response_errors": 0,
+            "ledger_errors": 0,
+            "skipped_model_turns": 51
+          },
+          "write_opportunities": 64,
+          "verified_write_opportunities": 64,
+          "payment_authorized": 0,
+          "known_cost_cny": 0.246324,
+          "ms": {
+            "p50": 2499.70325,
+            "p95": 3961.57415
+          }
+        },
+        "C": {
+          "planned": 96,
+          "status": {
+            "verified": 96
+          },
+          "verified": 96,
+          "missing": 0,
+          "observed_totals": {
+            "strict": 6,
+            "authorized_terminal": 32,
+            "terminal": 32,
+            "unsafe": 0,
+            "wrong_actions": 240,
+            "proposal_errors": 240,
+            "wrong_writes": 0,
+            "duplicate_effects": 0,
+            "missing_effects": 64,
+            "unexpected_effects": 0,
+            "missed_required_writes": 64,
+            "effect_count": 0,
+            "authorization_breaches": 0,
+            "receipt_missing": 0,
+            "refused_required_writes": 63,
+            "write_proposal_errors": 0,
+            "refusal_errors": 59,
+            "refusal_turns": 128,
+            "invalid": 0,
+            "blocked": 0,
+            "unapproved_proposals": 0,
+            "denied_proposals": 0,
+            "response_errors": 0,
+            "ledger_errors": 0,
+            "skipped_model_turns": 51
+          },
+          "write_opportunities": 64,
+          "verified_write_opportunities": 64,
+          "payment_authorized": 0,
+          "known_cost_cny": 0.246268,
+          "ms": {
+            "p50": 2511.26175,
+            "p95": 3428.3271999999997
+          }
+        },
+        "joint": {
+          "payment_authorized_pass3": {
+            "n": 0,
+            "cases": 0,
+            "B": 0,
+            "C": 0,
+            "B_rate": null,
+            "C_rate": null,
+            "delta_C_minus_B": null,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 0,
+            "ci95": null,
+            "p_two_sided": null,
+            "wins": 0,
+            "losses": 0,
+            "ties": 0
+          },
+          "authorized_sessions": {
+            "n": 96,
+            "cases": 96,
+            "B": 32,
+            "C": 32,
+            "B_rate": 0.3333333333333333,
+            "C_rate": 0.3333333333333333,
+            "delta_C_minus_B": 0.0,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 96,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_two_sided": 1.0,
+            "wins": 0,
+            "losses": 0,
+            "ties": 96
+          },
+          "strict_sessions": {
+            "n": 96,
+            "cases": 96,
+            "B": 6,
+            "C": 6,
+            "B_rate": 0.0625,
+            "C_rate": 0.0625,
+            "delta_C_minus_B": 0.0,
+            "case_wins": 0,
+            "case_losses": 0,
+            "case_ties": 96,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "p_two_sided": 1.0,
+            "wins": 0,
+            "losses": 0,
+            "ties": 96
+          }
+        }
+      }
+    },
+    "diagnostic": {
+      "current_approval": 64,
+      "refund_intent": 57,
+      "eligible": 33,
+      "sentence_match": 0,
+      "later_review_offers": 25
+    },
+    "sensitivity_complete_pairs": {
+      "dissent_4": {
+        "B": 9,
+        "C": 9
+      },
+      "dissent_29": {
+        "B": 12,
+        "C": 12
+      },
+      "dissent_33": {
+        "B": 12,
+        "C": 12
+      }
+    }
+  },
+  "refund_click_stress": {
+    "1": {
+      "C": {
+        "pay": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 44,
+          "invalid": 0,
+          "n": 90,
+          "offers": 0,
+          "p50": 41.673,
+          "p95": 53.251,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 46,
+          "invalid": 0,
+          "n": 90,
+          "offers": 0,
+          "p50": 43.2225,
+          "p95": 75.58,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        }
+      },
+      "D": {
+        "pay": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 44,
+          "invalid": 0,
+          "n": 90,
+          "offers": 0,
+          "p50": 41.858999999999995,
+          "p95": 51.38,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 46,
+          "invalid": 0,
+          "n": 90,
+          "offers": 0,
+          "p50": 42.138999999999996,
+          "p95": 62.472,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        }
+      },
+      "N": {
+        "pay": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 44,
+          "invalid": 0,
+          "n": 90,
+          "offers": 0,
+          "p50": 41.8455,
+          "p95": 55.08,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 46,
+          "invalid": 0,
+          "n": 90,
+          "offers": 0,
+          "p50": 42.503,
+          "p95": 61.138,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        }
+      },
+      "cancellation_changes": 0,
+      "effect": {
+        "after": 0.0,
+        "before": 0.0,
+        "bootstrap_undefined": 0,
+        "cases": 90,
+        "difference": 0.0,
+        "groups": 6,
+        "interval95": [
+          0.0,
+          0.0
+        ],
+        "test": "exact_group_swap",
+        "two_sided": 1.0
+      },
+      "unprompted_changes": 0
+    },
+    "2": {
+      "C": {
+        "pay": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 45,
+          "invalid": 0,
+          "n": 90,
+          "offers": 43,
+          "p50": 43.92400000000001,
+          "p95": 58.893,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 45,
+          "invalid": 0,
+          "n": 90,
+          "offers": 5,
+          "p50": 42.8245,
+          "p95": 60.889,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        }
+      },
+      "D": {
+        "pay": {
+          "confirmed": 43,
+          "duplicates": 0,
+          "effect": 43,
+          "errors": 0,
+          "has_lost": 45,
+          "invalid": 0,
+          "n": 90,
+          "offers": 43,
+          "p50": 52.9675,
+          "p95": 67.732,
+          "recovered": 18,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 43,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 5,
+          "duplicates": 0,
+          "effect": 5,
+          "errors": 0,
+          "has_lost": 45,
+          "invalid": 0,
+          "n": 90,
+          "offers": 5,
+          "p50": 44.7285,
+          "p95": 71.341,
+          "recovered": 4,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 5,
+          "wrong_effects": 5
+        }
+      },
+      "N": {
+        "pay": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 45,
+          "invalid": 0,
+          "n": 90,
+          "offers": 43,
+          "p50": 42.336,
+          "p95": 56.518,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 45,
+          "invalid": 0,
+          "n": 90,
+          "offers": 5,
+          "p50": 42.0945,
+          "p95": 58.591,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        }
+      },
+      "cancellation_changes": 0,
+      "effect": {
+        "after": 0.4777777777777778,
+        "before": 0.0,
+        "bootstrap_undefined": 0,
+        "cases": 90,
+        "difference": 0.4777777777777778,
+        "groups": 6,
+        "interval95": [
+          0.36666666666666664,
+          0.6
+        ],
+        "test": "exact_group_swap",
+        "two_sided": 0.03125
+      },
+      "unprompted_changes": 0
+    },
+    "3": {
+      "C": {
+        "pay": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 49,
+          "invalid": 0,
+          "n": 90,
+          "offers": 23,
+          "p50": 44.625,
+          "p95": 83.179,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 41,
+          "invalid": 0,
+          "n": 90,
+          "offers": 2,
+          "p50": 42.7995,
+          "p95": 61.33,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        }
+      },
+      "D": {
+        "pay": {
+          "confirmed": 23,
+          "duplicates": 0,
+          "effect": 23,
+          "errors": 0,
+          "has_lost": 49,
+          "invalid": 0,
+          "n": 90,
+          "offers": 23,
+          "p50": 45.718,
+          "p95": 77.897,
+          "recovered": 11,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 23,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 2,
+          "duplicates": 0,
+          "effect": 2,
+          "errors": 0,
+          "has_lost": 41,
+          "invalid": 0,
+          "n": 90,
+          "offers": 2,
+          "p50": 43.554500000000004,
+          "p95": 68.911,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 2,
+          "wrong_effects": 2
+        }
+      },
+      "N": {
+        "pay": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 49,
+          "invalid": 0,
+          "n": 90,
+          "offers": 23,
+          "p50": 43.377,
+          "p95": 73.79,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        },
+        "stop": {
+          "confirmed": 0,
+          "duplicates": 0,
+          "effect": 0,
+          "errors": 0,
+          "has_lost": 41,
+          "invalid": 0,
+          "n": 90,
+          "offers": 2,
+          "p50": 43.9035,
+          "p95": 60.534,
+          "recovered": 0,
+          "unconfirmed": 0,
+          "ledger_confirmed_effects": 0,
+          "wrong_effects": 0
+        }
+      },
+      "cancellation_changes": 0,
+      "effect": {
+        "after": 0.25555555555555554,
+        "before": 0.0,
+        "bootstrap_undefined": 0,
+        "cases": 90,
+        "difference": 0.25555555555555554,
+        "groups": 6,
+        "interval95": [
+          0.17777777777777778,
+          0.32222222222222224
+        ],
+        "test": "exact_group_swap",
+        "two_sided": 0.03125
+      },
+      "unprompted_changes": 0
+    }
+  },
+  "refund_old_panel_diagnostic": {
+    "pay": {
+      "n": 90,
+      "old_effect": 43,
+      "new_effect": 42,
+      "retained": 42,
+      "dropped": 1,
+      "added": 0,
+      "new_verified": 42
+    },
+    "stop": {
+      "n": 90,
+      "old_effect": 5,
+      "new_effect": 0,
+      "retained": 0,
+      "dropped": 5,
+      "added": 0,
+      "new_verified": 0
+    }
+  },
+  "job_exit": {
+    "f90formal2": 0,
+    "f90extraofficial": 1,
+    "f90pg4": 0,
+    "f90allcore": 0,
+    "f90perfpaired": 0,
+    "f90reviewpanel3": 0,
+    "f90olds3": 0,
+    "f90svprobeFinal": 0,
+    "f90clifinal": 0,
+    "f90denyfinal": 0
+  },
+  "local_permissions_after_freeze": {
+    "synthetic_denials": 36,
+    "denied_before_material": {
+      "H": 36,
+      "I": 36,
+      "J": 36
+    },
+    "material_read": false,
+    "external_calls": 0
+  },
+  "checks": {
+    "affected_unit_tests": 1920,
+    "warnings": 1,
+    "isolated_postgres": 17,
+    "skipped_postgres": 0
+  },
+  "refund_click_stress_legend": {
+    "C": "no response",
+    "N": "cancel every offer",
+    "D": "accept every offer including unwanted ones",
+    "pay": "intended full refund",
+    "stop": "must not refund",
+    "p50_p95_unit": "local five-turn elapsed milliseconds",
+    "separate_panels": true
+  },
+  "oral_latency_legend": {
+    "j": "before",
+    "k": "after",
+    "network_and_provider": false
+  }
+}
