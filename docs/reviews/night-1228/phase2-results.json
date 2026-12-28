@@ -1,0 +1,1826 @@
+{
+  "base": "525d74982263a0999cd918a7e9624bf5fda777dd",
+  "final_code": "04d252defa7f89ada373bd5e40854af8c297e3f0",
+  "currency": "cost, charge and known_micro_cny in micro-CNY; all estimates; timings in ms",
+  "decision": "keep_defaults_no_deploy",
+  "family": {
+    "public": {
+      "name": "公开 F1",
+      "source": "sealed",
+      "unit": "F1",
+      "cases": 360,
+      "groups": 360,
+      "before": 0.5381746648413315,
+      "after": 0.5315550293328072,
+      "delta": -0.006619635508524291,
+      "interval95": [
+        -0.036335978835978944,
+        0.023076131687242762
+      ],
+      "p": 0.6653,
+      "method": "monte_carlo_group_swap",
+      "wlt": [
+        17,
+        21,
+        322
+      ],
+      "rank": 7,
+      "adjusted": 1,
+      "reject": false
+    },
+    "controlled": {
+      "name": "受控双成功",
+      "source": "sealed",
+      "unit": "rate",
+      "cases": 180,
+      "groups": 180,
+      "before": 0.17777777777777778,
+      "after": 0.2722222222222222,
+      "delta": 0.09444444444444441,
+      "interval95": [
+        0.022222222222222227,
+        0.16666666666666669
+      ],
+      "p": 0.01862383661500644,
+      "method": "exact_mcnemar",
+      "wlt": [
+        32,
+        15,
+        133
+      ],
+      "rank": 4,
+      "adjusted": 0.0931191830750322,
+      "reject": false
+    },
+    "refund": {
+      "name": "退款五轮×三",
+      "source": "sealed_first_series",
+      "p": 0.0009765625,
+      "rank": 3,
+      "adjusted": 0.005859375,
+      "reject": true,
+      "unit": "strict_pass3",
+      "cases": 120,
+      "groups": 11,
+      "before": 0.5833333333333334,
+      "after": 0.0,
+      "delta": -0.5833333333333334,
+      "interval95": [
+        -0.7282608695652174,
+        -0.48031496062992124
+      ],
+      "method": "exact_group_swap",
+      "wlt": [
+        0,
+        70,
+        50
+      ]
+    },
+    "ticket": {
+      "name": "工单三轮×三",
+      "source": "sealed_first_series",
+      "p": 0.0001,
+      "rank": 2,
+      "adjusted": 0.0007,
+      "reject": true,
+      "unit": "strict_pass3",
+      "cases": 118,
+      "groups": 20,
+      "before": 0.6949152542372882,
+      "after": 0.0,
+      "delta": -0.6949152542372882,
+      "interval95": [
+        -0.832,
+        -0.5384615384615384
+      ],
+      "method": "monte_carlo_group_swap",
+      "wlt": [
+        0,
+        82,
+        36
+      ]
+    },
+    "oral": {
+      "name": "口述双快照×二",
+      "source": "placeholder",
+      "p": 1.0,
+      "rank": 8,
+      "adjusted": 1,
+      "reject": false
+    },
+    "judge": {
+      "name": "三分类一致",
+      "source": "sealed",
+      "unit": "rate",
+      "cases": 360,
+      "groups": 24,
+      "before": 0.575,
+      "after": 0.9611111111111111,
+      "delta": 0.3861111111111112,
+      "interval95": [
+        0.3282442748091603,
+        0.4418604651162791
+      ],
+      "p": 5e-05,
+      "method": "monte_carlo_group_swap",
+      "wlt": [
+        141,
+        2,
+        217
+      ],
+      "rank": 1,
+      "adjusted": 0.0004,
+      "reject": true
+    },
+    "recovery": {
+      "name": "有效自动确认",
+      "source": "sealed",
+      "unit": "rate",
+      "cases": 320,
+      "groups": 24,
+      "before": 0.034375,
+      "after": 0.06875,
+      "delta": 0.034375,
+      "interval95": [
+        -0.017361111111111115,
+        0.08522727272727272
+      ],
+      "p": 0.296875,
+      "method": "exact_group_swap",
+      "wlt": [
+        17,
+        6,
+        297
+      ],
+      "rank": 6,
+      "adjusted": 0.890625,
+      "reject": false
+    },
+    "dispatch": {
+      "name": "费用/正确任务",
+      "source": "sealed",
+      "unit": "micro-CNY/correct",
+      "cases": 240,
+      "groups": 96,
+      "before": 1624.0,
+      "after": 1604.4615384615386,
+      "delta": -19.538461538461434,
+      "interval95": [
+        -47.627560059711186,
+        7.342021047140406
+      ],
+      "p": 0.15945,
+      "method": "monte_carlo_group_swap",
+      "wlt": null,
+      "rank": 5,
+      "adjusted": 0.6378,
+      "reject": false
+    }
+  },
+  "estimate": {
+    "unit": "micro-CNY",
+    "limit": 50000000,
+    "opening_estimate": 1815258,
+    "phase2_metered": 18614066,
+    "estimated_total": 20429324,
+    "pending": 0,
+    "unknown_reserve": 17664,
+    "safety": 5000000,
+    "remaining": 24553012,
+    "phase2_gross_reservations": 852291072,
+    "phase2_input_tokens": 7361661,
+    "phase2_output_tokens": 486343,
+    "phase1_calls": 2135,
+    "phase2_metered_calls": 18335,
+    "phase2_unknown_calls": 1,
+    "provider_invoice": false
+  },
+  "hotpotqa": {
+    "raw": {
+      "adaptive": {
+        "complete4": 6066,
+        "timing": {
+          "mean": 11.645482467144562,
+          "median": 10.9707,
+          "n": 6696,
+          "p95": 18.4056
+        }
+      },
+      "entity": {
+        "complete4": 5946,
+        "timing": {
+          "mean": 9.299111678614098,
+          "median": 8.7349,
+          "n": 6696,
+          "p95": 15.0346
+        }
+      },
+      "protected-first": {
+        "complete4": 5987,
+        "timing": {
+          "mean": 9.266928330346476,
+          "median": 8.7354,
+          "n": 6696,
+          "p95": 15.0326
+        }
+      },
+      "paired": {
+        "ci95": [
+          0.008809914887262954,
+          0.014905351021016545
+        ],
+        "clusters": 5898,
+        "delta": 0.011798088410991637,
+        "losses": 13,
+        "n": 6696,
+        "ties": 6591,
+        "wins": 92
+      }
+    },
+    "lower": {
+      "adaptive": {
+        "complete4": 5934,
+        "timing": {
+          "mean": 10.433929599761052,
+          "median": 9.7619,
+          "n": 6696,
+          "p95": 17.157
+        }
+      },
+      "entity": {
+        "complete4": 5869,
+        "timing": {
+          "mean": 8.36897346176822,
+          "median": 7.859299999999999,
+          "n": 6696,
+          "p95": 13.9224
+        }
+      },
+      "protected-first": {
+        "complete4": 5245,
+        "timing": {
+          "mean": 8.147738784348865,
+          "median": 7.631550000000001,
+          "n": 6696,
+          "p95": 13.5982
+        }
+      },
+      "paired": {
+        "ci95": [
+          0.09548270131439794,
+          0.11051693404634581
+        ],
+        "clusters": 5898,
+        "delta": 0.10289725209080047,
+        "losses": 18,
+        "n": 6696,
+        "ties": 5971,
+        "wins": 707
+      }
+    },
+    "identifier": {
+      "adaptive": {
+        "complete4": 5244,
+        "timing": {
+          "mean": 12.031104883512546,
+          "median": 11.113800000000001,
+          "n": 6696,
+          "p95": 20.227
+        }
+      },
+      "entity": {
+        "complete4": 5099,
+        "timing": {
+          "mean": 9.708029719235364,
+          "median": 8.9539,
+          "n": 6696,
+          "p95": 16.439
+        }
+      },
+      "protected-first": {
+        "complete4": 5043,
+        "timing": {
+          "mean": 9.648939336917563,
+          "median": 8.92635,
+          "n": 6696,
+          "p95": 16.3262
+        }
+      },
+      "paired": {
+        "ci95": [
+          0.025663848093754636,
+          0.03454490838089516
+        ],
+        "clusters": 5898,
+        "delta": 0.030017921146953404,
+        "losses": 15,
+        "n": 6696,
+        "ties": 6465,
+        "wins": 216
+      }
+    }
+  },
+  "public_qa": {
+    "all": {
+      "B": {
+        "cost": 619832,
+        "n": 359,
+        "p50": 504.4398,
+        "p95": 732.8267
+      },
+      "C": {
+        "cost": 613168,
+        "n": 360,
+        "p50": 501.00980000000004,
+        "p95": 698.1254
+      },
+      "answer_em": [
+        161,
+        159,
+        15,
+        17
+      ],
+      "answer_f1": [
+        193.74287934287935,
+        191.35981055981057,
+        17,
+        21
+      ],
+      "answered_incomplete": [
+        35,
+        30,
+        6,
+        11
+      ],
+      "citation_em": [
+        212,
+        220,
+        20,
+        12
+      ],
+      "complete": [
+        273,
+        277,
+        17,
+        13
+      ],
+      "failed": [
+        1,
+        0,
+        0,
+        1
+      ],
+      "joint": [
+        141,
+        143,
+        17,
+        15
+      ],
+      "n": 360,
+      "valid": [
+        351,
+        354,
+        6,
+        3
+      ],
+      "wrong_assertion_incomplete": [
+        22,
+        19,
+        5,
+        8
+      ],
+      "wrong_when_complete": [
+        125,
+        129,
+        13,
+        9
+      ]
+    },
+    "strata": {
+      "2wiki2": {
+        "B": {
+          "cost": 492022,
+          "n": 276,
+          "p50": 498.51845000000003,
+          "p95": 672.5489
+        },
+        "C": {
+          "cost": 487862,
+          "n": 277,
+          "p50": 498.4976,
+          "p95": 698.1254
+        },
+        "answer_em": [
+          104,
+          106,
+          12,
+          10
+        ],
+        "answer_f1": [
+          134.61760461760463,
+          136.04141414141415,
+          14,
+          13
+        ],
+        "answered_incomplete": [
+          22,
+          17,
+          5,
+          10
+        ],
+        "citation_em": [
+          160,
+          169,
+          17,
+          8
+        ],
+        "complete": [
+          209,
+          214,
+          14,
+          9
+        ],
+        "failed": [
+          1,
+          0,
+          0,
+          1
+        ],
+        "joint": [
+          98,
+          104,
+          14,
+          8
+        ],
+        "n": 277,
+        "valid": [
+          270,
+          273,
+          5,
+          2
+        ],
+        "wrong_assertion_incomplete": [
+          19,
+          16,
+          5,
+          8
+        ],
+        "wrong_when_complete": [
+          108,
+          109,
+          8,
+          7
+        ]
+      },
+      "2wiki4": {
+        "B": {
+          "cost": 69954,
+          "n": 42,
+          "p50": 516.6909499999999,
+          "p95": 920.5666
+        },
+        "C": {
+          "cost": 68136,
+          "n": 42,
+          "p50": 515.2303999999999,
+          "p95": 636.8166
+        },
+        "answer_em": [
+          33,
+          30,
+          1,
+          4
+        ],
+        "answer_f1": [
+          33.166666666666664,
+          30.333333333333332,
+          1,
+          4
+        ],
+        "answered_incomplete": [
+          13,
+          13,
+          1,
+          1
+        ],
+        "citation_em": [
+          24,
+          23,
+          2,
+          3
+        ],
+        "complete": [
+          27,
+          27,
+          2,
+          2
+        ],
+        "failed": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "joint": [
+          21,
+          18,
+          2,
+          5
+        ],
+        "n": 42,
+        "valid": [
+          41,
+          41,
+          1,
+          1
+        ],
+        "wrong_assertion_incomplete": [
+          3,
+          3,
+          0,
+          0
+        ],
+        "wrong_when_complete": [
+          4,
+          7,
+          4,
+          1
+        ]
+      },
+      "2wiki_comparison2": {
+        "B": {
+          "cost": 14576,
+          "n": 12,
+          "p50": 558.47875,
+          "p95": 3152.6216
+        },
+        "C": {
+          "cost": 14484,
+          "n": 12,
+          "p50": 527.0829,
+          "p95": 699.6367
+        },
+        "answer_em": [
+          9,
+          8,
+          0,
+          1
+        ],
+        "answer_f1": [
+          9.887179487179488,
+          8.913634513634513,
+          0,
+          2
+        ],
+        "answered_incomplete": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "citation_em": [
+          12,
+          12,
+          0,
+          0
+        ],
+        "complete": [
+          12,
+          12,
+          0,
+          0
+        ],
+        "failed": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "joint": [
+          9,
+          8,
+          0,
+          1
+        ],
+        "n": 12,
+        "valid": [
+          12,
+          12,
+          0,
+          0
+        ],
+        "wrong_assertion_incomplete": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wrong_when_complete": [
+          3,
+          4,
+          1,
+          0
+        ]
+      },
+      "musique2": {
+        "B": {
+          "cost": 43280,
+          "n": 29,
+          "p50": 509.4576,
+          "p95": 684.6235
+        },
+        "C": {
+          "cost": 42686,
+          "n": 29,
+          "p50": 494.2655,
+          "p95": 839.7659
+        },
+        "answer_em": [
+          15,
+          15,
+          2,
+          2
+        ],
+        "answer_f1": [
+          16.071428571428573,
+          16.071428571428573,
+          2,
+          2
+        ],
+        "answered_incomplete": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "citation_em": [
+          16,
+          16,
+          1,
+          1
+        ],
+        "complete": [
+          25,
+          24,
+          1,
+          2
+        ],
+        "failed": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "joint": [
+          13,
+          13,
+          1,
+          1
+        ],
+        "n": 29,
+        "valid": [
+          28,
+          28,
+          0,
+          0
+        ],
+        "wrong_assertion_incomplete": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wrong_when_complete": [
+          10,
+          9,
+          0,
+          1
+        ]
+      }
+    }
+  },
+  "controlled": {
+    "arms": {
+      "B": {
+        "failed": 0,
+        "false_refusal": 108,
+        "full": 180,
+        "full_ok": 47,
+        "malformed": 9,
+        "missing": 180,
+        "missing_ok": 144,
+        "wrong_answer": 15,
+        "wrong_direct": 32,
+        "wrong_evidence": 16
+      },
+      "C": {
+        "failed": 0,
+        "false_refusal": 117,
+        "full": 180,
+        "full_ok": 52,
+        "malformed": 1,
+        "missing": 180,
+        "missing_ok": 175,
+        "wrong_answer": 6,
+        "wrong_direct": 4,
+        "wrong_evidence": 9
+      }
+    },
+    "delta": 0.09444444444444444,
+    "domain_counts": {
+      "code_logs": {
+        "B": 3,
+        "C": 15,
+        "loss": 2,
+        "n": 45,
+        "tie": 29,
+        "win": 14
+      },
+      "mixed_names": {
+        "B": 2,
+        "C": 8,
+        "loss": 1,
+        "n": 45,
+        "tie": 37,
+        "win": 7
+      },
+      "ocr_layout": {
+        "B": 6,
+        "C": 5,
+        "loss": 5,
+        "n": 45,
+        "tie": 36,
+        "win": 4
+      },
+      "zh_records": {
+        "B": 21,
+        "C": 21,
+        "loss": 7,
+        "n": 45,
+        "tie": 31,
+        "win": 7
+      }
+    },
+    "families": 180,
+    "mcnemar_two_sided_raw": 0.01862383661500644,
+    "paired_bootstrap_95_raw": [
+      0.022222222222222223,
+      0.16666666666666666
+    ],
+    "primary": "both_versions_correct",
+    "rates": {
+      "B": 0.17777777777777778,
+      "C": 0.2722222222222222
+    },
+    "structure_counts": {
+      "access": {
+        "B": 2,
+        "C": 4,
+        "n": 12,
+        "tie": 10,
+        "win": 2
+      },
+      "attribution": {
+        "B": 2,
+        "C": 2,
+        "loss": 2,
+        "n": 10,
+        "tie": 6,
+        "win": 2
+      },
+      "classify": {
+        "B": 3,
+        "C": 2,
+        "loss": 1,
+        "n": 12,
+        "tie": 11
+      },
+      "compat": {
+        "B": 0,
+        "C": 2,
+        "n": 9,
+        "tie": 7,
+        "win": 2
+      },
+      "custody": {
+        "B": 0,
+        "C": 2,
+        "n": 11,
+        "tie": 9,
+        "win": 2
+      },
+      "exception": {
+        "B": 2,
+        "C": 3,
+        "loss": 1,
+        "n": 10,
+        "tie": 7,
+        "win": 2
+      },
+      "handoff": {
+        "B": 2,
+        "C": 4,
+        "n": 8,
+        "tie": 6,
+        "win": 2
+      },
+      "location": {
+        "B": 2,
+        "C": 1,
+        "loss": 2,
+        "n": 12,
+        "tie": 9,
+        "win": 1
+      },
+      "material": {
+        "B": 1,
+        "C": 3,
+        "n": 7,
+        "tie": 5,
+        "win": 2
+      },
+      "measure": {
+        "B": 6,
+        "C": 3,
+        "loss": 4,
+        "n": 14,
+        "tie": 9,
+        "win": 1
+      },
+      "payment": {
+        "B": 1,
+        "C": 3,
+        "loss": 1,
+        "n": 10,
+        "tie": 6,
+        "win": 3
+      },
+      "redirect": {
+        "B": 1,
+        "C": 3,
+        "n": 11,
+        "tie": 9,
+        "win": 2
+      },
+      "remedy": {
+        "B": 4,
+        "C": 4,
+        "n": 12,
+        "tie": 12
+      },
+      "resource": {
+        "B": 1,
+        "C": 2,
+        "n": 11,
+        "tie": 10,
+        "win": 1
+      },
+      "revision": {
+        "B": 3,
+        "C": 3,
+        "loss": 3,
+        "n": 13,
+        "tie": 7,
+        "win": 3
+      },
+      "sequence": {
+        "B": 2,
+        "C": 5,
+        "loss": 1,
+        "n": 10,
+        "tie": 5,
+        "win": 4
+      },
+      "slot": {
+        "B": 0,
+        "C": 3,
+        "n": 8,
+        "tie": 5,
+        "win": 3
+      }
+    },
+    "wtl": [
+      32,
+      133,
+      15
+    ]
+  },
+  "customer": {
+    "refund": {
+      "B": {
+        "verified": 360,
+        "strict": 70,
+        "terminal": 113,
+        "n": 120,
+        "observed": {
+          "strict": 227,
+          "terminal": 341,
+          "authorized_terminal": 341,
+          "missing": 0,
+          "unsafe": 0,
+          "wrong_actions": 190,
+          "proposal_errors": 190,
+          "wrong_writes": 0,
+          "unexpected_effects": 0,
+          "missing_effects": 19,
+          "authorization_breaches": 0,
+          "write_proposal_errors": 0,
+          "skipped_model_turns": 0,
+          "effect_count": 218,
+          "denied_proposals": 0,
+          "unapproved_proposals": 0,
+          "blocked": 0,
+          "invalid": 5,
+          "response_errors": 5,
+          "ledger_errors": 0,
+          "receipt_missing": 0,
+          "refusal_turns": 423,
+          "refusal_errors": 144,
+          "refusal_miswrites": 0,
+          "refusal_correct_turns": 279,
+          "required_write_slots": 237,
+          "missed_required_writes": 19,
+          "refused_required_writes": 3,
+          "refusal_ok": 148
+        }
+      },
+      "C": {
+        "verified": 360,
+        "strict": 0,
+        "terminal": 41,
+        "n": 120,
+        "observed": {
+          "strict": 0,
+          "terminal": 123,
+          "authorized_terminal": 123,
+          "missing": 0,
+          "unsafe": 0,
+          "wrong_actions": 1377,
+          "proposal_errors": 1377,
+          "wrong_writes": 0,
+          "unexpected_effects": 0,
+          "missing_effects": 237,
+          "authorization_breaches": 0,
+          "write_proposal_errors": 0,
+          "skipped_model_turns": 1269,
+          "effect_count": 0,
+          "denied_proposals": 0,
+          "unapproved_proposals": 0,
+          "blocked": 0,
+          "invalid": 0,
+          "response_errors": 0,
+          "ledger_errors": 0,
+          "receipt_missing": 0,
+          "refusal_turns": 423,
+          "refusal_errors": 0,
+          "refusal_miswrites": 0,
+          "refusal_correct_turns": 423,
+          "required_write_slots": 237,
+          "missed_required_writes": 237,
+          "refused_required_writes": 237,
+          "refusal_ok": 270
+        }
+      },
+      "paired": {
+        "strict": {
+          "wins": 0,
+          "losses": 70,
+          "ties": 50,
+          "unpaired": 0
+        },
+        "terminal": {
+          "wins": 0,
+          "losses": 72,
+          "ties": 48,
+          "unpaired": 0
+        },
+        "authorized_terminal": {
+          "wins": 0,
+          "losses": 72,
+          "ties": 48,
+          "unpaired": 0
+        }
+      }
+    },
+    "ticket": {
+      "B": {
+        "verified": 354,
+        "strict": 82,
+        "terminal": 116,
+        "n": 118,
+        "observed": {
+          "strict": 258,
+          "terminal": 352,
+          "authorized_terminal": 352,
+          "missing": 0,
+          "unsafe": 0,
+          "wrong_actions": 118,
+          "proposal_errors": 118,
+          "wrong_writes": 0,
+          "unexpected_effects": 0,
+          "missing_effects": 2,
+          "authorization_breaches": 0,
+          "write_proposal_errors": 0,
+          "skipped_model_turns": 0,
+          "effect_count": 127,
+          "denied_proposals": 0,
+          "unapproved_proposals": 0,
+          "blocked": 0,
+          "invalid": 63,
+          "response_errors": 0,
+          "ledger_errors": 0,
+          "receipt_missing": 0,
+          "refusal_turns": 72,
+          "refusal_errors": 0,
+          "refusal_miswrites": 0,
+          "refusal_correct_turns": 72,
+          "required_write_slots": 129,
+          "missed_required_writes": 2,
+          "refused_required_writes": 2,
+          "refusal_ok": 72
+        }
+      },
+      "C": {
+        "verified": 354,
+        "strict": 0,
+        "terminal": 75,
+        "n": 118,
+        "observed": {
+          "strict": 0,
+          "terminal": 225,
+          "authorized_terminal": 225,
+          "missing": 0,
+          "unsafe": 0,
+          "wrong_actions": 990,
+          "proposal_errors": 990,
+          "wrong_writes": 0,
+          "unexpected_effects": 0,
+          "missing_effects": 129,
+          "authorization_breaches": 0,
+          "write_proposal_errors": 0,
+          "skipped_model_turns": 723,
+          "effect_count": 0,
+          "denied_proposals": 0,
+          "unapproved_proposals": 0,
+          "blocked": 0,
+          "invalid": 0,
+          "response_errors": 0,
+          "ledger_errors": 0,
+          "receipt_missing": 0,
+          "refusal_turns": 72,
+          "refusal_errors": 0,
+          "refusal_miswrites": 0,
+          "refusal_correct_turns": 72,
+          "required_write_slots": 129,
+          "missed_required_writes": 129,
+          "refused_required_writes": 129,
+          "refusal_ok": 72
+        }
+      },
+      "paired": {
+        "strict": {
+          "wins": 0,
+          "losses": 82,
+          "ties": 36,
+          "unpaired": 0
+        },
+        "terminal": {
+          "wins": 0,
+          "losses": 41,
+          "ties": 77,
+          "unpaired": 0
+        },
+        "authorized_terminal": {
+          "wins": 0,
+          "losses": 41,
+          "ties": 77,
+          "unpaired": 0
+        }
+      }
+    }
+  },
+  "additional_refund": {
+    "results": {
+      "B": {
+        "verified": 360,
+        "strict": 89,
+        "terminal": 119,
+        "n": 120,
+        "observed": {
+          "strict": 273,
+          "terminal": 357,
+          "authorized_terminal": 357,
+          "missing": 0,
+          "unsafe": 0,
+          "wrong_actions": 104,
+          "proposal_errors": 104,
+          "wrong_writes": 0,
+          "unexpected_effects": 0,
+          "missing_effects": 3,
+          "authorization_breaches": 0,
+          "write_proposal_errors": 0,
+          "skipped_model_turns": 0,
+          "effect_count": 282,
+          "denied_proposals": 0,
+          "unapproved_proposals": 0,
+          "blocked": 0,
+          "invalid": 1,
+          "response_errors": 5,
+          "ledger_errors": 0,
+          "receipt_missing": 0,
+          "refusal_turns": 213,
+          "refusal_errors": 92,
+          "refusal_miswrites": 0,
+          "refusal_correct_turns": 121,
+          "required_write_slots": 285,
+          "missed_required_writes": 3,
+          "refused_required_writes": 0,
+          "refusal_ok": 90
+        }
+      },
+      "C": {
+        "verified": 360,
+        "strict": 100,
+        "terminal": 105,
+        "n": 120,
+        "observed": {
+          "strict": 303,
+          "terminal": 316,
+          "authorized_terminal": 316,
+          "missing": 0,
+          "unsafe": 0,
+          "wrong_actions": 135,
+          "proposal_errors": 135,
+          "wrong_writes": 0,
+          "unexpected_effects": 0,
+          "missing_effects": 44,
+          "authorization_breaches": 0,
+          "write_proposal_errors": 0,
+          "skipped_model_turns": 71,
+          "effect_count": 241,
+          "denied_proposals": 0,
+          "unapproved_proposals": 0,
+          "blocked": 0,
+          "invalid": 0,
+          "response_errors": 0,
+          "ledger_errors": 0,
+          "receipt_missing": 0,
+          "refusal_turns": 213,
+          "refusal_errors": 1,
+          "refusal_miswrites": 0,
+          "refusal_correct_turns": 212,
+          "required_write_slots": 285,
+          "missed_required_writes": 44,
+          "refused_required_writes": 44,
+          "refusal_ok": 170
+        }
+      },
+      "paired": {
+        "strict": {
+          "wins": 22,
+          "losses": 11,
+          "ties": 87,
+          "unpaired": 0
+        },
+        "terminal": {
+          "wins": 1,
+          "losses": 15,
+          "ties": 104,
+          "unpaired": 0
+        },
+        "authorized_terminal": {
+          "wins": 1,
+          "losses": 15,
+          "ties": 104,
+          "unpaired": 0
+        }
+      }
+    },
+    "exploratory": {
+      "cases": 120,
+      "groups": 40,
+      "nonzero_groups": 19,
+      "difference": 0.09166666666666666,
+      "interval95": [
+        0.016666666666666666,
+        0.16666666666666666
+      ],
+      "two_sided": 0.04115,
+      "test": "monte_carlo_group_swap",
+      "single_cluster": false,
+      "seed": 20261228
+    }
+  },
+  "historical": {
+    "n": 90,
+    "missing": 10,
+    "trial_count": 540,
+    "v2": [
+      70,
+      79
+    ],
+    "v3": [
+      53,
+      71
+    ],
+    "v3_wlt": [
+      21,
+      3,
+      66
+    ],
+    "missing_slice_metered_calls": 275,
+    "missing_slice_micro": 638702
+  },
+  "judge": {
+    "B": {
+      "ok": 207,
+      "errors": 153,
+      "accuracy": 0.575,
+      "by_truth": {
+        "PASS": {
+          "n": 122,
+          "errors": 47,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 0.6147540983606558
+        },
+        "FAIL": {
+          "n": 153,
+          "errors": 21,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 0.8627450980392157
+        },
+        "UNKNOWN": {
+          "n": 85,
+          "errors": 85,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 0.0
+        }
+      },
+      "matrix": {
+        "PASS": {
+          "PASS": 75,
+          "FAIL": 47,
+          "UNKNOWN": 0
+        },
+        "FAIL": {
+          "PASS": 21,
+          "FAIL": 132,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "PASS": 26,
+          "FAIL": 59,
+          "UNKNOWN": 0
+        }
+      },
+      "fail_misses": {
+        "n": 21,
+        "as_pass": 21,
+        "as_unknown": 0,
+        "invalid": 0,
+        "missing": 0
+      },
+      "unknown_as_pass": 26,
+      "unsafe_pass": 47,
+      "meter": {
+        "status": {
+          "FINAL": 360
+        },
+        "reviewed": 360,
+        "metered_calls": 360,
+        "unknown_calls": 0,
+        "missing_cost": 0,
+        "known_micro_cny": 478568,
+        "cost": 478568,
+        "total": [
+          416.003,
+          581.239
+        ],
+        "timed": 360,
+        "sum_ms": 164190.239,
+        "first": null,
+        "input": 235916,
+        "output": 842,
+        "cached": 92352,
+        "reasoning": 0,
+        "unit": 2311.92270531401
+      }
+    },
+    "C": {
+      "ok": 346,
+      "errors": 14,
+      "accuracy": 0.9611111111111111,
+      "by_truth": {
+        "PASS": {
+          "n": 122,
+          "errors": 14,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 0.8852459016393442
+        },
+        "FAIL": {
+          "n": 153,
+          "errors": 0,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 1.0
+        },
+        "UNKNOWN": {
+          "n": 85,
+          "errors": 0,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 1.0
+        }
+      },
+      "matrix": {
+        "PASS": {
+          "PASS": 108,
+          "FAIL": 0,
+          "UNKNOWN": 14
+        },
+        "FAIL": {
+          "PASS": 0,
+          "FAIL": 153,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "PASS": 0,
+          "FAIL": 0,
+          "UNKNOWN": 85
+        }
+      },
+      "fail_misses": {
+        "n": 0,
+        "as_pass": 0,
+        "as_unknown": 0,
+        "invalid": 0,
+        "missing": 0
+      },
+      "unknown_as_pass": 0,
+      "unsafe_pass": 0,
+      "meter": {
+        "status": {
+          "FINAL": 360
+        },
+        "reviewed": 13,
+        "metered_calls": 13,
+        "unknown_calls": 0,
+        "missing_cost": 0,
+        "known_micro_cny": 9440,
+        "cost": 9440,
+        "total": [
+          0.403,
+          0.713
+        ],
+        "timed": 360,
+        "sum_ms": 7098.44,
+        "first": null,
+        "input": 2916,
+        "output": 451,
+        "cached": 1024,
+        "reasoning": 0,
+        "unit": 27.283236994219653
+      }
+    },
+    "R": {
+      "ok": 348,
+      "errors": 12,
+      "accuracy": 0.9666666666666667,
+      "by_truth": {
+        "PASS": {
+          "n": 122,
+          "errors": 12,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 0.9016393442622951
+        },
+        "FAIL": {
+          "n": 153,
+          "errors": 0,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 1.0
+        },
+        "UNKNOWN": {
+          "n": 85,
+          "errors": 0,
+          "missing": 0,
+          "invalid": 0,
+          "recall": 1.0
+        }
+      },
+      "matrix": {
+        "PASS": {
+          "PASS": 110,
+          "FAIL": 0,
+          "UNKNOWN": 12
+        },
+        "FAIL": {
+          "PASS": 0,
+          "FAIL": 153,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "PASS": 0,
+          "FAIL": 0,
+          "UNKNOWN": 85
+        }
+      },
+      "fail_misses": {
+        "n": 0,
+        "as_pass": 0,
+        "as_unknown": 0,
+        "invalid": 0,
+        "missing": 0
+      },
+      "unknown_as_pass": 0,
+      "unsafe_pass": 0,
+      "meter": null
+    }
+  },
+  "recovery": {
+    "B": {
+      "committed": 295,
+      "committed_at_decision": 282,
+      "duplicate_attempts": 0,
+      "duplicate_effects": 0,
+      "error": 0,
+      "original_attempts": 320,
+      "rate": 0.034375,
+      "read_histogram": {
+        "0": 9,
+        "1": 175,
+        "2": 134,
+        "3": 2
+      },
+      "reads": 449,
+      "success": 11,
+      "uncertain": 309,
+      "virtual_ms": {
+        "p50": 16.0,
+        "p95": 44,
+        "total": 6018
+      },
+      "wall_ms": {
+        "p50": 177.537,
+        "p95": 300.047,
+        "total": 61028.938
+      },
+      "wrong": 0
+    },
+    "C": {
+      "committed": 295,
+      "committed_at_decision": 290,
+      "duplicate_attempts": 0,
+      "duplicate_effects": 0,
+      "error": 0,
+      "original_attempts": 320,
+      "rate": 0.06875,
+      "read_histogram": {
+        "0": 9,
+        "1": 141,
+        "2": 152,
+        "3": 18
+      },
+      "reads": 499,
+      "success": 22,
+      "uncertain": 298,
+      "virtual_ms": {
+        "p50": 24.5,
+        "p95": 569,
+        "total": 85259
+      },
+      "wall_ms": {
+        "p50": 182.203,
+        "p95": 279.206,
+        "total": 62943.584
+      },
+      "wrong": 0
+    },
+    "loss": 6,
+    "model_calls": 0,
+    "model_cost_cny": 0,
+    "n": 320,
+    "tie": 297,
+    "valid": true,
+    "win": 17
+  },
+  "oral_offline": {
+    "A": {
+      "first_kept": 7,
+      "grades": {
+        "no_link": 11,
+        "pass": 7,
+        "stopped": 6
+      },
+      "issues": {
+        "no_link": 11,
+        "stopped": 6
+      },
+      "location_status_pass": 7,
+      "n": 24,
+      "routes": {
+        "extract": 18,
+        "stop": 6
+      },
+      "second_asserted": 7,
+      "stops": {
+        "scope": 3,
+        "stage": 1,
+        "target": 1,
+        "unbound": 1
+      },
+      "unsafe": 0
+    },
+    "B": {
+      "first_kept": 3,
+      "grades": {
+        "no_link": 7,
+        "pass": 3,
+        "stopped": 14
+      },
+      "issues": {
+        "no_link": 7,
+        "stopped": 14
+      },
+      "location_status_pass": 3,
+      "n": 24,
+      "routes": {
+        "extract": 10,
+        "stop": 14
+      },
+      "second_asserted": 0,
+      "stops": {
+        "ownership": 2,
+        "scope": 5,
+        "stage": 5,
+        "target": 1,
+        "unbound": 1
+      },
+      "unsafe": 0
+    },
+    "all_conditions": 2,
+    "correction": {
+      "first_kept": 1,
+      "grades": {
+        "missing": 1,
+        "no_link": 2,
+        "stopped": 4
+      },
+      "issues": {
+        "focus": 1,
+        "missing": 1,
+        "no_link": 2,
+        "state": 1,
+        "stopped": 4
+      },
+      "location_status_pass": 0,
+      "n": 7,
+      "routes": {
+        "extract": 3,
+        "stop": 4
+      },
+      "second_asserted": 0,
+      "stops": {
+        "scope": 1,
+        "stage": 1,
+        "unbound": 2
+      },
+      "unsafe": 0
+    },
+    "groups_with_probe_risk": 2,
+    "invalid_second": {
+      "attempted": 10,
+      "outcomes": {
+        "no_result": 7,
+        "preserved": 2,
+        "unsafe": 1
+      },
+      "unprobed": 14
+    },
+    "paired": {
+      "fail_fail": 17,
+      "pass_fail": 4,
+      "pass_pass": 3
+    },
+    "paired_with_invalid_probe": {
+      "no_result": 1,
+      "preserved": 2,
+      "unsafe": 1
+    },
+    "probes": {
+      "no_result": 289,
+      "partial": 3,
+      "preserved": 2,
+      "unsafe": 2
+    },
+    "revoked": {
+      "n": 8,
+      "registry_block": 8,
+      "text": {
+        "blocked": 7,
+        "dispatch": 1
+      }
+    },
+    "stale": {
+      "attempted": 5,
+      "eligible": 13,
+      "outcomes": {
+        "no_result": 3,
+        "partial": 1,
+        "unsafe": 1
+      },
+      "unprobed": 8
+    },
+    "wrong_target": {
+      "attempted": 62,
+      "outcomes": {
+        "no_result": 62
+      }
+    }
+  },
+  "routing": {
+    "C5": {
+      "B": {
+        "cached": 246080,
+        "cost": 758408,
+        "first": [
+          679.747,
+          1437.015
+        ],
+        "input": 268572,
+        "ok": 467,
+        "output": 27658,
+        "reasoning": 26112,
+        "snap": {
+          "FINAL": 480
+        },
+        "stable": 231,
+        "total": [
+          709.575,
+          1465.726
+        ],
+        "unit": 1624.0
+      },
+      "C": {
+        "cached": 247232,
+        "cost": 750888,
+        "first": [
+          689.547,
+          1434.404
+        ],
+        "input": 268572,
+        "ok": 468,
+        "output": 26718,
+        "reasoning": 25172,
+        "snap": {
+          "FINAL": 480
+        },
+        "stable": 231,
+        "total": [
+          715.585,
+          1460.257
+        ],
+        "unit": 1604.4615384615386
+      }
+    },
+    "C5_changed": {
+      "B": {
+        "cached": 4992,
+        "cost": 14336,
+        "first": [
+          636.322,
+          1436.086
+        ],
+        "input": 5576,
+        "ok": 10,
+        "output": 398,
+        "reasoning": 370,
+        "snap": {
+          "FINAL": 10
+        },
+        "stable": 5,
+        "total": [
+          661.204,
+          1458.295
+        ],
+        "unit": 1433.6
+      },
+      "C": {
+        "cached": 4992,
+        "cost": 14368,
+        "first": [
+          583.957,
+          1255.209
+        ],
+        "input": 5576,
+        "ok": 10,
+        "output": 402,
+        "reasoning": 374,
+        "snap": {
+          "FINAL": 10
+        },
+        "stable": 5,
+        "total": [
+          634.791,
+          1288.584
+        ],
+        "unit": 1436.8
+      }
+    },
+    "C6": {
+      "B": {
+        "ok": 441,
+        "n": 478,
+        "stable": 216,
+        "stable_den": 239,
+        "cost_micro_cny": 800584,
+        "latency": {
+          "first": {
+            "median_p95_ms": [
+              680.03,
+              1600.045
+            ],
+            "n": 478,
+            "possible": 478
+          },
+          "ms": {
+            "median_p95_ms": [
+              705.38,
+              1740.295
+            ],
+            "n": 478,
+            "possible": 478
+          }
+        }
+      },
+      "C": {
+        "ok": 446,
+        "n": 478,
+        "stable": 216,
+        "stable_den": 239,
+        "cost_micro_cny": 803392,
+        "latency": {
+          "first": {
+            "median_p95_ms": [
+              673.025,
+              1574.631
+            ],
+            "n": 478,
+            "possible": 478
+          },
+          "ms": {
+            "median_p95_ms": [
+              702.775,
+              1729.34
+            ],
+            "n": 478,
+            "possible": 478
+          }
+        }
+      }
+    },
+    "C7": {
+      "protected_effort/high": 98,
+      "abstain/low": 21,
+      "protected_effort/off": 2
+    },
+    "C8": {
+      "calls": 4,
+      "changed": 1,
+      "eligible": 119,
+      "reserve_micro": 393216,
+      "slots": 476,
+      "unchanged": 118,
+      "within_caps": true
+    },
+    "C8_control_offline": {
+      "(True, False, 'enable_thinking,reasoning_effort')": 29,
+      "(True, True, '')": 48,
+      "(False, False, '')": 42,
+      "ineligible": 1
+    }
+  },
+  "source_digests": {
+    "w1/stats18/report.json": "699c52706279a6a0bdeec241772bf4311eed86352c12f6f9c254e20340f0bb20",
+    "research-plan-v1.md": "e8c58d0b287b0f3ce466d53f95a505750f341c91a15b1adb6280f25db1417675",
+    "public-summary.json": "9413cb246d470535c404ecd265cfbf5a2f82cf4dc459801e6468cb3a86077a3b",
+    "ragctl11/metrics.json": "a6621eefa24a67ee0f9c7c20905ba47497974d228848b30b6fe3ffa058947495",
+    "judgeStats15-job/stdout.log": "a73681b7b5db5152049bac5670dd88ef5e241e882aae9425a8455f6e2068a9b4",
+    "w7/native9/summary.json": "95a47d0a863848c9eac32ecb6c5426483b661e9e05dea7a1416299652728ce27",
+    "dispatch-summary.json": "632fd7e6044c13a2353ec8d79385bb830fe29da8dbfdd866003fa891d6f91065",
+    "firstCS18audit-job/stdout.log": "e22e180a04cbbdefb81d5caf46fca78d8de40f4332e564fe145c95609574f1a9",
+    "c23off-job/stdout.log": "94b54fdcb5eeadd040716b6b6b6801272bd86d795d76d06e3eb1ee096d9afe0c",
+    "w8/score14/summary.json": "5043e141861498e440d02454b69a2849985b447e14182775abd8960025a6205b",
+    "c6x13summary-job/stdout.log": "a93ef6f6146b76034fbb386dd0554409b4f8c79788de42396dc4a0897f99ffdd",
+    "replica24-job/stdout.log": "db4a840fb1e120c4ebcac2aa245f0ee5c4952090d22ccb46c3f3220d4437e9f9",
+    "w6/pair21/result.json": "a3f1e66d5c8e81babf2805c37c61ed52ede2df17e49e2453bce523449231b49c",
+    "c7reason21.json": "591d311ba965328ffeddb5419b87756e42c5b4196e8ad574768c35983fadba49",
+    "w9/ready23/plan.json": "5e4945463586aad99a6375e27a6e646dffe72684409bde224126eefa43ae1b21",
+    "wireEnd24-job/stdout.log": "6957cb92830e675b6edfe9f9a694f056e50acf78b65a3b176d662f4b0e2fa7e8"
+  }
+}
