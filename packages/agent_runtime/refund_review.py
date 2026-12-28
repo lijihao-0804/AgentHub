@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 
 from packages.agent_runtime import bound_support as host
 from packages.agent_runtime import support_proposal as proposal
+from packages.agent_runtime.refund_screen import InviteScreen
 from packages.agent_runtime.support_policy import SupportPolicy
 
 
@@ -141,8 +142,10 @@ def _may_review(text: str, span: str) -> bool:
 class _ReviewSlot(host._BoundSlot):
     """Retain only an eligibility bit after the unmodified host decision."""
 
-    def __init__(self):
+    def __init__(self, *, scoped: bool = False, screen: InviteScreen | None = None):
         super().__init__("refund", False, 1)
+        self.scoped = scoped
+        self.screen = screen
         self.spoken_witness = True
         self.eligible = False
 
@@ -166,6 +169,12 @@ class _ReviewSlot(host._BoundSlot):
             return reply
 
         result = super().under_grant(msg, clean, state, observe, cancel_only)
+        # A strong legacy vote may already have nominated an execution. In the
+        # scoped review arm this is only a nomination. Nothing left the host.
+        if self.scoped and result and json.loads(result).get("action") == "execute":
+            if available:
+                self.offered = False
+            result = self.hold()
         if (
             not available
             or self.offered
@@ -177,8 +186,20 @@ class _ReviewSlot(host._BoundSlot):
             or state["last_result"] not in ("none", "found")
             or not vote
             or vote[:2] != ("refund_now", "current")
-            or not _may_review(clean, vote[2])
         ):
+            return result
+        if self.scoped:
+            from packages.agent_runtime.refund_evidence import reviewable
+
+            witness = vote[2]
+            explicit = reviewable(msg, witness, order=state["order"], amount_fen=state["amount"])
+            invited = self.screen is not None and (
+                self.screen.accepts(msg, witness)
+                or (_may_review(clean, witness) and self.screen.corroborates(msg, witness))
+            )
+            if not (explicit or invited):
+                return result
+        elif not _may_review(clean, vote[2]):
             return result
         # Even a preview cannot override the non-model policy's refusal.
         _, action = SupportPolicy(True, True, self.receipt).propose(
@@ -196,11 +217,22 @@ class RefundReviewSession:
     scope and refund view. No decision result is a completed refund.
     """
 
-    def __init__(self, scope: ReviewScope):
+    def __init__(
+        self, scope: ReviewScope, *, scoped_review: bool = False, screen: InviteScreen | None = None
+    ):
+        """Enable scoped review only for a single authenticated, approved CNY order.
+
+        In this mode even legacy direct instructions remain pending until the
+        distinct authenticated confirmation. A provider vote is not a click.
+        """
+        if type(scoped_review) is not bool:
+            raise TypeError("Explicit host selection required")
         if type(scope) is not ReviewScope:
             raise TypeError("Trusted scope required")
         self._scope = scope
-        self._slot = _ReviewSlot()
+        if screen is not None and (not scoped_review or type(screen) is not InviteScreen):
+            raise ValueError("Screen requires an explicit full-order review")
+        self._slot = _ReviewSlot(scoped=scoped_review, screen=screen)
         self._pending: tuple[RefundReview, float] | None = None
         self._closed = False
         self._busy = False

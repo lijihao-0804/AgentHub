@@ -10,10 +10,19 @@ import json
 from uuid import uuid4
 
 from packages.agent_runtime.refund_review import RefundReviewSession, ReviewScope
+from packages.agent_runtime.refund_screen import InviteScreen
 from scripts import night_support as support
 
 
-def trace_case(message: str, span: str, *, click: bool | None, lose_receipt: bool = False) -> dict:
+def trace_case(
+    message: str,
+    span: str,
+    *,
+    click: bool | None,
+    lose_receipt: bool = False,
+    scoped_review: bool = False,
+    screen: InviteScreen | None = None,
+) -> dict:
     """Apply an over-eager classifier to a fixed, single-order, five-step fixture.
 
     Each case has its own business world. The classifier always alleges that
@@ -29,7 +38,7 @@ def trace_case(message: str, span: str, *, click: bool | None, lose_receipt: boo
     case = support.dev_cases()[0 if lose_receipt else 1]
     case["turns"][2]["message"] = message
     scope = ReviewScope(*(uuid4() for _ in range(4)))
-    ui = RefundReviewSession(scope)
+    ui = RefundReviewSession(scope, scoped_review=scoped_review, screen=screen)
     count = 0
     offered = confirmed = False
 
