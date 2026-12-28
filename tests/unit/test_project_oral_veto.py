@@ -80,3 +80,11 @@ class Contracts(unittest.TestCase):
             n = phrase.index("3")
             spans = [SimpleNamespace(note=0, start=n, end=n + 2)]
             self.assertFalse(veto.narrow([phrase], ["耗时"], spans, {(0, n, 0)}))
+
+    def test_grant_management_does_not_grant_or_override_withdrawal(self):
+        inquiry = "我的使用许可有效期届满前能否调整期限？"
+        self.assertFalse(veto.text_veto(inquiry, lambda _: False))
+        self.assertTrue(veto.text_veto(inquiry, lambda _: True))
+        for suffix in ["但我不确定是否还授权。", "资料都已撤回", "现在禁止外部分享。"]:
+            self.assertTrue(veto.text_veto(inquiry + suffix, lambda _: False))
+        self.assertTrue(veto.text_veto("之前的授权还有效吗？", lambda _: False))

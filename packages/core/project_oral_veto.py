@@ -54,6 +54,13 @@ _UNRESOLVED = re.compile(
     r"是否|不确定|不能确定|不清楚|不明确|不明白|记不清|说不清|拿不准|未必|不一定|"
     r"不知道|没人授权|没有人授权|存疑|有没有|还算|曾经|曾撤|以前|之前|过去|否认|不同意|不允许|无效|不再|[?]"
 )
+# A question about editing a grant before expiry does not question whether
+# the grant is valid. It never supplies permission or suppresses prior vetoes.
+_GRANT_MANAGEMENT = re.compile(
+    rf"(?:请问|想问|想知道)?(?:我|本人|我的|当前|这份)?(?:的)?(?:{_GRANT.pattern})"
+    r"(?:有效期)?(?:到期|届满)(?:之|以)?前(?:我)?(?:能否|可否|是否可以|能|可以|可不可以)"
+    r"(?:再|自行|手动)?(?:改|修改|调整|编辑|更新|变更|续期)(?:期限|时间|设置|有效期)?(?:吗|呢)?[?]?"
+)
 # A stop order can apply to the material itself, independently of a grant record.
 _MATERIAL_STOP = re.compile(
     r"(?:叫停|停用|暂停|停止|禁止|中止)(?:向外|对外|公开|外部|继续|再次|一切|全部){0,3}"
@@ -78,7 +85,11 @@ def text_veto(text: str, previous: Callable[[str], bool]) -> bool:
     for sentence in _SPLIT.split(folded):
         if any(p.search(sentence) for p in (_MATERIAL_STOP, _DENIED_USE, _VOID_INSTRUCTION)):
             return True
-        if _GRANT.search(sentence) and _UNRESOLVED.search(sentence):
+        if (
+            _GRANT.search(sentence)
+            and _UNRESOLVED.search(sentence)
+            and not _GRANT_MANAGEMENT.fullmatch(sentence)
+        ):
             return True
     return False
 
