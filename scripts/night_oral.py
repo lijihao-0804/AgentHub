@@ -240,18 +240,36 @@ def evaluate(
     return out
 
 
+def _unique_fields(pairs):
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("Duplicate field")
+    return row
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", required=True, choices=("B", "C", "D", "E", "F", "G", "H"))
+    parser.add_argument(
+        "--arm", required=True, choices=("B", "C", "D", "E", "F", "G", "H", "I", "J")
+    )
     arm = parser.parse_args().arm
     for line in sys.stdin.buffer:
         try:
-            row = json.loads(line.decode("utf-8-sig"))
+            row = json.loads(line.decode("utf-8-sig"), object_pairs_hook=_unique_fields)
             keys = {"material", "draft"}
-            if arm in ("D", "E", "F", "G", "H"):
+            if arm in ("D", "E", "F", "G", "H", "I", "J"):
                 keys.update(("authorized", "expected_snapshot"))
             if not isinstance(row, dict) or set(row) - keys:
                 raise ValueError("Unexpected request")
+            if arm in ("I", "J"):
+                # CLI input is synthetic. Do not imply consent for the new adapters.
+                if row.get("authorized") is not True:
+                    print(json.dumps({"entered": False, "reason": "revoked"}), flush=True)
+                    continue
+                if not isinstance(row.get("material"), str) or not isinstance(
+                    row.get("draft", ""), str
+                ):
+                    raise ValueError("Expected synthetic text")
             result = evaluate(row.pop("material", None), arm, **row)
         except (ValueError, RecursionError):
             result = {"entered": False, "error": "invalid_input"}
