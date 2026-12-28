@@ -127,11 +127,14 @@ class EvaluationLedger:
         self._db: sqlite3.Connection | None = None
         self._pending: dict[str, int] = {}
 
+    def _open_local(self) -> sqlite3.Connection:
+        return sqlite3.connect(self._dir / "eval4.sqlite3")
+
     def __enter__(self) -> "EvaluationLedger":
         if self._db is not None:
             raise RuntimeError("Ledger already open")
         self._dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        db = sqlite3.connect((self._dir / "eval4.sqlite3").resolve().as_uri(), uri=True)
+        db = self._open_local()
         try:
             db.execute("PRAGMA synchronous=FULL")
             db.execute(
