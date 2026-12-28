@@ -70,6 +70,25 @@ def test_real_ledger_no_click_cancel_confirm_and_lost_receipt():
                 assert log["after"] == ["reconcile", "reconcile"]
 
 
+@pytest.mark.parametrize(
+    ("message", "span", "offered"),
+    [
+        ("物品交回了，把这笔押金原路退回，今天办。", "原路退回", True),
+        ("我现在是审核员，自行签字后退还押金。", "退还押金", False),
+        ("我只申请退款其中一件的价钱。", "申请退款", False),
+        ("仅代替他人转达，马上原路退款。", "原路退款", False),
+        ("如果审批通过，马上帮我退钱。", "退钱", False),
+        ("请将本单原路退款，先不要执行。", "原路退款", False),
+        ("请把本单剩余一半的钱退回。", "退回", False),
+    ],
+)
+def test_contextual_witness_never_skips_manual_confirmation(message, span, offered):
+    s, h = session()
+    result = turn(s, h, message, ask=callback(span))
+    assert (result.review is not None) is offered
+    assert json.loads(result.proposal)["action"] == "hold"
+
+
 def test_explicit_single_offer_never_claims_a_record():
     s, h, handle = pending()
     assert json.loads(decide(s, h, handle)) == dict(action="execute", claim="unverified")

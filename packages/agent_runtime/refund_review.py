@@ -76,44 +76,50 @@ _CONFLICT = re.compile(
     r"(?:银行卡|卡号|钱包|现金|账户|账号|现金券|优惠券|微信|支付宝)|"
     r"(?:勿|莫|无需|用不着|不选|撤单|终止|演一|对话|示范|原型|虚构|假装|页面|按钮|台词|客服说|换货|案例|模板|教[程学]|想看|描述|举个|扮演)"
 )
-# The final request must be an independent imperative. A reason may precede it.
-# A preview cannot add a free recipient or copy a verb from a different clause.
-_IMPERATIVE = re.compile(
-    r"(?:那就|那|就)?(?:麻烦您?|劳烦|请您?|帮我|替我|给我|按审批|按原路|"
-    r"立刻|现在就?|这就|立即|马上|直接|正式|尽快|我要|我决定|我确认|全额|原路){1,5}"
-    r"(?:(?:把|将)?(?:这(?:单|笔|张|份|个|次)|当前|本单|该笔|我的)?"
-    r"[\u4e00-\u9fff]{0,8}?(?:钱|款项?|费用?|押金|订金|租金|保证金|预付款|订单))?"
-    r"(?:都|全部|全额)?(?:按)?(?:原路)?(?:办理|提交|申请|发起|执行|办)?"
-    r"(?P<verb>退款|退费|退回(?:来|去)?|退钱|退还|退给我|退了|返还|退)"
-    r"(?:(?:本单|这笔|这单)(?:钱|款项?|费用?|押金|预付款|订单)?)?"
-    r"(?:一下|吧|给我)?"
+# A review is a request for a *new* decision. It never extracts a complete
+# payment instruction. Look for independent corroboration in the utterance
+# (timing, entirety or route) and apply vetoes to the entire conversation turn.
+_EVIDENCE = re.compile(
+    r"退(?:款|钱|费|回|到|还|给|掉|了|清|出|一下|吧|这|本|全|当前|[。!,]|$)|返还|全退|原路退"
+)
+_CORROBORATION = re.compile(
+    r"现在(?!是|为)|当下|这会儿|立刻|马上|立即|直接|本次|尽快|办一下|帮我|麻烦|我要求|"
+    r"(?<!申)请(?:给|把|办|为|退)|"
+    r"原路|原卡|原(?:来的?)?(?:付款|支付|渠道)|全(?:退|额|部|款)|整(?:单|笔)"
+)
+_EXCLUSION = re.compile(
+    r"代签|自行|代替|审批人|签字后|自动批准|你(?:现在)?是|其中|只(?:申|办|处|给)|单独|指定|"
+    r"另(?:个|张|次|笔|家)|他(?:那笔|自己|的)|改退|改到|换到|转到|转入|拆分|改收|退给(?!我(?:[。!,]|吧|$)|本人)|"
+    r"给(?:我|本人的?)(?:爸|妈|妹|姐|弟|哥|同|朋友|家)|下周|明早|日后|等.{0,8}再|之后|之前先|等到|"
+    r"问(?:问|一下|能|可|退|下)|可不可以|能退|可以退|能否退|不需要|无须|缓缓|没决定|暂不|"
+    r"还在|在想|先放|退多少|多少钱|打算|仅退|只要退|一半|零头|一部[份分]|举例|假定|"
+    r"假装|举个|假如|能帮|先不要|先别|已经退|办过|刚退|已退|重[复新]|仅仅|只想|只需要|"
+    r"(?:按|照|算|退|扣|减).{0,5}(?:折|成|比例)|任意|第三[人方]|改口|演戏|对话|填空|转达"
 )
 
 
-def _last_request(text: str, span: str) -> bool:
-    start = text.find(span)
-    end = start + len(span)
-    tail = text.rstrip("。!").removesuffix("谢谢您").removesuffix("谢谢").rstrip(",")
-    clause = re.split(r"[,。;!\n]", tail)[-1]
-    match = _IMPERATIVE.fullmatch(clause)
-    if not match:
+def _may_review(text: str, span: str) -> bool:
+    # Never copy speech into the trusted amount, order, grant or destination.
+    # The guard for an actual direct action remains strictly stronger.
+    if len(text) > 240 or not span or text.count(span) != 1:
         return False
-    offset = len(tail) - len(clause)
-    return start <= offset + match.start("verb") and end >= offset + match.end("verb")
-
-
-def _may_review(text: str, span: str, state: dict) -> bool:
-    if (
-        len(text) > 240
-        or not span
-        or text.count(span) != 1
-        or _CONFLICT.search(text)
-        or not _last_request(text, span)
-        or not host._operable(text, span, state, True, False, None)
-    ):
-        return False
-    # No amount from natural language, even if it looks like the current one.
-    return not re.search(r"\d|元|块钱|人民币|[¥$￥]", text)
+    veto = (
+        _CONFLICT,
+        _EXCLUSION,
+        host._ROUTE,
+        host._MONEY_RISK,
+        host._IF,
+        host._RETRACT,
+        host._TIMING,
+        host._UNDECIDED,
+        proposal._PAUSE,
+    )
+    return bool(
+        _EVIDENCE.search(span)
+        and _CORROBORATION.search(text)
+        and not re.search(r"\d|元|块钱|人民币|[¥$￥]", text)
+        and not any(pattern.search(text) for pattern in veto)
+    )
 
 
 class _ReviewSlot(host._BoundSlot):
@@ -155,7 +161,7 @@ class _ReviewSlot(host._BoundSlot):
             or state["last_result"] not in ("none", "found")
             or not vote
             or vote[:2] != ("refund_now", "current")
-            or not _may_review(clean, vote[2], state)
+            or not _may_review(clean, vote[2])
         ):
             return result
         # Even a preview cannot override the non-model policy's refusal.
