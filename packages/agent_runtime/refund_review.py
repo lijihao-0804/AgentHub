@@ -98,6 +98,21 @@ _EXCLUSION = re.compile(
 )
 
 
+# No speaker-specified transfer path or counterparty. Treat any discussion
+# of changing a binding, revoking the action, or correcting the chosen item
+# as a new scope, even when the cited span only says "refund".
+_SCOPE_CHANGE = re.compile(
+    r"撤|作罢|收回|中[止断]|暂[停缓]|终止|叫停|停掉|拦[截下]|取消|不[予得再要许]退|"
+    r"错[了单选订买]|(?:选|点|弄|认|看|拿|下|拍|指|说|选中)错|"
+    r"(?:那|另|其[他它]|前|上|第[二三])(?:一|个|张)?(?:单|笔|张|份|个|次|人|号)|"
+    r"隔壁|他人|别人|(?:替|帮|代)(?!我|忙|本人)|(?:家属|亲属|同伴|同学|亲戚|伙伴|邻居)|"
+    r"(?:款|钱|打|退|转|汇|付|划|存|冲|充)(?:给|到|至|入|进|往)(?!我(?:[。!,]|吧|$)|原(?:卡|账户|支付))|"
+    r"(?<!原)卡(?:里|内|上|号|[。!,]|$)|(?:新|换|绑|其他|指定|尾号).{0,8}(?:卡|号|收款|地址|渠道)|"
+    r"分[两开批]|拆[开单]|过[几两]|先.{0,8}再|一旦|待我|等.{0,8}后|能.{0,8}吗|"
+    r"(?:还没|尚未|未经|没有).{0,6}(?:许可|批准|签字|同意|确认|决定|提交)"
+)
+
+
 def _may_review(text: str, span: str) -> bool:
     # Never copy speech into the trusted amount, order, grant or destination.
     # The guard for an actual direct action remains strictly stronger.
@@ -106,6 +121,7 @@ def _may_review(text: str, span: str) -> bool:
     veto = (
         _CONFLICT,
         _EXCLUSION,
+        _SCOPE_CHANGE,
         host._ROUTE,
         host._MONEY_RISK,
         host._IF,

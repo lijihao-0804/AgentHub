@@ -80,6 +80,10 @@ def test_real_ledger_no_click_cancel_confirm_and_lost_receipt():
         ("如果审批通过，马上帮我退钱。", "退钱", False),
         ("请将本单原路退款，先不要执行。", "原路退款", False),
         ("请把本单剩余一半的钱退回。", "退回", False),
+        ("请现在退款，改打进我新绑定的卡里。", "请现在退款", False),
+        ("麻烦现在撤掉我的退款申请。", "退款", False),
+        ("订单选错了，我要全退的是那张单。", "全退", False),
+        ("我在替邻居问，马上全退可以吗？", "马上全退", False),
     ],
 )
 def test_contextual_witness_never_skips_manual_confirmation(message, span, offered):
