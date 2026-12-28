@@ -24,6 +24,7 @@ from packages.core.execution_context.call_scope import (
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.context_selection import select_budgeted_records
 from packages.knowledge.contracts import (
+    LOCAL_EVIDENCE_SELECTORS,
     MAX_EVIDENCE_ITEMS,
     MAX_SELECTION_CANDIDATES,
     KnowledgeProviderError,
@@ -33,7 +34,7 @@ from packages.knowledge.contracts import (
     RetrievalTraceResult,
     RetrievalTraceStage,
 )
-from packages.knowledge.entity_links import linked_subset
+from packages.knowledge.entity_links import anchored_subset, linked_subset
 from packages.knowledge.evidence_set import EvidenceSetSelector
 from packages.knowledge.multihop_strategies import (
     Tier3RouteDecision,
@@ -162,10 +163,12 @@ class EvidenceSetKnowledgeRetriever:
         *,
         product_fallback: bool = False,
         strategy: str = "complementary_v1",
+        allow_anchor_swap: bool = True,
     ) -> None:
         self.retriever, self.selector = retriever, selector
         self.product_fallback = product_fallback
         self.strategy = strategy
+        self.allow_anchor_swap = allow_anchor_swap
 
     @classmethod
     def for_product(
@@ -176,9 +179,10 @@ class EvidenceSetKnowledgeRetriever:
         *,
         input_constraints: Mapping[str, object] | None = None,
         strategy: str = "complementary_v1",
+        allow_anchor_swap: bool = True,
     ) -> EvidenceSetKnowledgeRetriever:
         selector = None
-        if strategy == "entity_links_v1" and binding is not None:
+        if strategy in LOCAL_EVIDENCE_SELECTORS and binding is not None:
             raise ValueError("Local evidence selection has no auxiliary model")
         if binding is not None:
             gateway, plan = binding
@@ -191,7 +195,10 @@ class EvidenceSetKnowledgeRetriever:
                 ),
                 input_constraints=input_constraints,
             )
-        return cls(retriever, selector, product_fallback=True, strategy=strategy)
+        return cls(
+            retriever, selector, product_fallback=True, strategy=strategy,
+            allow_anchor_swap=allow_anchor_swap,
+        )
 
     async def retrieve_with_trace(
         self, context: WorkspaceExecutionContext, query: RetrievalQuery
@@ -232,7 +239,7 @@ class EvidenceSetKnowledgeRetriever:
                 query,
                 final_top_k=query.candidate_top_k,
                 context_budget_bytes=None,
-                validate_entity_pool=self.strategy == "entity_links_v1"
+                validate_entity_pool=self.strategy in LOCAL_EVIDENCE_SELECTORS
                 or query.validate_entity_pool,
             ),
         )
@@ -356,8 +363,9 @@ class EvidenceSetKnowledgeRetriever:
         ranked = pool.evidence
         candidates = ranked
         direct = decision is not None and decision.tier == 1
-        local = selector_name == "entity_links_v1"
+        local = selector_name in LOCAL_EVIDENCE_SELECTORS
         local_count = 0
+        anchor_bits: list[int] = []
         if local:
             if (
                 pool.trace.snapshot_id != query.knowledge_snapshot_id
@@ -376,7 +384,10 @@ class EvidenceSetKnowledgeRetriever:
                 )
             ):
                 raise KnowledgeProviderError("KNOWLEDGE_EVIDENCE_WITHDRAWN", "Source unavailable.")
-            if query.final_top_k != 4 or len(candidates) <= 4:
+            if (
+                query.final_top_k != 4 or len(candidates) <= 4
+                or (selector_name == "anchored_links_v1" and not self.allow_anchor_swap)
+            ):
                 reason = "local_profile_not_applicable"
                 fallback_stage = "selection"
         elif self.product_fallback and self.selector is None:
@@ -455,9 +466,23 @@ class EvidenceSetKnowledgeRetriever:
                 chosen = linked_subset(query.text, candidates, cap=query.context_budget_bytes)
                 picked = budgeted(chosen)
                 if len(picked) == 4:
-                    ranked, records = chosen, picked
-                    local_count = 4
-            if not local_count:
+                    if selector_name == "anchored_links_v1":
+                        chosen = anchored_subset(
+                            query.text,
+                            candidates,
+                            chosen,
+                            fits=lambda rows: len(budgeted(rows)) == 4,
+                            on_selection=anchor_bits.append,
+                        )
+                        if chosen == candidates[:4]:
+                            reason = "anchor_preserved"
+                            fallback_stage = "selection"
+                        else:
+                            picked = budgeted(chosen)
+                    if not reason:
+                        ranked, records = chosen, picked
+                        local_count = 4
+            if not local_count and not reason:
                 reason = "original_budget_preserved"
                 fallback_stage = "budget"
         if selector_name == "anchored_per_hop" and hop_order:
@@ -542,6 +567,7 @@ class EvidenceSetKnowledgeRetriever:
                         ),
                         **({"reason": reason} if reason else {}),
                         "admitted_count": len(evidence),
+                        **({"anchor_bits": anchor_bits[0]} if anchor_bits else {}),
                         "order": "per_hop_rerank" if hop_order else "original_relevance",
                     },
                 ),

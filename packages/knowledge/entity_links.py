@@ -9,9 +9,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
-from itertools import pairwise
+from itertools import combinations, pairwise
 
 from packages.knowledge.chain_rank import _cost
 from packages.knowledge.contracts import RetrievedEvidence
@@ -62,6 +63,82 @@ def linked_subset(
     if len(ids) != 4 or records[0].chunk_id not in ids:
         raise ValueError("Inconsistent local evidence selection")
     return tuple(item for item in records if item.chunk_id in ids)
+
+
+def anchored_subset(
+    question: str,
+    records: tuple[RetrievedEvidence, ...],
+    linked: tuple[RetrievedEvidence, ...],
+    *,
+    fits: Callable[[tuple[RetrievedEvidence, ...]], bool],
+    on_selection: Callable[[int], None] | None = None,
+) -> tuple[RetrievedEvidence, ...]:
+    """Compare two admitted four-record sets from the same authorized pool."""
+    base = records[:4]
+    if len(base) != 4 or len(linked) != 4 or linked[0] is not base[0] or linked == base:
+        return base
+    if len(question) > 4096 or len(records) > 20:
+        return base
+    eligible = {
+        r.chunk_id: r
+        for r in records
+        if not r.metadata.get("superseded") and not r.metadata.get("superseded_by_document_id")
+    }
+    if any(eligible.get(r.chunk_id) is not r for r in (*base, *linked)):
+        return base
+    titles = {k: r.metadata.get("document_name") for k, r in eligible.items()}
+    if not all(isinstance(t, str) for t in titles.values()):
+        return base
+    if sum(len(titles[k]) + len(r.text) for k, r in eligible.items()) > 65536:
+        return base
+
+    # Same direct-title rule as the offline adaptive arm. No folded short codes.
+    stems = {k: _SUFFIX.sub("", t.strip()) for k, t in titles.items()}
+    frequency = Counter(s.casefold() for s in stems.values())
+
+    def mentions(key: str, text: str) -> bool:
+        names = [titles[key].strip()]
+        if frequency[stems[key].casefold()] == 1:
+            names.append(stems[key])
+        return any(
+            name
+            and re.search(
+                r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, 0 if len(name) <= 3 else re.I
+            )
+            for name in names
+        )
+
+    original = {r.chunk_id for r in base}
+    locked = {r.chunk_id for r in base if r is base[0] or mentions(r.chunk_id, question)}
+
+    def reachable(keys: set[str]) -> set[str]:
+        seen = locked.copy()
+        pending = list(locked)
+        while pending:
+            text = eligible[pending.pop()].text
+            for key in keys - seen:
+                if mentions(key, text):
+                    seen.add(key)
+                    pending.append(key)
+        return seen
+
+    winner, coverage = base, len(reachable(original))
+    extras = [r.chunk_id for r in linked if r.chunk_id not in locked]
+    for subset in combinations(extras, 4 - len(locked)):
+        keys = locked.union(subset)
+        if len(keys) != 4:
+            continue
+        reached = reachable(keys)
+        if len(reached) <= coverage or not (keys - original) <= reached:
+            continue
+        proposal = tuple(r for r in records if r.chunk_id in keys)
+        if len(proposal) == 4 and fits(proposal):
+            winner, coverage = proposal, len(reached)
+    if on_selection is not None and winner is not base:
+        # Position bits are scoped to this selection. No query, identifiers or
+        # unselected rows travel in the receipt.
+        on_selection(sum(1 << i for i, item in enumerate(winner) if item.chunk_id in locked))
+    return winner
 
 
 def _words(text: str, capitals: set[str]) -> list[str]:

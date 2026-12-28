@@ -21,7 +21,7 @@ from packages.agent_runtime.evidence_registry import (
 )
 from packages.agent_runtime.history_checkpoint import summary_boundary_marker
 from packages.agent_runtime.history_rag_projection import history_search_view
-from packages.agent_runtime.rag_evidence import project_rag_evidence_payload
+from packages.agent_runtime.rag_evidence import project_local_records, project_rag_evidence_payload
 from packages.agent_runtime.runtime_domains import is_research_delegate
 from packages.agent_runtime.runtime_projection import (
     _TERMINAL_TOOL_ERRORS,
@@ -33,6 +33,7 @@ from packages.agent_runtime.runtime_projection import (
 from packages.agent_runtime.support_facts import support_observation
 from packages.agent_runtime.work_layer import RecordedToolCall
 from packages.core.errors.exceptions import AgentHubError
+from packages.knowledge.contracts import LOCAL_EVIDENCE_SELECTORS
 from packages.knowledge.evidence_plan import assemble_evidence_plan
 from packages.model_gateway.contracts import ModelMessage
 from packages.tools.contracts import (
@@ -249,6 +250,20 @@ class _RuntimeGraphObservationMixin:
                             rag_registry.update(plan.registry)
                             if "turn_transcript" in state:
                                 turn_registry.update(plan.registry)
+                elif (
+                    definition.identity == "search_knowledge"
+                    and definition.retrieval_config.get("evidence_set_selector")
+                    in LOCAL_EVIDENCE_SELECTORS
+                ):
+                    projected = project_local_records(
+                        {"status": "SUCCESS", "trust": "UNTRUSTED", "data": result.data},
+                        evidence_budget,
+                        ApproxTokenEstimator(),
+                        byte_limit=configured_bytes,
+                        anchored=definition.retrieval_config["evidence_set_selector"]
+                        == "anchored_links_v1",
+                    )
+                    history_records = projected is not None
                 else:
                     projected = project_rag_evidence_payload(
                         {

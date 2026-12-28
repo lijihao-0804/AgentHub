@@ -95,6 +95,10 @@ def reproject_rag_evidence_payload(
     references = data.get("evidence_refs")
     if not isinstance(records, list) or not isinstance(references, list):
         return None
+    if "anchor_group" in payload or "empty_reason" in payload:
+        return project_local_records(
+            payload, budget, estimator, anchored="anchor_group" in payload
+        )
     projected = project_rag_evidence_payload(
         {
             "status": "SUCCESS",
@@ -238,6 +242,79 @@ def _index_records(
 
 __all__ = [
     "EVIDENCE_FORMAT",
+    "project_local_records",
     "project_rag_evidence_payload",
     "reproject_rag_evidence_payload",
 ]
+
+
+def project_local_records(payload, budget, estimator, *, byte_limit=None, anchored=False):
+    """Bound the final envelope as well as the selector's original-record budget."""
+    def cost(text):
+        if byte_limit is not None and len(text.encode("utf-8")) > byte_limit:
+            return budget + 1
+        return _estimator(estimator)(text)
+
+    def fits(value):
+        return _estimate_payload(value, cost) <= budget
+
+    view = project_rag_evidence_payload(payload, budget, cost)
+    if view is None:
+        return None
+    if payload.get("truncated") is True:
+        view["truncated"] = True
+    data = payload["data"]
+    if anchored and data["results"]:
+        # Reprojection uses the already admitted group, never raw retrieval.
+        # Historical True protected just the first row. Zero is reserved for
+        # the initial unchanged baseline, where no new dependency was added.
+        if "anchor_group" in payload:
+            marker = payload["anchor_group"]
+            if type(marker) is int and marker == 0:
+                return None
+        else:
+            marker = data.get("anchor_bits", True)
+        if type(marker) is int and marker == 0:
+            return view if fits(view) else None
+        if marker is not True and (
+            type(marker) is not int or not 0 < marker < 16 or not marker & 1
+            or len(data["results"]) != 4
+        ):
+            return None
+        marked = {**view, "anchor_group": marker}
+        if not view["truncated"] and fits(marked):
+            return marked
+
+        # A prefix can contain a terminal fact without its dependencies.
+        # Rebuild only the root and directly named records in source order.
+        # The ordinary paired projector has validated *all* input identities.
+        # Filter refs by their original matched row, not by their array index.
+        index = _index_references(data["evidence_refs"])
+        pairs = _index_records(data["results"], index) if index is not None else None
+        if not pairs:
+            return None
+        kept = _payload([], [], truncated=True)
+        for i, (row, ref) in enumerate(pairs):
+            if not int(marker) & (1 << i):
+                continue
+            trial = _payload(
+                [*kept["data"]["results"], row],
+                [*kept["data"]["evidence_refs"], ref],
+                truncated=True,
+            )
+            if fits(trial):
+                kept = trial
+        return kept if fits(kept) else None
+    if not data["results"]:
+        reason = payload.get("empty_reason")
+        if reason is None and data.get("all_results_already_seen") is True:
+            reason = "already_seen"
+        if reason is None and data.get("hint") == (
+            "No unseen passage fit the current evidence budget."
+        ):
+            reason = "evidence_budget"
+        if reason in ("already_seen", "evidence_budget"):
+            marked = {**view, "empty_reason": reason}
+            if fits(marked):
+                return marked
+    return view if fits(view) else None

@@ -17,6 +17,7 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.composition import retrieval_model_identity_mismatches
 from packages.knowledge.context_selection import select_budgeted_records
 from packages.knowledge.contracts import (
+    LOCAL_EVIDENCE_SELECTORS,
     PRODUCT_MODEL_SELECTORS,
     KnowledgeRetriever,
     RetrievalQuery,
@@ -329,13 +330,9 @@ async def search_knowledge(
 
     selector = definition.retrieval_config.get("evidence_set_selector")
     model_selection = selector in PRODUCT_MODEL_SELECTORS
-    local_selection = selector == "entity_links_v1"
+    local_selection = selector in LOCAL_EVIDENCE_SELECTORS
     joint_selection = model_selection or local_selection
-    if local_selection:
-        retriever = EvidenceSetKnowledgeRetriever.for_product(
-            retriever, None, context.workspace_context, strategy=selector
-        )
-    elif model_selection:
+    if model_selection:
         binding = context.selector_binding
         retriever = EvidenceSetKnowledgeRetriever.for_product(
             retriever,
@@ -369,6 +366,13 @@ async def search_knowledge(
                 "filter_matched_snapshots": 0,
             }
 
+    if local_selection:
+        # Combining independent rankings could drop a protected source or
+        # split a dependency chain. Still use the checked pool for every scope.
+        retriever = EvidenceSetKnowledgeRetriever.for_product(
+            retriever, None, context.workspace_context, strategy=selector,
+            allow_anchor_swap=len(queries) == 1 and title_filter is None and limit == 4,
+        )
     if needs_refill:
         queries = [
             replace(
@@ -495,11 +499,41 @@ async def search_knowledge(
         "results": records[:limit],
         **({"evidence_selection": selection_status} if joint_selection else {}),
     }
+    if selector == "anchored_links_v1" and records:
+        # Only pass a positional mask when every record survived the union
+        # in exactly the original order, with the winning snapshot reference.
+        mask = selection_status[0].get("anchor_bits", 0)
+        if mask:
+            original = retrieved[0][0]
+            if (
+                len(retrieved) != 1 or len(original) != 4 or len(records) != 4
+                or references != [ref for _, ref in original]
+                or any(
+                    (r["document_revision_id"], r["chunk_id"])
+                    != (item.document_revision_id, item.chunk_id)
+                    for r, (item, _) in zip(records, original, strict=True)
+                )
+            ):
+                raise ToolHandlerError("TOOL_EXECUTION_FAILED", "Inconsistent evidence order.")
+        payload["anchor_bits"] = mask
     if already_seen_count > 0:
         payload["already_seen_count"] = already_seen_count
-        if not payload["results"]:
+    if local_selection and not records:
+        # Local pools exclude seen chunks before selection. A nonempty pool
+        # with no admissions is a byte-budget miss, even on the first page.
+        if any(
+            receipt["candidate_count"] > 0 and receipt["admitted_count"] == 0
+            for receipt in selection_status
+        ):
+            payload["hint"] = "No unseen passage fit the current evidence budget."
+        elif already_seen_count and all(
+            receipt["candidate_count"] == 0 for receipt in selection_status
+        ):
             payload["all_results_already_seen"] = True
             payload["hint"] = _ALL_SEEN_HINT
+    elif already_seen_count and not records:
+        payload["all_results_already_seen"] = True
+        payload["hint"] = _ALL_SEEN_HINT
     return payload
 
 

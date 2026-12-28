@@ -32,6 +32,7 @@ from packages.agent_runtime.evaluation_evidence import binding_key, visible_rece
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
 from packages.agent_runtime.graph.dispatch_guard import cancellable_dispatch
+from packages.agent_runtime.history_rag_projection import align_local_history
 from packages.agent_runtime.interactive import delivery_status, resolve_delivery
 from packages.agent_runtime.micro_compact import micro_compact_tool_observations
 from packages.agent_runtime.models import AgentRun
@@ -75,6 +76,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import current_dispatch_fence
 from packages.core.practice_probe import guard_practice_output
 from packages.core.project_material import cited_probe
+from packages.knowledge.contracts import LOCAL_EVIDENCE_SELECTORS
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
     ModelGateway,
@@ -1188,8 +1190,22 @@ class _RuntimeGraphInferenceMixin:
         if not schedule_selector:
             messages.append(assistant)
         if not schedule_selector and "turn_transcript" in state:
+            transcript = state["turn_transcript"]
+            definition = state["tool_definitions"].get("search_knowledge")
+            if (
+                isinstance(definition, ToolDefinition)
+                and definition.source_kind is ToolSourceKind.BUILTIN
+                and definition.retrieval_config.get("evidence_set_selector")
+                in LOCAL_EVIDENCE_SELECTORS
+            ):
+                transcript, evidence_update["turn_evidence_registry"] = align_local_history(
+                    transcript,
+                    state.get("turn_evidence_registry", {}),
+                    completed_request.messages,
+                    run_id=self.run.id,
+                )
             evidence_update["turn_transcript"] = [
-                *state["turn_transcript"],
+                *transcript,
                 transcript_assistant(state, assistant),
             ]
         if not response.tool_calls and not has_visible_content(response.content):

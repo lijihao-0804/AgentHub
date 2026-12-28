@@ -22,6 +22,10 @@ import { useI18n } from "@/i18n/provider";
 
 const EMPTY_FORM = {
   templateKey: "",
+  entityLinks: false,
+  anchorLinks: false,
+  entityCandidates: "",
+  entityBytes: "",
   name: "",
   description: "",
   system_prompt: "",
@@ -38,6 +42,10 @@ function withTemplate(current: typeof EMPTY_FORM, template: AgentTemplate, templ
   return {
     ...current,
     templateKey: template.key,
+    entityLinks: false,
+    anchorLinks: false,
+    entityCandidates: "",
+    entityBytes: "",
     name: !current.name || current.name === previous?.name ? template.name : current.name,
     description: !current.description || current.description === previous?.description ? template.description : current.description,
     system_prompt: template.system_prompt,
@@ -144,9 +152,19 @@ function AgentCatalog() {
     return profile ? profile.model : t("common.unknown");
   }
 
+  const retrieval = templates.data?.find((item) => item.key === form.templateKey)?.retrieval_config;
+  const allowEntity = !retrieval?.evidence_projection && !retrieval?.evidence_set_selector;
+  const minCandidates = Math.max(5, retrieval?.rerank_top_k ?? 0);
+  const candidates = Number(form.entityCandidates);
+  const bytes = Number(form.entityBytes);
+  const invalidEntity = form.entityLinks && (
+    !allowEntity || !Number.isInteger(candidates) || candidates < minCandidates || candidates > 20 ||
+    !Number.isInteger(bytes) || bytes < 2 || bytes > 64000
+  );
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canCreate) return;
+    if (!canCreate || invalidEntity) return;
     const template = templates.data?.find((item) => item.key === form.templateKey);
     const runtimeConfig = {
       ...template?.runtime_config,
@@ -163,7 +181,13 @@ function AgentCatalog() {
         system_prompt: form.system_prompt,
         model_profile_id: form.model_profile_id,
         knowledge_binding_mode: form.knowledge_binding_mode,
-        retrieval_config: template?.retrieval_config,
+        retrieval_config: form.entityLinks ? {
+          ...retrieval,
+          evidence_set_selector: form.anchorLinks ? "anchored_links_v1" : "entity_links_v1",
+          candidate_top_k: candidates,
+          final_top_k: 4,
+          context_budget_bytes: bytes,
+        } : retrieval,
         ...(form.max_attempts ? { model_retry_policy: { max_attempts: Number(form.max_attempts) } } : {}),
         runtime_config: runtimeConfig,
       }),
@@ -331,6 +355,33 @@ function AgentCatalog() {
               <details open={showAdvanced} onToggle={(event) => setShowAdvanced(event.currentTarget.open)}>
                 <summary>{t("agents.advanced")}</summary>
                 <p className="state-hint">{t("agents.advancedHint")}</p>
+                {allowEntity && minCandidates <= 20 && (
+                  <label>
+                    <input type="checkbox" checked={form.entityLinks}
+                      onChange={(event) => setForm({ ...form, entityLinks: event.target.checked, anchorLinks: false })} />
+                    {locale === "zh-CN" ? "本地实体关联检索（最多返回 4 段）" : "Local entity links (up to 4 passages)"}
+                  </label>
+                )}
+                {form.entityLinks && (
+                  <div className="form-grid">
+                    <label>
+                      <input type="checkbox" checked={form.anchorLinks}
+                        onChange={(event) => setForm({ ...form, anchorLinks: event.target.checked })} />
+                      {locale === "zh-CN" ? "保护直接命中的标题，仅在可达段数增加时替换"
+                        : "Protect direct title matches and require more reachable passages"}
+                    </label>
+                    <label>
+                      {locale === "zh-CN" ? "候选段数" : "Candidates"} ({minCandidates}–20)
+                      <input type="number" required min={minCandidates} max={20} value={form.entityCandidates}
+                        onChange={(event) => setForm({ ...form, entityCandidates: event.target.value })} />
+                    </label>
+                    <label>
+                      {locale === "zh-CN" ? "证据预算（字节）" : "Evidence budget (bytes)"} (2–64000)
+                      <input type="number" required min={2} max={64000} value={form.entityBytes}
+                        onChange={(event) => setForm({ ...form, entityBytes: event.target.value })} />
+                    </label>
+                  </div>
+                )}
                 <div className="form-grid">
                   <label>
                     {t("agents.maxAttempts")}
@@ -372,7 +423,7 @@ function AgentCatalog() {
                   type="submit"
                   className="button button-primary"
                   disabled={
-                    !canCreate || mutation.pending ||
+                    !canCreate || mutation.pending || invalidEntity ||
                     !form.name.trim() ||
                     !form.model_profile_id ||
                     !form.system_prompt.trim()

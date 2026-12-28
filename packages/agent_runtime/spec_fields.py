@@ -12,6 +12,7 @@ from packages.agent_runtime.runtime_config import (
     MAX_RUN_COST_LIMIT_MICRO_USD,
     MAX_RUNTIME_LIMITS,
 )
+from packages.knowledge.contracts import LOCAL_EVIDENCE_SELECTORS
 from packages.model_gateway.contracts import RetryPolicy
 
 SUMMARY_FIELDS = MappingProxyType(
@@ -67,7 +68,7 @@ def prompt_fields(prompt: Mapping[str, Any]) -> tuple[str, int]:
 def validate_per_hop(retrieval: Mapping[str, Any]) -> None:
     # Anchored selection is direct. The historical selector switch belongs
     # exclusively to per_hop_rerank, including when decoding frozen versions.
-    if retrieval.get("evidence_set_selector") == "entity_links_v1":
+    if retrieval.get("evidence_set_selector") in LOCAL_EVIDENCE_SELECTORS:
         budget = retrieval.get("context_budget_bytes")
         candidates = retrieval.get("candidate_top_k")
         final = retrieval.get("final_top_k")
@@ -80,7 +81,7 @@ def validate_per_hop(retrieval: Mapping[str, Any]) -> None:
             or type(candidates) is not int
             or not 5 <= candidates <= 20
         ):
-            raise ValueError("entity_links_v1")
+            raise ValueError(retrieval["evidence_set_selector"])
     if retrieval.get("evidence_set_selector") == "anchored_per_hop":
         budget = retrieval.get("context_budget_bytes")
         final = retrieval.get("final_top_k")

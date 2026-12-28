@@ -13,7 +13,9 @@ QUERY_REWRITES = get_args(QueryRewrite)
 ModelEvidenceSelector = Literal[
     "complementary_v1", "tier3_adaptive", "per_hop_rerank", "anchored_per_hop"
 ]
-EvidenceSelector = Literal["onyx_v1", "entity_links_v1", ModelEvidenceSelector]
+LocalEvidenceSelector = Literal["entity_links_v1", "anchored_links_v1"]
+LOCAL_EVIDENCE_SELECTORS = get_args(LocalEvidenceSelector)
+EvidenceSelector = Literal["onyx_v1", LocalEvidenceSelector, ModelEvidenceSelector]
 PRODUCT_MODEL_SELECTORS = get_args(ModelEvidenceSelector)
 AUXILIARY_SELECTORS = ("onyx_v1", *PRODUCT_MODEL_SELECTORS)
 EVIDENCE_SELECTORS = get_args(EvidenceSelector)
