@@ -28,7 +28,13 @@ class Settings(BaseSettings):
 
     app_name: str = "agenthub-api"
     coach_project_strategy: Literal[
-        "current", "progressive", "measured", "bound", "scoped_oral", "evidence_oral"
+        "current",
+        "progressive",
+        "measured",
+        "bound",
+        "scoped_oral",
+        "evidence_oral",
+        "verified_oral",
     ] = "current"
     environment: str = "local"
     log_level: str = "INFO"

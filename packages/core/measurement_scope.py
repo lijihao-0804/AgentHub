@@ -29,7 +29,7 @@ _DENY = re.compile(
     r"|(?:借来|借过来|借用|借的(?:数|表|记录)|抄来|挪用|转述|转抄|代报|听来|听说|据说|听人说|传闻|道听途说)"
 )
 _OTHER = re.compile(
-    r"(?:外地|外部|外市|外省|外馆|外站|外组|外包|邻(?:站|市|区|组|班|队|厂|县|校|馆|省|村|仓|居)|隔壁|别家|别的|他人|他组|另一个组|另一组|另外一组|兄弟组|别组|别班|别队|外队|其他(?:人|小组|站|队|班|部门|单位|组织)|对面|对方|第三方)"
+    r"(?:外地|外部|外市|外省|外馆|外站|外组|外包|邻(?:站|市|区|组|班|队|厂|县|校|馆|省|村|仓|居)|隔壁|别家|(?<![识区鉴甄判])别的|他人|他组|另一个组|另一组|另外一组|兄弟组|别组|别班|别队|外队|其他(?:人|小组|站|队|班|部门|单位|组织)|对面|对方|第三方)"
     r"|(?:外协|兄弟单位|旁边那|外县|外区|友商|友队|别处|竞品)"
     r"|(?:甲|乙|丙|丁|合作|物流|承印|施工|供货|采购|委托|客户|运营|承包|承运|委外)方"
     r"|(?:供应|承运|承包|经销|服务|开发|代理|分包)商|合作单位|同事|朋友|同学|同行"
@@ -114,8 +114,14 @@ def reason(sources: tuple[Source, ...]) -> str | None:
     owner = sources[0].ownership
     if owner not in ("团队", "本人") or any(s.ownership != owner for s in sources):
         return "ownership"
+    return _content_reason(texts, owner)
+
+
+def _content_reason(texts: list[str], owner: str) -> str | None:
+    """Shared disqualifiers after the caller has established a single reporting scope."""
     if not all(texts):
         return "empty"
+    from packages.core import project_observation_scope as provenance
     from packages.core.project_restatement import _source_text
 
     for i, text in enumerate(texts):

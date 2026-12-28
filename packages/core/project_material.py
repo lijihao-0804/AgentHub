@@ -566,6 +566,14 @@ def select_evidence(sources: tuple[Source, ...]) -> ProjectEvidence:
 
 def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> ProjectEvidence:
     """One server-selected strategy. Repository projections retain stricter source contracts."""
+    from packages.core.project_observation_scope import withdrawn
+
+    if any(withdrawn(s.fact) for s in sources):
+        raise ValueError("Withdrawn project material")
+    if strategy == "verified_oral" and sources:
+        from packages.core.project_readings import project
+
+        return project(sources)
     if strategy == "evidence_oral" and sources:
         from packages.core.project_nomination import project as nominate
 
@@ -605,8 +613,11 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
 
 
 def selection_task(source: ProjectEvidence) -> str:
+    from packages.core import project_readings
     from packages.core.project_nomination import REQUEST, NominatedEvidence
 
+    if isinstance(source, project_readings.VerifiedReadings):
+        return f"{PROJECT_REQUEST}\n{project_readings.REQUEST}"
     if isinstance(source, NominatedEvidence):
         return f"{PROJECT_REQUEST}\n{REQUEST}"
     if isinstance(source, ClarifyingEvidence):
@@ -646,7 +657,10 @@ def selection_task(source: ProjectEvidence) -> str:
 
 def selection_data(source: ProjectEvidence) -> str:
     from packages.core.project_nomination import NominatedEvidence
+    from packages.core.project_readings import VerifiedReadings
 
+    if isinstance(source, VerifiedReadings):
+        return source.reading().projection()
     if isinstance(source, NominatedEvidence):
         return source.index().projection()
     if isinstance(source, ClarifyingEvidence):
@@ -721,8 +735,11 @@ def selection_data(source: ProjectEvidence) -> str:
 def cited_probe(source: Source | ProjectEvidence, selection: str) -> str:
     """Rebuild a question from public words before any event or history write."""
     evidence = ProjectEvidence(source) if isinstance(source, Source) else source
+    from packages.core import project_readings
     from packages.core.project_nomination import NominatedEvidence, decision
 
+    if isinstance(evidence, project_readings.VerifiedReadings):
+        return project_readings.prompt(evidence, selection)
     labels = "".join(f"【{s.label}】" for s in evidence.sources)
     if isinstance(evidence, NominatedEvidence):
         verified = decision(evidence, selection)

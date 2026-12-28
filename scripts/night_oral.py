@@ -24,7 +24,10 @@ SYSTEM = "你是面试助手。按本轮给定的输出约定选择追问，不�
 
 def _extract(ev, *, snapshot, draft):
     """A failed link is a clarification, never a correct numerical answer."""
-    from packages.core.project_nomination import decision
+    from packages.core import project_nomination, project_readings
+
+    verified = isinstance(ev, project_readings.VerifiedReadings)
+    decision = project_readings.decision if verified else project_nomination.decision
 
     run_id = UUID(snapshot[:32])
     data, task = selection_data(ev), selection_task(ev)
@@ -34,7 +37,7 @@ def _extract(ev, *, snapshot, draft):
         entered=True,
         decision="model",
         dispatch=True,
-        path="extract",
+        path="readings" if verified else "extract",
         snapshot=snapshot,
         model_task=task,
         task=task,
@@ -83,7 +86,7 @@ def _extract(ev, *, snapshot, draft):
         note_labels=labels,
         selected=selected,
         effective_vote=vote,
-        attribution="team",
+        attribution=ev.reading().scope if verified else "team",
         focus=asdict(focus),
         status=list(project_binding.resolve(brief, vote)),
     )
@@ -101,7 +104,7 @@ def evaluate(
     """Synthetic snapshots only. Recheck authorization externally before both calls."""
     if authorized is not True:
         return {"entered": False, "reason": "revoked"}
-    if arm in ("E", "F", "G", "H"):
+    if arm in ("E", "F", "G", "H", "I"):
         from packages.core.project_oral_index import parse_snapshot
 
         sources = parse_snapshot(material)
@@ -110,20 +113,23 @@ def evaluate(
     snapshot = hashlib.sha256(material.encode()).hexdigest()
     if expected_snapshot is not None and snapshot != expected_snapshot:
         return {"entered": False, "reason": "snapshot_changed"}
-    if arm == "H":
+    if arm in ("H", "I"):
         # Exercise exactly the opt-in service selector, including any scope
         # refusal. A plausible draft cannot opt itself into another route.
         from packages.core.project_material import ClarifyingEvidence
         from packages.core.project_nomination import NominatedEvidence
+        from packages.core.project_readings import VerifiedReadings
         from packages.core.project_restatement import ScopedBrief
 
         try:
-            ev = interview_evidence(sources, strategy="evidence_oral")
+            ev = interview_evidence(
+                sources, strategy="verified_oral" if arm == "I" else "evidence_oral"
+            )
         except ValueError:
             return {"entered": False, "reason": "unavailable"}
         if isinstance(ev, ClarifyingEvidence):
             return {"entered": False, "reason": ev.reason, "reply": ev.question()}
-        if isinstance(ev, NominatedEvidence):
+        if isinstance(ev, (NominatedEvidence, VerifiedReadings)):
             return _extract(ev, snapshot=snapshot, draft=draft)
         if not isinstance(ev, ScopedBrief):
             return {"entered": False, "reason": "unbound"}

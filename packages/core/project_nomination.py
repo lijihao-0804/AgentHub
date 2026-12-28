@@ -224,6 +224,11 @@ def propose(sources: tuple[Source, ...]) -> Nomination | None:
         return None
     if any(separate_scopes(x, y) for i, x in enumerate(texts) for y in texts[:i]):
         return None
+    return _locate(texts)
+
+
+def _locate(texts: tuple[str, ...]) -> Nomination | None:
+    """Index a prevalidated snapshot, without changing its normalized offsets."""
     points = []
     for i, text in enumerate(texts):
         for match in _LITERAL.finditer(text):

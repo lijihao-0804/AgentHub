@@ -219,6 +219,53 @@ def _tail(text: str, heading: str) -> bool:
     return prior._readout(text, heading)
 
 
+# Positive vocabulary only. Relative periods, unknown names, stages, environments,
+# comparisons and free text are deliberately not accepted by this extension.
+_REPORT_FRAME = re.compile(
+    r"(?P<scope>[东西南北][区场站仓馆厂院侧厅店]|[早中晚夜白]班|"
+    r"(?:周|星期)[一二三四五六日天]|线[上下]|(?:首|次|第[一二三四五六七八九十])场)"
+    r"(?:最终|正式)(?:实测|测得)"
+)
+
+
+def _same_frame(b: binding.IndexedBrief, before: str) -> bool:
+    """Permit a repeated initial frame only for a complete direct report."""
+    match = _REPORT_FRAME.fullmatch(before)
+    if not match or b.unconfirmed_owner or len(b.notes) != 1 or not b.plan:
+        return False
+    marker = match["scope"] + "目标:"
+    if not b.metrics or not b.plan.context.startswith(marker + b.metrics[0].field):
+        return False
+    goals = b.plan.context[len(marker) :].split(",")
+    if len(goals) != len(b.metrics):
+        return False
+    # A subsequent scope change, amendment or disclaimer must never be
+    # promoted by this exception. Do not normalize or renumber any positions.
+    if len(b.literals) != len(b.metrics):
+        return False
+    note = b.notes[0]
+    end = 0
+    for j, (ref, metric) in enumerate(zip(b.literals, b.metrics, strict=True)):
+        if not re.fullmatch(
+            re.escape(metric.field)
+            + r"(?:至少|至多|不超过|不少于|最多|最少)"
+            + r"[0-9]+(?:\.[0-9]+)?"
+            + re.escape(metric.unit),
+            goals[j],
+        ):
+            return False
+        if ref.note or ref.values[j] is None:
+            return False
+        if note[end : ref.start] != (before if j == 0 else ",") + metric.field:
+            return False
+        if not re.fullmatch(
+            r"[0-9]+(?:\.[0-9]+)?" + re.escape(metric.unit), note[ref.start : ref.end]
+        ):
+            return False
+        end = ref.end
+    return note[end:] in ("", "。")
+
+
 def _linked(
     b: binding.IndexedBrief,
     ref: binding.Position,
@@ -255,6 +302,7 @@ def _linked(
     before = re.sub(r"^(?:实测|实际|结果|复核后|最终|测得|正式|记录显示){1,3}:", "", before)
     if before and not (
         prior._PREFIX.fullmatch(before)
+        or _same_frame(b, before)
         or before.removesuffix("的") in heading
         or (
             before.startswith("同一")
