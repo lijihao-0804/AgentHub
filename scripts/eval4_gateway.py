@@ -131,7 +131,7 @@ class EvaluationLedger:
         if self._db is not None:
             raise RuntimeError("Ledger already open")
         self._dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        db = sqlite3.connect(self._dir / "eval4.sqlite3")
+        db = sqlite3.connect((self._dir / "eval4.sqlite3").resolve().as_uri(), uri=True)
         try:
             db.execute("PRAGMA synchronous=FULL")
             db.execute(
@@ -238,7 +238,7 @@ class EvaluationLedger:
             raise ValueError("Short evaluation output exceeds 160 tokens")
         # No await inside this transaction. Network waits never hold a DB lock.
         with db:
-            db.execute("BEGIN IMMEDIATE")
+            self._begin_reservation(db)
             if self._unit == _SHORT_FEN:
                 self._check_policy(db)
             self._check_reservation(db, digest)
@@ -259,7 +259,18 @@ class EvaluationLedger:
                 )
             except sqlite3.IntegrityError:
                 raise ValueError("Duplicate evaluation request") from None
+            self._bind_reservation(db, digest, max_tokens)
         self._pending[digest] = max_tokens
+
+    def _begin_reservation(self, db):
+        db.execute("BEGIN IMMEDIATE")
+
+    def _bind_reservation(self, db, digest, max_tokens):
+        """Do not silently drop the shared cap on a subsequent process start."""
+        if db.execute(
+            "SELECT 1 FROM main.sqlite_master WHERE lower(name)='shared_short_binding'"
+        ).fetchone():
+            raise ValueError("Shared cost window required")
 
     def settle(self, request_id: str, *, input_tokens: int, output_tokens: int) -> str:
         """Record verified provider totals once and return estimated CNY at 2/8 per M.

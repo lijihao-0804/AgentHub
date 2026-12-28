@@ -65,6 +65,11 @@ def _digest(slot: str) -> str:
     return hashlib.sha256(slot.encode()).hexdigest()
 
 
+# Never accept a new dispatch behind the third unresolved provider attempt.
+# Enforce this under the writer lock, not just in a caller's preflight.
+UNKNOWN_STOP = 3
+
+
 class CostWindow:
     """Explicit bootstrap once. Reopening never creates a new empty balance."""
 
@@ -117,6 +122,11 @@ class CostWindow:
         if bound > cap:
             raise RuntimeError("Insufficient evaluation allowance")
         with self._transaction() as db:
+            if (
+                db.execute("SELECT count(*) FROM calls WHERE state='UNKNOWN'").fetchone()[0]
+                >= UNKNOWN_STOP
+            ):
+                raise RuntimeError("Unresolved provider attempts block dispatch")
             if (
                 db.execute(
                     "UPDATE balance SET used=used+?,n=n+1 WHERE used<=?", (bound, cap - bound)
