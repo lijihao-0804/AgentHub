@@ -69,3 +69,14 @@ class Contracts(unittest.TestCase):
             self.assertEqual(
                 bool(veto.narrow([t, suffix], ["甲数量", "乙数量"], refs[:1], {(0, a, 0)})), keep
             )
+
+    def test_stop_order_is_independent_of_approval_and_need_not_name_it(self):
+        for msg in ["中心已暂停对外分享", "这份记录已经撤回", "主管叫停公开使用", "所有材料都收回"]:
+            self.assertTrue(veto.text_veto(msg, lambda _: False))
+        self.assertFalse(veto.text_veto("停止计时，检查记录。", lambda _: False))
+
+    def test_practice_run_or_subset_cannot_attest_final_field(self):
+        for phrase in ("迁移前的演练，耗时3秒", "耗时3秒，读的是小样记录", "耗时并非3秒"):
+            n = phrase.index("3")
+            spans = [SimpleNamespace(note=0, start=n, end=n + 2)]
+            self.assertFalse(veto.narrow([phrase], ["耗时"], spans, {(0, n, 0)}))

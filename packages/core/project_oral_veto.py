@@ -54,6 +54,13 @@ _UNRESOLVED = re.compile(
     r"是否|不确定|不能确定|不清楚|不明确|不明白|记不清|说不清|拿不准|未必|不一定|"
     r"不知道|没人授权|没有人授权|存疑|有没有|还算|曾经|曾撤|以前|之前|过去|否认|不同意|不允许|无效|不再|[?]"
 )
+# A stop order can apply to the material itself, independently of a grant record.
+_MATERIAL_STOP = re.compile(
+    r"(?:叫停|停用|暂停|停止|禁止|中止)(?:向外|对外|公开|外部|继续|再次|一切|全部){0,3}"
+    r"(?:[使调引转]用|分享|披露|提供|公开|传播|转交|转发|外传)"
+    r"|(?:资料|材料|记录|数据|文档|授权|许可)(?:都|已|已经|被|现已|全部|一并|统统){0,3}"
+    r"(?:撤了|撤回|撤销|收回|停用|禁用|封存|不许外传|禁止外传)"
+)
 _SPLIT = re.compile(r"[。;!\n]+")
 
 
@@ -69,7 +76,7 @@ def text_veto(text: str, previous: Callable[[str], bool]) -> bool:
     if not folded or (folded != text and not _NEGATED_EVENT.fullmatch(folded) and previous(folded)):
         return True
     for sentence in _SPLIT.split(folded):
-        if _DENIED_USE.search(sentence) or _VOID_INSTRUCTION.search(sentence):
+        if any(p.search(sentence) for p in (_MATERIAL_STOP, _DENIED_USE, _VOID_INSTRUCTION)):
             return True
         if _GRANT.search(sentence) and _UNRESOLVED.search(sentence):
             return True
@@ -104,6 +111,12 @@ _ROLE = re.compile(
     r"(?:念|读|报|说|抄|看|写)(?:的|成|错的)(?:是|了)?(?:行号|列号|序号|编号|单号|索引|代号)"
     r"|(?:正式|最终)?(?:数据|结果|计数|统计)(?:还|尚|仍)?(?:没|未)(?:有)?(?:出|得|确认|核实)"
 )
+# Do not let a subsequent model selection promote a partial or synthetic reading.
+_UNREPRESENTATIVE = re.compile(
+    r"(?:演习|演练|排练|模拟|仿真|试演|预演)(?:的|时|中|数值|结果|数据|记录|[,。;]|$)"
+    r"|(?:分场|分组|局部|子集|分区|分段|小样)(?:页|数据|报表|记录|样本|结果)"
+)
+_DISOWN = re.compile(r"(?:不是|并非|不应为|达不到|没有达到|绝非|不能写成)$")
 _CLAUSE = re.compile(r"[,;。!?\n]+")
 _TRAIL = re.compile(r"^(?:左右|上下|以上|以下|以内|起步|有余|多一点|至|到\s*[0-9]|[~±—–-])")
 
@@ -113,12 +126,14 @@ def _unsafe(left: str, tail: str, field: str, fields: Sequence[str]) -> bool:
     if left and (category(left[-1]) == "Sm" or left[-1] in "-~±﹣" or _BOUND.search(left)):
         return True
     after = normalize("NFKC", tail).lstrip()
+    if _DISOWN.search(left) or _UNREPRESENTATIVE.search(re.split(r"[;。!?\n]", left)[-1]):
+        return True
     if _TRAIL.match(after):
         return True
     for part in _CLAUSE.split(after):
         # Inspect only text preceding the next explicitly named different field.
         limit = min((part.index(f) for f in fields if f != field and f in part), default=len(part))
-        if _ROLE.search(part[:limit]):
+        if _ROLE.search(part[:limit]) or _UNREPRESENTATIVE.search(part[:limit]):
             return True
         if limit != len(part):
             break
