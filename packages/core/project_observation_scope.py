@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from unicodedata import normalize
 
+from packages.core import project_oral_guard, project_oral_revision
 from packages.core import project_oral_veto as veto
 
 _WITHDRAW = re.compile(
@@ -36,7 +37,7 @@ _GRANT_OBJECT = re.compile(r"授权|同意|许可|访[问阅]权|使用权|引�
 
 
 def withdrawn(text: str) -> bool:
-    return veto.text_veto(text, _prior_veto)
+    return veto.text_veto(text, _prior_veto) or project_oral_guard.withdrawn(text)
 
 
 def _prior_veto(text: str) -> bool:
@@ -147,6 +148,14 @@ def _scope(heading: str, text: str) -> bool:
     # A shared activity suffix does not license an unrelated named project.
     if len(title) >= 4:
         for m in re.finditer(r"([\u4e00-\u9fff]{2})" + re.escape(title[-2:]), text):
+            # A reporting verb or preposition followed by an exact
+            # three-character object is not a different four-character name.
+            # Keep contrasting prefixes and explicit owners significant.
+            if title.endswith(m[0][1:]) and re.search(
+                r"(?:从|拿|用|将|把|这份|这台|这套|这部|这架|这座|这条|了)$",
+                text[: m.start() + 1],
+            ):
+                continue
             if m[0] not in title and m[1] not in {
                 "团队",
                 "本次",
@@ -443,4 +452,6 @@ def screen_anchors(heading, notes, metrics, literals, anchors):
             for key in keys:
                 if _qualification(lead, tail, fields[key[2]], fields):
                     allowed.discard(key)
-    return veto.narrow(notes, fields, literals, allowed)
+    safe = veto.narrow(notes, fields, literals, allowed)
+    safe = project_oral_guard.narrow(heading, notes, tuple(fields), literals, safe)
+    return project_oral_revision.retire(notes, tuple(fields), literals, safe)
