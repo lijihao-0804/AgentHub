@@ -78,6 +78,7 @@ class Case:
             agent_version_id=version,
             requested_by=owner,
             tool_identity="create_ticket",
+            tool_revision_id=None,
             decision_status="APPROVED",
             execution_status="UNKNOWN_OUTCOME",
             logical_action_id="ticket",

@@ -77,8 +77,24 @@ async def action_time(session: AsyncSession) -> datetime:
 
 _ReceiptDetails = tuple[ApprovalExecutionStatus, UUID, str, str]
 # Pinned for one paired lookup only. The operator may differ from the requester.
-_PairedIdentity = tuple[UUID, UUID, UUID]
+_PairedIdentity = tuple[
+    UUID, UUID, UUID, UUID, UUID | None, str, datetime | None, datetime | None
+]
 _PairedDetails = tuple[ApprovalExecutionStatus, UUID, str, str, _PairedIdentity]
+
+
+def _paired_identity(actor: UUID, row: Approval) -> _PairedIdentity:
+    # Compare immutable values across sessions, not just the row's current self-consistency.
+    return (
+        actor,
+        row.run_id,
+        row.requested_by,
+        row.agent_version_id,
+        row.tool_revision_id,
+        row.canonical_args_hash,
+        row.claimed_at,
+        row.dispatch_started_at,
+    )
 
 
 class ApprovalService:
@@ -917,7 +933,7 @@ class ApprovalService:
                     raise AgentHubError("FORBIDDEN", "Approval access is required.", 403)
                 if (
                     _user_uuid(context) != user_id
-                    or identity != (user_id, approval.run_id, approval.requested_by)
+                    or identity != _paired_identity(user_id, approval)
                 ):
                     raise AgentHubError("ACTION_CLAIM_CHANGED", "Action claim changed.", 409)
             else:
@@ -1166,7 +1182,7 @@ class ApprovalService:
                 and row.tool_identity == "create_ticket"
                 and (
                     len(details) == 4
-                    or details[4] == (_user_uuid(context), row.run_id, row.requested_by)
+                    or details[4] == _paired_identity(_user_uuid(context), row)
                 )
                 and row.logical_action_id == action
                 and row.idempotency_key == key
@@ -1205,7 +1221,7 @@ class ApprovalService:
                 approval.idempotency_key,
             )
             if actor is not None:
-                return (*details, (actor, approval.run_id, approval.requested_by))
+                return (*details, _paired_identity(actor, approval))
             return details
 
     @staticmethod
