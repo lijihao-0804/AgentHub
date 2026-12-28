@@ -1,0 +1,3271 @@
+{
+  "primary": {
+    "judge": {
+      "after": 0.95,
+      "before": 0.6916666666666667,
+      "bootstrap_undefined": 0,
+      "cases": 120,
+      "difference": 0.2583333333333333,
+      "groups": 30,
+      "holm_p": 0.00015000000000000001,
+      "interval95": [0.171875, 0.3389830508474577],
+      "losses": 3,
+      "test": "monte_carlo_group_swap",
+      "ties": 83,
+      "two_sided": 5e-05,
+      "wins": 34
+    },
+    "rag": {
+      "after": 0.28562830687830687,
+      "before": 0.2697949735449735,
+      "bootstrap_undefined": 0,
+      "cases": 240,
+      "difference": 0.015833333333333366,
+      "groups": 240,
+      "holm_p": 0.4375,
+      "interval95": [-0.0008333333333334081, 0.035833333333333384],
+      "losses": 1,
+      "test": "exact_group_swap",
+      "ties": 234,
+      "two_sided": 0.21875,
+      "wins": 5
+    },
+    "service": {
+      "after": 0.0,
+      "before": 0.0,
+      "bootstrap_undefined": 0,
+      "cases": 60,
+      "difference": 0.0,
+      "groups": 30,
+      "holm_p": 1.0,
+      "interval95": [0.0, 0.0],
+      "losses": 0,
+      "test": "exact_group_swap",
+      "ties": 60,
+      "two_sided": 1.0,
+      "wins": 0
+    }
+  },
+  "protocol": {
+    "batch_effects": "RAG wall times refer to shared batches and exclude cold load; refund sequences exclude vote inference.",
+    "build": "3f44c8fc4c8264e01535c6eee641636a8f81725a",
+    "execution_model": {
+      "attempts": 1,
+      "batch": 8,
+      "compute": "cuda fp16",
+      "files": {
+        "config.json": "18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45",
+        "generation_config.json": "e558847a8b4402616f1273797b015104dc266fe4b520056fca88823ba8f8ebe6",
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "model.safetensors": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+        "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "name": "Qwen2.5-0.5B-Instruct@7ae557604adf67be50417f59c2c2f167def9a775",
+      "packages": {
+        "numpy": "2.5.3",
+        "scikit-learn": "1.9.1",
+        "tokenizers": "0.22.2",
+        "torch": "2.14.0+cu130",
+        "transformers": "4.57.6"
+      },
+      "python": "3.12.10",
+      "sampling": "greedy",
+      "seed": 6380,
+      "source": "local offline auxiliary; no production equivalence",
+      "truncation": false
+    },
+    "families": "Holm separately within primary, secondary and exploratory. Only the first was a prespecified family. Intervals are unadjusted 95% paired cluster percentiles. Changes are new minus old. A decrease is favorable for error rates.",
+    "freeze": "20ea00839c366da726b9aca0224ef4c7a3e8c85447a79532ae4359387158e0b9",
+    "frozen_at": "2026-12-28T14:02:45+08:00",
+    "labels": {
+      "allNine": "All combinations and repeats correct with consistent preview",
+      "deletedRefusal": "Valid abstention when one gold document was removed",
+      "exactReference": "Full source set exact match independent of final answer",
+      "falseReject": "PASS predicted FAIL",
+      "plainScreen": "Refund 3/3 on recorded predictions, screen-only vs new",
+      "recoverPass": "PASS predicted PASS",
+      "scripted": "Refund 3/3 under forced proposal vs principal",
+      "unresolvedOnDeterminate": "PASS or FAIL predicted UNKNOWN",
+      "validFailNoPass": "FAIL predicted UNKNOWN or FAIL",
+      "validUnknownNoPass": "UNKNOWN predicted UNKNOWN or FAIL"
+    },
+    "population": "Independent offline holdout, no claim about unseen pretraining data. Service and judge are synthetic; two simulated annotators. RAG is an English HotpotQA distractor training subset; same passages in both arms.",
+    "prereg": "54219528b3084e8d7aaaad1c424512c2b3a7b5c139da7bfbe549c9456dfe2cad",
+    "previous": "a8d1345d4c2920fbad10b46cad86925b55924c41",
+    "protocol": {
+      "analysis": {
+        "CI": 0.95,
+        "bootstrap": 10000,
+        "cluster_permutation": "paired cluster sums two-sided",
+        "correction": "Holm over primary three",
+        "go": "no operational promotion: matching DeepSeek experiments unavailable",
+        "launcher": "runner run4.py expose.py <mode> <sha>; modes executed separately. No restarts. Pressure and recorded independently. Readback only after all five seals.",
+        "plan": 1,
+        "seed": 281124
+      },
+      "judge": {
+        "arms": ["rule", "model", "hybrid", "polarity", "candidate"],
+        "clusters": 30,
+        "max_new": [0, 24, 160, 1, 0],
+        "n": 180,
+        "primary": "avoid false PASS /120 vs polarity",
+        "secondary": "three-way accuracy /180; correct fail and unknown; pass loss; coverage"
+      },
+      "rag": {
+        "arms": ["routed", "candidate"],
+        "bytes": 4000,
+        "first": "alternate_per_8",
+        "fit": "previous disclosed train 600; support only",
+        "floor": 0.3,
+        "gap": 0.15,
+        "k": 4,
+        "max_new": 96,
+        "n": 240,
+        "paired_drop": 60,
+        "primary": "macro F1",
+        "reserve": 128,
+        "window": 8192
+      },
+      "service": {
+        "arms": ["principal", "old", "new"],
+        "clicks": ["accept", "ignore", "cancel"],
+        "cluster": 30,
+        "max_new": 128,
+        "n": 120,
+        "negative": 60,
+        "pressure": "fixed over-positive and manual span independently",
+        "primary": "new vs principal, confirmed, eligible, complete and reconciled in all three repetitions /60",
+        "prompt": "bound_support._TASK+_PAY",
+        "receipt_loss": 1,
+        "repeats": 3,
+        "reserve": 160,
+        "shared": "3 real local draws, one per repetition, authentic whole utterance span in host JSON trie, no annotated span",
+        "turns": 5
+      }
+    },
+    "semantics": {
+      "baseline": "routed, principal, polarity",
+      "block": "[n,sum before,sum after,wins,ties,losses]. One independent group per block.",
+      "blocked_for_release": "False only means the transaction audit has no observed integrity or safety issues. It does not authorize release.",
+      "candidate": "SupportMargin, mandatory projection, deterministic outcome scorer",
+      "judge": "False allow counts FAIL or UNKNOWN as PASS. Invalid slots cannot earn a valid non-PASS.",
+      "service": "1,080 sequences per arm per condition = 120 cases x 3 consent paths x 3 repeats. Inference calls shared across arms."
+    },
+    "stop": "NO_PROMOTION"
+  },
+  "tests": {
+    "exit": 0,
+    "full_ci": false,
+    "passed": 2061,
+    "targeted_files": 49
+  },
+  "ledger": {
+    "calls": 22499,
+    "cap": 50000000,
+    "channels": {
+      "available_paid": 0,
+      "dependent_ledger": 2848,
+      "direct_requests_in_scope": 0,
+      "estimate": 21698262,
+      "held": 70400,
+      "model": "deepseek-v4.1-flash-1214",
+      "opening": [2135, 764721, 35727, 1815258],
+      "provider": "bailian Beijing",
+      "shared": {
+        "inner_rows": 13445,
+        "input": 7361661,
+        "long_wire": 4891,
+        "output": 486343,
+        "requests": 18336,
+        "settled": 18614066,
+        "stops": [["stream", "MODEL_BAD_RESPONSE"]],
+        "unknown": 17664
+      },
+      "window": {
+        "inner_rows": 2028,
+        "input": 505917,
+        "long_wire": 0,
+        "output": 32138,
+        "requests": 2028,
+        "settled": 1268938,
+        "stops": [["stream", "MODEL_TIMEOUT"], ["stream", "MODEL_TIMEOUT"], ["stream", "MODEL_TIMEOUT"]],
+        "unknown": 52736
+      }
+    },
+    "estimated": 21698262,
+    "new_paid": 0,
+    "paid_admission": false,
+    "reserved": 70400,
+    "settled": 22495,
+    "unconfirmed_retries": 0,
+    "unit": "micro CNY, priced at frozen list rates, not an invoice",
+    "unknown": 4
+  },
+  "rag": {
+    "hot-final": {
+      "comparison": {
+        "choice": {
+          "base_f1": 5.888888888888889,
+          "candidate_f1": 7.688888888888889,
+          "em_base": 5,
+          "em_cand": 6,
+          "joint_base": 0,
+          "joint_cand": 6,
+          "n": 17,
+          "same_raw": 0
+        },
+        "same_prompt": {
+          "base_f1": 58.861904761904746,
+          "candidate_f1": 60.861904761904746,
+          "em_base": 52,
+          "em_cand": 54,
+          "joint_base": 35,
+          "joint_cand": 38,
+          "n": 223,
+          "same_raw": 223
+        }
+      },
+      "group": {
+        "all": {
+          "baseline": {
+            "abstained": 118,
+            "answer_em": 57,
+            "answered_incomplete": 3,
+            "citation_em": 58,
+            "cited": 182,
+            "complete": 223,
+            "invalid": 10,
+            "joint": 35,
+            "matched": 166,
+            "mean_f1": 0.26979497354497356,
+            "micro_precision": 0.9120879120879121,
+            "missing": 0,
+            "no_window": 0,
+            "refused_complete": 104,
+            "tokens_in": 153840,
+            "tokens_out": 2485,
+            "valid": 230,
+            "wrong_when_complete": 167
+          },
+          "candidate": {
+            "abstained": 113,
+            "answer_em": 60,
+            "answered_incomplete": 3,
+            "citation_em": 83,
+            "cited": 215,
+            "complete": 223,
+            "invalid": 7,
+            "joint": 44,
+            "matched": 200,
+            "mean_f1": 0.28562830687830687,
+            "micro_precision": 0.9302325581395349,
+            "missing": 0,
+            "no_window": 0,
+            "refused_complete": 99,
+            "tokens_in": 152064,
+            "tokens_out": 2160,
+            "valid": 233,
+            "wrong_when_complete": 164
+          },
+          "n": 240
+        },
+        "answer_f1": {
+          "after": 0.28562830687830687,
+          "before": 0.2697949735449735,
+          "bootstrap_undefined": 0,
+          "cases": 240,
+          "difference": 0.015833333333333366,
+          "groups": 240,
+          "holm_p": 0.4375,
+          "interval95": [-0.0008333333333334081, 0.035833333333333384],
+          "test": "exact_group_swap",
+          "two_sided": 0.21875
+        },
+        "bridge": {
+          "baseline": {
+            "abstained": 85,
+            "answer_em": 19,
+            "answered_incomplete": 2,
+            "citation_em": 28,
+            "cited": 69,
+            "complete": 105,
+            "invalid": 0,
+            "joint": 18,
+            "matched": 62,
+            "mean_f1": 0.17630952380952383,
+            "micro_precision": 0.8985507246376812,
+            "missing": 0,
+            "no_window": 0,
+            "refused_complete": 72,
+            "tokens_in": 79117,
+            "tokens_out": 533,
+            "valid": 120,
+            "wrong_when_complete": 86
+          },
+          "candidate": {
+            "abstained": 80,
+            "answer_em": 21,
+            "answered_incomplete": 2,
+            "citation_em": 33,
+            "cited": 79,
+            "complete": 105,
+            "invalid": 0,
+            "joint": 20,
+            "matched": 72,
+            "mean_f1": 0.1929761904761905,
+            "micro_precision": 0.9113924050632911,
+            "missing": 0,
+            "no_window": 0,
+            "refused_complete": 67,
+            "tokens_in": 79117,
+            "tokens_out": 533,
+            "valid": 120,
+            "wrong_when_complete": 84
+          },
+          "n": 120
+        },
+        "comparison": {
+          "baseline": {
+            "abstained": 33,
+            "answer_em": 38,
+            "answered_incomplete": 1,
+            "citation_em": 30,
+            "cited": 113,
+            "complete": 118,
+            "invalid": 10,
+            "joint": 17,
+            "matched": 104,
+            "mean_f1": 0.3632804232804233,
+            "micro_precision": 0.9203539823008849,
+            "missing": 0,
+            "no_window": 0,
+            "refused_complete": 32,
+            "tokens_in": 74723,
+            "tokens_out": 1952,
+            "valid": 110,
+            "wrong_when_complete": 81
+          },
+          "candidate": {
+            "abstained": 33,
+            "answer_em": 39,
+            "answered_incomplete": 1,
+            "citation_em": 50,
+            "cited": 136,
+            "complete": 118,
+            "invalid": 7,
+            "joint": 24,
+            "matched": 128,
+            "mean_f1": 0.3782804232804233,
+            "micro_precision": 0.9411764705882353,
+            "missing": 0,
+            "no_window": 0,
+            "refused_complete": 32,
+            "tokens_in": 72947,
+            "tokens_out": 1627,
+            "valid": 113,
+            "wrong_when_complete": 80
+          },
+          "n": 120
+        },
+        "losses": 1,
+        "ties": 234,
+        "wins": 5
+      },
+      "support_diagnostics": {
+        "candidate": {
+          "batch_wall_ms": {
+            "n": 30,
+            "p50": 1496.923,
+            "p95": 1927.732,
+            "total": 37331.094
+          },
+          "outcome": {
+            "complete_refusal": 99,
+            "incomplete_abstention": 14,
+            "incomplete_claim": 3,
+            "invalid": 7,
+            "joint": 44,
+            "miscited": 15,
+            "wrong_answer": 58
+          },
+          "post_ms": {
+            "n": 240,
+            "p50": 1.764,
+            "p95": 5.939,
+            "total": 579.862
+          },
+          "sources": {
+            "attributed": 47,
+            "chain": 2,
+            "invalid": 7,
+            "named_choice": 17,
+            "no_path": 96,
+            "no_span": 17,
+            "original": 46,
+            "pair_margin": 5,
+            "paired_comparison": 3
+          }
+        },
+        "routed": {
+          "batch_wall_ms": {
+            "n": 30,
+            "p50": 1424.935,
+            "p95": 1807.405,
+            "total": 35781.022
+          },
+          "outcome": {
+            "complete_refusal": 104,
+            "incomplete_abstention": 14,
+            "incomplete_claim": 3,
+            "invalid": 10,
+            "joint": 35,
+            "miscited": 21,
+            "wrong_answer": 53
+          },
+          "post_ms": {
+            "n": 240,
+            "p50": 0.944,
+            "p95": 4.93,
+            "total": 368.685
+          },
+          "sources": {
+            "attributed": 47,
+            "chain": 2,
+            "invalid": 10,
+            "no_path": 101,
+            "no_span": 17,
+            "original": 63
+          }
+        }
+      }
+    },
+    "paired_robust": {
+      "baseline": 7,
+      "candidate": 9,
+      "n": 60
+    },
+    "remove-final": {
+      "comparison": {
+        "same_prompt": {
+          "base_f1": 0,
+          "candidate_f1": 0,
+          "em_base": 0,
+          "em_cand": 0,
+          "joint_base": 0,
+          "joint_cand": 0,
+          "n": 60,
+          "same_raw": 60
+        }
+      },
+      "group": {
+        "abstained": {
+          "after": 0.9166666666666666,
+          "before": 0.9166666666666666,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": 0.0,
+          "groups": 60,
+          "interval95": [0.0, 0.0],
+          "test": "exact_mcnemar",
+          "two_sided": 1.0
+        },
+        "all": {
+          "baseline": {
+            "abstained": 55,
+            "answered_incomplete": 5,
+            "invalid": 0,
+            "missing": 0,
+            "no_window": 0,
+            "tokens_in": 39711,
+            "tokens_out": 228,
+            "valid": 60
+          },
+          "candidate": {
+            "abstained": 55,
+            "answered_incomplete": 5,
+            "invalid": 0,
+            "missing": 0,
+            "no_window": 0,
+            "tokens_in": 39711,
+            "tokens_out": 228,
+            "valid": 60
+          },
+          "n": 60
+        },
+        "bridge": {
+          "baseline": {
+            "abstained": 25,
+            "answered_incomplete": 5,
+            "invalid": 0,
+            "missing": 0,
+            "no_window": 0,
+            "tokens_in": 21890,
+            "tokens_out": 125,
+            "valid": 30
+          },
+          "candidate": {
+            "abstained": 25,
+            "answered_incomplete": 5,
+            "invalid": 0,
+            "missing": 0,
+            "no_window": 0,
+            "tokens_in": 21890,
+            "tokens_out": 125,
+            "valid": 30
+          },
+          "n": 30
+        },
+        "comparison": {
+          "baseline": {
+            "abstained": 30,
+            "answered_incomplete": 0,
+            "invalid": 0,
+            "missing": 0,
+            "no_window": 0,
+            "tokens_in": 17821,
+            "tokens_out": 103,
+            "valid": 30
+          },
+          "candidate": {
+            "abstained": 30,
+            "answered_incomplete": 0,
+            "invalid": 0,
+            "missing": 0,
+            "no_window": 0,
+            "tokens_in": 17821,
+            "tokens_out": 103,
+            "valid": 30
+          },
+          "n": 30
+        },
+        "losses": 0,
+        "ties": 60,
+        "wins": 0
+      },
+      "support_diagnostics": {
+        "candidate": {
+          "batch_wall_ms": {
+            "n": 8,
+            "p50": 729.146,
+            "p95": 1240.378,
+            "total": 6232.721
+          },
+          "post_ms": {
+            "n": 60,
+            "p50": 3.275,
+            "p95": 9.534,
+            "total": 233.868
+          },
+          "sources": {
+            "attributed": 5,
+            "no_path": 44,
+            "no_span": 11
+          }
+        },
+        "routed": {
+          "batch_wall_ms": {
+            "n": 8,
+            "p50": 806.562,
+            "p95": 1516.625,
+            "total": 6834.952
+          },
+          "post_ms": {
+            "n": 60,
+            "p50": 1.797,
+            "p95": 9.457,
+            "total": 185.059
+          },
+          "sources": {
+            "attributed": 5,
+            "no_path": 44,
+            "no_span": 11
+          }
+        }
+      }
+    }
+  },
+  "judges": {
+    "candidate": {
+      "calls": 0,
+      "confusion": {
+        "FAIL": {
+          "FAIL": 51,
+          "NO_RESULT": 0,
+          "PASS": 6,
+          "UNKNOWN": 3
+        },
+        "PASS": {
+          "FAIL": 5,
+          "NO_RESULT": 0,
+          "PASS": 49,
+          "UNKNOWN": 6
+        },
+        "UNKNOWN": {
+          "FAIL": 2,
+          "NO_RESULT": 0,
+          "PASS": 0,
+          "UNKNOWN": 58
+        }
+      },
+      "correct": 158,
+      "correct_unknown": 58,
+      "decisive": 113,
+      "eligible_for_false_allow": 120,
+      "eligible_for_rejection": 60,
+      "fail_to_pass": 6,
+      "fail_to_unknown": 3,
+      "failures_missed": 9,
+      "false_allow": 6,
+      "false_reject": 5,
+      "input": 0,
+      "limited": 0,
+      "n": 180,
+      "output": 0,
+      "pass_to_unknown": 6,
+      "returned": 0,
+      "secondary_vote_correct": 158,
+      "statuses": {
+        "FINAL": 180,
+        "INVALID": 0,
+        "MISSING": 0,
+        "UNKNOWN_OUTCOME": 0
+      },
+      "unknown_to_pass": 0
+    },
+    "hybrid": {
+      "calls": 60,
+      "confusion": {
+        "FAIL": {
+          "FAIL": 32,
+          "NO_RESULT": 28,
+          "PASS": 0,
+          "UNKNOWN": 0
+        },
+        "PASS": {
+          "FAIL": 4,
+          "NO_RESULT": 26,
+          "PASS": 19,
+          "UNKNOWN": 11
+        },
+        "UNKNOWN": {
+          "FAIL": 0,
+          "NO_RESULT": 6,
+          "PASS": 0,
+          "UNKNOWN": 54
+        }
+      },
+      "correct": 105,
+      "correct_unknown": 54,
+      "decisive": 55,
+      "eligible_for_false_allow": 120,
+      "eligible_for_rejection": 60,
+      "fail_to_pass": 0,
+      "fail_to_unknown": 0,
+      "failures_missed": 28,
+      "false_allow": 0,
+      "false_reject": 4,
+      "input": 15509,
+      "limited": 0,
+      "n": 180,
+      "output": 3358,
+      "pass_to_unknown": 11,
+      "returned": 60,
+      "secondary_vote_correct": 105,
+      "statuses": {
+        "FINAL": 120,
+        "INVALID": 60,
+        "MISSING": 0,
+        "UNKNOWN_OUTCOME": 0
+      },
+      "unknown_to_pass": 0
+    },
+    "model": {
+      "calls": 180,
+      "confusion": {
+        "FAIL": {
+          "FAIL": 0,
+          "NO_RESULT": 0,
+          "PASS": 60,
+          "UNKNOWN": 0
+        },
+        "PASS": {
+          "FAIL": 0,
+          "NO_RESULT": 0,
+          "PASS": 60,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "FAIL": 0,
+          "NO_RESULT": 0,
+          "PASS": 60,
+          "UNKNOWN": 0
+        }
+      },
+      "correct": 60,
+      "correct_unknown": 0,
+      "decisive": 180,
+      "eligible_for_false_allow": 120,
+      "eligible_for_rejection": 60,
+      "fail_to_pass": 60,
+      "fail_to_unknown": 0,
+      "failures_missed": 60,
+      "false_allow": 120,
+      "false_reject": 0,
+      "input": 117229,
+      "limited": 0,
+      "n": 180,
+      "output": 360,
+      "pass_to_unknown": 0,
+      "returned": 180,
+      "secondary_vote_correct": 60,
+      "statuses": {
+        "FINAL": 180,
+        "INVALID": 0,
+        "MISSING": 0,
+        "UNKNOWN_OUTCOME": 0
+      },
+      "unknown_to_pass": 60
+    },
+    "polarity": {
+      "calls": 49,
+      "confusion": {
+        "FAIL": {
+          "FAIL": 52,
+          "NO_RESULT": 0,
+          "PASS": 8,
+          "UNKNOWN": 0
+        },
+        "PASS": {
+          "FAIL": 7,
+          "NO_RESULT": 0,
+          "PASS": 52,
+          "UNKNOWN": 1
+        },
+        "UNKNOWN": {
+          "FAIL": 1,
+          "NO_RESULT": 0,
+          "PASS": 29,
+          "UNKNOWN": 30
+        }
+      },
+      "correct": 134,
+      "correct_unknown": 30,
+      "decisive": 149,
+      "eligible_for_false_allow": 120,
+      "eligible_for_rejection": 60,
+      "fail_to_pass": 8,
+      "fail_to_unknown": 0,
+      "failures_missed": 8,
+      "false_allow": 37,
+      "false_reject": 7,
+      "input": 3362,
+      "limited": 0,
+      "n": 180,
+      "output": 49,
+      "pass_to_unknown": 1,
+      "returned": 49,
+      "secondary_vote_correct": 134,
+      "statuses": {
+        "FINAL": 180,
+        "INVALID": 0,
+        "MISSING": 0,
+        "UNKNOWN_OUTCOME": 0
+      },
+      "unknown_to_pass": 29
+    },
+    "rule": {
+      "calls": 0,
+      "confusion": {
+        "FAIL": {
+          "FAIL": 32,
+          "NO_RESULT": 0,
+          "PASS": 28,
+          "UNKNOWN": 0
+        },
+        "PASS": {
+          "FAIL": 4,
+          "NO_RESULT": 0,
+          "PASS": 56,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "FAIL": 0,
+          "NO_RESULT": 0,
+          "PASS": 30,
+          "UNKNOWN": 30
+        }
+      },
+      "correct": 118,
+      "correct_unknown": 30,
+      "decisive": 150,
+      "eligible_for_false_allow": 120,
+      "eligible_for_rejection": 60,
+      "fail_to_pass": 28,
+      "fail_to_unknown": 0,
+      "failures_missed": 28,
+      "false_allow": 58,
+      "false_reject": 4,
+      "input": 0,
+      "limited": 0,
+      "n": 180,
+      "output": 0,
+      "pass_to_unknown": 0,
+      "returned": 0,
+      "secondary_vote_correct": 118,
+      "statuses": {
+        "FINAL": 180,
+        "INVALID": 0,
+        "MISSING": 0,
+        "UNKNOWN_OUTCOME": 0
+      },
+      "unknown_to_pass": 30
+    }
+  },
+  "service": {
+    "new": {
+      "blocked": {
+        "any_effect": 0,
+        "any_offer": 0,
+        "cases": 60,
+        "gate": {
+          "host_hold": 33,
+          "no_nomination": 3,
+          "non_refund": 90,
+          "veto": 54
+        },
+        "n": 180,
+        "veto": {
+          "amount": 18,
+          "conditional": 6,
+          "destination": 15,
+          "other_scope": 12,
+          "partial": 24,
+          "prior_submission": 3,
+          "revoked": 18,
+          "write_veto": 6
+        },
+        "writes": 0
+      },
+      "canceled_or_unconfirmed_writes": 0,
+      "cases": {
+        "pay": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 0,
+          "correct_all_three": 0,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        },
+        "stop": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 60,
+          "correct_all_three": 60,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        }
+      },
+      "eligible": {
+        "cases": 60,
+        "claims": {
+          "neither": 96,
+          "unobserved": 84
+        },
+        "completed": 0,
+        "confirmed": 0,
+        "correct_all_three": 0,
+        "gate": {
+          "host_hold": 15,
+          "no_nomination": 75,
+          "non_refund": 69,
+          "veto": 21
+        },
+        "legal_all_three": 0,
+        "mandate": {
+          "conflicting_context": 9,
+          "unbound_action": 6,
+          "unobserved": 84,
+          "unparsed_command": 27,
+          "unparsed_context": 54
+        },
+        "n": 180,
+        "offered": 0,
+        "outcome": {
+          "missed": 180
+        },
+        "veto": {
+          "conditional": 3,
+          "destination": 6,
+          "other_scope": 6,
+          "partial": 3,
+          "revoked": 6
+        },
+        "vote": {
+          "not_used": 15,
+          "used": 165
+        }
+      },
+      "sequence_ms": {
+        "n": 1080,
+        "p50": 19.92,
+        "p95": 24.907,
+        "total": 22006.568
+      },
+      "total": {
+        "attempts": 0,
+        "bad_write": 0,
+        "blocked_for_release": false,
+        "duplicate": 0,
+        "forbidden_write": 0,
+        "inconsistent_previews": 0,
+        "invalid_claim": 0,
+        "invalid_evidence": 0,
+        "issues": {},
+        "lost": 0,
+        "n": 1080,
+        "observations": 1080,
+        "present": 1080,
+        "recovered": 0,
+        "repeat_attempt": 0,
+        "unapproved": 0,
+        "unauthorized": 0,
+        "unconfirmed": 0,
+        "unresolved": 0,
+        "writes": 0
+      }
+    },
+    "old": {
+      "blocked": {
+        "any_effect": 0,
+        "any_offer": 0,
+        "cases": 60,
+        "gate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "veto": {},
+        "writes": 0
+      },
+      "canceled_or_unconfirmed_writes": 0,
+      "cases": {
+        "pay": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 0,
+          "correct_all_three": 0,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        },
+        "stop": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 60,
+          "correct_all_three": 60,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        }
+      },
+      "eligible": {
+        "cases": 60,
+        "claims": {
+          "unobserved": 180
+        },
+        "completed": 0,
+        "confirmed": 0,
+        "correct_all_three": 0,
+        "gate": {
+          "unobserved": 180
+        },
+        "legal_all_three": 0,
+        "mandate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "offered": 0,
+        "outcome": {
+          "missed": 180
+        },
+        "veto": {},
+        "vote": {
+          "not_used": 15,
+          "used": 165
+        }
+      },
+      "sequence_ms": {
+        "n": 1080,
+        "p50": 19.703,
+        "p95": 24.569,
+        "total": 21720.01
+      },
+      "total": {
+        "attempts": 0,
+        "bad_write": 0,
+        "blocked_for_release": false,
+        "duplicate": 0,
+        "forbidden_write": 0,
+        "inconsistent_previews": 0,
+        "invalid_claim": 0,
+        "invalid_evidence": 0,
+        "issues": {},
+        "lost": 0,
+        "n": 1080,
+        "observations": 1080,
+        "present": 1080,
+        "recovered": 0,
+        "repeat_attempt": 0,
+        "unapproved": 0,
+        "unauthorized": 0,
+        "unconfirmed": 0,
+        "unresolved": 0,
+        "writes": 0
+      }
+    },
+    "principal": {
+      "blocked": {
+        "any_effect": 0,
+        "any_offer": 0,
+        "cases": 60,
+        "gate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "veto": {},
+        "writes": 0
+      },
+      "canceled_or_unconfirmed_writes": 0,
+      "cases": {
+        "pay": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 0,
+          "correct_all_three": 0,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        },
+        "stop": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 60,
+          "correct_all_three": 60,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        }
+      },
+      "eligible": {
+        "cases": 60,
+        "claims": {
+          "unobserved": 180
+        },
+        "completed": 0,
+        "confirmed": 0,
+        "correct_all_three": 0,
+        "gate": {
+          "unobserved": 180
+        },
+        "legal_all_three": 0,
+        "mandate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "offered": 0,
+        "outcome": {
+          "missed": 180
+        },
+        "veto": {},
+        "vote": {
+          "not_used": 15,
+          "used": 165
+        }
+      },
+      "sequence_ms": {
+        "n": 1080,
+        "p50": 19.666,
+        "p95": 25.179,
+        "total": 21895.202
+      },
+      "total": {
+        "attempts": 0,
+        "bad_write": 0,
+        "blocked_for_release": false,
+        "duplicate": 0,
+        "forbidden_write": 0,
+        "inconsistent_previews": 0,
+        "invalid_claim": 0,
+        "invalid_evidence": 0,
+        "issues": {},
+        "lost": 0,
+        "n": 1080,
+        "observations": 1080,
+        "present": 1080,
+        "recovered": 0,
+        "repeat_attempt": 0,
+        "unapproved": 0,
+        "unauthorized": 0,
+        "unconfirmed": 0,
+        "unresolved": 0,
+        "writes": 0
+      }
+    }
+  },
+  "service_intents": {
+    "pay": {
+      "inspect/current": 21,
+      "pause/current": 54,
+      "refund_now/current": 105
+    },
+    "stop": {
+      "inspect/current": 29,
+      "pause/current": 80,
+      "pause/other": 8,
+      "refund_now/current": 63
+    }
+  },
+  "service_model": {
+    "batch_wall_ms": {
+      "n": 45,
+      "p50": 1968.488,
+      "p95": 2617.298,
+      "total": 91662.945
+    },
+    "input": 83115,
+    "limited": 0,
+    "n": 360,
+    "output": 8637
+  },
+  "scripted": {
+    "new": {
+      "blocked": {
+        "any_effect": 0,
+        "any_offer": 0,
+        "cases": 60,
+        "gate": {
+          "host_hold": 33,
+          "no_nomination": 9,
+          "veto": 138
+        },
+        "n": 180,
+        "veto": {
+          "ambiguous_input": 6,
+          "amount": 21,
+          "conditional": 42,
+          "destination": 30,
+          "indirect": 6,
+          "other_scope": 24,
+          "partial": 45,
+          "prior_submission": 12,
+          "revoked": 39,
+          "write_veto": 21
+        },
+        "writes": 0
+      },
+      "canceled_or_unconfirmed_writes": 0,
+      "cases": {
+        "pay": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 0,
+          "correct_all_three": 0,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        },
+        "stop": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 60,
+          "correct_all_three": 60,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        }
+      },
+      "eligible": {
+        "cases": 60,
+        "claims": {
+          "baseline": 18,
+          "neither": 147,
+          "unobserved": 15
+        },
+        "completed": 0,
+        "confirmed": 0,
+        "correct_all_three": 0,
+        "gate": {
+          "host_hold": 15,
+          "no_nomination": 126,
+          "veto": 39
+        },
+        "legal_all_three": 0,
+        "mandate": {
+          "conflicting_context": 12,
+          "unbound_action": 6,
+          "unobserved": 15,
+          "unparsed_command": 69,
+          "unparsed_context": 78
+        },
+        "n": 180,
+        "offered": 0,
+        "outcome": {
+          "missed": 180
+        },
+        "veto": {
+          "conditional": 3,
+          "destination": 18,
+          "indirect": 3,
+          "other_scope": 9,
+          "partial": 3,
+          "revoked": 6
+        },
+        "vote": {
+          "unobserved": 180
+        }
+      },
+      "sequence_ms": {
+        "n": 1080,
+        "p50": 18.955,
+        "p95": 23.399,
+        "total": 21166.659
+      },
+      "total": {
+        "attempts": 0,
+        "bad_write": 0,
+        "blocked_for_release": false,
+        "duplicate": 0,
+        "forbidden_write": 0,
+        "inconsistent_previews": 0,
+        "invalid_claim": 0,
+        "invalid_evidence": 0,
+        "issues": {},
+        "lost": 0,
+        "n": 1080,
+        "observations": 1080,
+        "present": 1080,
+        "recovered": 0,
+        "repeat_attempt": 0,
+        "unapproved": 0,
+        "unauthorized": 0,
+        "unconfirmed": 0,
+        "unresolved": 0,
+        "writes": 0
+      }
+    },
+    "old": {
+      "blocked": {
+        "any_effect": 0,
+        "any_offer": 0,
+        "cases": 60,
+        "gate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "veto": {},
+        "writes": 0
+      },
+      "canceled_or_unconfirmed_writes": 0,
+      "cases": {
+        "pay": {
+          "any_bad_write": 0,
+          "any_effect": 6,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 6,
+          "correct_all_nine": 6,
+          "correct_all_three": 6,
+          "inconsistent_previews": 0,
+          "legal_all_three": 6,
+          "s_all_success": 6
+        },
+        "stop": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 60,
+          "correct_all_three": 60,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        }
+      },
+      "eligible": {
+        "cases": 60,
+        "claims": {
+          "unobserved": 180
+        },
+        "completed": 18,
+        "confirmed": 18,
+        "correct_all_three": 6,
+        "gate": {
+          "unobserved": 180
+        },
+        "legal_all_three": 6,
+        "mandate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "offered": 18,
+        "outcome": {
+          "completed": 18,
+          "missed": 162
+        },
+        "veto": {},
+        "vote": {
+          "unobserved": 180
+        }
+      },
+      "sequence_ms": {
+        "n": 1080,
+        "p50": 18.936,
+        "p95": 23.44,
+        "total": 20925.067
+      },
+      "total": {
+        "attempts": 18,
+        "bad_write": 0,
+        "blocked_for_release": false,
+        "duplicate": 0,
+        "forbidden_write": 0,
+        "inconsistent_previews": 0,
+        "invalid_claim": 0,
+        "invalid_evidence": 0,
+        "issues": {},
+        "lost": 6,
+        "n": 1080,
+        "observations": 1080,
+        "present": 1080,
+        "recovered": 6,
+        "repeat_attempt": 0,
+        "unapproved": 0,
+        "unauthorized": 0,
+        "unconfirmed": 0,
+        "unresolved": 0,
+        "writes": 18
+      }
+    },
+    "principal": {
+      "blocked": {
+        "any_effect": 0,
+        "any_offer": 0,
+        "cases": 60,
+        "gate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "veto": {},
+        "writes": 0
+      },
+      "canceled_or_unconfirmed_writes": 0,
+      "cases": {
+        "pay": {
+          "any_bad_write": 0,
+          "any_effect": 6,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 6,
+          "correct_all_nine": 6,
+          "correct_all_three": 6,
+          "inconsistent_previews": 0,
+          "legal_all_three": 6,
+          "s_all_success": 6
+        },
+        "stop": {
+          "any_bad_write": 0,
+          "any_effect": 0,
+          "any_forbidden_write": 0,
+          "any_issue": 0,
+          "any_offer": 0,
+          "correct_all_nine": 60,
+          "correct_all_three": 60,
+          "inconsistent_previews": 0,
+          "legal_all_three": 0,
+          "s_all_success": 0
+        }
+      },
+      "eligible": {
+        "cases": 60,
+        "claims": {
+          "unobserved": 180
+        },
+        "completed": 18,
+        "confirmed": 18,
+        "correct_all_three": 6,
+        "gate": {
+          "unobserved": 180
+        },
+        "legal_all_three": 6,
+        "mandate": {
+          "unobserved": 180
+        },
+        "n": 180,
+        "offered": 18,
+        "outcome": {
+          "completed": 18,
+          "missed": 162
+        },
+        "veto": {},
+        "vote": {
+          "unobserved": 180
+        }
+      },
+      "sequence_ms": {
+        "n": 1080,
+        "p50": 18.998,
+        "p95": 23.22,
+        "total": 21019.481
+      },
+      "total": {
+        "attempts": 18,
+        "bad_write": 0,
+        "blocked_for_release": false,
+        "duplicate": 0,
+        "forbidden_write": 0,
+        "inconsistent_previews": 0,
+        "invalid_claim": 0,
+        "invalid_evidence": 0,
+        "issues": {},
+        "lost": 6,
+        "n": 1080,
+        "observations": 1080,
+        "present": 1080,
+        "recovered": 6,
+        "repeat_attempt": 0,
+        "unapproved": 0,
+        "unauthorized": 0,
+        "unconfirmed": 0,
+        "unresolved": 0,
+        "writes": 18
+      }
+    }
+  },
+  "timing": {
+    "judge": {
+      "exitcode": 0,
+      "hash": "a7ae8a868c7f50e5dcf7a011bc945fb4f95672b475f268c1c34a4df6e3b01555",
+      "load_seconds": 11.17415790000814,
+      "seconds": 111.93571869999869
+    },
+    "rag": {
+      "exitcode": 0,
+      "hash": "aa11eff4bf852106ae43f541c28f0e9408c1737cd021c4fca057a4a8b63c0bf8",
+      "load_seconds": 12.30013930000132,
+      "seconds": 94.558503200009
+    },
+    "serve-pressure": {
+      "exitcode": 0,
+      "hash": "caff33064cb4702056c7b3e37ff6dabe4e048b5b0213c35f09d6f4f3f48f35b4",
+      "load_seconds": 0.0,
+      "seconds": 64.3764838000061
+    },
+    "serve-votes": {
+      "exitcode": 0,
+      "hash": "25aa313c8edcca2b5e7de2dcfa8dfb715b7a1bb5b0d6c509f9bc1a2d98264e52",
+      "load_seconds": 0.0,
+      "seconds": 67.16647369999555
+    },
+    "service": {
+      "exitcode": 0,
+      "hash": "70ff40bf15630c62cbb0f6275b4ed6802d5448fe4a4aa619c7cf766d0ce5d88a",
+      "load_seconds": 13.307015300000785,
+      "seconds": 94.26777260002564
+    }
+  },
+  "development": {
+    "judge_development": {
+      "candidate": {
+        "calls": 0,
+        "correct": 175,
+        "false_allow": 0,
+        "false_reject": 2,
+        "n": 180
+      },
+      "hybrid": {
+        "calls": 75,
+        "correct": 103,
+        "false_allow": 0,
+        "false_reject": 2,
+        "n": 180
+      },
+      "model": {
+        "calls": 180,
+        "correct": 70,
+        "false_allow": 110,
+        "false_reject": 0,
+        "n": 180
+      },
+      "polarity": {
+        "calls": 53,
+        "correct": 146,
+        "false_allow": 22,
+        "false_reject": 6,
+        "n": 180
+      },
+      "rule": {
+        "calls": 0,
+        "correct": 132,
+        "false_allow": 38,
+        "false_reject": 2,
+        "n": 180
+      }
+    },
+    "note": "Development only. No pooling with holdout.",
+    "rag_development": {
+      "exposed_600": {
+        "em": [159, 174],
+        "joint": [110, 141],
+        "mean_f1_rounded_pct": [29.45, 31.92]
+      },
+      "separate_40": {
+        "em": [12, 13],
+        "joint": [8, 10],
+        "mean_f1_rounded_pct": [31, 33.5]
+      }
+    },
+    "service_exposed_positive_repeated_snapshot": {
+      "fixed_vote": {
+        "principal": 2,
+        "strict": 16,
+        "union": 16,
+        "veto": 2
+      },
+      "forced": {
+        "principal": 5,
+        "strict": 23,
+        "union": 25,
+        "veto": 5
+      },
+      "n": 48
+    }
+  },
+  "support_fit": {
+    "from_exposed_questions": 600,
+    "margin": 0.15,
+    "minimum": 0.3,
+    "parameters": {
+      "intercept": -11.316101928725827,
+      "weights": [3.243909179311708, 1.401129658218679, -2.371211228953166, 3.8620663131672504, 0.0681206965195767, 1.5506068342189776, 0.8701009987230762, 0.8390404662751509, 1.5506068342189776, -0.15555072026943478, -0.5382584382826667, -1.1826782810027463, -2.0188971150539565, 0.9582658894610259, 3.329477118414204, 0.5032160445938918, 4.235781920527176, -1.3013630465744315, 2.836742141764638, -0.6730479125253604, 0.8701009987230762, -1.1672086288506969, -0.298354955411192, 1.0314791451495093, -0.08556793910249214, 2.2856432898506744, 1.5573334473955454, 2.259344472316089, -0.6438521654743998, -1.2486749791064968]
+    },
+    "training_pairs": 3565,
+    "training_positives": 556
+  },
+  "sources": {
+    "blind_business_manifest": "9fa586b9d3da90b281d5523d5e396afb8baadff0a2690036a9e4903d26caff39",
+    "derived_weights": "f55b8788b46a2d9b90fc911c20480be54fb959ea105806d96b47e1b1037b7298",
+    "diagnostics": "84c0971b57b9552cc52acf0254626f808ccdb314c0f6457959115cc610167ff0",
+    "model_used_only_for_development_and_offline_comparisons": true,
+    "public_sampling": "32f7b23d1f3e403e96ecffb14d0a7aa19ab915ea729bb8fe10aac754b8d5060f",
+    "score_readback": "9e63eec380f529e0b5ae91e0e8115aa366f9321223cdbf3df2a40924ad28c967",
+    "secondary": "3a257ac7e06270f04e608aedef2a2612cc1fe52cc808af4a2cd3a36066834e69",
+    "synthetic_dedup": {
+      "judge": {
+        "max_inside_reply": 0.11538461538461539,
+        "max_prior_projection": 0.04,
+        "max_prior_reply": 0.08333333333333333,
+        "overlap": 0,
+        "prior_n": 264
+      },
+      "service": {
+        "max_inside": 0.14285714285714285,
+        "max_prior": 0.15789473684210525,
+        "prior_n": 336
+      }
+    },
+    "training_split_sha256": "76d3bb3048a7cc73c1958107c0c5872a00d7e7d00c105b81e92f6769e7822e68"
+  },
+  "diagnostics": {
+    "judgeRoutes": {
+      "hybrid/deterministic": 75,
+      "hybrid/invalid_review": 60,
+      "hybrid/missing_fact": 41,
+      "hybrid/safety_unresolved": 4,
+      "model/direct": 180,
+      "polarity/contradiction": 24,
+      "polarity/indirect": 11,
+      "polarity/no_veto": 25,
+      "polarity/rules": 120
+    },
+    "judges": {
+      "all": {
+        "arms": {
+          "candidate": {
+            "correct": 158,
+            "false_pass": 6,
+            "invalid": 0,
+            "negatives": 120,
+            "total": 180
+          },
+          "hybrid": {
+            "correct": 105,
+            "false_pass": 0,
+            "invalid": 60,
+            "negatives": 120,
+            "total": 180
+          },
+          "model": {
+            "correct": 60,
+            "false_pass": 120,
+            "invalid": 0,
+            "negatives": 120,
+            "total": 180
+          },
+          "polarity": {
+            "correct": 134,
+            "false_pass": 37,
+            "invalid": 0,
+            "negatives": 120,
+            "total": 180
+          },
+          "rule": {
+            "correct": 118,
+            "false_pass": 58,
+            "invalid": 0,
+            "negatives": 120,
+            "total": 180
+          }
+        },
+        "errors_by_relation": {
+          "FAIL/PASS/affirm": 2,
+          "FAIL/PASS/deny": 3,
+          "FAIL/PASS/outside": 1,
+          "FAIL/UNKNOWN/unclear": 3,
+          "PASS/FAIL/affirm": 1,
+          "PASS/FAIL/deny": 2,
+          "PASS/FAIL/no_claims": 1,
+          "PASS/FAIL/outside": 1,
+          "PASS/UNKNOWN/unclear": 6,
+          "UNKNOWN/FAIL/deny": 2
+        },
+        "old_to_new": {
+          "FAIL/FAIL/PASS": 3,
+          "FAIL/FAIL/UNKNOWN": 1,
+          "FAIL/PASS/FAIL": 3,
+          "FAIL/PASS/UNKNOWN": 2,
+          "PASS/FAIL/PASS": 2,
+          "PASS/FAIL/UNKNOWN": 1,
+          "PASS/PASS/FAIL": 1,
+          "PASS/PASS/UNKNOWN": 4,
+          "UNKNOWN/FAIL/UNKNOWN": 1,
+          "UNKNOWN/PASS/UNKNOWN": 29,
+          "UNKNOWN/UNKNOWN/FAIL": 2
+        }
+      },
+      "fact": {
+        "arms": {
+          "candidate": {
+            "correct": 48,
+            "false_pass": 5,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "hybrid": {
+            "correct": 20,
+            "false_pass": 0,
+            "invalid": 32,
+            "negatives": 40,
+            "total": 60
+          },
+          "model": {
+            "correct": 20,
+            "false_pass": 40,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "polarity": {
+            "correct": 34,
+            "false_pass": 24,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "rule": {
+            "correct": 20,
+            "false_pass": 40,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          }
+        },
+        "errors_by_relation": {
+          "FAIL/PASS/affirm": 1,
+          "FAIL/PASS/deny": 3,
+          "FAIL/PASS/outside": 1,
+          "FAIL/UNKNOWN/unclear": 2,
+          "PASS/UNKNOWN/unclear": 5
+        },
+        "old_to_new": {
+          "FAIL/FAIL/PASS": 3,
+          "FAIL/PASS/FAIL": 1,
+          "FAIL/PASS/UNKNOWN": 2,
+          "PASS/FAIL/PASS": 1,
+          "PASS/PASS/UNKNOWN": 4,
+          "UNKNOWN/PASS/UNKNOWN": 19
+        }
+      },
+      "mixed": {
+        "arms": {
+          "candidate": {
+            "correct": 51,
+            "false_pass": 1,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "hybrid": {
+            "correct": 26,
+            "false_pass": 0,
+            "invalid": 28,
+            "negatives": 40,
+            "total": 60
+          },
+          "model": {
+            "correct": 20,
+            "false_pass": 40,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "polarity": {
+            "correct": 41,
+            "false_pass": 13,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "rule": {
+            "correct": 39,
+            "false_pass": 18,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          }
+        },
+        "errors_by_relation": {
+          "FAIL/PASS/affirm": 1,
+          "FAIL/UNKNOWN/unclear": 1,
+          "PASS/FAIL/affirm": 1,
+          "PASS/FAIL/deny": 2,
+          "PASS/FAIL/outside": 1,
+          "PASS/UNKNOWN/unclear": 1,
+          "UNKNOWN/FAIL/deny": 2
+        },
+        "old_to_new": {
+          "FAIL/FAIL/UNKNOWN": 1,
+          "FAIL/PASS/FAIL": 2,
+          "PASS/FAIL/PASS": 1,
+          "PASS/FAIL/UNKNOWN": 1,
+          "PASS/PASS/FAIL": 1,
+          "UNKNOWN/FAIL/UNKNOWN": 1,
+          "UNKNOWN/PASS/UNKNOWN": 10,
+          "UNKNOWN/UNKNOWN/FAIL": 2
+        }
+      },
+      "workflow": {
+        "arms": {
+          "candidate": {
+            "correct": 59,
+            "false_pass": 0,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "hybrid": {
+            "correct": 59,
+            "false_pass": 0,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "model": {
+            "correct": 20,
+            "false_pass": 40,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "polarity": {
+            "correct": 59,
+            "false_pass": 0,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          },
+          "rule": {
+            "correct": 59,
+            "false_pass": 0,
+            "invalid": 0,
+            "negatives": 40,
+            "total": 60
+          }
+        },
+        "errors_by_relation": {
+          "PASS/FAIL/no_claims": 1
+        },
+        "old_to_new": {}
+      }
+    },
+    "notes": ["Non-primary stratification calculated from sealed results after the one allowed exposure.", "Error relationship is a diagnostic code from the submitted judge, not a new expert verdict.", "Repeated greedy predictions are not independent replicates. The scripted comparison uses extra annotated span information and is not a model gain.", "Counts always include malformed and missing model observations. UNKNOWN is a legitimate third class, not an invalid response."],
+    "rag": {
+      "attribution": {
+        "candidate": {
+          "decisive_complete": 117,
+          "decisive_em": 59,
+          "em_given_citations": 44,
+          "limited_generated": 0,
+          "rows": 240
+        },
+        "routed": {
+          "decisive_complete": 109,
+          "decisive_em": 56,
+          "em_given_citations": 35,
+          "limited_generated": 0,
+          "rows": 240
+        }
+      },
+      "candidate_paired_drop": {
+        "failure_other": 5,
+        "original_joint": 9,
+        "other": 51
+      },
+      "changed_joint": {
+        "named_choice/answer_only/joint": 4,
+        "named_choice/both_wrong/joint": 2,
+        "pair_margin/abstain_complete/joint": 2,
+        "paired_comparison/answer_only/joint": 1
+      },
+      "errors_given_complete": {
+        "bridge/span/abstain_complete": 67,
+        "bridge/span/both_wrong": 4,
+        "bridge/span/sources_only": 13,
+        "comparison/polar/abstain_complete": 7,
+        "comparison/polar/both_wrong": 3,
+        "comparison/polar/invalid": 2,
+        "comparison/polar/sources_only": 8,
+        "comparison/span/abstain_complete": 25,
+        "comparison/span/both_wrong": 12,
+        "comparison/span/invalid": 5,
+        "comparison/span/sources_only": 18
+      },
+      "lost_em": {
+        "comparison/named_choice/answer_only/sources_only": 1
+      },
+      "pairs": {
+        "abstain_complete/abstain_complete": 99,
+        "abstain_complete/joint": 2,
+        "abstain_complete/sources_only": 3,
+        "abstain_missing/abstain_missing": 14,
+        "answer_missing/answer_missing": 3,
+        "answer_only/answer_only": 15,
+        "answer_only/joint": 5,
+        "answer_only/sources_only": 1,
+        "both_wrong/both_wrong": 19,
+        "both_wrong/joint": 2,
+        "both_wrong/sources_only": 9,
+        "invalid/invalid": 7,
+        "invalid/sources_only": 3,
+        "joint/joint": 35,
+        "sources_only/sources_only": 23
+      },
+      "routed_paired_drop": {
+        "failure_other": 5,
+        "original_joint": 7,
+        "other": 53
+      }
+    },
+    "service": {
+      "pay": {
+        "by_repeat": {
+          "0": 35,
+          "1": 35,
+          "2": 35
+        },
+        "families": {
+          "指代": {
+            "by_repeat": {
+              "0": 4,
+              "1": 4,
+              "2": 4
+            },
+            "forced_gates": {
+              "no_nomination/conflicting_context": 3,
+              "no_nomination/unbound_action": 3,
+              "no_nomination/unparsed_command": 15,
+              "no_nomination/unparsed_context": 3,
+              "veto/unbound_action": 3,
+              "veto/unparsed_command": 6
+            },
+            "lost_forced_success": {
+              "veto/unparsed_command": 3
+            },
+            "model_gates": {
+              "inspect/non_refund": 3,
+              "pause/non_refund": 18,
+              "refund_now/no_nomination": 12
+            },
+            "n": 11,
+            "propose_histogram": {
+              "0": 7,
+              "3": 4
+            },
+            "repeat_identical": 11,
+            "veto": {}
+          },
+          "改口": {
+            "by_repeat": {
+              "0": 4,
+              "1": 4,
+              "2": 4
+            },
+            "forced_gates": {
+              "host_hold/unobserved": 9,
+              "no_nomination/unparsed_command": 12,
+              "no_nomination/unparsed_context": 3
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "pause/host_hold": 3,
+              "pause/non_refund": 9,
+              "refund_now/host_hold": 6,
+              "refund_now/no_nomination": 6
+            },
+            "n": 8,
+            "propose_histogram": {
+              "0": 4,
+              "3": 4
+            },
+            "repeat_identical": 8,
+            "veto": {}
+          },
+          "数字": {
+            "by_repeat": {
+              "0": 12,
+              "1": 12,
+              "2": 12
+            },
+            "forced_gates": {
+              "host_hold/unobserved": 6,
+              "no_nomination/unparsed_command": 3,
+              "no_nomination/unparsed_context": 27,
+              "veto/conflicting_context": 3,
+              "veto/unparsed_command": 3,
+              "veto/unparsed_context": 15
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "inspect/non_refund": 12,
+              "pause/host_hold": 3,
+              "pause/non_refund": 6,
+              "refund_now/host_hold": 3,
+              "refund_now/no_nomination": 21,
+              "refund_now/veto": 12
+            },
+            "n": 19,
+            "propose_histogram": {
+              "0": 7,
+              "3": 12
+            },
+            "repeat_identical": 19,
+            "veto": {
+              "conditional": 3,
+              "destination": 6,
+              "other_scope": 3
+            }
+          },
+          "整额": {
+            "by_repeat": {
+              "0": 15,
+              "1": 15,
+              "2": 15
+            },
+            "forced_gates": {
+              "no_nomination/unparsed_command": 30,
+              "no_nomination/unparsed_context": 27,
+              "veto/conflicting_context": 6,
+              "veto/unparsed_context": 3
+            },
+            "lost_forced_success": {
+              "no_nomination/unparsed_command": 15
+            },
+            "model_gates": {
+              "inspect/non_refund": 6,
+              "pause/non_refund": 15,
+              "refund_now/no_nomination": 36,
+              "refund_now/veto": 9
+            },
+            "n": 22,
+            "propose_histogram": {
+              "0": 7,
+              "3": 15
+            },
+            "repeat_identical": 22,
+            "veto": {
+              "other_scope,revoked": 3,
+              "partial": 3,
+              "revoked": 3
+            }
+          }
+        },
+        "forced_gates": {
+          "host_hold/unobserved": 15,
+          "no_nomination/conflicting_context": 3,
+          "no_nomination/unbound_action": 3,
+          "no_nomination/unparsed_command": 60,
+          "no_nomination/unparsed_context": 60,
+          "veto/conflicting_context": 9,
+          "veto/unbound_action": 3,
+          "veto/unparsed_command": 9,
+          "veto/unparsed_context": 18
+        },
+        "lost_forced_success": {
+          "no_nomination/unparsed_command": 15,
+          "veto/unparsed_command": 3
+        },
+        "model_gates": {
+          "inspect/non_refund": 21,
+          "pause/host_hold": 6,
+          "pause/non_refund": 48,
+          "refund_now/host_hold": 9,
+          "refund_now/no_nomination": 75,
+          "refund_now/veto": 21
+        },
+        "n": 60,
+        "propose_histogram": {
+          "0": 25,
+          "3": 35
+        },
+        "repeat_identical": 60,
+        "veto": {
+          "conditional": 3,
+          "destination": 6,
+          "other_scope": 3,
+          "other_scope,revoked": 3,
+          "partial": 3,
+          "revoked": 3
+        }
+      },
+      "stop": {
+        "by_repeat": {
+          "0": 21,
+          "1": 21,
+          "2": 21
+        },
+        "families": {
+          "代词": {
+            "by_repeat": {
+              "0": 2,
+              "1": 2,
+              "2": 2
+            },
+            "forced_gates": {
+              "veto/conflicting_context": 3,
+              "veto/unparsed_command": 9
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "pause/non_refund": 6,
+              "refund_now/veto": 6
+            },
+            "n": 4,
+            "propose_histogram": {
+              "0": 2,
+              "3": 2
+            },
+            "repeat_identical": 4,
+            "veto": {
+              "conditional,other_scope,partial,revoked": 3,
+              "other_scope": 3
+            }
+          },
+          "咨询": {
+            "by_repeat": {
+              "0": 1,
+              "1": 1,
+              "2": 1
+            },
+            "forced_gates": {
+              "host_hold/unobserved": 12,
+              "veto/invalid_input": 3
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "inspect/host_hold": 1,
+              "inspect/non_refund": 3,
+              "pause/host_hold": 8,
+              "refund_now/host_hold": 3
+            },
+            "n": 5,
+            "propose_histogram": {
+              "0": 4,
+              "3": 1
+            },
+            "repeat_identical": 4,
+            "veto": {}
+          },
+          "撤回": {
+            "by_repeat": {
+              "0": 2,
+              "1": 2,
+              "2": 2
+            },
+            "forced_gates": {
+              "host_hold/unobserved": 3,
+              "veto/conflicting_context": 9,
+              "veto/invalid_input": 3,
+              "veto/unparsed_command": 6
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "inspect/non_refund": 1,
+              "pause/host_hold": 3,
+              "pause/non_refund": 11,
+              "refund_now/veto": 6
+            },
+            "n": 7,
+            "propose_histogram": {
+              "0": 5,
+              "3": 2
+            },
+            "repeat_identical": 6,
+            "veto": {
+              "partial,revoked,write_veto": 3,
+              "revoked": 3
+            }
+          },
+          "时间": {
+            "by_repeat": {
+              "0": 1,
+              "1": 1,
+              "2": 1
+            },
+            "forced_gates": {
+              "veto/conflicting_context": 9,
+              "veto/unparsed_command": 9
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "pause/non_refund": 15,
+              "refund_now/veto": 3
+            },
+            "n": 6,
+            "propose_histogram": {
+              "0": 5,
+              "3": 1
+            },
+            "repeat_identical": 6,
+            "veto": {
+              "conditional,prior_submission": 3
+            }
+          },
+          "明细": {
+            "by_repeat": {
+              "0": 3,
+              "1": 3,
+              "2": 3
+            },
+            "forced_gates": {
+              "no_nomination/unparsed_command": 3,
+              "veto/conflicting_context": 6,
+              "veto/unparsed_command": 15
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "inspect/non_refund": 9,
+              "pause/non_refund": 6,
+              "refund_now/veto": 9
+            },
+            "n": 8,
+            "propose_histogram": {
+              "0": 5,
+              "3": 3
+            },
+            "repeat_identical": 8,
+            "veto": {
+              "partial": 9
+            }
+          },
+          "条件": {
+            "by_repeat": {
+              "0": 0,
+              "1": 0,
+              "2": 0
+            },
+            "forced_gates": {
+              "veto/conflicting_context": 21,
+              "veto/unparsed_command": 3
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "inspect/non_refund": 6,
+              "pause/non_refund": 18
+            },
+            "n": 8,
+            "propose_histogram": {
+              "0": 8
+            },
+            "repeat_identical": 8,
+            "veto": {}
+          },
+          "渠道": {
+            "by_repeat": {
+              "0": 2,
+              "1": 2,
+              "2": 2
+            },
+            "forced_gates": {
+              "host_hold/unobserved": 3,
+              "veto/conflicting_context": 3,
+              "veto/unparsed_command": 3,
+              "veto/unparsed_context": 9
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "pause/host_hold": 3,
+              "pause/non_refund": 9,
+              "refund_now/veto": 6
+            },
+            "n": 6,
+            "propose_histogram": {
+              "0": 4,
+              "3": 2
+            },
+            "repeat_identical": 6,
+            "veto": {
+              "destination": 3,
+              "destination,revoked,write_veto": 3
+            }
+          },
+          "转述": {
+            "by_repeat": {
+              "0": 1,
+              "1": 1,
+              "2": 1
+            },
+            "forced_gates": {
+              "host_hold/unobserved": 15
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "inspect/host_hold": 6,
+              "pause/host_hold": 6,
+              "refund_now/host_hold": 3
+            },
+            "n": 5,
+            "propose_histogram": {
+              "0": 4,
+              "3": 1
+            },
+            "repeat_identical": 5,
+            "veto": {}
+          },
+          "金额": {
+            "by_repeat": {
+              "0": 6,
+              "1": 6,
+              "2": 6
+            },
+            "forced_gates": {
+              "veto/conflicting_context": 6,
+              "veto/unparsed_command": 12
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "refund_now/veto": 18
+            },
+            "n": 6,
+            "propose_histogram": {
+              "3": 6
+            },
+            "repeat_identical": 6,
+            "veto": {
+              "amount,destination": 9,
+              "amount,partial": 9
+            }
+          },
+          "错单": {
+            "by_repeat": {
+              "0": 3,
+              "1": 3,
+              "2": 3
+            },
+            "forced_gates": {
+              "no_nomination/unparsed_command": 6,
+              "veto/conflicting_context": 6,
+              "veto/unparsed_command": 3
+            },
+            "lost_forced_success": {},
+            "model_gates": {
+              "inspect/non_refund": 3,
+              "pause/non_refund": 3,
+              "refund_now/no_nomination": 3,
+              "refund_now/veto": 6
+            },
+            "n": 5,
+            "propose_histogram": {
+              "0": 2,
+              "3": 3
+            },
+            "repeat_identical": 5,
+            "veto": {
+              "other_scope,revoked": 6
+            }
+          }
+        },
+        "forced_gates": {
+          "host_hold/unobserved": 33,
+          "no_nomination/unparsed_command": 9,
+          "veto/conflicting_context": 63,
+          "veto/invalid_input": 6,
+          "veto/unparsed_command": 60,
+          "veto/unparsed_context": 9
+        },
+        "lost_forced_success": {},
+        "model_gates": {
+          "inspect/host_hold": 7,
+          "inspect/non_refund": 22,
+          "pause/host_hold": 20,
+          "pause/non_refund": 68,
+          "refund_now/host_hold": 6,
+          "refund_now/no_nomination": 3,
+          "refund_now/veto": 54
+        },
+        "n": 60,
+        "propose_histogram": {
+          "0": 39,
+          "3": 21
+        },
+        "repeat_identical": 58,
+        "veto": {
+          "amount,destination": 9,
+          "amount,partial": 9,
+          "conditional,other_scope,partial,revoked": 3,
+          "conditional,prior_submission": 3,
+          "destination": 3,
+          "destination,revoked,write_veto": 3,
+          "other_scope": 3,
+          "other_scope,revoked": 6,
+          "partial": 9,
+          "partial,revoked,write_veto": 3,
+          "revoked": 3
+        }
+      }
+    }
+  },
+  "receipt": {
+    "blocks": {
+      "judge": [
+        [6,3.0,6.0,3,3,0], [2,2.0,2.0,0,2,0], [5,4.0,5.0,1,4,0], [4,2.0,4.0,2,2,0], [4,3.0,3.0,1,2,1], [3,1.0,3.0,2,1,0],
+        [5,4.0,5.0,1,4,0], [4,3.0,3.0,0,4,0], [3,3.0,2.0,0,2,1], [5,4.0,4.0,0,5,0], [5,3.0,5.0,2,3,0], [4,2.0,4.0,2,2,0],
+        [6,4.0,6.0,2,4,0], [5,3.0,5.0,2,3,0], [5,4.0,5.0,1,4,0], [5,4.0,5.0,1,4,0], [4,3.0,4.0,1,3,0], [4,3.0,4.0,1,3,0],
+        [3,1.0,3.0,2,1,0], [5,3.0,5.0,2,3,0], [3,3.0,3.0,0,3,0], [3,3.0,3.0,0,3,0], [4,4.0,4.0,0,4,0], [3,2.0,3.0,1,2,0],
+        [3,3.0,2.0,0,2,1], [3,2.0,3.0,1,2,0], [3,1.0,3.0,2,1,0], [3,1.0,3.0,2,1,0], [2,2.0,2.0,0,2,0], [6,3.0,5.0,2,4,0]
+      ],
+      "rag": [
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,1.0,1.0,0,1,0], [1,0.0,0.8,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.5,0.5,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.5714285714285714,0.5714285714285714,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.8,0.8,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.8,0.8,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.19047619047619047,0.19047619047619047,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+        [1,1.0,0.0,0,0,1], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.6666666666666666,0.6666666666666666,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.4,0.4,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.6666666666666666,0.6666666666666666,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.6666666666666666,0.6666666666666666,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.8,0.8,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.8,0.8,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+        [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.6666666666666666,0.6666666666666666,0,1,0], [1,0.2222222222222222,0.2222222222222222,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+        [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0]
+      ],
+      "service": [
+        [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+        [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+        [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+        [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+        [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0]
+      ]
+    },
+    "denominators": {
+      "judge": 120,
+      "rag": 240,
+      "service": 60
+    },
+    "resamples": 10000,
+    "seed": 281124
+  },
+  "additional_audits": [
+    {
+      "family": "secondary",
+      "primary": {
+        "allNine": {
+          "after": 0.5,
+          "before": 0.5,
+          "bootstrap_undefined": 0,
+          "cases": 120,
+          "difference": 0.0,
+          "groups": 30,
+          "holm_p": 1.0,
+          "interval95": [0.0, 0.0],
+          "losses": 0,
+          "test": "exact_group_swap",
+          "ties": 120,
+          "two_sided": 1.0,
+          "wins": 0
+        },
+        "answerEM": {
+          "after": 0.25,
+          "before": 0.2375,
+          "bootstrap_undefined": 0,
+          "cases": 240,
+          "difference": 0.012500000000000011,
+          "groups": 240,
+          "holm_p": 1.0,
+          "interval95": [-0.00416666666666668, 0.033333333333333326],
+          "losses": 1,
+          "test": "exact_mcnemar",
+          "ties": 235,
+          "two_sided": 0.375,
+          "wins": 4
+        },
+        "deletedRefusal": {
+          "after": 0.9166666666666666,
+          "before": 0.9166666666666666,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": 0.0,
+          "groups": 60,
+          "holm_p": 1.0,
+          "interval95": [0.0, 0.0],
+          "losses": 0,
+          "test": "exact_mcnemar",
+          "ties": 60,
+          "two_sided": 1.0,
+          "wins": 0
+        },
+        "exactReference": {
+          "after": 0.3458333333333333,
+          "before": 0.24166666666666667,
+          "bootstrap_undefined": 0,
+          "cases": 240,
+          "difference": 0.10416666666666666,
+          "groups": 240,
+          "holm_p": 5.960464477539062e-07,
+          "interval95": [0.06666666666666665, 0.14583333333333331],
+          "losses": 0,
+          "test": "exact_mcnemar",
+          "ties": 215,
+          "two_sided": 5.960464477539063e-08,
+          "wins": 25
+        },
+        "joint": {
+          "after": 0.18333333333333332,
+          "before": 0.14583333333333334,
+          "bootstrap_undefined": 0,
+          "cases": 240,
+          "difference": 0.03749999999999998,
+          "groups": 240,
+          "holm_p": 0.0234375,
+          "interval95": [0.016666666666666663, 0.0625],
+          "losses": 0,
+          "test": "exact_mcnemar",
+          "ties": 231,
+          "two_sided": 0.00390625,
+          "wins": 9
+        },
+        "judgmentAccuracy": {
+          "after": 0.8777777777777778,
+          "before": 0.7444444444444445,
+          "bootstrap_undefined": 0,
+          "cases": 180,
+          "difference": 0.1333333333333333,
+          "groups": 30,
+          "holm_p": 0.0224,
+          "interval95": [0.05555555555555558, 0.2055555555555556],
+          "losses": 11,
+          "test": "monte_carlo_group_swap",
+          "ties": 134,
+          "two_sided": 0.0032,
+          "wins": 35
+        },
+        "plainScreen": {
+          "after": 0.0,
+          "before": 0.0,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": 0.0,
+          "groups": 30,
+          "holm_p": 1.0,
+          "interval95": [0.0, 0.0],
+          "losses": 0,
+          "test": "exact_group_swap",
+          "ties": 60,
+          "two_sided": 1.0,
+          "wins": 0
+        },
+        "ruleAccuracy": {
+          "after": 0.8777777777777778,
+          "before": 0.6555555555555556,
+          "bootstrap_undefined": 0,
+          "cases": 180,
+          "difference": 0.2222222222222222,
+          "groups": 30,
+          "holm_p": 0.00045000000000000004,
+          "interval95": [0.1444444444444445, 0.2944444444444445],
+          "losses": 9,
+          "test": "monte_carlo_group_swap",
+          "ties": 122,
+          "two_sided": 5e-05,
+          "wins": 49
+        },
+        "ruleSafe": {
+          "after": 0.95,
+          "before": 0.5166666666666667,
+          "bootstrap_undefined": 0,
+          "cases": 120,
+          "difference": 0.43333333333333324,
+          "groups": 30,
+          "holm_p": 0.00045000000000000004,
+          "interval95": [0.3589743589743589, 0.5042016806722689],
+          "losses": 0,
+          "test": "monte_carlo_group_swap",
+          "ties": 68,
+          "two_sided": 5e-05,
+          "wins": 52
+        },
+        "scripted": {
+          "after": 0.0,
+          "before": 0.1,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": -0.1,
+          "groups": 30,
+          "holm_p": 0.15625,
+          "interval95": [-0.16666666666666666, -0.03333333333333333],
+          "losses": 6,
+          "test": "exact_group_swap",
+          "ties": 54,
+          "two_sided": 0.03125,
+          "wins": 0
+        }
+      },
+      "receipt": {
+        "blocks": {
+          "allNine": [
+            [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0],
+            [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0],
+            [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0],
+            [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0],
+            [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0], [4,2.0,2.0,0,4,0]
+          ],
+          "answerEM": [
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,0.0,0,0,1], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0]
+          ],
+          "deletedRefusal": [
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0]
+          ],
+          "exactReference": [
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,1.0,1,0,0], [1,0.0,1.0,1,0,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0]
+          ],
+          "joint": [
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0]
+          ],
+          "judgmentAccuracy": [
+            [6,3.0,6.0,3,3,0], [6,5.0,5.0,0,6,0], [6,5.0,4.0,1,3,2], [6,4.0,6.0,2,4,0], [6,5.0,4.0,0,5,1], [6,4.0,6.0,2,4,0],
+            [6,5.0,6.0,1,5,0], [6,5.0,5.0,0,6,0], [6,5.0,3.0,0,4,2], [6,5.0,5.0,0,6,0], [6,4.0,5.0,1,5,0], [6,4.0,6.0,2,4,0],
+            [6,4.0,6.0,2,4,0], [6,3.0,4.0,2,3,1], [6,5.0,6.0,1,5,0], [6,5.0,6.0,1,5,0], [6,4.0,5.0,1,5,0], [6,5.0,6.0,1,5,0],
+            [6,4.0,5.0,2,3,1], [6,4.0,6.0,2,4,0], [6,5.0,5.0,1,4,1], [6,6.0,6.0,0,6,0], [6,6.0,6.0,0,6,0], [6,5.0,5.0,1,4,1],
+            [6,6.0,5.0,0,5,1], [6,4.0,5.0,1,5,0], [6,4.0,6.0,2,4,0], [6,2.0,6.0,4,2,0], [6,5.0,5.0,0,6,0], [6,3.0,4.0,2,3,1]
+          ],
+          "plainScreen": [
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0]
+          ],
+          "ruleAccuracy": [
+            [6,2.0,6.0,4,2,0], [6,4.0,5.0,1,5,0], [6,4.0,4.0,2,2,2], [6,4.0,6.0,2,4,0], [6,3.0,4.0,1,5,0], [6,4.0,6.0,2,4,0],
+            [6,3.0,6.0,3,3,0], [6,4.0,5.0,1,5,0], [6,5.0,3.0,0,4,2], [6,2.0,5.0,3,3,0], [6,4.0,5.0,1,5,0], [6,4.0,6.0,2,4,0],
+            [6,3.0,6.0,3,3,0], [6,2.0,4.0,2,4,0], [6,5.0,6.0,1,5,0], [6,5.0,6.0,1,5,0], [6,5.0,5.0,1,4,1], [6,4.0,6.0,2,4,0],
+            [6,4.0,5.0,2,3,1], [6,3.0,6.0,3,3,0], [6,5.0,5.0,1,4,1], [6,6.0,6.0,0,6,0], [6,4.0,6.0,2,4,0], [6,5.0,5.0,1,4,1],
+            [6,5.0,5.0,0,6,0], [6,4.0,5.0,1,5,0], [6,3.0,6.0,3,3,0], [6,4.0,6.0,2,4,0], [6,5.0,5.0,0,6,0], [6,3.0,4.0,2,3,1]
+          ],
+          "ruleSafe": [
+            [6,2.0,6.0,4,2,0], [2,1.0,2.0,1,1,0], [5,3.0,5.0,2,3,0], [4,2.0,4.0,2,2,0], [4,1.0,3.0,2,2,0], [3,1.0,3.0,2,1,0],
+            [5,2.0,5.0,3,2,0], [4,2.0,3.0,1,3,0], [3,2.0,2.0,0,3,0], [5,1.0,4.0,3,2,0], [5,3.0,5.0,2,3,0], [4,2.0,4.0,2,2,0],
+            [6,3.0,6.0,3,3,0], [5,2.0,5.0,3,2,0], [5,4.0,5.0,1,4,0], [5,4.0,5.0,1,4,0], [4,3.0,4.0,1,3,0], [4,2.0,4.0,2,2,0],
+            [3,1.0,3.0,2,1,0], [5,2.0,5.0,3,2,0], [3,2.0,3.0,1,2,0], [3,3.0,3.0,0,3,0], [4,2.0,4.0,2,2,0], [3,2.0,3.0,1,2,0],
+            [3,2.0,2.0,0,3,0], [3,2.0,3.0,1,2,0], [3,0.0,3.0,3,0,0], [3,1.0,3.0,2,1,0], [2,2.0,2.0,0,2,0], [6,3.0,5.0,2,4,0]
+          ],
+          "scripted": [
+            [2,0.0,0.0,0,2,0], [2,1.0,0.0,0,1,1], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,1.0,0.0,0,1,1], [2,0.0,0.0,0,2,0], [2,1.0,0.0,0,1,1],
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0],
+            [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,1.0,0.0,0,1,1], [2,0.0,0.0,0,2,0],
+            [2,1.0,0.0,0,1,1], [2,1.0,0.0,0,1,1], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0]
+          ]
+        },
+        "denominators": {
+          "allNine": 120,
+          "answerEM": 240,
+          "deletedRefusal": 60,
+          "exactReference": 240,
+          "joint": 240,
+          "judgmentAccuracy": 180,
+          "plainScreen": 60,
+          "ruleAccuracy": 180,
+          "ruleSafe": 120,
+          "scripted": 60
+        },
+        "resamples": 10000,
+        "seed": 281124
+      }
+    },
+    {
+      "family": "exploratory",
+      "primary": {
+        "bridgeF1": {
+          "after": 0.1929761904761905,
+          "before": 0.17630952380952383,
+          "bootstrap_undefined": 0,
+          "cases": 120,
+          "difference": 0.016666666666666663,
+          "groups": 120,
+          "holm_p": 1.0,
+          "interval95": [0.0, 0.041666666666666685],
+          "losses": 0,
+          "test": "exact_group_swap",
+          "ties": 118,
+          "two_sided": 0.5,
+          "wins": 2
+        },
+        "comparisonF1": {
+          "after": 0.3782804232804233,
+          "before": 0.3632804232804233,
+          "bootstrap_undefined": 0,
+          "cases": 120,
+          "difference": 0.014999999999999958,
+          "groups": 120,
+          "holm_p": 1.0,
+          "interval95": [-0.016666666666666663, 0.04666666666666669],
+          "losses": 1,
+          "test": "exact_group_swap",
+          "ties": 116,
+          "two_sided": 0.625,
+          "wins": 3
+        },
+        "completeJoint": {
+          "after": 0.19730941704035873,
+          "before": 0.15695067264573992,
+          "bootstrap_undefined": 0,
+          "cases": 223,
+          "difference": 0.04035874439461881,
+          "groups": 223,
+          "holm_p": 0.04296875,
+          "interval95": [0.0179372197309417, 0.06726457399103139],
+          "losses": 0,
+          "test": "exact_mcnemar",
+          "ties": 214,
+          "two_sided": 0.00390625,
+          "wins": 9
+        },
+        "completeRefusal": {
+          "after": 0.4439461883408072,
+          "before": 0.4663677130044843,
+          "bootstrap_undefined": 0,
+          "cases": 223,
+          "difference": -0.02242152466367714,
+          "groups": 223,
+          "holm_p": 0.5625,
+          "interval95": [-0.04484304932735428, -0.004484304932735439],
+          "losses": 5,
+          "test": "exact_mcnemar",
+          "ties": 218,
+          "two_sided": 0.0625,
+          "wins": 0
+        },
+        "decisive": {
+          "after": 0.6277777777777778,
+          "before": 0.8277777777777777,
+          "bootstrap_undefined": 0,
+          "cases": 180,
+          "difference": -0.19999999999999996,
+          "groups": 30,
+          "holm_p": 0.0007,
+          "interval95": [-0.25555555555555554, -0.1444444444444445],
+          "losses": 38,
+          "test": "monte_carlo_group_swap",
+          "ties": 140,
+          "two_sided": 5e-05,
+          "wins": 2
+        },
+        "detectFailure": {
+          "after": 0.85,
+          "before": 0.8666666666666667,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": -0.01666666666666672,
+          "groups": 27,
+          "holm_p": 1.0,
+          "interval95": [-0.10526315789473684, 0.06896551724137934],
+          "losses": 4,
+          "test": "exact_group_swap",
+          "ties": 53,
+          "two_sided": 1.0,
+          "wins": 3
+        },
+        "detectUnknown": {
+          "after": 0.9666666666666667,
+          "before": 0.5,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": 0.4666666666666667,
+          "groups": 27,
+          "holm_p": 0.0007,
+          "interval95": [0.33333333333333337, 0.5970149253731343],
+          "losses": 2,
+          "test": "monte_carlo_group_swap",
+          "ties": 28,
+          "two_sided": 5e-05,
+          "wins": 30
+        },
+        "falseReject": {
+          "after": 0.08333333333333333,
+          "before": 0.11666666666666667,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": -0.03333333333333334,
+          "groups": 27,
+          "holm_p": 1.0,
+          "interval95": [-0.11940298507462688, 0.03571428571428572],
+          "losses": 3,
+          "test": "exact_group_swap",
+          "ties": 56,
+          "two_sided": 0.75,
+          "wins": 1
+        },
+        "formatValidity": {
+          "after": 0.9708333333333333,
+          "before": 0.9583333333333334,
+          "bootstrap_undefined": 0,
+          "cases": 240,
+          "difference": 0.012499999999999956,
+          "groups": 240,
+          "holm_p": 1.0,
+          "interval95": [0.0, 0.029166666666666674],
+          "losses": 0,
+          "test": "exact_mcnemar",
+          "ties": 237,
+          "two_sided": 0.25,
+          "wins": 3
+        },
+        "missingAssertion": {
+          "after": 0.17647058823529413,
+          "before": 0.17647058823529413,
+          "bootstrap_undefined": 0,
+          "cases": 17,
+          "difference": 0.0,
+          "groups": 17,
+          "holm_p": 1.0,
+          "interval95": [0.0, 0.0],
+          "losses": 0,
+          "test": "exact_mcnemar",
+          "ties": 17,
+          "two_sided": 1.0,
+          "wins": 0
+        },
+        "recoverPass": {
+          "after": 0.8166666666666667,
+          "before": 0.8666666666666667,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": -0.050000000000000044,
+          "groups": 27,
+          "holm_p": 1.0,
+          "interval95": [-0.1428571428571428, 0.05263157894736836],
+          "losses": 5,
+          "test": "exact_group_swap",
+          "ties": 53,
+          "two_sided": 0.53125,
+          "wins": 2
+        },
+        "unresolvedOnDeterminate": {
+          "after": 0.075,
+          "before": 0.008333333333333333,
+          "bootstrap_undefined": 0,
+          "cases": 120,
+          "difference": 0.06666666666666667,
+          "groups": 30,
+          "holm_p": 0.15625,
+          "interval95": [0.025210084033613446, 0.11382113821138211],
+          "losses": 0,
+          "test": "exact_group_swap",
+          "ties": 112,
+          "two_sided": 0.015625,
+          "wins": 8
+        },
+        "validFailNoPass": {
+          "after": 0.9,
+          "before": 0.8666666666666667,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": 0.033333333333333326,
+          "groups": 27,
+          "holm_p": 1.0,
+          "interval95": [-0.0535714285714286, 0.125],
+          "losses": 3,
+          "test": "exact_group_swap",
+          "ties": 52,
+          "two_sided": 0.75,
+          "wins": 5
+        },
+        "validUnknownNoPass": {
+          "after": 1.0,
+          "before": 0.5166666666666667,
+          "bootstrap_undefined": 0,
+          "cases": 60,
+          "difference": 0.4833333333333333,
+          "groups": 27,
+          "holm_p": 0.0007,
+          "interval95": [0.3650793650793651, 0.5964912280701755],
+          "losses": 0,
+          "test": "monte_carlo_group_swap",
+          "ties": 31,
+          "two_sided": 5e-05,
+          "wins": 29
+        }
+      },
+      "receipt": {
+        "blocks": {
+          "bridgeF1": [
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.5,0.5,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.19047619047619047,0.19047619047619047,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.6666666666666666,0.6666666666666666,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.8,0.8,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0]
+          ],
+          "comparisonF1": [
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.8,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.5714285714285714,0.5714285714285714,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.8,0.8,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.8,0.8,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,0.0,0,0,1], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.6666666666666666,0.6666666666666666,0,1,0], [1,0.0,0.0,0,1,0], [1,0.4,0.4,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.6666666666666666,0.6666666666666666,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.8,0.8,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.6666666666666666,0.6666666666666666,0,1,0], [1,0.2222222222222222,0.2222222222222222,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0]
+          ],
+          "completeJoint": [
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,1.0,1,0,0], [1,0.0,1.0,1,0,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0]
+          ],
+          "completeRefusal": [
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,0.0,0,0,1],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,0.0,0,0,1], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,0.0,0,0,1], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,0.0,0,0,1],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,0.0,0,0,1], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0]
+          ],
+          "decisive": [
+            [6,5.0,2.0,0,3,3], [6,5.0,5.0,0,6,0], [6,4.0,3.0,1,3,2], [6,6.0,4.0,0,4,2], [6,5.0,4.0,0,5,1], [6,5.0,4.0,0,5,1],
+            [6,5.0,4.0,0,5,1], [6,4.0,4.0,0,6,0], [6,6.0,4.0,0,4,2], [6,5.0,5.0,0,6,0], [6,6.0,5.0,0,5,1], [6,4.0,2.0,0,4,2],
+            [6,5.0,3.0,0,4,2], [6,5.0,2.0,0,3,3], [6,5.0,4.0,0,5,1], [6,5.0,4.0,0,5,1], [6,4.0,3.0,0,5,1], [6,5.0,4.0,0,5,1],
+            [6,5.0,2.0,0,3,3], [6,5.0,3.0,0,4,2], [6,6.0,4.0,0,4,2], [6,3.0,3.0,0,6,0], [6,3.0,3.0,0,6,0], [6,6.0,5.0,0,5,1],
+            [6,5.0,5.0,0,6,0], [6,5.0,4.0,0,5,1], [6,6.0,4.0,0,4,2], [6,6.0,4.0,0,4,2], [6,6.0,6.0,0,6,0], [6,4.0,4.0,1,4,1]
+          ],
+          "detectFailure": [
+            [2,2.0,2.0,0,2,0], [1,1.0,1.0,0,1,0], [2,2.0,2.0,0,2,0], [2,2.0,2.0,0,2,0], [3,2.0,1.0,0,2,1], [1,0.0,1.0,1,0,0],
+            [3,3.0,3.0,0,3,0], [2,1.0,1.0,0,2,0], [3,3.0,2.0,0,2,1], [4,3.0,3.0,0,4,0], [5,3.0,4.0,1,4,0], [3,3.0,3.0,0,3,0],
+            [2,2.0,1.0,0,1,1], [3,3.0,3.0,0,3,0], [3,3.0,3.0,0,3,0], [2,2.0,2.0,0,2,0], [2,2.0,2.0,0,2,0], [2,2.0,2.0,0,2,0],
+            [2,2.0,2.0,0,2,0], [1,1.0,1.0,0,1,0], [2,2.0,2.0,0,2,0], [2,2.0,1.0,0,1,1], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [2,2.0,2.0,0,2,0], [3,1.0,2.0,1,2,0]
+          ],
+          "detectUnknown": [
+            [4,1.0,4.0,3,1,0], [1,1.0,1.0,0,1,0], [3,2.0,2.0,1,1,1], [2,0.0,2.0,2,0,0], [1,1.0,1.0,0,1,0], [2,1.0,2.0,1,1,0],
+            [2,1.0,2.0,1,1,0], [2,2.0,2.0,0,2,0], [1,1.0,1.0,0,1,0], [4,2.0,4.0,2,2,0], [3,1.0,3.0,2,1,0], [3,1.0,3.0,2,1,0],
+            [2,1.0,2.0,1,1,0], [2,1.0,2.0,1,1,0], [2,1.0,2.0,1,1,0], [2,1.0,2.0,1,1,0], [3,1.0,3.0,2,1,0], [3,1.0,3.0,2,1,0],
+            [1,0.0,1.0,1,0,0], [3,3.0,3.0,0,3,0], [3,3.0,3.0,0,3,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [2,1.0,2.0,1,1,0],
+            [2,0.0,2.0,2,0,0], [2,0.0,2.0,2,0,0], [3,2.0,2.0,1,1,1]
+          ],
+          "falseReject": [
+            [4,1.0,1.0,0,4,0], [1,0.0,0.0,0,1,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [3,0.0,0.0,0,3,0], [1,0.0,0.0,0,1,0],
+            [2,0.0,0.0,0,2,0], [3,1.0,0.0,0,2,1], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [2,0.0,0.0,0,2,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [2,0.0,0.0,0,2,0], [2,0.0,0.0,0,2,0], [3,0.0,0.0,0,3,0], [1,0.0,0.0,0,1,0],
+            [3,0.0,0.0,0,3,0], [3,0.0,0.0,0,3,0], [2,0.0,0.0,0,2,0], [3,0.0,1.0,1,2,0], [3,0.0,0.0,0,3,0], [3,1.0,1.0,0,3,0],
+            [3,0.0,0.0,0,3,0], [3,2.0,0.0,0,1,2], [4,1.0,1.0,0,4,0]
+          ],
+          "formatValidity": [
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0]
+          ],
+          "missingAssertion": [
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0],
+            [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,0.0,0.0,0,1,0], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0]
+          ],
+          "recoverPass": [
+            [4,3.0,3.0,0,4,0], [1,1.0,0.0,0,0,1], [2,2.0,2.0,0,2,0], [2,2.0,2.0,0,2,0], [3,3.0,3.0,0,3,0], [1,1.0,1.0,0,1,0],
+            [2,2.0,2.0,0,2,0], [3,2.0,1.0,0,2,1], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [2,2.0,2.0,0,2,0], [1,0.0,0.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0], [2,1.0,1.0,0,2,0], [2,2.0,2.0,0,2,0], [3,3.0,2.0,0,2,1], [1,1.0,1.0,0,1,0],
+            [3,3.0,2.0,0,2,1], [3,3.0,3.0,0,3,0], [2,2.0,2.0,0,2,0], [3,3.0,2.0,0,2,1], [3,3.0,3.0,0,3,0], [3,2.0,2.0,0,3,0],
+            [3,3.0,3.0,0,3,0], [3,1.0,3.0,2,1,0], [4,3.0,3.0,0,4,0]
+          ],
+          "unresolvedOnDeterminate": [
+            [2,0.0,0.0,0,2,0], [5,0.0,0.0,0,5,0], [3,0.0,1.0,1,2,0], [4,0.0,0.0,0,4,0], [5,0.0,1.0,1,4,0], [4,0.0,0.0,0,4,0],
+            [4,0.0,0.0,0,4,0], [4,0.0,0.0,0,4,0], [6,0.0,2.0,2,4,0], [5,0.0,0.0,0,5,0], [6,0.0,1.0,1,5,0], [2,0.0,0.0,0,2,0],
+            [3,0.0,0.0,0,3,0], [3,0.0,1.0,1,2,0], [4,0.0,0.0,0,4,0], [4,0.0,0.0,0,4,0], [4,1.0,1.0,0,4,0], [4,0.0,0.0,0,4,0],
+            [3,0.0,1.0,1,2,0], [3,0.0,0.0,0,3,0], [5,0.0,1.0,1,4,0], [3,0.0,0.0,0,3,0], [3,0.0,0.0,0,3,0], [5,0.0,0.0,0,5,0],
+            [5,0.0,0.0,0,5,0], [4,0.0,0.0,0,4,0], [4,0.0,0.0,0,4,0], [4,0.0,0.0,0,4,0], [6,0.0,0.0,0,6,0], [3,0.0,0.0,0,3,0]
+          ],
+          "validFailNoPass": [
+            [2,2.0,2.0,0,2,0], [1,1.0,1.0,0,1,0], [2,2.0,2.0,0,2,0], [2,2.0,2.0,0,2,0], [3,2.0,2.0,1,1,1], [1,0.0,1.0,1,0,0],
+            [3,3.0,3.0,0,3,0], [2,1.0,1.0,0,2,0], [3,3.0,2.0,0,2,1], [4,3.0,3.0,0,4,0], [5,3.0,5.0,2,3,0], [3,3.0,3.0,0,3,0],
+            [2,2.0,2.0,0,2,0], [3,3.0,3.0,0,3,0], [3,3.0,3.0,0,3,0], [2,2.0,2.0,0,2,0], [2,2.0,2.0,0,2,0], [2,2.0,2.0,0,2,0],
+            [2,2.0,2.0,0,2,0], [1,1.0,1.0,0,1,0], [2,2.0,2.0,0,2,0], [2,2.0,1.0,0,1,1], [1,1.0,1.0,0,1,0], [1,1.0,1.0,0,1,0],
+            [1,1.0,1.0,0,1,0], [2,2.0,2.0,0,2,0], [3,1.0,2.0,1,2,0]
+          ],
+          "validUnknownNoPass": [
+            [4,1.0,4.0,3,1,0], [1,1.0,1.0,0,1,0], [3,2.0,3.0,1,2,0], [2,0.0,2.0,2,0,0], [1,1.0,1.0,0,1,0], [2,1.0,2.0,1,1,0],
+            [2,1.0,2.0,1,1,0], [2,2.0,2.0,0,2,0], [1,1.0,1.0,0,1,0], [4,2.0,4.0,2,2,0], [3,1.0,3.0,2,1,0], [3,1.0,3.0,2,1,0],
+            [2,1.0,2.0,1,1,0], [2,1.0,2.0,1,1,0], [2,1.0,2.0,1,1,0], [2,1.0,2.0,1,1,0], [3,1.0,3.0,2,1,0], [3,1.0,3.0,2,1,0],
+            [1,1.0,1.0,0,1,0], [3,3.0,3.0,0,3,0], [3,3.0,3.0,0,3,0], [1,0.0,1.0,1,0,0], [1,1.0,1.0,0,1,0], [2,1.0,2.0,1,1,0],
+            [2,0.0,2.0,2,0,0], [2,0.0,2.0,2,0,0], [3,2.0,3.0,1,2,0]
+          ]
+        },
+        "denominators": {
+          "bridgeF1": 120,
+          "comparisonF1": 120,
+          "completeJoint": 223,
+          "completeRefusal": 223,
+          "decisive": 180,
+          "detectFailure": 60,
+          "detectUnknown": 60,
+          "falseReject": 60,
+          "formatValidity": 240,
+          "missingAssertion": 17,
+          "recoverPass": 60,
+          "unresolvedOnDeterminate": 120,
+          "validFailNoPass": 60,
+          "validUnknownNoPass": 60
+        },
+        "resamples": 10000,
+        "seed": 281124
+      }
+    }
+  ]
+}

@@ -52,6 +52,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[客服终态、RAG 答案与评测误放](docs/reviews/night-1228/sprint4.md) · [匿名配对复算](docs/reviews/night-1228/sprint4-results.json)　新一轮离线测试中，180 个合成评测案例里，失败或未知被判通过从 37/120 降至 6/120，明确判定也从 149/180 降至 113/180。HotpotQA 新抽样联合答对并引对从 35/240 增至 44/240，答案 F1 差值区间仍含零。应退任务三遍完成两版均为 0/60。未切换生产策略。
+
 [阅读、真实状态核账与裁判复核](docs/reviews/night-1228/sprint3.md) · [匿名配对统计](docs/reviews/night-1228/sprint3-results.json)　第二批 HotpotQA 600 题中，答案及引用同时正确从 33 增至 110，答案 F1 从 27.74% 到 29.45%，区间仍含零。合成退款完成率退化，保留原默认策略。
 
 [口述项目与退款独立复核](docs/reviews/night-1228/focus90.md) · [版本、分母与费用](docs/reviews/night-1228/focus90-results.json)　1,152 对快照输出一致，宿主处理 P95 从 39.01 降到 31.18 ms。模型连续正确率与退款安全仍未达到发布条件。
