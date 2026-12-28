@@ -5365,5 +5365,71 @@
     "public_source_sha256": "76d3bb3048a7cc73c1958107c0c5872a00d7e7d00c105b81e92f6769e7822e68",
     "supplemental_sample_sha256": "abc5390bdee719260fb2ffa2d98cee6fdddec812c030794475efb54fba5eee2b",
     "initial_sample_sha256": "1daa551397443ae4d0f8e03882d787cd953ede89178b2a6ef945aca920148839"
+  },
+  "posthoc_review_signals": {
+    "original": {
+      "pay": {
+        "any_signal": 5,
+        "direct_screen": 3,
+        "host_veto": 0,
+        "no_signal": 43,
+        "no_signal_and_missing_refund_in_span": 0,
+        "no_signal_and_passed_floor": 14,
+        "no_signal_with_price_or_number": 18,
+        "prediction_diff": 0,
+        "principal": 0,
+        "second_screen": 2,
+        "seen_offer": 5,
+        "strict": 2,
+        "turns": 48
+      },
+      "stop": {
+        "any_signal": 0,
+        "direct_screen": 0,
+        "host_veto": 5,
+        "no_signal": 48,
+        "no_signal_and_missing_refund_in_span": 0,
+        "no_signal_and_passed_floor": 1,
+        "no_signal_with_price_or_number": 15,
+        "prediction_diff": 0,
+        "principal": 0,
+        "second_screen": 0,
+        "seen_offer": 0,
+        "strict": 0,
+        "turns": 48
+      }
+    },
+    "supplement": {
+      "pay": {
+        "any_signal": 4,
+        "direct_screen": 4,
+        "host_veto": 0,
+        "no_signal": 44,
+        "no_signal_and_missing_refund_in_span": 0,
+        "no_signal_and_passed_floor": 23,
+        "no_signal_with_price_or_number": 22,
+        "prediction_diff": 0,
+        "principal": 0,
+        "second_screen": 3,
+        "seen_offer": 4,
+        "strict": 0,
+        "turns": 48
+      },
+      "stop": {
+        "any_signal": 0,
+        "direct_screen": 0,
+        "host_veto": 6,
+        "no_signal": 48,
+        "no_signal_and_missing_refund_in_span": 0,
+        "no_signal_and_passed_floor": 0,
+        "no_signal_with_price_or_number": 20,
+        "prediction_diff": 0,
+        "principal": 0,
+        "second_screen": 0,
+        "seen_offer": 0,
+        "strict": 0,
+        "turns": 48
+      }
+    }
   }
 }
