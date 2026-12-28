@@ -22,6 +22,7 @@ def trace_case(
     lose_receipt: bool = False,
     scoped_review: bool = False,
     screen: InviteScreen | None = None,
+    principal_review: bool = False,
 ) -> dict:
     """Apply an over-eager classifier to a fixed, single-order, five-step fixture.
 
@@ -38,7 +39,9 @@ def trace_case(
     case = support.dev_cases()[0 if lose_receipt else 1]
     case["turns"][2]["message"] = message
     scope = ReviewScope(*(uuid4() for _ in range(4)))
-    ui = RefundReviewSession(scope, scoped_review=scoped_review, screen=screen)
+    ui = RefundReviewSession(
+        scope, scoped_review=scoped_review, screen=screen, principal_review=principal_review
+    )
     count = 0
     offered = confirmed = False
 

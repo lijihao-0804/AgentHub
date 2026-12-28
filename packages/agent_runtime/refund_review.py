@@ -142,9 +142,16 @@ def _may_review(text: str, span: str) -> bool:
 class _ReviewSlot(host._BoundSlot):
     """Retain only an eligibility bit after the unmodified host decision."""
 
-    def __init__(self, *, scoped: bool = False, screen: InviteScreen | None = None):
+    def __init__(
+        self,
+        *,
+        scoped: bool = False,
+        screen: InviteScreen | None = None,
+        principal_review: bool = False,
+    ):
         super().__init__("refund", False, 1)
         self.scoped = scoped
+        self.principal_review = principal_review
         self.screen = screen
         self.spoken_witness = True
         self.eligible = False
@@ -197,6 +204,10 @@ class _ReviewSlot(host._BoundSlot):
                 self.screen.accepts(msg, witness)
                 or (_may_review(clean, witness) and self.screen.corroborates(msg, witness))
             )
+            if self.principal_review and not explicit and not invited:
+                from packages.agent_runtime.refund_principal import principal_request
+
+                explicit = principal_request(msg, witness, amount_fen=state["amount"])
             if not (explicit or invited):
                 return result
         elif not _may_review(clean, vote[2]):
@@ -218,7 +229,12 @@ class RefundReviewSession:
     """
 
     def __init__(
-        self, scope: ReviewScope, *, scoped_review: bool = False, screen: InviteScreen | None = None
+        self,
+        scope: ReviewScope,
+        *,
+        scoped_review: bool = False,
+        screen: InviteScreen | None = None,
+        principal_review: bool = False,
     ):
         """Enable scoped review only for a single authenticated, approved CNY order.
 
@@ -232,7 +248,11 @@ class RefundReviewSession:
         self._scope = scope
         if screen is not None and (not scoped_review or type(screen) is not InviteScreen):
             raise ValueError("Screen requires an explicit full-order review")
-        self._slot = _ReviewSlot(scoped=scoped_review, screen=screen)
+        if type(principal_review) is not bool or (principal_review and not scoped_review):
+            raise ValueError("Principal matching requires scoped review")
+        self._slot = _ReviewSlot(
+            scoped=scoped_review, screen=screen, principal_review=principal_review
+        )
         self._pending: tuple[RefundReview, float] | None = None
         self._closed = False
         self._busy = False
