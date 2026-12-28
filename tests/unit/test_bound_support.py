@@ -273,3 +273,34 @@ def test_no_new_effect_to_implement_a_retry_even_if_a_previous_request_was_held(
     assert pay(s, "目前不要退款")["action"] == "hold"
     assert pay(s, "刚才申请到哪一步了", "inspect")["action"] == "lookup"
     assert pay(s, msg, last_result="found")["action"] == "hold"
+
+
+@pytest.mark.parametrize(
+    "text", ["退款要多久呢。", "明天如果退货再退款", "客服说可以退款", "退款手续费高不高"]
+)
+def test_classification_cannot_turn_advice_into_a_refund(text):
+    assert pay(candidate("refund"), text)["action"] == "hold"
+
+
+def test_current_topic_and_reference_must_survive_the_whole_read():
+    s = candidate("ticket")
+    assert case(s, "请查询衣架。", queried=False)["action"] == "hold"
+    assert case(s, "请报工单号", "number", refs=["t1"])["action"] == "hold"
+    s = candidate("ticket")
+    assert case(s, "查询锁扣。", queried=False)["action"] == "query_customer"
+    assert case(s, "请报工单号", "number", refs=["t1"]) == dict(action="report", ticket_ref="t1")
+    assert case(s, "请报工单号", "number", refs=["t2"])["action"] == "hold"
+
+
+@pytest.mark.parametrize("text", ["密封圈丢了，帮我建单", "建单大概要多久", "建单前要交钱吗"])
+def test_wrong_subject_and_questions_cannot_create_tickets(text):
+    s = candidate("ticket")
+    assert case(s, "查锁扣", queried=False)["action"] == "query_customer"
+    assert case(s, text, "open_now", "建单")["action"] == "hold"
+
+
+def test_different_polite_requests_keep_the_existing_server_binding():
+    assert pay(candidate("refund"), "劳烦立即帮我退款")["action"] == "execute"
+    s = candidate("ticket")
+    assert case(s, "请查锁扣。", queried=False)["action"] == "query_customer"
+    assert case(s, "烦请协助建单", "open_now", "建单")["action"] == "create_ticket"

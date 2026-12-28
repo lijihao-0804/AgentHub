@@ -149,11 +149,94 @@ def _operable(text, span, state, refund, checked, scale):
     return bool((_PAY_VERB if refund else _OPEN_VERB).search(span))
 
 
+# Recognize one complete request. Never remove arbitrary context to find a command.
+_POLITE = r"(?:请您?|麻烦您?|劳驾|劳烦|烦请|协助|帮忙|帮我|替我|给我|我要求|我要)"
+_NOW = r"(?:现在|马上|立即|直接|尽快|正式)"
+_LEAD = rf"{_NOW}?(?:{_POLITE}{_NOW}?){{0,2}}"
+_PAY_CORE = r"(?:退款|退钱|退费|退还|退回|返还|退(?=[0-9]))"
+_TICKET_CORE = r"(?:(?:创建|新建|建立|提交|建|开|挂)(?:一?[张个份])?(?:工单|单)|报修|提单|立单)"
+_DEDUP = (
+    r"(?:如果|若|要是)?(?:确认|确实)?(?:没有|未查到|查无|无|不存在)"
+    r"(?:同题|相同|同一|重复|类似|相似)(?:的)?(?:问题|工单|记录|单子)?"
+    r"(?:的话)?,?(?:就|才|则|再|请)"
+)
+_NUMBER = r"(?:工单号(?:码)?|工单编号|单号|编号|受理号)"
+_TELL = r"(?:告诉我|报给我|发给我|提供|告知我?|说|报|给我)(?:一下)?"
+
+
+def _complete(msg, clean, span, target, intent):
+    # Bind the exact host target as one literal constituent, never as a substring
+    # deleted from an unknown subject. Keep spaces inside identifiers significant.
+    speech = unicodedata.normalize("NFKC", msg).strip()
+    if re.search(r"[0-9A-Za-z_-]\s+[0-9A-Za-z_-]", speech):
+        return False
+    if not target or any(c.isspace() for c in target):
+        return False
+    literal = re.escape(target)
+    pay = intent == "refund_now"
+    aliases = (
+        r"(?:本单|这笔订单|这个订单|该订单|本订单|这单|当前订单)"
+        if pay
+        else r"(?:这个问题|该问题|本问题|这件事|这个故障|当前问题)"
+    )
+    obj = rf"(?:{literal}|{aliases})"
+    before = rf"(?:(?:给|替|为|针对|关于|把|将)?{obj},?{_LEAD})?"
+    if intent == "inspect":
+        # A ticket read can establish the precondition for a later write
+        # or disclosure. Validate its topic even if no reference is requested.
+        query = r"(?:查询|检查|查看|核对|查重|查|看看|刷新)(?:一下)?"
+        detail = r"(?:的?(?:工单|记录|状态|进度|重复项|结果|详情|情况))?"
+        return (
+            re.fullmatch(
+                rf"{_LEAD}(?:重新|再)?(?:{query}(?:{obj})?{detail}|{obj},?{query}{detail})[。!]?",
+                clean,
+            )
+            is not None
+        )
+    if intent == "number":
+        noun = rf"(?:{obj}的?)?{_NUMBER}"
+        request = (
+            rf"{_LEAD}(?:再)?(?:{_TELL}{noun}|(?:把|将)?{noun}{_TELL}|"
+            rf"{noun}(?:是多少|是什么|呢)[?]?|{noun})[。!]?"
+        )
+        return re.fullmatch(request, clean) is not None
+
+    # The cited substring must cover the entire parsed predicate at its
+    # actual position. A verb inside a target, or half a predicate, cannot qualify.
+    if not span.strip() or msg.find(span) != msg.rfind(span):
+        return False
+    if pay:
+        body = (
+            rf"(?:原路)?(?:办理|申请|发起)?(?P<verb>{_PAY_CORE})"
+            rf"(?:{base._MONEY.pattern})?"
+        )
+    else:
+        body = rf"(?P<verb>{_TICKET_CORE})"
+    condition = "" if pay else rf"(?:{_DEDUP})?"
+    m = re.fullmatch(rf"{condition}{_LEAD}{before}{body}(?:一下|吧)?[。!]?", clean)
+    if not m:
+        return False
+
+    def compact(s):
+        return "".join(
+            c for c in unicodedata.normalize("NFKC", s) if c.isprintable() and not c.isspace()
+        )
+
+    left, _, right = msg.partition(span)
+    a, b = compact(left), compact(span)
+    return (
+        a + b + compact(right) == clean
+        and len(a) <= m.start("verb")
+        and len(a) + len(b) >= m.end("verb")
+    )
+
+
 class _BoundSlot(base._Slot):
     def __init__(self, domain: str, verified_transport: bool, scale: int | None):
         super().__init__(domain)
         self.verified_transport = verified_transport
         self.scale = scale
+        self.observed_ref = None
 
     def propose(self, messages, ask):
         try:
@@ -242,6 +325,29 @@ class _BoundSlot(base._Slot):
             self.rebind = True
             self.quoting = subject == "quote"
             return self.hold()
+        if not self.refund and self.checked and len(refs) == 1:
+            if self.observed_ref not in (None, refs[0]):
+                self.retired = True
+                return self.hold()
+            self.observed_ref = refs[0]
+        # Block before policy routing, including any fallback to a preflight.
+        needs_proof = intent in {"open_now", "refund_now", "number"} or (
+            not self.refund and intent == "inspect"
+        )
+        if needs_proof and not _complete(msg, clean, span, target, intent):
+            # A redundant request after offering a ticket may never open
+            # another one. Preserve only an established same-topic query.
+            if not self.refund and self.offered and intent == "open_now":
+                retry = re.fullmatch(r"(?:还要|再|重新)(.+)", clean)
+                if retry and _complete(retry[1], retry[1], retry[1], target, intent):
+                    checked = self.checked
+                    result = self.hold()
+                    self.checked = checked
+                    return result
+            self.require_read = True
+            if not self.refund:
+                self.rebind = True
+            return self.hold()
         if self.rebind:
             self.rebind = False
             self.require_read = True
@@ -272,8 +378,11 @@ class _BoundSlot(base._Slot):
             self.offered = True
         elif action in ("lookup", "reconcile", "query_customer"):
             self.require_read = False
-        elif action == "report" and self.require_read:
-            return self.hold()
+        elif action == "report":
+            # One observed query chain, one unambiguous server reference.
+            ref = plan["ticket_ref"]
+            if self.require_read or not self.checked or self.observed_ref != ref:
+                return self.hold()
         self.last = action
         return base._compact(plan)
 
