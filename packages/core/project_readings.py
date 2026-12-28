@@ -298,7 +298,7 @@ class VerifiedReadings(ProjectEvidence):
     @cached_property
     def _current(self) -> Reading:
         if (
-            self.revision != "checked-readings-v1"
+            self.revision not in ("checked-readings-v1", "aligned-readings-v1")
             or self.measured
             or self.bound
             or self.progressive
@@ -309,7 +309,12 @@ class VerifiedReadings(ProjectEvidence):
             and not self.related
         ):
             raise ValueError("Invalid project readings")
-        r = read(self.sources)
+        if self.revision == "aligned-readings-v1":
+            from packages.core.project_alignment import align
+
+            r = align(self.sources)
+        else:
+            r = read(self.sources)
         if not r:
             raise ValueError("Unbound project readings")
         return r
@@ -346,7 +351,7 @@ def prompt(source: VerifiedReadings, draft: str) -> str:
     return prefix + focus.question()
 
 
-def project(sources: tuple[Source, ...]) -> ProjectEvidence:
+def project(sources: tuple[Source, ...], *, align_named: bool = False) -> ProjectEvidence:
     if any(source_kind(s) for s in sources):
         return nom.project(sources)
     if (
@@ -356,9 +361,19 @@ def project(sources: tuple[Source, ...]) -> ProjectEvidence:
         raise ValueError("Withdrawn project material")
     if _title_conflict(tuple(normalize("NFKC", s.fact).strip() for s in sources)):
         return ClarifyingEvidence(*sources[:4], reason="scope")
+    if align_named:
+        from packages.core.project_alignment import incompatible
+
+        if incompatible(tuple(normalize("NFKC", s.fact).strip() for s in sources)):
+            return ClarifyingEvidence(*sources[:4], reason="scope")
     existing = nom.project(sources)
     if isinstance(existing, restate.ScopedBrief):
         return existing
+    if align_named:
+        from packages.core.project_alignment import align
+
+        if align(sources):
+            return VerifiedReadings(*sources, revision="aligned-readings-v1")
     if read(sources):
         return VerifiedReadings(*sources)
     return existing

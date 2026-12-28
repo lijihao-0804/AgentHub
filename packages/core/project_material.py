@@ -570,10 +570,10 @@ def interview_evidence(sources: tuple[Source, ...], *, strategy: str) -> Project
 
     if any(withdrawn(s.fact) for s in sources):
         raise ValueError("Withdrawn project material")
-    if strategy == "verified_oral" and sources:
+    if strategy in ("verified_oral", "aligned_oral") and sources:
         from packages.core.project_readings import project
 
-        return project(sources)
+        return project(sources, align_named=strategy == "aligned_oral")
     if strategy == "evidence_oral" and sources:
         from packages.core.project_nomination import project as nominate
 

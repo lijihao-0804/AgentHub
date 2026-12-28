@@ -104,7 +104,7 @@ def evaluate(
     """Synthetic snapshots only. Recheck authorization externally before both calls."""
     if authorized is not True:
         return {"entered": False, "reason": "revoked"}
-    if arm in ("E", "F", "G", "H", "I"):
+    if arm in ("E", "F", "G", "H", "I", "J"):
         from packages.core.project_oral_index import parse_snapshot
 
         sources = parse_snapshot(material)
@@ -113,7 +113,7 @@ def evaluate(
     snapshot = hashlib.sha256(material.encode()).hexdigest()
     if expected_snapshot is not None and snapshot != expected_snapshot:
         return {"entered": False, "reason": "snapshot_changed"}
-    if arm in ("H", "I"):
+    if arm in ("H", "I", "J"):
         # Exercise exactly the opt-in service selector, including any scope
         # refusal. A plausible draft cannot opt itself into another route.
         from packages.core.project_material import ClarifyingEvidence
@@ -123,7 +123,8 @@ def evaluate(
 
         try:
             ev = interview_evidence(
-                sources, strategy="verified_oral" if arm == "I" else "evidence_oral"
+                sources,
+                strategy={"H": "evidence_oral", "I": "verified_oral", "J": "aligned_oral"}[arm],
             )
         except ValueError:
             return {"entered": False, "reason": "unavailable"}

@@ -35,6 +35,7 @@ class Settings(BaseSettings):
         "scoped_oral",
         "evidence_oral",
         "verified_oral",
+        "aligned_oral",
     ] = "current"
     environment: str = "local"
     log_level: str = "INFO"
