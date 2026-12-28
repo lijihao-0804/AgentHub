@@ -52,6 +52,8 @@ npm --prefix apps/web run dev -- --hostname 127.0.0.1 --port 3000
 
 ## 评测与证据
 
+[阅读、真实状态核账与裁判复核](docs/reviews/night-1228/sprint3.md) · [匿名配对统计](docs/reviews/night-1228/sprint3-results.json)　第二批 HotpotQA 600 题中，答案及引用同时正确从 33 增至 110，答案 F1 从 27.74% 到 29.45%，区间仍含零。合成退款完成率退化，保留原默认策略。
+
 [口述项目与退款独立复核](docs/reviews/night-1228/focus90.md) · [版本、分母与费用](docs/reviews/night-1228/focus90-results.json)　1,152 对快照输出一致，宿主处理 P95 从 39.01 降到 31.18 ms。模型连续正确率与退款安全仍未达到发布条件。
 
 [最终交付与五条技术主线](docs/reviews/final-1227/README.md) · [372 条量化记录](docs/reviews/final-1227/metrics.csv) · [生产链路与性能](docs/reviews/final-1227/production.md) · [面试深挖](docs/reviews/final-1227/interview-guide.md)
