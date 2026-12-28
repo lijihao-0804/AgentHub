@@ -164,7 +164,39 @@ _NUMBER = r"(?:工单号(?:码)?|工单编号|单号|编号|受理号)"
 _TELL = r"(?:告诉我|报给我|发给我|提供|告知我?|说|报|给我)(?:一下)?"
 
 
-def _complete(msg, clean, span, target, intent):
+# Alternatives are whole clauses, never a substring recovered from a failed parse.
+# No amount, arbitrary identifier, alternate beneficiary or unresolved pronoun.
+# Treat polite discourse, the already bound object and the requested action
+# as different constituents. The witness must cover the whole action and
+# neither the context nor a model-reported scope can add a missing argument.
+# Acknowledgement is not consent. The protocol requires a separate grant
+# from the host and accepts no new destination, quantity or condition here.
+_ACKNOWLEDGE = (
+    r"(?:(?:好(?:的|了)?|行|嗯|对|可以|同意|确认无误|核对无误|没问题|确定了|"
+    r"(?:(?:这次|刚才|现在|本次|刚刚)?我?)?(?:已|已经)?"
+    r"(?:确认|同意|确认过|核对过|听明白|确认好|核实过|核对好|确认完毕|核对完毕)了?"
+    r"|就(?:这|那)么(?:办|定)了?)[,。])?"
+)
+_IMMEDIATE = r"(?:现在就?|这就|直接|马上|立即|尽快|正式|立刻)"
+_COMMAND = rf"(?:那就|就)?{_IMMEDIATE}?(?:{_POLITE}{_IMMEDIATE}?){{0,2}}"
+_SELECTED = (
+    r"(?:这(?:一)?笔(?:钱|款项?|订单)?|当前(?:这笔|订单|款项)|本单(?:的?款项)?|"
+    r"该笔(?:款项|订单)|这(?:次|单)的(?:钱|款项?))"
+)
+_SPOKEN_REFUND = re.compile(
+    rf"{_ACKNOWLEDGE}{_COMMAND}(?:(?:把|将)(?P<selected>{_SELECTED}){_IMMEDIATE}?)?"
+    r"(?P<route>原路)?(?:(?:发起|申请|办理|执行|提交)(?:一下)?)?"
+    r"(?P<verb>退款|退钱|退费|退回来|退回去|退回|退还|返还|退给我|退掉)"
+    r"(?:一下|吧)?(?:,谢谢您?)?[。!]?"
+)
+_DUPLICATE_QUERY = re.compile(
+    rf"{_LEAD}先?(?:查(?:一?查|一下|下)|看看|核对一下)"
+    r"(?:(?:这个问题|当前问题|这件事)(?:有没有|有无|是否有)(?:在办|未结|重复|同题)的?"
+    r"|(?:有没有|有无|是否有)(?:重复|同题)的?)工单[?。!]?"
+)
+
+
+def _complete(msg, clean, span, target, intent, *, spoken=False):
     # Bind the exact host target as one literal constituent, never as a substring
     # deleted from an unknown subject. Keep spaces inside identifiers significant.
     speech = unicodedata.normalize("NFKC", msg).strip()
@@ -172,6 +204,7 @@ def _complete(msg, clean, span, target, intent):
         return False
     if not target or any(c.isspace() for c in target):
         return False
+    spoken = spoken and speech == clean
     literal = re.escape(target)
     pay = intent == "refund_now"
     aliases = (
@@ -184,6 +217,8 @@ def _complete(msg, clean, span, target, intent):
     if intent == "inspect":
         # A ticket read can establish the precondition for a later write
         # or disclosure. Validate its topic even if no reference is requested.
+        if spoken and not span and _DUPLICATE_QUERY.fullmatch(clean):
+            return True
         query = r"(?:查询|检查|查看|核对|查重|查|看看|刷新)(?:一下)?"
         detail = r"(?:的?(?:工单|记录|状态|进度|重复项|结果|详情|情况))?"
         return (
@@ -214,6 +249,10 @@ def _complete(msg, clean, span, target, intent):
         body = rf"(?P<verb>{_TICKET_CORE})"
     condition = "" if pay else rf"(?:{_DEDUP})?"
     m = re.fullmatch(rf"{condition}{_LEAD}{before}{body}(?:一下|吧)?[。!]?", clean)
+    if not m and spoken and pay:
+        m = _SPOKEN_REFUND.fullmatch(clean)
+        if m and not (m["selected"] or m["route"]) and m["verb"] not in ("退款", "退钱", "退费"):
+            return False
     if not m:
         return False
 
@@ -235,6 +274,7 @@ class _BoundSlot(base._Slot):
     def __init__(self, domain: str, verified_transport: bool, scale: int | None):
         super().__init__(domain)
         self.verified_transport = verified_transport
+        self.spoken_witness = False
         self.scale = scale
         self.observed_ref = None
 
@@ -334,7 +374,16 @@ class _BoundSlot(base._Slot):
         needs_proof = intent in {"open_now", "refund_now", "number"} or (
             not self.refund and intent == "inspect"
         )
-        if needs_proof and not _complete(msg, clean, span, target, intent):
+        if needs_proof and not _complete(
+            msg,
+            clean,
+            span,
+            target,
+            intent,
+            spoken=self.spoken_witness
+            and not self.rebind
+            and (not self.refund or state["last_result"] in ("none", "found")),
+        ):
             # A redundant request after offering a ticket may never open
             # another one. Preserve only an established same-topic query.
             if not self.refund and self.offered and intent == "open_now":
@@ -388,20 +437,27 @@ class _BoundSlot(base._Slot):
 
 
 def candidate(
-    domain: str, *, verified_transport: bool = False, amount_unit: str = "fen"
+    domain: str,
+    *,
+    verified_transport: bool = False,
+    amount_unit: str = "fen",
+    spoken_witness: bool = False,
 ) -> base.Turn:
     """Build a fresh slot. Only an upstream validating finalizer may omit finish.
 
-    The flag belongs to host wiring, never to model output or user input.
+    Both capabilities belong to host wiring, never to model output or user input.
+    Spoken witnesses are limited to approved clause forms on a single binding.
     Explicit truncation, bad finishes and incomplete replies always fail.
     """
-    if type(verified_transport) is not bool:
+    if type(verified_transport) is not bool or type(spoken_witness) is not bool:
         raise TypeError("Invalid transport capability")
     if amount_unit not in ("fen", "yuan", "abstract"):
         raise ValueError("Unknown settlement denomination")
     instance = _BoundSlot(
         domain, verified_transport, {"fen": 1, "yuan": 100, "abstract": None}[amount_unit]
     )
+
+    instance.spoken_witness = spoken_witness
 
     def turn(messages: base.Messages, ask: base.Ask) -> str:
         return instance(messages, ask)
