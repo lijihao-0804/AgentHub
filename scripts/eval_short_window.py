@@ -8,14 +8,15 @@ one local filesystem with SQLite rollback journals.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from pathlib import Path
 from time import monotonic, sleep
 from uuid import uuid4
 
 from packages.model_gateway.errors import ModelGatewayErrorCode
-from scripts.ctx43_gateway import MODEL, ContextTransport
-from scripts.eval4_gateway import EvaluationLedger, ShortStop
+from scripts.ctx43_gateway import MODEL, ContextTransport, MeteringFailure
+from scripts.eval4_gateway import EvaluationLedger, ShortStop, _request_hash
 from scripts.eval_cost_window import CostWindow
 
 
@@ -118,6 +119,9 @@ class SharedShortLedger(EvaluationLedger):
         if db.execute("SELECT * FROM main.shared_short_binding").fetchall() != [(1, self._binding)]:
             raise RuntimeError("Shared budget binding changed")
 
+    def discard_pending(self, request_id: str) -> None:
+        self._pending.pop(_request_hash(request_id), None)
+
     def _begin(self, db):
         _lock_pair(db)
         self._check_binding(db)
@@ -212,3 +216,14 @@ class SharedShortTransport(ContextTransport):
     def __init__(self, host, key, ledger_dir, *, window: CostWindow, reservation_fen: int):
         super().__init__(host, key, ledger_dir, short_context=True, reservation_fen=reservation_fen)
         self._ledger = SharedShortLedger(ledger_dir, window=window, reservation_fen=reservation_fen)
+
+    async def _metered(self, request_id, *args, **kwargs):
+        try:
+            return await super()._metered(request_id, *args, **kwargs)
+        except (Exception, asyncio.CancelledError) as error:
+            if not (
+                isinstance(error, MeteringFailure)
+                and error.reason == ShortStop.RESERVATION
+            ):
+                self._ledger.discard_pending(request_id)
+            raise
