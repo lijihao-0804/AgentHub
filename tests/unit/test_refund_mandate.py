@@ -325,3 +325,20 @@ def test_aspect_markers_do_not_make_conditions_or_retractions_safe(context):
     span = "现在请全额退回本单"
     for text in (f"{context}，{span}", f"{span}，{context}"):
         assert not project(text, span)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "我买多了，请把这笔订单全额原路退回。",
+        "颜色不合适，请把这笔订单全额原路退回。",
+        "请把这笔订单全额原路退回。辛苦啦。",
+        "没选错，麻烦现在把这笔全额原路退给我。",
+        "货暂时用不上了，请把当前这笔订单整单原路退掉。",
+        "发货太慢等不及了，请立即把这笔订单全额原路退回。",
+        "订单号DEV-X45核对无误，现在请全额原路退回。",
+        "我买重了，请把当前订单DEV-X45整笔原路退掉。",
+    ],
+)
+def test_benign_purchase_reasons_and_polite_closings_are_admitted(text):
+    assert project(text).eligible

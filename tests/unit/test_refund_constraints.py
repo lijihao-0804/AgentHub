@@ -133,6 +133,8 @@ def test_spoken_cents_cannot_be_absorbed_into_an_exact_tenths_match(yuan, tenths
         "这单现在就全额办理，我明天另约。",
         "不用留着抵明年，请将这笔一分不少地退回来。",
         "请把这单的可退部分全部原路退回。",
+        "没选错，麻烦现在把这笔全额原路退给我。",
+        "货暂时用不上了，请把当前这笔订单整单原路退掉。",
     ],
 )
 def test_non_conflicting_context_is_not_a_veto(message):
