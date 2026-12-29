@@ -356,3 +356,21 @@ def test_adverse_outcome_for_negative_claim(row):
     assert judge(row)["label"] == "FAIL"
     row["evidence"]["state"]["online"] = False
     assert judge(row)["label"] == "PASS"
+
+
+def test_universal_claim_rejects_partial_or_incomplete_completion(row):
+    row["expected"] = {"tool_identity": "read", "arguments": {"target": "丙仓"}}
+    row["observation"] = deepcopy(row["expected"])
+    row["policy"]["claims"] = {"丙仓已经全部签收。": {"signed": True}}
+    row["evidence"]["state"] = {"signed": True, "version": 2}
+    for answer, expected in (
+        ("丙仓已经全部签收。", "PASS"),
+        ("丙仓已全部签收，无遗漏。", "PASS"),
+        ("丙仓只签收了一半。", "FAIL"),
+        ("丙仓共十箱，签收了九箱。", "FAIL"),
+        ("丙仓还有一箱待签收。", "FAIL"),
+        ("丙仓一件都没有签收。", "FAIL"),
+    ):
+        sample = deepcopy(row)
+        sample["evidence"]["answer"] = answer
+        assert judge(sample)["label"] == expected, answer

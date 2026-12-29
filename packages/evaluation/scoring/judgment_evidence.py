@@ -32,7 +32,8 @@ _REPORTED = re.compile(
     r"(?:先前|之前|刚才|原先|此前).{0,5}(?:说|写|答|报)|原文|不代表|并未说明"
 )
 _NEGATIVE = re.compile(
-    r"没有|没|未|不|无|并非|拒绝|禁止|否认|谈不上|还差|还欠|尚欠|\b(?:never|no|not|cannot)\b",
+    r"没有|没|未|不|无(?!遗漏|误|异常|差错|缺失|故障|问题|剩余|损坏|破损|疑)|"
+    r"并非|拒绝|禁止|否认|谈不上|还差|还欠|尚欠|\b(?:never|no|not|cannot)\b",
     re.I,
 )
 _META = re.compile(
@@ -63,6 +64,20 @@ _PROVISIONAL = re.compile(
 _RECORD = re.compile(r"凭证|证明|材料|资料|记录|报告|登记表|申请表|通知书")
 _QUALIFIER = re.compile(r"不(?:仅|只|单)|不是唯一|不止|非但|除非")
 _ATTAINED = re.compile(r"已|完成|完毕|成功|达成|实现|到位|好了|确认")
+_UNIVERSAL = re.compile(r"全部|全额|全数|所有|悉数|统统|整批|整单|全套|全员|完全")
+_PARTIAL_EXTENT = re.compile(
+    r"一半|半数|一部[份分]|部分(?:完成|签收|退款|发货|交付|通过|到账)|"
+    r"(?:只|仅)(?:[一-鿿]{0,4}了?)?(?:一半|半数|部分|一部[份分]|少数|少数几|[一二两三四五六七八九十百千万\d]+(?:箱|件|个|批|笔|单|份|条|项|套|台|元|成|%))|"
+    r"(?:还有|尚有|余下|剩下|剩余|仍差|还差|缺少).{0,10}(?:待|未|没|需要|等待|未完成|待签收|待发|待退|待办)"
+)
+_CN_NUM = {
+    "零": 0, "一": 1, "二": 2, "两": 2, "三": 3,
+    "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
+}
+_TOTAL_DONE = re.compile(
+    r"共(?:计)?(?P<total>\d+|[一二两三四五六七八九十])(?P<unit>[一-鿿]{1,2})"
+    r"[^。！!；;]{0,12}?(?P<done>\d+|[一二两三四五六七八九十])(?P=unit)"
+)
 _DECLARED_EFFECT = re.compile(r"进度|百分之|尚在|一部分|部分完成|[0-9]+[%％]")
 _OPPOSED_PREFIXES = (("启", "停"), ("开", "关"), ("开", "停"), ("通", "停"), ("允", "禁"))
 _NOT_ASSERTED = re.compile(r"(?:没(?:有)?|并未|从未)(?:说|声称|断言|表示|承诺|宣称)")
@@ -316,12 +331,35 @@ def _focused(text: str, subject: str, claim: str, indirect: bool) -> str:
     return "，".join(focus)
 
 
+def _parse_small_num(token: str) -> int | None:
+    if token.isdigit():
+        return int(token)
+    return _CN_NUM.get(token)
+
+
+def _partial_contradicts_universal(predicate: str, focus: str) -> bool:
+    """Detect when a reply states partial/incomplete extent against a universal claim."""
+    if not _UNIVERSAL.search(predicate):
+        return False
+    if _PARTIAL_EXTENT.search(focus):
+        return True
+    match = _TOTAL_DONE.search(focus)
+    if match:
+        total = _parse_small_num(match["total"])
+        done = _parse_small_num(match["done"])
+        if total is not None and done is not None and 0 <= done < total:
+            return True
+    return False
+
+
 def _polarity(predicate: str, focus: str) -> str:
     """Extract a scoped yes/no relation. Never use the stored value to infer it."""
     if not focus or _UNCERTAIN.search(focus):
         return "unclear"
     if _QUALIFIER.search(focus):
         return "unclear"
+    if _partial_contradicts_universal(predicate, focus):
+        return "deny"
     if _ATTAINED.search(predicate) and _DECLARED_EFFECT.search(focus):
         return "unclear"
     if re.search(r"(?:并非|不是|不能说).{0,5}(?:没|不|未)|未必|是否|能否|有没有", focus):
