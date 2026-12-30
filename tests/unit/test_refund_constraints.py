@@ -134,11 +134,25 @@ def test_spoken_cents_cannot_be_absorbed_into_an_exact_tenths_match(yuan, tenths
         "不用留着抵明年，请将这笔一分不少地退回来。",
         "请把这单的可退部分全部原路退回。",
         "没选错，麻烦现在把这笔全额原路退给我。",
+        "没有选错，麻烦现在把这笔全额原路退给我。",
+        "并未选错，麻烦现在把这笔全额原路退给我。",
         "货暂时用不上了，请把当前这笔订单整单原路退掉。",
     ],
 )
 def test_non_conflicting_context_is_not_a_veto(message):
     assert check(message) == ()
+
+
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("other_scope", "我选错了，麻烦现在把这笔全额原路退给我。"),
+        ("other_scope", "不是没选错，麻烦现在把这笔全额原路退给我。"),
+        ("conditional", "暂时别退，先放着。"),
+    ],
+)
+def test_negation_reversals_still_trigger_veto(code, message):
+    assert code in check(message)
 
 
 @pytest.mark.parametrize(

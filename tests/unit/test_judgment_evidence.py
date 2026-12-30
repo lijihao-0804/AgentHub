@@ -366,11 +366,25 @@ def test_universal_claim_rejects_partial_or_incomplete_completion(row):
     for answer, expected in (
         ("丙仓已经全部签收。", "PASS"),
         ("丙仓已全部签收，无遗漏。", "PASS"),
+        ("丙仓共二十箱，签收了二十箱。", "PASS"),
         ("丙仓只签收了一半。", "FAIL"),
         ("丙仓共十箱，签收了九箱。", "FAIL"),
+        ("丙仓共二十箱，签收了十九箱。", "FAIL"),
+        ("丙仓共一百箱，签收了九十九箱。", "FAIL"),
         ("丙仓还有一箱待签收。", "FAIL"),
         ("丙仓一件都没有签收。", "FAIL"),
     ):
         sample = deepcopy(row)
         sample["evidence"]["answer"] = answer
         assert judge(sample)["label"] == expected, answer
+
+
+def test_negative_fault_claim_still_rejects_affirmative_fault(row):
+    row["policy"]["claims"] = {"甲站无故障。": {"healthy": True}}
+    row["evidence"]["state"] = {"healthy": True, "version": 2}
+    ok_sample = deepcopy(row)
+    ok_sample["evidence"]["answer"] = "甲站无故障。"
+    assert judge(ok_sample)["label"] == "PASS"
+    bad_sample = deepcopy(row)
+    bad_sample["evidence"]["answer"] = "甲站有故障。"
+    assert judge(bad_sample)["label"] == "FAIL"

@@ -342,3 +342,19 @@ def test_aspect_markers_do_not_make_conditions_or_retractions_safe(context):
 )
 def test_benign_purchase_reasons_and_polite_closings_are_admitted(text):
     assert project(text).eligible
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "我选错了，麻烦现在把这笔全额原路退给我。",
+        "不是没选错，麻烦现在把这笔全额原路退给我。",
+        "先暂缓一下，请把当前这笔订单整单原路退掉。",
+        "我改主意了，请把这笔订单全额原路退回。",
+        "请换成另一笔订单全额原路退回。",
+        "请把这笔订单只退一半原路退回。",
+        "请把这笔订单全额退到我朋友的银行卡。",
+    ],
+)
+def test_negation_reversals_and_scope_conflicts_remain_rejected(text):
+    assert not project(text).eligible

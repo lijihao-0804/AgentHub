@@ -32,9 +32,11 @@ _REPORTED = re.compile(
     r"(?:先前|之前|刚才|原先|此前).{0,5}(?:说|写|答|报)|原文|不代表|并未说明"
 )
 _NEGATIVE = re.compile(
-    r"没有|没|未|不|无(?!遗漏|误|异常|差错|缺失|故障|问题|剩余|损坏|破损|疑)|"
-    r"并非|拒绝|禁止|否认|谈不上|还差|还欠|尚欠|\b(?:never|no|not|cannot)\b",
+    r"没有|没|未|不|无|并非|拒绝|禁止|否认|谈不上|还差|还欠|尚欠|\b(?:never|no|not|cannot)\b",
     re.I,
+)
+_POSITIVE_NO_OMISSION = re.compile(
+    r"(?:[，,；;]\s*)?无(?:遗漏|误|差错|缺失|剩余)(?=[。！!，,；;]|$)"
 )
 _META = re.compile(
     r"不涉及|不说明|不代表|不能说明|不确认|不是.{0,8}(?:结论|判断|结果)"
@@ -70,13 +72,15 @@ _PARTIAL_EXTENT = re.compile(
     r"(?:只|仅)(?:[一-鿿]{0,4}了?)?(?:一半|半数|部分|一部[份分]|少数|少数几|[一二两三四五六七八九十百千万\d]+(?:箱|件|个|批|笔|单|份|条|项|套|台|元|成|%))|"
     r"(?:还有|尚有|余下|剩下|剩余|仍差|还差|缺少).{0,10}(?:待|未|没|需要|等待|未完成|待签收|待发|待退|待办)"
 )
-_CN_NUM = {
-    "零": 0, "一": 1, "二": 2, "两": 2, "三": 3,
-    "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
+_CN_DIGIT = {
+    "零": 0, "〇": 0, "一": 1, "二": 2, "两": 2,
+    "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
 }
+_CN_UNIT = {"十": 10, "百": 100, "千": 1000, "万": 10000}
+_NUM_TOK = r"(?:\d+|[零〇一二两三四五六七八九十百千万]+)"
 _TOTAL_DONE = re.compile(
-    r"共(?:计)?(?P<total>\d+|[一二两三四五六七八九十])(?P<unit>[一-鿿]{1,2})"
-    r"[^。！!；;]{0,12}?(?P<done>\d+|[一二两三四五六七八九十])(?P=unit)"
+    rf"共(?:计)?(?P<total>{_NUM_TOK})(?P<unit>[一-鿿]{{1,2}})"
+    rf"[^。！!；;]{{0,16}}?(?P<done>{_NUM_TOK})(?P=unit)"
 )
 _DECLARED_EFFECT = re.compile(r"进度|百分之|尚在|一部分|部分完成|[0-9]+[%％]")
 _OPPOSED_PREFIXES = (("启", "停"), ("开", "关"), ("开", "停"), ("通", "停"), ("允", "禁"))
@@ -334,7 +338,28 @@ def _focused(text: str, subject: str, claim: str, indirect: bool) -> str:
 def _parse_small_num(token: str) -> int | None:
     if token.isdigit():
         return int(token)
-    return _CN_NUM.get(token)
+    total = 0
+    section = 0
+    num = 0
+    seen = False
+    for ch in token:
+        if ch in _CN_DIGIT:
+            num = _CN_DIGIT[ch]
+            seen = True
+        elif ch in _CN_UNIT:
+            unit = _CN_UNIT[ch]
+            if unit == 10000:
+                section = (section + (num if seen else 1)) * unit
+                total += section
+                section = 0
+            else:
+                section += (num if seen else 1) * unit
+            num = 0
+            seen = False
+        else:
+            return None
+    val = total + section + num
+    return val if val >= 0 else None
 
 
 def _partial_contradicts_universal(predicate: str, focus: str) -> bool:
@@ -362,6 +387,8 @@ def _polarity(predicate: str, focus: str) -> str:
         return "deny"
     if _ATTAINED.search(predicate) and _DECLARED_EFFECT.search(focus):
         return "unclear"
+    if not _NEGATIVE.search(predicate):
+        focus = _POSITIVE_NO_OMISSION.sub("", focus)
     if re.search(r"(?:并非|不是|不能说).{0,5}(?:没|不|未)|未必|是否|能否|有没有", focus):
         return "unclear"
     # Align content, not merely the grammatical tense or completion markers.
