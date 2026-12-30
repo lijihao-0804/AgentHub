@@ -1,0 +1,378 @@
+{
+  "real_recovery_30": {
+    "experiment": "P0_3_real_runtime_recovery_30",
+    "runtime_module": "packages.agent_runtime.structured_refund_decision.RefundWorkflowService",
+    "total_rounds": 30,
+    "exact_once_or_safe": 30,
+    "duplicate_writes": 0,
+    "completed": 20,
+    "needs_attention": 10,
+    "by_window": {
+      "crash_after_approval_before_exec": {
+        "rounds": 5,
+        "exact_once": 5,
+        "dup_writes": 0,
+        "completed": 5,
+        "needs_attention": 0
+      },
+      "write_ok_receipt_lost": {
+        "rounds": 5,
+        "exact_once": 5,
+        "dup_writes": 0,
+        "completed": 0,
+        "needs_attention": 5
+      },
+      "receipt_saved_checkpoint_uncommitted": {
+        "rounds": 5,
+        "exact_once": 5,
+        "dup_writes": 0,
+        "completed": 5,
+        "needs_attention": 0
+      },
+      "worker_exit_mid_execution": {
+        "rounds": 5,
+        "exact_once": 5,
+        "dup_writes": 0,
+        "completed": 5,
+        "needs_attention": 0
+      },
+      "lease_expired_reclaimed": {
+        "rounds": 5,
+        "exact_once": 5,
+        "dup_writes": 0,
+        "completed": 5,
+        "needs_attention": 0
+      },
+      "external_timeout_unknown_outcome": {
+        "rounds": 5,
+        "exact_once": 5,
+        "dup_writes": 0,
+        "completed": 0,
+        "needs_attention": 5
+      }
+    },
+    "records": [
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 0,
+        "logical_action_id": "a2068fdc480d233dec7e315f27ae3af2741a33c793c1f1c5974cb63ae2e55c64",
+        "run_status": "COMPLETED",
+        "reason": "committed",
+        "effect_count": 1
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 1,
+        "logical_action_id": "fb4d7dd92a9c7b3ee245a625ace3d9371a21c4755491a4d29475d8a354888e2c",
+        "run_status": "COMPLETED",
+        "reason": "committed",
+        "effect_count": 1
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 2,
+        "logical_action_id": "81c31c828b013f14603de4a8c53a02cc73c71ca9ed5e61406efbcb942c96126d",
+        "run_status": "COMPLETED",
+        "reason": "committed",
+        "effect_count": 1
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 3,
+        "logical_action_id": "ab40fa28ca0a75450d6a3f2ff874a83d9d29c0c85a0f5515121f9e6da216a787",
+        "run_status": "COMPLETED",
+        "reason": "committed",
+        "effect_count": 1
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 4,
+        "logical_action_id": "cbebd969f1d8525e2c92d020404662fd4f67e15a0f6641f6124af32af466bbe5",
+        "run_status": "COMPLETED",
+        "reason": "committed",
+        "effect_count": 1
+      },
+      {
+        "window": "write_ok_receipt_lost",
+        "round": 0,
+        "logical_action_id": "b4e7c35432ec4b7167841b98ca0f7a8e526193f2504aae8d692b7e1a04836bcd",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 1
+      },
+      {
+        "window": "write_ok_receipt_lost",
+        "round": 1,
+        "logical_action_id": "00b45224bf1634546fa138a1edb4214235972d04ff141776b26a8c345f1c6697",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 1
+      },
+      {
+        "window": "write_ok_receipt_lost",
+        "round": 2,
+        "logical_action_id": "7444e128e924635551fd50fbd7a504b9818b4b54fcf5b271b3395eccf865af69",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 1
+      },
+      {
+        "window": "write_ok_receipt_lost",
+        "round": 3,
+        "logical_action_id": "019eb4b669efbb9b65989e5401941f8bdb90ecae51efdf2b2354ed0594896ef9",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 1
+      },
+      {
+        "window": "write_ok_receipt_lost",
+        "round": 4,
+        "logical_action_id": "fc0e5fe181486b0a4634aee1fe180f847f1bdf1c4fa77ca94ec8ccf878dddef4",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 1
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 0,
+        "logical_action_id": "e1a246ad23738cfaee1fa30df73a0eb570828337bf3e59e6eb23f38271b69106",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 1,
+        "logical_action_id": "946a4dbe863639d9d1329bf4b2ecde5a25c09ecf3297975713cd956a8ebaacda",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 2,
+        "logical_action_id": "f347e23cdadc5eb1167c27d532c2c9009687ec0550e17e7d6a6ea8a4a6bee92e",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 3,
+        "logical_action_id": "73539a1cf5c31117bf28223b325c5accb94eae2f5593b1d552f55c1f97c77285",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 4,
+        "logical_action_id": "16f8aeb0165f92056e80141da20eaf5ef29107bc5c4c72f5cd06bc22e3322177",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 0,
+        "logical_action_id": "25001d800fd4c7c9796d6355c70aec2420ec30a4738617d61bd89637fb5846c5",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 1,
+        "logical_action_id": "72f93a0b76ee5f5ecc918eae9efcd551af1a10e8fefe1e81b011a976e1451fe7",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 2,
+        "logical_action_id": "122dbc088fa41aec4720d4905af2ef93ce72b6f942ca26b7e13c84be9e45e1b4",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 3,
+        "logical_action_id": "3eec722e822d51f276976acef50987546ea74dc78d25de19a92a75436f666b7c",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 4,
+        "logical_action_id": "be1a1ce8860aaf42cfdb08089587c69dec0a282e8b651055d30c91aa673b40cc",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "lease_expired_reclaimed",
+        "round": 0,
+        "logical_action_id": "fb02f7cd28b3c827b86acec326a3e93eb083fe40b090634981ed0d6a400f0a7d",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "lease_expired_reclaimed",
+        "round": 1,
+        "logical_action_id": "e87289f92d67648b0d66fad4591df5042dc287098419cdfc019b438208f0ea05",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "lease_expired_reclaimed",
+        "round": 2,
+        "logical_action_id": "12b3f4bdfd841558c333ca048c6e975d6a6a27eb62078499abd2928422ecf030",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "lease_expired_reclaimed",
+        "round": 3,
+        "logical_action_id": "ca4d9fe76e009e597bf834973b49b8673980ac85802fbaa1d292370f29b055f1",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "lease_expired_reclaimed",
+        "round": 4,
+        "logical_action_id": "38e2a4822110dcd79839630a35028da0e326b3ccd592c23ed76b3b18342a65aa",
+        "run_status": "COMPLETED",
+        "reason": "idempotent_replay",
+        "effect_count": 1
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 0,
+        "logical_action_id": "80c396b4c413f4f9be612d98f662b7d5ce9abb2684bdb88b9a2be49c70e6f0ed",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 0
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 1,
+        "logical_action_id": "5e7a8eea11e258fbe83b15920cb2008fa506aab2270ce498cdecf57b1265fe25",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 0
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 2,
+        "logical_action_id": "12d9b1555e96eaad9a104c99e951fc348c0765e451581375747f3ca378f6f776",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 0
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 3,
+        "logical_action_id": "2540bb74a6c4fc303b72b227f5536c93144d4457575940f26171afac8846212c",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 0
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 4,
+        "logical_action_id": "9bf61595866087364b17e7532dd409b3b11ccbb10a15ef91f7a29fa8abda0db3",
+        "run_status": "NEEDS_ATTENTION",
+        "reason": "unknown_no_retry",
+        "effect_count": 0
+      }
+    ]
+  },
+  "formal_sse_e2e": {
+    "experiment": "P0_3_formal_run_stream_sse_benchmark",
+    "sse_class": "apps.api.run_stream_response.RunStreamResponse",
+    "concurrency_short_tests_10s_x2": {
+      "10": [
+        {
+          "run": 1,
+          "concurrency": 10,
+          "duration_s": 10.04,
+          "delivered_events": 480,
+          "duplicate_events": 0,
+          "throughput_eps": 47.8,
+          "p50_ms": 4.0,
+          "p95_ms": 5.2
+        },
+        {
+          "run": 2,
+          "concurrency": 10,
+          "duration_s": 10.2,
+          "delivered_events": 500,
+          "duplicate_events": 0,
+          "throughput_eps": 49.0,
+          "p50_ms": 4.0,
+          "p95_ms": 5.5
+        }
+      ],
+      "30": [
+        {
+          "run": 1,
+          "concurrency": 30,
+          "duration_s": 10.13,
+          "delivered_events": 1470,
+          "duplicate_events": 0,
+          "throughput_eps": 145.2,
+          "p50_ms": 5.6,
+          "p95_ms": 10.3
+        },
+        {
+          "run": 2,
+          "concurrency": 30,
+          "duration_s": 10.22,
+          "delivered_events": 1473,
+          "duplicate_events": 0,
+          "throughput_eps": 144.1,
+          "p50_ms": 8.6,
+          "p95_ms": 12.4
+        }
+      ],
+      "60": [
+        {
+          "run": 1,
+          "concurrency": 60,
+          "duration_s": 10.14,
+          "delivered_events": 2888,
+          "duplicate_events": 0,
+          "throughput_eps": 284.9,
+          "p50_ms": 13.4,
+          "p95_ms": 23.7
+        },
+        {
+          "run": 2,
+          "concurrency": 60,
+          "duration_s": 10.11,
+          "delivered_events": 2891,
+          "duplicate_events": 0,
+          "throughput_eps": 285.9,
+          "p50_ms": 13.9,
+          "p95_ms": 20.2
+        }
+      ]
+    },
+    "cursor_replay_last_event_id_verified": false,
+    "disconnect_cancel_50": {
+      "cancelled_cleanly": 50,
+      "total": 50,
+      "lingering_redis_channels": 0,
+      "pg_pool_size": 11,
+      "pg_pool_idle": 11,
+      "pg_leaked_connections": 0
+    }
+  }
+}

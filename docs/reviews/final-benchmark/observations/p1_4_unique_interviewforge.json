@@ -1,0 +1,1301 @@
+{
+  "summary": {
+    "experiment": "P1_4_unique_interviewforge_80_intents_20_projects",
+    "intent_80": {
+      "raw_instances": 80,
+      "unique_semantic_utterances": 80,
+      "actual_model_calls": 160,
+      "base_acc_pct": 88.75,
+      "cand_acc_pct": 97.5,
+      "base_macro_f1_pct": 87.79,
+      "cand_macro_f1_pct": 97.61,
+      "cost_cny": 0.057872
+    },
+    "oral_20_projects_80_points": {
+      "unique_projects": 20,
+      "unique_decision_points": 80,
+      "actual_model_calls": 160,
+      "base_point_ok": 54,
+      "base_point_pct": 67.5,
+      "cand_point_ok": 79,
+      "cand_point_pct": 98.75,
+      "base_macro_f1_pct": 58.26,
+      "cand_macro_f1_pct": 98.75,
+      "base_all4": 0,
+      "cand_all4": 19,
+      "cost_cny": 0.067
+    },
+    "budget_snapshot": {
+      "metered_count": 11700,
+      "metered_cny": 19.829916,
+      "unknown_count": 6,
+      "unknown_bound_cny": 0.01536,
+      "conservative_exposure_cny": 19.845276,
+      "remaining_cny": 30.154724
+    }
+  },
+  "intent_80": [
+    {
+      "id": "if80-03",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000732
+    },
+    {
+      "id": "if80-55",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000744
+    },
+    {
+      "id": "if80-52",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000744
+    },
+    {
+      "id": "if80-63",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-19",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "PROJECT_DEEP_DIVE",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000776
+    },
+    {
+      "id": "if80-69",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000676
+    },
+    {
+      "id": "if80-37",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00074
+    },
+    {
+      "id": "if80-48",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000712
+    },
+    {
+      "id": "if80-56",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000756
+    },
+    {
+      "id": "if80-66",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000676
+    },
+    {
+      "id": "if80-62",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000664
+    },
+    {
+      "id": "if80-33",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-32",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    },
+    {
+      "id": "if80-64",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00068
+    },
+    {
+      "id": "if80-58",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    },
+    {
+      "id": "if80-01",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00072
+    },
+    {
+      "id": "if80-67",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000644
+    },
+    {
+      "id": "if80-75",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.000744
+    },
+    {
+      "id": "if80-18",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "PROJECT_DEEP_DIVE",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00074
+    },
+    {
+      "id": "if80-35",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    },
+    {
+      "id": "if80-41",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000724
+    },
+    {
+      "id": "if80-29",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000732
+    },
+    {
+      "id": "if80-45",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000704
+    },
+    {
+      "id": "if80-28",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    },
+    {
+      "id": "if80-40",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000736
+    },
+    {
+      "id": "if80-23",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.000744
+    },
+    {
+      "id": "if80-11",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000712
+    },
+    {
+      "id": "if80-38",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000724
+    },
+    {
+      "id": "if80-49",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00076
+    },
+    {
+      "id": "if80-12",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-20",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.000764
+    },
+    {
+      "id": "if80-30",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 0,
+      "cost_cny": 0.000712
+    },
+    {
+      "id": "if80-53",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000764
+    },
+    {
+      "id": "if80-05",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.0007
+    },
+    {
+      "id": "if80-80",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "CLARIFY",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "CLARIFY",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.0007
+    },
+    {
+      "id": "if80-46",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000716
+    },
+    {
+      "id": "if80-47",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000732
+    },
+    {
+      "id": "if80-10",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000704
+    },
+    {
+      "id": "if80-27",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    },
+    {
+      "id": "if80-15",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "PROJECT_DEEP_DIVE",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00074
+    },
+    {
+      "id": "if80-24",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.00074
+    },
+    {
+      "id": "if80-04",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000716
+    },
+    {
+      "id": "if80-65",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000672
+    },
+    {
+      "id": "if80-71",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-76",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.000752
+    },
+    {
+      "id": "if80-61",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000672
+    },
+    {
+      "id": "if80-51",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00074
+    },
+    {
+      "id": "if80-50",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000748
+    },
+    {
+      "id": "if80-73",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-25",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000716
+    },
+    {
+      "id": "if80-16",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.00074
+    },
+    {
+      "id": "if80-70",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000664
+    },
+    {
+      "id": "if80-39",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    },
+    {
+      "id": "if80-78",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000724
+    },
+    {
+      "id": "if80-36",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000732
+    },
+    {
+      "id": "if80-60",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00076
+    },
+    {
+      "id": "if80-68",
+      "group": "CLARIFY",
+      "gold": "CLARIFY",
+      "base_pred": "CLARIFY",
+      "cand_pred": "CLARIFY",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000688
+    },
+    {
+      "id": "if80-22",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.00074
+    },
+    {
+      "id": "if80-21",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "PROJECT_DEEP_DIVE",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000736
+    },
+    {
+      "id": "if80-14",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "PROJECT_DEEP_DIVE",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000748
+    },
+    {
+      "id": "if80-77",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    },
+    {
+      "id": "if80-57",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000756
+    },
+    {
+      "id": "if80-07",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-31",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000764
+    },
+    {
+      "id": "if80-06",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.0007
+    },
+    {
+      "id": "if80-59",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000744
+    },
+    {
+      "id": "if80-79",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000744
+    },
+    {
+      "id": "if80-54",
+      "group": "MIXED_INTENT",
+      "gold": "MIXED_INTENT",
+      "base_pred": "MIXED_INTENT",
+      "cand_pred": "MIXED_INTENT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000752
+    },
+    {
+      "id": "if80-26",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-74",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 0,
+      "cost_cny": 0.000692
+    },
+    {
+      "id": "if80-02",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000708
+    },
+    {
+      "id": "if80-08",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.00072
+    },
+    {
+      "id": "if80-44",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000732
+    },
+    {
+      "id": "if80-34",
+      "group": "CODE_DEBUG",
+      "gold": "CODE_DEBUG",
+      "base_pred": "CODE_DEBUG",
+      "cand_pred": "CODE_DEBUG",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000704
+    },
+    {
+      "id": "if80-42",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000744
+    },
+    {
+      "id": "if80-09",
+      "group": "TECH_CONCEPT",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000724
+    },
+    {
+      "id": "if80-72",
+      "group": "BILINGUAL_CN_EN",
+      "gold": "TECH_CONCEPT",
+      "base_pred": "TECH_CONCEPT",
+      "cand_pred": "TECH_CONCEPT",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000696
+    },
+    {
+      "id": "if80-13",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "cost_cny": 0.000752
+    },
+    {
+      "id": "if80-17",
+      "group": "PROJECT_DEEP_DIVE",
+      "gold": "PROJECT_DEEP_DIVE",
+      "base_pred": "PROJECT_DEEP_DIVE",
+      "cand_pred": "PROJECT_DEEP_DIVE",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000756
+    },
+    {
+      "id": "if80-43",
+      "group": "MOCK_INTERVIEW",
+      "gold": "MOCK_INTERVIEW",
+      "base_pred": "MOCK_INTERVIEW",
+      "cand_pred": "MOCK_INTERVIEW",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "cost_cny": 0.000728
+    }
+  ],
+  "oral_20": [
+    {
+      "project_id": "u20-01",
+      "domain": "llm_app",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003344
+    },
+    {
+      "project_id": "u20-02",
+      "domain": "agent_sys",
+      "golds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "base_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cost_cny": 0.003372
+    },
+    {
+      "project_id": "u20-03",
+      "domain": "rag_kb",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00338
+    },
+    {
+      "project_id": "u20-04",
+      "domain": "high_conc",
+      "golds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cand_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003368
+    },
+    {
+      "project_id": "u20-05",
+      "domain": "db_opt",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.003408
+    },
+    {
+      "project_id": "u20-06",
+      "domain": "dist_sys",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003356
+    },
+    {
+      "project_id": "u20-07",
+      "domain": "mq_sys",
+      "golds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00334
+    },
+    {
+      "project_id": "u20-08",
+      "domain": "data_proc",
+      "golds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003356
+    },
+    {
+      "project_id": "u20-09",
+      "domain": "reliability",
+      "golds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "base_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cost_cny": 0.003336
+    },
+    {
+      "project_id": "u20-10",
+      "domain": "perf_opt",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "base_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cost_cny": 0.00334
+    },
+    {
+      "project_id": "u20-11",
+      "domain": "search_eng",
+      "golds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003328
+    },
+    {
+      "project_id": "u20-12",
+      "domain": "security",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_OWNERSHIP",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cost_cny": 0.003308
+    },
+    {
+      "project_id": "u20-13",
+      "domain": "observability",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "base_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cost_cny": 0.00328
+    },
+    {
+      "project_id": "u20-14",
+      "domain": "frontend_eng",
+      "golds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cand_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003332
+    },
+    {
+      "project_id": "u20-15",
+      "domain": "cv_edge",
+      "golds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cand_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003368
+    },
+    {
+      "project_id": "u20-16",
+      "domain": "billing_sys",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.003336
+    },
+    {
+      "project_id": "u20-17",
+      "domain": "eval_plat",
+      "golds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "base_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cost_cny": 0.003396
+    },
+    {
+      "project_id": "u20-18",
+      "domain": "net_proxy",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE"
+      ],
+      "cost_cny": 0.003364
+    },
+    {
+      "project_id": "u20-19",
+      "domain": "iot_ems",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_METRIC_VALIDITY"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.003308
+    },
+    {
+      "project_id": "u20-20",
+      "domain": "voice_ai",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_METRIC_VALIDITY",
+        "PROBE_CAUSAL_OR_EVIDENCE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00338
+    }
+  ]
+}
