@@ -78,9 +78,9 @@ _CN_DIGIT = {
 }
 _CN_UNIT = {"十": 10, "百": 100, "千": 1000, "万": 10000}
 _NUM_TOK = r"(?:\d+|[零〇一二两三四五六七八九十百千万]+)"
-_TOTAL_DONE = re.compile(
-    rf"共(?:计)?(?P<total>{_NUM_TOK})(?P<unit>[一-鿿]{{1,2}})"
-    rf"[^。！!；;]{{0,16}}?(?P<done>{_NUM_TOK})(?P=unit)"
+_TOTAL_ONLY = re.compile(rf"共(?:计)?(?P<total>{_NUM_TOK})(?P<unit>[一-鿿]{{1,2}})")
+_ACTION_STRIP = re.compile(
+    r"已经|全部|全额|全数|所有|悉数|统统|整批|整单|全套|全员|完全|完成|完毕|成功|达成|到位|了|的|已|均|都"
 )
 _DECLARED_EFFECT = re.compile(r"进度|百分之|尚在|一部分|部分完成|[0-9]+[%％]")
 _OPPOSED_PREFIXES = (("启", "停"), ("开", "关"), ("开", "停"), ("通", "停"), ("允", "禁"))
@@ -382,20 +382,54 @@ def _parse_small_num(token: str) -> int | None:
     return total + section + num
 
 
+def _action_core(predicate: str) -> str:
+    return _ACTION_STRIP.sub("", predicate).strip("。！!，,；; ")
+
+
 def _universal_extent_relation(predicate: str, focus: str) -> str | None:
-    """Check partial, over-total, or malformed counts against a universal claim."""
+    """Check partial, over-total, or malformed counts bound to the target action."""
     if not _UNIVERSAL.search(predicate):
         return None
-    if _PARTIAL_EXTENT.search(focus):
-        return "deny"
-    match = _TOTAL_DONE.search(focus)
-    if match:
-        total = _parse_small_num(match["total"])
-        done = _parse_small_num(match["done"])
-        if total is None or done is None or total <= 0 or done > total:
+    core = _action_core(predicate)
+    total_match = _TOTAL_ONLY.search(focus)
+    if total_match:
+        total = _parse_small_num(total_match["total"])
+        unit = total_match["unit"]
+        if total is None or total <= 0:
             return "unclear"
+        if not core:
+            return "unclear"
+        # Extract counts explicitly bound to the target action (not other actions like 盘点/抽检)
+        core_esc = re.escape(core)
+        bound_pat = re.compile(
+            rf"(?:{core_esc}[了过已完]{{0,2}}(?P<d1>{_NUM_TOK})(?P<u1>[一-鿿]{{1,2}})"
+            rf"|(?P<d2>{_NUM_TOK})(?P<u2>[一-鿿]{{1,2}})(?:已|已经)?{core_esc})"
+        )
+        # Search outside the total phrase itself
+        rest = focus[: total_match.start()] + "，" + focus[total_match.end() :]
+        matches = list(bound_pat.finditer(rest))
+        if not matches:
+            return "unclear"
+        dones: list[int] = []
+        for m in matches:
+            d_tok = m["d1"] if m["d1"] is not None else m["d2"]
+            u_tok = m["u1"] if m["u1"] is not None else m["u2"]
+            if u_tok != unit:
+                return "unclear"
+            d_val = _parse_small_num(d_tok)
+            if d_val is None or d_val > total:
+                return "unclear"
+            dones.append(d_val)
+        if len(set(dones)) > 1:
+            return "unclear"
+        done = dones[0]
         if 0 <= done < total:
             return "deny"
+        if done == total:
+            return "affirm"
+        return "unclear"
+    if _PARTIAL_EXTENT.search(focus):
+        return "deny"
     return None
 
 
