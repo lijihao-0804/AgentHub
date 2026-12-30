@@ -75,7 +75,7 @@
       "hybrid_llm_rescues": 0,
       "hybrid_llm_regressions": 0
     },
-    "unexposed_story_families_360": {
+    "template_regression_360": {
       "stories": 120,
       "trials": 360,
       "baseline_exact_3class": 246,
@@ -95,6 +95,30 @@
       "stories_cand_better": 69,
       "stories_base_better": 0,
       "stories_tied": 51
+    },
+    "independent_holdout_144": {
+      "dataset_sha256": "3e941a4f083ab84d6095a28699cb042484d0d844cf8a9cad005259b9d3c7b7cd",
+      "stories": 48,
+      "trials": 144,
+      "baseline_exact_3class": 86,
+      "candidate_exact_3class": 142,
+      "baseline_story_all3": 14,
+      "candidate_story_all3": 46,
+      "baseline_fail_to_pass": 30,
+      "candidate_fail_to_pass": 0,
+      "baseline_unknown_to_pass": 22,
+      "candidate_unknown_to_pass": 1,
+      "candidate_pass_false_reject": 0,
+      "candidate_known_wrong_abstain": 1,
+      "candidate_explicit_fail_detection": 48,
+      "candidate_decisive_coverage": 96,
+      "story_clustered_acc_delta_pp": 38.89,
+      "story_clustered_acc_ci95_pp": [29.86, 47.92],
+      "story_clustered_false_pass_reduction_pp": 53.12,
+      "story_clustered_false_pass_ci95_pp": [40.62, 65.62],
+      "stories_cand_better": 32,
+      "stories_base_better": 0,
+      "stories_tied": 16
     }
   },
   "public_rag": {
