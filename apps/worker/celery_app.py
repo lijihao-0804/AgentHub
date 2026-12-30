@@ -55,6 +55,9 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
     )
     if app_settings.testing and app_settings.test_queue:
         app.conf.task_default_queue = app_settings.test_queue
+    app.conf.broker_transport_options.update(
+        visibility_timeout=app_settings.celery_visibility_timeout_seconds
+    )
     if app.IS_WINDOWS:
         # Kombu Redis maps this to the BRPOP timeout. Let Celery's synchronous
         # drain (2 s) time out first so an idle poll reaches restore_visible.
@@ -125,7 +128,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             },
             "reconcile-approval-runs": {
                 "task": "agenthub.reconcile_approval_runs",
-                "schedule": 30.0,
+                "schedule": float(app_settings.approval_reconciliation_interval_seconds),
             },
             "reconcile-online-samples": {
                 "task": "agenthub.reconcile_online_samples",

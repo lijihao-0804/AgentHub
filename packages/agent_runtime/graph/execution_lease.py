@@ -32,6 +32,22 @@ RENEW_SECONDS = 30
 RENEW_RETRY_SECONDS = (0.25, 1.0)
 
 
+def _lease_seconds() -> int:
+    if LEASE_SECONDS != 180:
+        return LEASE_SECONDS
+    from packages.core.config.settings import get_settings
+
+    return int(get_settings().run_execution_lease_seconds)
+
+
+def _renew_seconds() -> float:
+    if RENEW_SECONDS != 30:
+        return float(RENEW_SECONDS)
+    from packages.core.config.settings import get_settings
+
+    return float(get_settings().run_execution_lease_renew_seconds)
+
+
 # Remember whether a persisted pointer was authoritative or belonged to
 # the previous round. Neither state permits another graph claimant.
 FENCED_APPROVAL_STATES = {
@@ -84,7 +100,7 @@ def _renew_locked(run: AgentRun, token: str, now: datetime) -> bool:
         return False
     if not owns_execution(run, token, now):
         return False
-    run.execution_lease_expires_at = now + timedelta(seconds=LEASE_SECONDS)
+    run.execution_lease_expires_at = now + timedelta(seconds=_lease_seconds())
     return True
 
 
@@ -242,7 +258,7 @@ async def run_execution_lease(
                     original_wait = run.waiting_approval_id
                 run.execution_owner = token
                 run.execution_lease_expires_at = datetime.now(UTC) + timedelta(
-                    seconds=LEASE_SECONDS
+                    seconds=_lease_seconds()
                 )
                 claimed = True
         await session.commit()
@@ -282,7 +298,7 @@ async def run_execution_lease(
     async def renew():
         nonlocal lost
         while True:
-            await asyncio.sleep(RENEW_SECONDS)
+            await asyncio.sleep(_renew_seconds())
             result = await renew_once()
             if result == "renewed":
                 continue

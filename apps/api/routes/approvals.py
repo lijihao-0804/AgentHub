@@ -127,10 +127,19 @@ async def decide_approvals(
     )
     run_id = rows[0].run_id
     if active is not None:
-        result = await _agent_run_service(request).resume(
-            context, run_id=run_id, approval_id=active
-        )
-        run_status = result.status
+        settings = getattr(getattr(request, "app", None), "state", None)
+        app_settings = getattr(settings, "settings", None)
+        if getattr(app_settings, "run_execution_in_worker", False):
+            import asyncio
+
+            from apps.worker.tasks.agent_runs import resume_agent_run
+
+            await asyncio.to_thread(resume_agent_run.delay, str(run_id), str(active))
+        else:
+            result = await _agent_run_service(request).resume(
+                context, run_id=run_id, approval_id=active
+            )
+            run_status = result.status
         refreshed = {row.id: row for row in await approvals.list_for_run(context, run_id)}
         rows = [refreshed[row.id] for row in rows]
     # Authenticate the HTTP response separately from the already-committed

@@ -223,6 +223,10 @@ class Settings(BaseSettings):
     # Off by default: Playground runs are single-shot debugging and must keep
     # their current in-process latency and behaviour exactly.
     run_execution_in_worker: bool = False
+    run_execution_lease_seconds: int = Field(default=180, ge=2, le=3_600)
+    run_execution_lease_renew_seconds: float = Field(default=30.0, gt=0.2, le=600.0)
+    approval_reconciliation_interval_seconds: float = Field(default=30.0, gt=0.5, le=3_600.0)
+    celery_visibility_timeout_seconds: int = Field(default=3600, ge=5, le=86_400)
     # PLAT-07: shared API / Beat / worker allowlist. Empty keeps direct reads.
     run_metrics_hourly_workspaces: tuple[UUID, ...] = ()
     run_metrics_hourly_batch_hours: int = Field(default=24, ge=1, le=168)
