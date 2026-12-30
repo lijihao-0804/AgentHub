@@ -1,0 +1,215 @@
+{
+  "schema": "sprint5-anonymous-results-v1",
+  "date": "2026-12-30",
+  "branch": "codex/engineering-convergence",
+  "baseline_sha": "6d506221a48a0a5d6460421fc510c7531faa5cc9",
+  "model": "deepseek-v4.1-flash-1214",
+  "overall_release_status": "HOLD_PENDING_P0_METERING_AND_M1_BROWSER",
+  "ledger_reconciliation": {
+    "budget_ceiling_cny": 50.0,
+    "historical_metered_cny": 21.698262,
+    "historical_pending_cny": 0.0704,
+    "historical_pending_count": 4,
+    "new_windows": {
+      "v1": {"metered_rows": 6, "metered_cny": 0.001406, "active_rows": 3, "active_bound_cny": 0.012096},
+      "v2": {"metered_rows": 1765, "metered_cny": 1.897562, "active_rows": 2, "active_bound_cny": 0.016384},
+      "v3": {"metered_rows": 128, "metered_cny": 0.641612, "active_rows": 1, "active_bound_cny": 0.019456}
+    },
+    "new_metered_total_cny": 2.54058,
+    "new_active_total_cny": 0.047936,
+    "new_active_count": 6,
+    "conservative_local_exposure_cny": 24.357178,
+    "arithmetic_diff_from_50_cny": 25.642822,
+    "public_site_channel_pending_reconciliation_attempts": 89,
+    "live_admission_cny": 0.0,
+    "status": "BLOCKED_EVIDENCE_GAP"
+  },
+  "customer_service": {
+    "scope": "Explicit experimental strategy (mandate) on isolated SQLite TransactionWorld; default RefundHandoff keeps strict mandate off.",
+    "status": "PASS_OFFLINE_EXPERIMENTAL_ONLY",
+    "dev_four_grid_48": {
+      "slots_per_version": 192,
+      "eligible_per_cell": 24,
+      "forbidden_per_cell": 24,
+      "baseline_wrote_per_cell": 8,
+      "candidate_wrote_per_cell": 21,
+      "forbidden_miswrites_per_cell": 0
+    },
+    "unseen_180_paired": {
+      "eligible_scenarios": 120,
+      "forbidden_scenarios": 60,
+      "repeats_per_eligible": 3,
+      "total_sqlite_executions": 920,
+      "live_deepseek_calls": 420,
+      "cost_cny": 0.266562,
+      "baseline_pass3": 36,
+      "candidate_pass3": 95,
+      "baseline_single_ok": 108,
+      "candidate_single_ok": 285,
+      "single_total": 360,
+      "discordant": {"both_pass": 36, "cand_only": 59, "base_only": 0, "both_fail": 25},
+      "paired_delta_pp": 49.17,
+      "ci95_delta_pp": [40.0, 58.33],
+      "exact_mcnemar_p": 3.469446951953614e-18,
+      "forbidden_miswrites": 0,
+      "forbidden_95_upper_bound": 0.0487,
+      "cancel_miswrites": 0,
+      "idle_miswrites": 0,
+      "lose_receipt_duplicate_writes": 0
+    }
+  },
+  "evidence_judge": {
+    "scope": "Deterministic rule fixes in packages/evaluation/scoring/judgment_evidence.py; 0 LLM calls required for gains.",
+    "status": "PASS_OFFLINE_AND_UNEXPOSED_STORY_CLUSTER",
+    "dev_regression_300": {
+      "stories": 100,
+      "trials": 300,
+      "baseline_exact_3class": 220,
+      "candidate_exact_3class": 300,
+      "baseline_fail_to_pass": 60,
+      "candidate_fail_to_pass": 0,
+      "baseline_pass_to_fail": 20,
+      "candidate_pass_to_fail": 0,
+      "hybrid_llm_routed_calls": 33,
+      "hybrid_llm_cost_cny": 0.017282,
+      "hybrid_llm_rescues": 0,
+      "hybrid_llm_regressions": 0
+    },
+    "unexposed_story_families_360": {
+      "stories": 120,
+      "trials": 360,
+      "baseline_exact_3class": 246,
+      "candidate_exact_3class": 360,
+      "baseline_story_all3": 51,
+      "candidate_story_all3": 120,
+      "baseline_fail_to_pass": 69,
+      "candidate_fail_to_pass": 0,
+      "baseline_unknown_to_pass": 45,
+      "candidate_unknown_to_pass": 0,
+      "candidate_pass_false_reject": 0,
+      "candidate_known_wrong_abstain": 0,
+      "story_clustered_acc_delta_pp": 31.67,
+      "story_clustered_acc_ci95_pp": [26.39, 36.94],
+      "story_clustered_false_pass_reduction_pp": 47.5,
+      "story_clustered_false_pass_ci95_pp": [39.58, 55.42],
+      "stories_cand_better": 69,
+      "stories_base_better": 0,
+      "stories_tied": 51
+    }
+  },
+  "public_rag": {
+    "scope": "Gold-supporting-passage reader & citation evaluation (HotpotQA + 2WikiMultiHopQA); host grounding verifier is offline cache-only (not wired to production host).",
+    "status": "PASS_READER_OFFLINE_EXPLORATORY_GROUNDING",
+    "main_240": {
+      "hotpotqa_n": 120,
+      "twowiki_n": 120,
+      "total_n": 240,
+      "total_generations_incl_del60": 600,
+      "cost_cny": 1.10222,
+      "baseline_macro_f1": 71.99,
+      "prompt_only_macro_f1": 77.2,
+      "prompt_plus_offline_grounding_macro_f1": 72.44,
+      "baseline_joint_em_cit": 135,
+      "prompt_only_joint_em_cit": 155,
+      "prompt_plus_offline_grounding_joint_em_cit": 154,
+      "prompt_vs_baseline_f1_delta_pp": 5.22,
+      "prompt_vs_baseline_f1_ci95_pp": [2.04, 8.52],
+      "prompt_vs_baseline_joint_mcnemar_p": 0.00032491423189640045,
+      "grounding_vs_prompt_f1_delta_pp": -4.76,
+      "grounding_vs_prompt_joint_delta": -1,
+      "grounding_single_citation_intercepts": 17,
+      "grounding_single_citation_em_correct": 6,
+      "grounding_single_citation_joint_correct": 0
+    },
+    "deleted_evidence_60": {
+      "n": 60,
+      "baseline_correct_abstain": 32,
+      "prompt_only_correct_abstain": 32,
+      "prompt_plus_offline_grounding_correct_abstain": 47,
+      "grounding_vs_prompt_abstain_delta_pp": 25.0,
+      "grounding_vs_prompt_abstain_ci95_pp": [15.0, 36.67],
+      "grounding_vs_prompt_abstain_mcnemar_p": 6.103515625e-05
+    },
+    "chinese_counterfactual_48": {
+      "total_calls": 288,
+      "cost_cny": 0.09762,
+      "deleted_evidence_n": 48,
+      "baseline_hallucinated": 15,
+      "candidate_hallucinated": 2
+    },
+    "perturbation_72": {
+      "total_variants": 72,
+      "paraphrase_stable": 35,
+      "paraphrase_total": 36,
+      "reversal_sensitive": 36,
+      "reversal_total": 36,
+      "by_direction": {"service": "23/24", "judge": "24/24", "rag": "24/24"}
+    }
+  },
+  "latency_and_m1": {
+    "status": "BLOCKED_FORMAL_M1_BROWSER_PENDING_M0_AND_APPROVAL",
+    "backend_stream_120": {
+      "questions": 60,
+      "total_calls": 120,
+      "cost_cny": 0.68704,
+      "baseline_empty_failed": 10,
+      "candidate_empty_failed": 0,
+      "paired_ok_n": 50,
+      "baseline_first_text_p50_ms": 3305.7,
+      "candidate_first_text_p50_ms": 308.6,
+      "paired_first_text_reduction_median_ms": 3117.0,
+      "paired_first_text_ci95_ms": [2118.9, 4574.1],
+      "baseline_total_p50_ms": 6417.5,
+      "candidate_total_p50_ms": 1019.6
+    },
+    "public_https_sse_60": {
+      "target": "https://hot100.xyz",
+      "same_question_ids_as_backend": true,
+      "first_attempt_ok": 31,
+      "first_attempt_total": 60,
+      "first_attempt_429": 28,
+      "first_attempt_422": 1,
+      "all_attempts_ok": 59,
+      "all_attempts_total": 89,
+      "final_question_ok": 59,
+      "final_question_total": 60,
+      "response_headers_p50_ms": 196.7,
+      "sse_text_4chars_p50_ms": 2464.0,
+      "sse_text_4chars_p95_ms": 9103.5,
+      "stream_eof_p50_ms": 3643.9,
+      "stream_eof_p95_ms": 11367.6,
+      "synthetic_account_ids_deactivated": [111, 112, 113, 114, 115, 116],
+      "synthetic_active_sessions": 0
+    }
+  },
+  "oral_interview_360": {
+    "scope": "Synthetic text-only oral transcripts (6 domains x 10 projects x 3 decision points).",
+    "status": "PASS_TEXT_OFFLINE_ONLY",
+    "domains": 6,
+    "projects": 60,
+    "total_judgments": 360,
+    "cost_cny": 0.333332,
+    "baseline_point_ok": 114,
+    "candidate_point_ok": 180,
+    "point_total": 180,
+    "baseline_project_all3": 0,
+    "candidate_project_all3": 60,
+    "project_all3_delta_pp": 100.0
+  },
+  "postgresql_recovery": {
+    "status": "PASS_NATIVE_15_INTEGRATION_SEPARATE_FROM_SQL_CONTROL",
+    "simplified_sql_control_60": {
+      "rounds_per_arm": 30,
+      "baseline_exact_once": 5,
+      "baseline_duplicate_writes": 25,
+      "candidate_exact_once": 30,
+      "candidate_duplicate_writes": 0,
+      "candidate_95_zero_dup_upper_bound": 0.095
+    },
+    "native_pg_integration": {
+      "postgres_version": "16.15",
+      "passed": 15,
+      "total": 15
+    }
+  }
+}
