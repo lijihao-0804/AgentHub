@@ -810,5 +810,6 @@ async def run_fair_120_judge(budget_db: Path, limit: int | None = None) -> dict[
 
 
 if __name__ == "__main__":
-    db = ROOT / ".review-local/final-benchmark/meter/final_benchmark_window.sqlite3"
-    print(json.dumps(asyncio.run(run_fair_120_judge(db)), ensure_ascii=False, indent=2))
+    raise SystemExit(
+        "Use `python -m benchmarks.final_benchmark.cli run --suite judge --allow-paid --budget-db <path>`"
+    )

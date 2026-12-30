@@ -770,5 +770,6 @@ async def run_60_unique_cs(budget_db: Path, limit: int | None = None) -> dict[st
 
 
 if __name__ == "__main__":
-    db = ROOT / ".review-local/final-benchmark/meter/final_benchmark_window.sqlite3"
-    print(json.dumps(asyncio.run(run_60_unique_cs(db)), ensure_ascii=False, indent=2))
+    raise SystemExit(
+        "Use `python -m benchmarks.final_benchmark.cli run --suite customer-service --allow-paid --budget-db <path>`"
+    )

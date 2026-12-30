@@ -804,5 +804,6 @@ async def run_unique_interview_benchmark(
 
 
 if __name__ == "__main__":
-    db = ROOT / ".review-local/final-benchmark/meter/final_benchmark_window.sqlite3"
-    print(json.dumps(asyncio.run(run_unique_interview_benchmark(db)), ensure_ascii=False, indent=2))
+    raise SystemExit(
+        "Use `python -m benchmarks.final_benchmark.cli run --suite interview --allow-paid --budget-db <path>`"
+    )

@@ -299,6 +299,31 @@ def verify_p0_p1(obs_dir: Path = OBS_DIR) -> dict[str, Any]:
         rec = p03r["real_recovery_30"]
         check(rec["total_rounds"] == 30 and rec["duplicate_writes"] == 0, "p0_3r: recovery dup")
         out["p0_3_real_recovery_30"] = f"exact_once={rec['exact_once_or_safe']}/30, dup=0"
+
+    f03_path = obs_dir / "final_03_formal_sse_cursor_replay.json"
+    if f03_path.exists():
+        f03 = json.loads(f03_path.read_text(encoding="utf-8"))
+        check(
+            f03.get("cursor_replay_verified") is True
+            and f03.get("lost_events") == 0
+            and f03.get("duplicate_events") == 0
+            and f03.get("resumed_sequences_attempt1") == [3, 4, 5],
+            "final_03: sse cursor replay mismatch",
+        )
+        out["final_03_sse_replay"] = "after_sequence=2 -> [3,4,5], lost=0, dup=0"
+
+    f04_path = obs_dir / "final_04_real_worker_kill_12.json"
+    if f04_path.exists():
+        f04 = json.loads(f04_path.read_text(encoding="utf-8"))
+        check(
+            f04["total_rounds"] == 12
+            and f04["distinct_worker_pids_verified"] == 12
+            and f04["duplicate_writes"] == 0
+            and f04["auto_recovered_completed"] == 6
+            and f04["safe_escalated_needs_attention"] == 6,
+            "final_04: worker kill recovery mismatch",
+        )
+        out["final_04_worker_kill_12"] = "auto=6, needs_attention=6, distinct_pids=12, dup=0"
     return out
 
 

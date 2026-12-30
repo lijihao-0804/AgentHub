@@ -90,6 +90,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_run.add_argument("--limit", type=int, default=5)
     p_run.add_argument("--budget-db", type=Path, default=None)
+    p_run.add_argument(
+        "--allow-paid",
+        action="store_true",
+        help="Explicit opt-in for paid suites (requires existing --budget-db).",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "recompute":
@@ -104,7 +109,11 @@ def main(argv: list[str] | None = None) -> int:
 
             print(json.dumps(asyncio.run(run_all(duration_s=2.0)), ensure_ascii=False, indent=2))
         else:
-            db = args.budget_db or (Path(tempfile.gettempdir()) / "agenthub_bench_budget.sqlite3")
+            if not args.allow_paid or args.budget_db is None or not args.budget_db.exists():
+                raise SystemExit(
+                    "Refusing paid suite without `--allow-paid` and an existing `--budget-db`."
+                )
+            db = args.budget_db
             if args.suite == "customer-service":
                 from benchmarks.final_benchmark.customer_service import run_60_unique_cs
 
