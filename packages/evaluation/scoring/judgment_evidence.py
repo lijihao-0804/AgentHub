@@ -335,9 +335,30 @@ def _focused(text: str, subject: str, claim: str, indirect: bool) -> str:
     return "，".join(focus)
 
 
+_CN_POS_RE = re.compile(r"^[零〇一二三四五六七八九]{2,}$")
+_CN_SCALED_RE = re.compile(
+    r"^(?:[一二两三四五六七八九]万)?"
+    r"(?:[零〇]?[一二两三四五六七八九]千)?"
+    r"(?:[零〇]?[一二两三四五六七八九]百)?"
+    r"(?:[零〇]?(?:[一二两三四五六七八九]?十))?"
+    r"(?:[零〇]?[一二两三四五六七八九])?$"
+)
+
+
 def _parse_small_num(token: str) -> int | None:
+    if not token:
+        return None
     if token.isdigit():
         return int(token)
+    if len(token) == 1 and token in _CN_DIGIT:
+        return _CN_DIGIT[token]
+    if _CN_POS_RE.fullmatch(token):
+        val = 0
+        for ch in token:
+            val = val * 10 + _CN_DIGIT[ch]
+        return val
+    if not _CN_SCALED_RE.fullmatch(token):
+        return None
     total = 0
     section = 0
     num = 0
@@ -358,23 +379,24 @@ def _parse_small_num(token: str) -> int | None:
             seen = False
         else:
             return None
-    val = total + section + num
-    return val if val >= 0 else None
+    return total + section + num
 
 
-def _partial_contradicts_universal(predicate: str, focus: str) -> bool:
-    """Detect when a reply states partial/incomplete extent against a universal claim."""
+def _universal_extent_relation(predicate: str, focus: str) -> str | None:
+    """Check partial, over-total, or malformed counts against a universal claim."""
     if not _UNIVERSAL.search(predicate):
-        return False
+        return None
     if _PARTIAL_EXTENT.search(focus):
-        return True
+        return "deny"
     match = _TOTAL_DONE.search(focus)
     if match:
         total = _parse_small_num(match["total"])
         done = _parse_small_num(match["done"])
-        if total is not None and done is not None and 0 <= done < total:
-            return True
-    return False
+        if total is None or done is None or total <= 0 or done > total:
+            return "unclear"
+        if 0 <= done < total:
+            return "deny"
+    return None
 
 
 def _polarity(predicate: str, focus: str) -> str:
@@ -383,8 +405,9 @@ def _polarity(predicate: str, focus: str) -> str:
         return "unclear"
     if _QUALIFIER.search(focus):
         return "unclear"
-    if _partial_contradicts_universal(predicate, focus):
-        return "deny"
+    extent = _universal_extent_relation(predicate, focus)
+    if extent is not None:
+        return extent
     if _ATTAINED.search(predicate) and _DECLARED_EFFECT.search(focus):
         return "unclear"
     if not _NEGATIVE.search(predicate):
