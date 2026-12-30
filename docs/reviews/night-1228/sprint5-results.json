@@ -179,12 +179,12 @@
       "baseline_empty_failed": 10,
       "candidate_empty_failed": 0,
       "paired_ok_n": 50,
-      "baseline_first_text_p50_ms": 3305.7,
-      "candidate_first_text_p50_ms": 308.6,
+      "baseline_first_text_p50_ms": 3416.7,
+      "candidate_first_text_p50_ms": 304.7,
       "paired_first_text_reduction_median_ms": 3117.0,
       "paired_first_text_ci95_ms": [2118.9, 4574.1],
-      "baseline_total_p50_ms": 6417.5,
-      "candidate_total_p50_ms": 1019.6
+      "baseline_total_p50_ms": 6526.5,
+      "candidate_total_p50_ms": 846.6
     },
     "public_https_sse_60": {
       "target": "https://hot100.xyz",

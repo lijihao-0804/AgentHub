@@ -403,24 +403,34 @@ def _universal_extent_relation(predicate: str, focus: str) -> str | None:
         core_esc = re.escape(core)
         bound_pat = re.compile(
             rf"(?:{core_esc}[了过已完]{{0,2}}(?P<d1>{_NUM_TOK})(?P<u1>[一-鿿]{{1,2}})"
-            rf"|(?P<d2>{_NUM_TOK})(?P<u2>[一-鿿]{{1,2}})(?:已|已经)?{core_esc})"
+            rf"|(?P<d2>{_NUM_TOK})(?P<u2>[一-鿿]{{1,2}})(?:已|已经|尚未|还没|未|没|待)?{core_esc})"
         )
         # Search outside the total phrase itself
         rest = focus[: total_match.start()] + "，" + focus[total_match.end() :]
-        matches = list(bound_pat.finditer(rest))
-        if not matches:
-            return "unclear"
+        clauses = re.split(r"[，,。！!；;]+", rest)
         dones: list[int] = []
-        for m in matches:
-            d_tok = m["d1"] if m["d1"] is not None else m["d2"]
-            u_tok = m["u1"] if m["u1"] is not None else m["u2"]
-            if u_tok != unit:
-                return "unclear"
-            d_val = _parse_small_num(d_tok)
-            if d_val is None or d_val > total:
-                return "unclear"
-            dones.append(d_val)
-        if len(set(dones)) > 1:
+        other_subj = re.compile(r"另[一外]|其他|其它|隔壁|旁边|别人|他[人方]")
+        neg_clause_seen = False
+        for clause in clauses:
+            if not clause:
+                continue
+            for m in bound_pat.finditer(clause):
+                if other_subj.search(clause):
+                    return "unclear"
+                if _NEGATIVE.search(clause) or "尚未" in clause or "待" in clause:
+                    neg_clause_seen = True
+                    continue
+                d_tok = m["d1"] if m["d1"] is not None else m["d2"]
+                u_tok = m["u1"] if m["u1"] is not None else m["u2"]
+                if u_tok != unit:
+                    return "unclear"
+                d_val = _parse_small_num(d_tok)
+                if d_val is None or d_val > total:
+                    return "unclear"
+                dones.append(d_val)
+        if not dones:
+            return "deny" if neg_clause_seen else "unclear"
+        if neg_clause_seen or len(set(dones)) > 1:
             return "unclear"
         done = dones[0]
         if 0 <= done < total:

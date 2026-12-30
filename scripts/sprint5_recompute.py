@@ -12,6 +12,7 @@ Run with:
 from __future__ import annotations
 
 import json
+import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -32,8 +33,13 @@ def approx(a: float, b: float, tol: float = 0.02) -> bool:
 
 def pct(vals: list[float], p: float) -> float:
     s = sorted(vals)
-    k = min(len(s) - 1, max(0, int(round(p * (len(s) - 1)))))
-    return round(s[k], 1)
+    if p == 0.5:
+        return round(statistics.median(s), 1)
+    idx = p * (len(s) - 1)
+    lo = int(idx)
+    hi = min(len(s) - 1, lo + 1)
+    frac = idx - lo
+    return round(s[lo] + (s[hi] - s[lo]) * frac, 1)
 
 
 def verify_all(data: dict, obs: dict) -> dict:
@@ -129,7 +135,7 @@ def verify_all(data: dict, obs: dict) -> dict:
         "public eof_ms p50 mismatch",
     )
 
-    # 4. Backend stream 120 calls -> recompute empty failures & P50s
+    # 4. Backend stream 120 calls -> recompute empty failures & exact common-intersection P50s
     be_obs = obs["backend_stream_120"]
     be = data["latency_and_m1"]["backend_stream_120"]
     be_keys = [r["key"] for r in be_obs]
@@ -138,15 +144,29 @@ def verify_all(data: dict, obs: dict) -> dict:
     c_rows = [r for r in be_obs if r["arm"] == "candidate_fast_stream"]
     check(sum(not r["non_empty"] for r in b_rows) == be["baseline_empty_failed"], "be base fail")
     check(sum(not r["non_empty"] for r in c_rows) == be["candidate_empty_failed"], "be cand fail")
-    b_ok_be = [r for r in b_rows if r["non_empty"] and r["first_token_ms"] is not None]
-    c_ok_be = [r for r in c_rows if r["non_empty"] and r["first_token_ms"] is not None]
+    b_by_q = {
+        r["key"].split("_", 1)[0]: r
+        for r in b_rows
+        if r["non_empty"] and r["first_token_ms"] is not None
+    }
+    c_by_q = {
+        r["key"].split("_", 1)[0]: r
+        for r in c_rows
+        if r["non_empty"] and r["first_token_ms"] is not None
+    }
+    common_q = sorted(set(b_by_q) & set(c_by_q))
+    check(len(common_q) == be["paired_ok_n"], "be paired_ok_n mismatch")
+    b_ttft_p50 = pct([b_by_q[q]["first_token_ms"] for q in common_q], 0.5)
+    c_ttft_p50 = pct([c_by_q[q]["first_token_ms"] for q in common_q], 0.5)
+    check(approx(b_ttft_p50, be["baseline_first_text_p50_ms"]), "be base ttft mismatch")
+    check(approx(c_ttft_p50, be["candidate_first_text_p50_ms"]), "be cand ttft mismatch")
     check(
-        approx(pct([r["first_token_ms"] for r in b_ok_be], 0.5), be["baseline_first_text_p50_ms"]),
-        "be base ttft mismatch",
+        approx(pct([b_by_q[q]["elapsed_ms"] for q in common_q], 0.5), be["baseline_total_p50_ms"]),
+        "be base total mismatch",
     )
     check(
-        approx(pct([r["first_token_ms"] for r in c_ok_be], 0.5), be["candidate_first_text_p50_ms"]),
-        "be cand ttft mismatch",
+        approx(pct([c_by_q[q]["elapsed_ms"] for q in common_q], 0.5), be["candidate_total_p50_ms"]),
+        "be cand total mismatch",
     )
 
     # 5. Public RAG 240 main + 60 deleted-evidence -> recompute all 3 arms directly

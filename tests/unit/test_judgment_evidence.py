@@ -381,6 +381,9 @@ def test_universal_claim_rejects_partial_or_incomplete_completion(row):
         ("丙仓共二十箱，盘点十九箱。", "UNKNOWN"),
         ("丙仓共二十箱，签收了十九件。", "UNKNOWN"),
         ("丙仓共二十箱，签收了十九箱，签收了二十箱。", "UNKNOWN"),
+        ("丙仓共二十箱，尚未签收二十箱。", "FAIL"),
+        ("丙仓共二十箱，还有二十箱尚未签收。", "FAIL"),
+        ("丙仓共二十箱，另一仓签收二十箱。", "UNKNOWN"),
         ("丙仓还有一箱待签收。", "FAIL"),
         ("丙仓一件都没有签收。", "FAIL"),
     ):
