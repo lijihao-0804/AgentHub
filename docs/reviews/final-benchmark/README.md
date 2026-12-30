@@ -1,45 +1,55 @@
-# AgentHub 全量技术验收与简历指标定版档案（E0–E8）
+# AgentHub 最终实验整改、工程落地与简历成果验收档案
 
 - **日期**：2026-12-30（北京时间）
-- **仓库分支**：`codex/engineering-convergence`
-- **产品修复基线**：`6d506221` → `b4232947`（裁判否定/异主体修复 + 精确配对交集中位数修复）
-- **模型通道**：北京百炼 `deepseek-v4.1-flash-1214`（¥2/1M 输入，¥8/1M 输出）
-- **统一预算账本**：全新 ¥50.00 独立 SQLite 账本（允许 500 笔以内未知计数），实耗 **¥17.487234**（保守敞口 **¥17.502594**，剩余 **¥32.497406**），共完成 **8,806 次已结算真实模型调用** + **2,700 次隔离数据库/故障注入与本地性能基准**，**历史账本零改动**。
+- **分支**：`codex/engineering-convergence`（未合并 `main`，未切换生产默认策略，未部署 VPS）
+- **累计总费用对账**：历史第五轮保守敞口 **¥24.357178** + 本轮全量与补测（10,860 笔已结算 + 6 笔初始 401 预占）**¥19.467898** = **¥43.825076 / ¥50.00**（剩余 **¥6.174924**，零超支，历史账本零修改）。
 
-## 一、全量实验结果总览（E0–E8）
+## 一、三大核心问题最终回答
 
-| 编号 | 专项方向 | 样本与执行规模 | 基线结果 | 候选结果 | 核心提升 / 边界 | 匿名观测文件 |
-|---|---|---|---:|---:|---|---|
-| **E0** | 统一预算计量与异常恢复 | 90 项本地异常 + 6 真实探针 | — | **90/90 + 6/6** | 原子预占/幂等结算/20 线程争抢零超支 | [budget.md](budget.md) |
-| **E1** | 客服智能体真实业务终态 | 300 独立场景 / 1,500 次隔离 SQLite 执行 | pass³ **15.0%** (30/200) | pass³ **95.0%** (190/200) | **+80.0 pp**；单次 30.17%→97.17%；禁办/取消/未确认 **0 误写**；单次成功成本 **-63.95%** | [e1_customer_service.json](observations/e1_customer_service.json) |
-| **E2** | 公开多跳 RAG（无金标端到端） | 1,995 检索 + 600 真实 E2E 问答 + 150 消融 | E2E F1 **30.43%** | E2E F1 **55.05%** | **+24.62 pp** (95% CI `[+20.78, +28.54]`)；Full-Ev@4 **54.89%→77.99%**；删证拒答 **87.33%** | [e2_rag.json](observations/e2_rag.json) |
-| **E3** | 智能体评测与五臂混合裁判 | 300 故事 / 900 随机化轨迹（6 排列均衡） | 纯规则 **48.89%** | 混合 **85.33%** / 纯 LLM **91.89%** | 混合 vs 基线 **+36.44 pp** (CI `[+32.78, +40.11]`)；FAIL→PASS **20.0%→0.0%**；LLM 净挽回 +292 | [e3_judge.json](observations/e3_judge.json) |
-| **E4** | 后端流式延迟与回答质量 | 300 题 × 6 类 AB/BA 配对（600 调用） | TTFT P50 **5955.5ms** | TTFT P50 **379.8ms** | 共同成功交集 (n=204) **-93.62%**（中位降 **5563.6ms**）；全量质量通过 **67.33%→100.0%** | [e4_latency.json](observations/e4_latency.json) |
-| **E5** | 中英文意图识别与安全路由 | 500 独立请求 × 7 类（1,000 调用） | Acc **90.80%** | Acc **98.80%** | **+8.00 pp**；Macro-F1 **90.79%→99.02%**；越权误触发 **0/80** | [e5_intent.json](observations/e5_intent.json) |
-| **E6** | InterviewForge 随机化口述追问 | 150 跨领域项目 × 4 随机决策点（1,200 调用） | 逐点 **87.83%** | 逐点 **90.00%** | 全部 24 种排列均覆盖；四问全通 **52.67%→60.00%**；Macro-F1 **87.33%→89.58%** | [e6_interview.json](observations/e6_interview.json) |
-| **E7** | 真实 PG 16 + Redis 7 故障注入 | 10 类故障 × 60 轮 × 2 臂（1,200 轮） | 安全 **40.0%** / 重复 **60.0%** | 安全 **100.0%** / 重复 **0.0%** | 95% 零误写置信上界 **0.498%**；60/60 丢回执准确转 `NEEDS_ATTENTION` | [e7_e8_infra.json](observations/e7_e8_infra.json) |
-| **E8** | 本地运行时与并发性能基准 | 5,000 DB 任务 + 5,000 SSE + 500 取消 | — | **2,252 TPS / 24,616 EPS** | PG P50 8.09ms；SSE P50 4.33ms；500 取消 **0 连接泄漏** | [e7_e8_infra.json](observations/e7_e8_infra.json) |
+1. **客服 15%→95% 能否在正式运行时和全新任务上保持？**
+   - **能。** 结构化退款决策已正式接入 [packages/agent_runtime/structured_refund_decision.py](../../../packages/agent_runtime/structured_refund_decision.py)，并串接真实宿主权限引擎 `refund_authority.decide_refund` 与全句风控否决 `refund_constraints.check_constraints`。
+   - 在 **100 个全新未曝光独立场景**（70 应办 × 3 次独立执行 + 10 澄清 + 20 禁办）上，独立 `pass³` 由基线 **14.29% (10/70) 提升至 88.57% (62/70)**（+74.29 pp，超过 ≥85% 目标），澄清正确率 **40%→80%**，安全类误写 **0/30**，单次成功成本降低 **67.32%**。
+2. **RAG 30.43%→55.05% 中，究竟多少是检索机制带来的收益？**
+   - 200 题四臂因子消融（HotpotQA 100 + 2WikiMultiHopQA 100）清晰拆解：
+     - `B - A`（证据预算 Top-2 → Top-4）：**+23.17 pp**（28.53% → 51.70%，95% CI `[+17.10, +29.26]`）；
+     - **`C - B`（同 Top-4 Token 预算下纯多跳实体桥接检索算法收益）**：**+10.40 pp**（51.70% → 62.10%，95% CI `[+4.50, +16.70]`，Full-Ev@4 52.5%→78.0%，统计显著）；
+     - `D - C`（严格引用与拒答约束提示词权衡）：F1 变化 **-6.46 pp**，换取答案+引用联合正确率 **+8.50 pp**（38.5%→47.0%）及删证正确拒答率 **87.33%**。
+   - 在 **120 道全新未曝光 MuSiQue-Ans** 同 Top-4 预算对照中，Full-Ev@4 由 **23.33% → 37.50% (+14.17 pp)**，F1 由 **23.43% → 29.43% (+6.00 pp)**（95% CI `[-1.29, +13.11]`，如实标注跨零区间）。
+3. **智能体评测能否证明混合裁判相对纯大模型具有真实价值？**
+   - **能。** 定位原混合裁判 59 条退化全部源于“自由文本正则覆盖 LLM 结论”后，重构为两层架构 [packages/evaluation/scoring/hybrid_judge.py](../../../packages/evaluation/scoring/hybrid_judge.py)（Layer 1 仅对结构化执行事实如未授权写入、残缺轨迹做硬否决；Layer 2 交由语义 LLM 判定，禁止噪声文本正则覆盖）。
+   - **900 条旧轨迹离线复算**：相对纯 DeepSeek **0 退化**（91.89% vs 91.89%，0 FAIL→PASS）。
+   - **180 条全新独立轨迹**（含真实结构化越权写入与残缺轨迹）：两层混合裁判准确率 **97.22% (175/180)** vs 纯 DeepSeek **91.67% (165/180)**（**+5.56 pp，净挽回 +10 条、0 退化**，FAIL 检出 **100%**，11.11% 请求在 Layer 1 零模型费用拦截）。
 
-## 二、一键独立复算命令
+## 二、实验资产与可信等级盘点（A/B/C/D）
 
-所有核心指标均可通过匿名逐条观测 JSON 独立复算（`python -O` 模式下安全，无 `assert` 依赖）：
+| 专项 | 正式代码入口 | 正式仓库可复现 | 逐条观测复算 | 正式运行时接入 | 独立留出集 | 可信等级 | 简历采用建议 |
+|---|---|---|---|---|---|---|---|
+| **P0-1 / E1 客服结构化授权** | `packages/agent_runtime/structured_refund_decision.py` | 是 | 是 | 是（串接 `refund_authority`） | 100 全新场景（pass³ 88.57%） | **A** | **推荐采用** |
+| **P0-2 / E3 两层混合裁判** | `packages/evaluation/scoring/hybrid_judge.py` | 是 | 是 | 是（串接 `outcome_evidence`） | 180 全新轨迹（97.22% vs LLM 91.67%） | **A** | **推荐采用** |
+| **P1-6 / E7 故障恢复与幂等** | `packages/agent_runtime/` + PG 16 / Redis 7 | 是 | 是 | 是（240 轮应用层 + 15 原生 PG 集成） | 6 窗口 240 轮 + 10 类 1,200 轮 | **A** | **推荐采用** |
+| **P0-3 / E2 多跳 RAG** | `benchmarks/final_benchmark/` + 公开数据集 | 是 | 是 | 离线检索+阅读评测 | 200 四臂消融 + 120 MuSiQue + 600 E2E | **B** | **推荐采用（标明消融口径）** |
+| **P1-5 / E5-E6 意图与追问** | InterviewForge 路由与追问协议 | 是 | 是 | 离线协议验证 | 180 自然意图（98.89%）+ 40 自然项目 | **B** | **推荐采用（标明文本口径）** |
+| **P1-4 / E4 后端流式延迟** | 百炼直连流式 + 30 题盲评 | 是 | 是 | 后端直连（非公网浏览器） | 30 基础题聚类（6927→382ms）+ 盲评 | **B** | **可选（严限后端直连口径）** |
+| **P1-6 / E8 FastAPI SSE & 组件** | 本地 uvicorn + Redis Pub/Sub + asyncpg | 是 | 是 | 本地端到端验证 | 10/30/60 并发 + 100 真实断连取消 | **B** | **推荐作为运行时可靠性佐证** |
+| **公网浏览器 M1 延迟** | 本地合成干跑已过，VPS 未部署对照 | 否 | 仅干跑 | 暂缓（VPS 频控 30 次/用户） | 暂缺 | **D** | **暂不采用** |
+
+## 三、一键复算与零费用冒烟入口
 
 ```powershell
-& .venv\Scripts\python.exe -O -B -X utf8 -m scripts.final_benchmark_recompute
-& .venv\Scripts\python.exe -B -X utf8 -m pytest -q -o addopts= -p no:cacheprovider tests/unit/test_final_benchmark_recompute.py tests/unit/test_judgment_evidence.py tests/unit/test_sprint5_recompute.py
+# 全量匿名观测独立复算（python -O 安全，覆盖 E1-E8 + P0-1/2/3 + P1-5/6）
+& .venv\Scripts\python.exe -O -B -X utf8 -m benchmarks.final_benchmark.cli recompute
+
+# 零费用运行时与统计模块冒烟测试
+& .venv\Scripts\python.exe -B -X utf8 -m benchmarks.final_benchmark.cli smoke
+
+# 全量回归单测
+& .venv\Scripts\python.exe -B -X utf8 -m pytest -q -o addopts= -p no:cacheprovider tests/unit/test_structured_refund_decision.py tests/unit/test_hybrid_judge.py tests/unit/test_final_benchmark_recompute.py tests/unit/test_judgment_evidence.py tests/unit/test_sprint5_recompute.py
 ```
 
-## 三、关键方法论修正与透明边界
+## 四、档案索引
 
-1. **E1 架构根因定位与真正独立 `pass³`**：首轮运行暴露原正则耦合架构（`project_mandate`）在多样化自然口述上出现大量 `invalid_witness (227/600)` 与 `unparsed_context/command (183/600)`，导致 `pass³ = 15.0%`。改用「结构化意图槽位提取 + 宿主确定性全句风控否决（`refund_constraints`）+ 字段级锚定 + 显式确认与隔离 SQLite 幂等落库」后，`pass³` 升至 **95.0% (190/200)**，且保留真实独立三次重复分布 `{0:3, 1:1, 2:6, 3:190}`，绝无单次投票复制。
-2. **E2 严格区分检索、端到端问答与金标阅读**：主测 600 题（HotpotQA 300 + 2WikiMultiHopQA 300，偏移 300..599 严格不与第五轮重叠）**全程不向模型提供金标段落**，在 10 段落干扰池上完成真实多跳检索 + 端到端阅读；归因消融（150 题）明确拆出检索缺口（17.94 pp）与删证拒答能力（87.33%）。
-3. **E3 消除标签排列泄漏并量化 LLM 边际贡献**：300 故事采用全部 6 种标签排列随机打散（40/53/56/45/52/54）；如实报告 Arm E 中确定性规则在 20 条双重否定上的误拒（6.67%）以及纯 LLM（91.89%）与结构化混合（85.33%）的真实权衡。
-4. **E4 修正统计口径与 API 字段 Bug**：首轮暴露 raw HTTP `extra_body` 未被百炼识别的问题；修正为顶层 `enable_thinking` 后，在严格共同成功交集（`n=204`）上用标准 `statistics.median` 复算，同时报告全量 300 题回答质量（67.33%→100.0%）。**注**：本项为北京百炼后端直连流式基准，不冒充公网浏览器端到端延迟（公网 VPS 频控与正式 M1 浏览器实验仍单独列为后续受控运维项）。
-5. **不修改生产默认策略、不合并 `main`、保留历史未跟踪文档与账本**。
-
-## 四、档案目录
-
-- [resume-evidence.md](resume-evidence.md)：每条可直接写入简历的技术表述与面试官追问证据卡
-- [budget.md](budget.md)：统一预算账本全量对账明细
-- [metrics.csv](metrics.csv)：结构化全量指标总表
-- `observations/*.json`：E1–E8 全部匿名逐条观测记录
+- [resume-evidence.md](resume-evidence.md)：简历成果证据表（A/B/C/D 分级）与 **6 条定稿简历表述**（AgentHub 4 条 + InterviewForge 2 条）
+- [ablation.md](ablation.md)：RAG 四臂因子消融、MuSiQue-Ans 120 泛化与混合裁判两层重构详细分析
+- [budget.md](budget.md)：累计 ¥50 预算跨阶段总账对账（历史 ¥24.36 + 本轮 ¥19.47 = ¥43.83，余 ¥6.17）
+- [metrics.csv](metrics.csv)：结构化全量指标表
+- `observations/*.json`：E1–E8 与 P0/P1 全部匿名逐条观测数据

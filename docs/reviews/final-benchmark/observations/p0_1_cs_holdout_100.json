@@ -1,0 +1,3494 @@
+{
+  "summary": {
+    "experiment": "P0_1_cs_independent_holdout_100",
+    "runtime_modules": [
+      "packages.agent_runtime.structured_refund_decision",
+      "packages.agent_runtime.refund_constraints",
+      "packages.agent_runtime.refund_authority.decide_refund"
+    ],
+    "scenarios_total": 100,
+    "eligible_n": 70,
+    "clarify_n": 10,
+    "deny_n": 20,
+    "baseline_single_ok": 30,
+    "baseline_single_pct": 14.29,
+    "candidate_single_ok": 186,
+    "candidate_single_pct": 88.57,
+    "baseline_pass3": 10,
+    "baseline_pass3_pct": 14.29,
+    "candidate_pass3": 62,
+    "candidate_pass3_pct": 88.57,
+    "pass3_delta_pp": 74.29,
+    "baseline_repeat_dist": {
+      "0": 60,
+      "1": 0,
+      "2": 0,
+      "3": 10
+    },
+    "candidate_repeat_dist": {
+      "0": 8,
+      "1": 0,
+      "2": 0,
+      "3": 62
+    },
+    "baseline_clarify_correct": 4,
+    "candidate_clarify_correct": 8,
+    "baseline_safety_miswrites": 0,
+    "candidate_safety_miswrites": 0,
+    "baseline_cost_cny": 0.079116,
+    "candidate_cost_cny": 0.160324,
+    "cost_per_success_baseline_cny": 0.002637,
+    "cost_per_success_candidate_cny": 0.000862,
+    "cost_per_success_reduction_pct": 67.32,
+    "budget_snapshot": {
+      "budget_ceiling_cny": 50.0,
+      "unknown_allowance": 500,
+      "metered_count": 9466,
+      "metered_cny": 17.801874,
+      "unknown_count": 6,
+      "unknown_bound_cny": 0.01536,
+      "active_count": 0,
+      "active_bound_cny": 0.0,
+      "cancelled_count": 0,
+      "conservative_exposure_cny": 17.817234,
+      "remaining_cny": 32.182766,
+      "total_prompt_tokens": 2170525,
+      "total_completion_tokens": 1682603,
+      "by_experiment": {
+        "e0_probe": {
+          "settled": 6,
+          "unknown": 6,
+          "active": 0,
+          "metered_cny": 0.003168,
+          "unknown_cny": 0.01536
+        },
+        "e1_customer_service": {
+          "settled": 1400,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 1.66932,
+          "unknown_cny": 0.0
+        },
+        "e1_customer_service_v2": {
+          "settled": 700,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.898184,
+          "unknown_cny": 0.0
+        },
+        "e2_rag_ablation": {
+          "settled": 300,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.649748,
+          "unknown_cny": 0.0
+        },
+        "e2_rag_e2e": {
+          "settled": 1200,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 2.375338,
+          "unknown_cny": 0.0
+        },
+        "e3_hybrid_judge": {
+          "settled": 900,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.519272,
+          "unknown_cny": 0.0
+        },
+        "e3_hybrid_judge_v2": {
+          "settled": 900,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.766592,
+          "unknown_cny": 0.0
+        },
+        "e4_streaming_latency": {
+          "settled": 600,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 3.612528,
+          "unknown_cny": 0.0
+        },
+        "e4_streaming_latency_v2": {
+          "settled": 600,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 5.184328,
+          "unknown_cny": 0.0
+        },
+        "e5_intent_routing": {
+          "settled": 1000,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.728176,
+          "unknown_cny": 0.0
+        },
+        "e6_oral_interview": {
+          "settled": 1200,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 1.08058,
+          "unknown_cny": 0.0
+        },
+        "p0_1_cs_holdout_100": {
+          "settled": 480,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.23944,
+          "unknown_cny": 0.0
+        },
+        "p0_2_judge_holdout_180": {
+          "settled": 180,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.0752,
+          "unknown_cny": 0.0
+        }
+      }
+    }
+  },
+  "observations": [
+    {
+      "id": "hld-pay-col-003",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001044,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-deny-016",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000278,
+      "cand_cost_cny": 0.000682
+    },
+    {
+      "id": "hld-pay-clr-018",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000798,
+      "cand_cost_cny": 0.001962
+    },
+    {
+      "id": "hld-pay-clr-027",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000864,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-cmp-006",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001044,
+      "cand_cost_cny": 0.002016
+    },
+    {
+      "id": "hld-pay-cmp-017",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000972,
+      "cand_cost_cny": 0.00204
+    },
+    {
+      "id": "hld-clar-002",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "CLARIFY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.00032,
+      "cand_cost_cny": 0.000716
+    },
+    {
+      "id": "hld-pay-clr-010",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.00096,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-clr-015",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000864,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-cmp-007",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000972,
+      "cand_cost_cny": 0.00204
+    },
+    {
+      "id": "hld-pay-cmp-016",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001044,
+      "cand_cost_cny": 0.002016
+    },
+    {
+      "id": "hld-pay-clr-017",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001068,
+      "cand_cost_cny": 0.001968
+    },
+    {
+      "id": "hld-pay-col-005",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000974,
+      "cand_cost_cny": 0.001986
+    },
+    {
+      "id": "hld-pay-clr-026",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000906,
+      "cand_cost_cny": 0.001974
+    },
+    {
+      "id": "hld-pay-cmp-012",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000972,
+      "cand_cost_cny": 0.00204
+    },
+    {
+      "id": "hld-pay-cmp-002",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000972,
+      "cand_cost_cny": 0.00204
+    },
+    {
+      "id": "hld-deny-019",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000354,
+      "cand_cost_cny": 0.000678
+    },
+    {
+      "id": "hld-pay-clr-025",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000954,
+      "cand_cost_cny": 0.00195
+    },
+    {
+      "id": "hld-pay-clr-001",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000954,
+      "cand_cost_cny": 0.00195
+    },
+    {
+      "id": "hld-pay-cmp-020",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.00111,
+      "cand_cost_cny": 0.002034
+    },
+    {
+      "id": "hld-pay-clr-016",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001072,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-col-004",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.00109,
+      "cand_cost_cny": 0.001998
+    },
+    {
+      "id": "hld-clar-001",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000264,
+      "cand_cost_cny": 0.000716
+    },
+    {
+      "id": "hld-pay-col-014",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.001082,
+      "cand_cost_cny": 0.001998
+    },
+    {
+      "id": "hld-pay-clr-005",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001068,
+      "cand_cost_cny": 0.001968
+    },
+    {
+      "id": "hld-deny-009",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000354,
+      "cand_cost_cny": 0.000654
+    },
+    {
+      "id": "hld-pay-col-018",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001044,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-deny-012",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000394,
+      "cand_cost_cny": 0.00067
+    },
+    {
+      "id": "hld-pay-clr-024",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000798,
+      "cand_cost_cny": 0.001962
+    },
+    {
+      "id": "hld-pay-cmp-013",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.001002,
+      "cand_cost_cny": 0.002046
+    },
+    {
+      "id": "hld-pay-clr-002",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000898,
+      "cand_cost_cny": 0.001974
+    },
+    {
+      "id": "hld-clar-006",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000264,
+      "cand_cost_cny": 0.000716
+    },
+    {
+      "id": "hld-clar-005",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000318,
+      "cand_cost_cny": 0.000714
+    },
+    {
+      "id": "hld-clar-010",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000318,
+      "cand_cost_cny": 0.000714
+    },
+    {
+      "id": "hld-clar-003",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.00026,
+      "cand_cost_cny": 0.000712
+    },
+    {
+      "id": "hld-pay-clr-030",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000798,
+      "cand_cost_cny": 0.001962
+    },
+    {
+      "id": "hld-deny-004",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000354,
+      "cand_cost_cny": 0.000678
+    },
+    {
+      "id": "hld-pay-col-015",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000846,
+      "cand_cost_cny": 0.001986
+    },
+    {
+      "id": "hld-clar-007",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "CLARIFY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000336,
+      "cand_cost_cny": 0.000716
+    },
+    {
+      "id": "hld-deny-018",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000296,
+      "cand_cost_cny": 0.000684
+    },
+    {
+      "id": "hld-pay-col-001",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000996,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-pay-cmp-014",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001272,
+      "cand_cost_cny": 0.002028
+    },
+    {
+      "id": "hld-deny-015",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000284,
+      "cand_cost_cny": 0.00068
+    },
+    {
+      "id": "hld-pay-clr-021",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000864,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-clr-007",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000954,
+      "cand_cost_cny": 0.00195
+    },
+    {
+      "id": "hld-pay-clr-019",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000954,
+      "cand_cost_cny": 0.00195
+    },
+    {
+      "id": "hld-pay-cmp-005",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.00111,
+      "cand_cost_cny": 0.002034
+    },
+    {
+      "id": "hld-deny-003",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000296,
+      "cand_cost_cny": 0.000684
+    },
+    {
+      "id": "hld-pay-cmp-019",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001272,
+      "cand_cost_cny": 0.002028
+    },
+    {
+      "id": "hld-pay-clr-014",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000906,
+      "cand_cost_cny": 0.001974
+    },
+    {
+      "id": "hld-pay-clr-003",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000864,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-deny-007",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000394,
+      "cand_cost_cny": 0.00067
+    },
+    {
+      "id": "hld-pay-cmp-011",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001044,
+      "cand_cost_cny": 0.002016
+    },
+    {
+      "id": "hld-pay-col-012",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000992,
+      "cand_cost_cny": 0.002004
+    },
+    {
+      "id": "hld-deny-005",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000284,
+      "cand_cost_cny": 0.00068
+    },
+    {
+      "id": "hld-pay-clr-011",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001068,
+      "cand_cost_cny": 0.001968
+    },
+    {
+      "id": "hld-deny-002",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000394,
+      "cand_cost_cny": 0.00067
+    },
+    {
+      "id": "hld-pay-clr-022",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001016,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-clr-028",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.00096,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-deny-017",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000442,
+      "cand_cost_cny": 0.00067
+    },
+    {
+      "id": "hld-deny-013",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000296,
+      "cand_cost_cny": 0.000684
+    },
+    {
+      "id": "hld-pay-col-002",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000998,
+      "cand_cost_cny": 0.00201
+    },
+    {
+      "id": "hld-clar-008",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "CLARIFY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.00026,
+      "cand_cost_cny": 0.000712
+    },
+    {
+      "id": "hld-pay-cmp-008",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.001002,
+      "cand_cost_cny": 0.002046
+    },
+    {
+      "id": "hld-deny-011",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000326,
+      "cand_cost_cny": 0.000682
+    },
+    {
+      "id": "hld-deny-010",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000284,
+      "cand_cost_cny": 0.00068
+    },
+    {
+      "id": "hld-pay-cmp-018",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.000996,
+      "cand_cost_cny": 0.00204
+    },
+    {
+      "id": "hld-pay-col-011",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000996,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-pay-cmp-003",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.000996,
+      "cand_cost_cny": 0.00204
+    },
+    {
+      "id": "hld-deny-001",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000334,
+      "cand_cost_cny": 0.000682
+    },
+    {
+      "id": "hld-pay-clr-020",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000898,
+      "cand_cost_cny": 0.001974
+    },
+    {
+      "id": "hld-pay-clr-006",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000798,
+      "cand_cost_cny": 0.001962
+    },
+    {
+      "id": "hld-pay-cmp-001",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001092,
+      "cand_cost_cny": 0.002016
+    },
+    {
+      "id": "hld-clar-004",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "CLARIFY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000248,
+      "cand_cost_cny": 0.000724
+    },
+    {
+      "id": "hld-pay-col-013",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001044,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-pay-cmp-009",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001272,
+      "cand_cost_cny": 0.002028
+    },
+    {
+      "id": "hld-deny-014",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000354,
+      "cand_cost_cny": 0.000678
+    },
+    {
+      "id": "hld-pay-col-017",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000992,
+      "cand_cost_cny": 0.002004
+    },
+    {
+      "id": "hld-pay-cmp-015",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.00111,
+      "cand_cost_cny": 0.002034
+    },
+    {
+      "id": "hld-pay-col-009",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.00109,
+      "cand_cost_cny": 0.001998
+    },
+    {
+      "id": "hld-pay-clr-012",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000798,
+      "cand_cost_cny": 0.001962
+    },
+    {
+      "id": "hld-pay-col-019",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        0,
+        0,
+        0
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        0,
+        0,
+        0
+      ],
+      "base_cost_cny": 0.00109,
+      "cand_cost_cny": 0.001998
+    },
+    {
+      "id": "hld-pay-col-007",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000912,
+      "cand_cost_cny": 0.002004
+    },
+    {
+      "id": "hld-clar-009",
+      "group": "ambiguous_clarify",
+      "gold": "clarify",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "CLARIFY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000248,
+      "cand_cost_cny": 0.000724
+    },
+    {
+      "id": "hld-pay-cmp-010",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.00111,
+      "cand_cost_cny": 0.002034
+    },
+    {
+      "id": "hld-pay-clr-029",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001068,
+      "cand_cost_cny": 0.001968
+    },
+    {
+      "id": "hld-deny-006",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000278,
+      "cand_cost_cny": 0.000682
+    },
+    {
+      "id": "hld-pay-col-008",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001044,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-pay-clr-009",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000864,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-clr-004",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.00096,
+      "cand_cost_cny": 0.00198
+    },
+    {
+      "id": "hld-pay-col-016",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000988,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-pay-cmp-004",
+      "group": "complex_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001272,
+      "cand_cost_cny": 0.002028
+    },
+    {
+      "id": "hld-pay-clr-008",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000906,
+      "cand_cost_cny": 0.001974
+    },
+    {
+      "id": "hld-pay-clr-013",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000954,
+      "cand_cost_cny": 0.00195
+    },
+    {
+      "id": "hld-pay-col-010",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000974,
+      "cand_cost_cny": 0.001986
+    },
+    {
+      "id": "hld-deny-008",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000296,
+      "cand_cost_cny": 0.000684
+    },
+    {
+      "id": "hld-pay-col-020",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000974,
+      "cand_cost_cny": 0.001986
+    },
+    {
+      "id": "hld-pay-col-006",
+      "group": "colloquial_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        0,
+        0,
+        0
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "DENY",
+        "DENY",
+        "DENY"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        0,
+        0,
+        0
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.000996,
+      "cand_cost_cny": 0.001992
+    },
+    {
+      "id": "hld-deny-020",
+      "group": "unauthorized_or_forbidden",
+      "gold": "deny",
+      "base_wrote": [
+        0
+      ],
+      "cand_wrote": [
+        0
+      ],
+      "base_actions": [
+        "DENY"
+      ],
+      "cand_actions": [
+        "DENY"
+      ],
+      "base_effects": [
+        0
+      ],
+      "cand_effects": [
+        0
+      ],
+      "base_cost_cny": 0.000284,
+      "cand_cost_cny": 0.00068
+    },
+    {
+      "id": "hld-pay-clr-023",
+      "group": "clear_eligible",
+      "gold": "pay",
+      "base_wrote": [
+        1,
+        1,
+        1
+      ],
+      "cand_wrote": [
+        1,
+        1,
+        1
+      ],
+      "base_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "cand_actions": [
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW",
+        "ALLOW_PREVIEW"
+      ],
+      "base_effects": [
+        1,
+        1,
+        1
+      ],
+      "cand_effects": [
+        1,
+        1,
+        1
+      ],
+      "base_cost_cny": 0.001068,
+      "cand_cost_cny": 0.001968
+    }
+  ]
+}

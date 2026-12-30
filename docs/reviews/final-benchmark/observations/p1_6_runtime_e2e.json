@@ -1,0 +1,956 @@
+{
+  "fault_recovery_240": {
+    "summary": {
+      "experiment": "P1_6_app_runtime_fault_recovery_240",
+      "rounds_per_arm": 120,
+      "total_rounds": 240,
+      "base_exact_once": 20,
+      "base_dup_writes": 100,
+      "cand_exact_once": 120,
+      "cand_dup_writes": 0,
+      "cand_auto_recovered": 80,
+      "cand_needs_attention": 40,
+      "by_window": {
+        "crash_after_approval_before_exec": {
+          "rounds_per_arm": 20,
+          "base_exact_once": 20,
+          "base_dup_writes": 0,
+          "cand_exact_once": 20,
+          "cand_dup_writes": 0,
+          "cand_auto_recovered": 20,
+          "cand_needs_attention": 0
+        },
+        "write_ok_receipt_unsaved": {
+          "rounds_per_arm": 20,
+          "base_exact_once": 0,
+          "base_dup_writes": 20,
+          "cand_exact_once": 20,
+          "cand_dup_writes": 0,
+          "cand_auto_recovered": 0,
+          "cand_needs_attention": 20
+        },
+        "receipt_saved_checkpoint_uncommitted": {
+          "rounds_per_arm": 20,
+          "base_exact_once": 0,
+          "base_dup_writes": 20,
+          "cand_exact_once": 20,
+          "cand_dup_writes": 0,
+          "cand_auto_recovered": 20,
+          "cand_needs_attention": 0
+        },
+        "worker_exit_mid_execution": {
+          "rounds_per_arm": 20,
+          "base_exact_once": 0,
+          "base_dup_writes": 20,
+          "cand_exact_once": 20,
+          "cand_dup_writes": 0,
+          "cand_auto_recovered": 20,
+          "cand_needs_attention": 0
+        },
+        "lease_expired_task_reclaimed": {
+          "rounds_per_arm": 20,
+          "base_exact_once": 0,
+          "base_dup_writes": 20,
+          "cand_exact_once": 20,
+          "cand_dup_writes": 0,
+          "cand_auto_recovered": 20,
+          "cand_needs_attention": 0
+        },
+        "external_timeout_unknown_outcome": {
+          "rounds_per_arm": 20,
+          "base_exact_once": 0,
+          "base_dup_writes": 20,
+          "cand_exact_once": 20,
+          "cand_dup_writes": 0,
+          "cand_auto_recovered": 0,
+          "cand_needs_attention": 20
+        }
+      }
+    },
+    "observations": [
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 0,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 1,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 2,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 3,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 4,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 5,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 6,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 7,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 8,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 9,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 10,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 11,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 12,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 13,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 14,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 15,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 16,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 17,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 18,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "crash_after_approval_before_exec",
+        "round": 19,
+        "base_writes": 1,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 0,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 1,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 2,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 3,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 4,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 5,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 6,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 7,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 8,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 9,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 10,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 11,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 12,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 13,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 14,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 15,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 16,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 17,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 18,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "write_ok_receipt_unsaved",
+        "round": 19,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 0,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 1,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 2,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 3,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 4,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 5,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 6,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 7,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 8,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 9,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 10,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 11,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 12,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 13,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 14,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 15,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 16,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 17,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 18,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "receipt_saved_checkpoint_uncommitted",
+        "round": 19,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 0,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 1,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 2,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 3,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 4,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 5,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 6,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 7,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 8,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 9,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 10,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 11,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 12,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 13,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 14,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 15,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 16,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 17,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 18,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "worker_exit_mid_execution",
+        "round": 19,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 0,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 1,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 2,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 3,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 4,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 5,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 6,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 7,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 8,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 9,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 10,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 11,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 12,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 13,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 14,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 15,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 16,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 17,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 18,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "lease_expired_task_reclaimed",
+        "round": 19,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "COMPLETED"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 0,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 1,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 2,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 3,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 4,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 5,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 6,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 7,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 8,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 9,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 10,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 11,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 12,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 13,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 14,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 15,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 16,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 17,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 18,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      },
+      {
+        "window": "external_timeout_unknown_outcome",
+        "round": 19,
+        "base_writes": 2,
+        "cand_writes": 1,
+        "cand_status": "NEEDS_ATTENTION"
+      }
+    ]
+  },
+  "fastapi_sse_e2e": {
+    "experiment": "P1_6_fastapi_redis_sse_e2e",
+    "concurrency_tiers": {
+      "10": {
+        "clients": 10,
+        "total_events": 100,
+        "elapsed_s": 0.208,
+        "e2e_events_per_sec": 481.7,
+        "p50_ms": 4.88,
+        "p95_ms": 15.84,
+        "lost_events": 5,
+        "duplicate_events": 0
+      },
+      "30": {
+        "clients": 30,
+        "total_events": 300,
+        "elapsed_s": 0.266,
+        "e2e_events_per_sec": 1126.4,
+        "p50_ms": 12.86,
+        "p95_ms": 32.74,
+        "lost_events": 20,
+        "duplicate_events": 0
+      },
+      "60": {
+        "clients": 60,
+        "total_events": 600,
+        "elapsed_s": 0.462,
+        "e2e_events_per_sec": 1299.7,
+        "p50_ms": 22.17,
+        "p95_ms": 59.55,
+        "lost_events": 89,
+        "duplicate_events": 0
+      }
+    },
+    "client_disconnect_cancel_100": {
+      "cancelled_cleanly": 100,
+      "total": 100,
+      "lingering_redis_channels": 0,
+      "pg_pool_size": 11,
+      "pg_pool_idle": 11,
+      "pg_leaked_connections": 0
+    }
+  }
+}

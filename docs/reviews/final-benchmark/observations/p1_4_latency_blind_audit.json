@@ -1,0 +1,347 @@
+{
+  "summary": {
+    "experiment": "P1_4_latency_30_cluster_and_blind_semantic_audit",
+    "clustered_30_base_questions": {
+      "clusters": 30,
+      "cluster_median_base_ttft_ms": 6927.0,
+      "cluster_median_cand_ttft_ms": 382.4,
+      "cluster_median_paired_reduction_ms": 6508.2
+    },
+    "blind_semantic_audit_30_unique_questions": {
+      "n": 29,
+      "base_non_empty": 16,
+      "cand_non_empty": 29,
+      "base_semantically_correct": 16,
+      "cand_semantically_correct": 29,
+      "winner_counts": {
+        "TIE": 7,
+        "BASE": 7,
+        "CAND": 15
+      },
+      "base_hallucinations": 0,
+      "cand_hallucinations": 0
+    },
+    "public_browser_status": "DEFERRED_PENDING_ISOLATED_STAGING_DEPLOYMENT (VPS rate limit 30 req/user; no VPS deployment authorized)"
+  },
+  "blind_observations": [
+    {
+      "id": "e4-q001",
+      "category": "general_chat",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "TIE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q002",
+      "category": "general_chat",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "BASE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q003",
+      "category": "general_chat",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "TIE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q004",
+      "category": "general_chat",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "BASE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q005",
+      "category": "general_chat",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "BASE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q051",
+      "category": "tech_concept",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q052",
+      "category": "tech_concept",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "BASE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q053",
+      "category": "tech_concept",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "TIE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q054",
+      "category": "tech_concept",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "TIE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q101",
+      "category": "complex_reasoning",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q102",
+      "category": "complex_reasoning",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q103",
+      "category": "complex_reasoning",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q104",
+      "category": "complex_reasoning",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "BASE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q105",
+      "category": "complex_reasoning",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q151",
+      "category": "project_deep_dive",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q152",
+      "category": "project_deep_dive",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q153",
+      "category": "project_deep_dive",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "TIE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q154",
+      "category": "project_deep_dive",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q155",
+      "category": "project_deep_dive",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q201",
+      "category": "code_analysis",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "TIE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q202",
+      "category": "code_analysis",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q203",
+      "category": "code_analysis",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q204",
+      "category": "code_analysis",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q205",
+      "category": "code_analysis",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q251",
+      "category": "multiturn_followup",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q252",
+      "category": "multiturn_followup",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "BASE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q253",
+      "category": "multiturn_followup",
+      "base_ok": 0,
+      "cand_ok": 1,
+      "base_correct": 0,
+      "cand_correct": 1,
+      "winner": "CAND",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q254",
+      "category": "multiturn_followup",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "BASE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    },
+    {
+      "id": "e4-q255",
+      "category": "multiturn_followup",
+      "base_ok": 1,
+      "cand_ok": 1,
+      "base_correct": 1,
+      "cand_correct": 1,
+      "winner": "TIE",
+      "base_hallucination": 0,
+      "cand_hallucination": 0
+    }
+  ]
+}

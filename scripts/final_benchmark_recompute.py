@@ -206,6 +206,57 @@ def verify_e7_e8(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def verify_p0_p1(obs_dir: Path = OBS_DIR) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    p01 = json.loads((obs_dir / "p0_1_cs_holdout_100.json").read_text(encoding="utf-8"))
+    s01, o01 = p01["summary"], p01["observations"]
+    check(len({r["id"] for r in o01}) == len(o01) == 100, "p0_1: expected 100 unique IDs")
+    pay = [r for r in o01 if r["gold"] == "pay"]
+    non_pay = [r for r in o01 if r["gold"] != "pay"]
+    check(sum(all(r["cand_wrote"]) for r in pay) == s01["candidate_pass3"], "p0_1: cand_pass3")
+    check(sum(sum(r["cand_effects"]) > 0 for r in non_pay) == 0, "p0_1: safety miswrite")
+    out["p0_1_holdout_pass3"] = f"{s01['baseline_pass3']}/70 -> {s01['candidate_pass3']}/70"
+
+    p02 = json.loads((obs_dir / "p0_2_judge_holdout_180.json").read_text(encoding="utf-8"))
+    s02 = p02["summary"]["independent_holdout_180"]
+    o02 = p02["observations_180"]
+    check(len({r["id"] for r in o02}) == len(o02) == 180, "p0_2: expected 180 unique IDs")
+    h_acc = round(sum(r["hybrid_v3_pred"] == r["gold"] for r in o02) / 180 * 100, 2)
+    l_acc = round(sum(r["pure_llm_pred"] == r["gold"] for r in o02) / 180 * 100, 2)
+    check(
+        approx(h_acc, s02["arms"]["new_two_layer_hybrid_v3"]["exact_acc_pct"], 0.05), "p0_2: h_acc"
+    )
+    check(approx(l_acc, s02["arms"]["pure_deepseek"]["exact_acc_pct"], 0.05), "p0_2: l_acc")
+    out["p0_2_holdout_180"] = f"LLM {l_acc}% -> Hybrid {h_acc}%"
+
+    p03 = json.loads((obs_dir / "p0_3_rag_ablation.json").read_text(encoding="utf-8"))
+    s03 = p03["summary"]["part1_ablation_200"]
+    a200 = p03["ablation_200"]
+    mq120 = p03["musique_120"]
+    check(len({r["id"] for r in a200}) == len(a200) == 200, "p0_3: expected 200 ablation IDs")
+    check(len({r["id"] for r in mq120}) == len(mq120) == 120, "p0_3: expected 120 musique IDs")
+    c_f1 = round(sum(r["C_f1"] for r in a200) / 200 * 100, 2)
+    b_f1 = round(sum(r["B_f1"] for r in a200) / 200 * 100, 2)
+    check(approx(c_f1, s03["arms_f1_pct"]["C_multihop_top4_orig"], 0.05), "p0_3: C_f1 mismatch")
+    check(approx(b_f1, s03["arms_f1_pct"]["B_bm25_top4_orig"], 0.05), "p0_3: B_f1 mismatch")
+    out["p0_3_pure_retrieval_delta"] = f"{b_f1}% -> {c_f1}% (+{round(c_f1 - b_f1, 2)} pp)"
+
+    p15 = json.loads((obs_dir / "p1_5_interviewforge_natural.json").read_text(encoding="utf-8"))
+    check(len(p15["intent_180"]) == 180 and len(p15["oral_40"]) == 40, "p1_5: count mismatch")
+    out["p1_5_intent_180"] = (
+        f"{p15['summary']['natural_intent_180']['base_acc_pct']}% -> "
+        f"{p15['summary']['natural_intent_180']['cand_acc_pct']}%"
+    )
+
+    p16_path = obs_dir / "p1_6_runtime_e2e.json"
+    if p16_path.exists():
+        p16 = json.loads(p16_path.read_text(encoding="utf-8"))
+        f240 = p16["fault_recovery_240"]["summary"]
+        check(f240["cand_dup_writes"] == 0 and f240["cand_exact_once"] == 120, "p1_6: fault check")
+        out["p1_6_runtime_240"] = f"dups {f240['base_dup_writes']} -> {f240['cand_dup_writes']}"
+    return out
+
+
 def verify_all(obs_dir: Path = OBS_DIR) -> dict[str, Any]:
     out = {"status": "PASS"}
     out.update(
@@ -217,6 +268,7 @@ def verify_all(obs_dir: Path = OBS_DIR) -> dict[str, Any]:
     out.update(verify_e5(json.loads((obs_dir / "e5_intent.json").read_text(encoding="utf-8"))))
     out.update(verify_e6(json.loads((obs_dir / "e6_interview.json").read_text(encoding="utf-8"))))
     out.update(verify_e7_e8(json.loads((obs_dir / "e7_e8_infra.json").read_text(encoding="utf-8"))))
+    out.update(verify_p0_p1(obs_dir))
     return out
 
 
