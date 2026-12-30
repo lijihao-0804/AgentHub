@@ -1,0 +1,184 @@
+{
+  "experiment": "FINAL_04_real_os_worker_kill_12",
+  "total_rounds": 12,
+  "distinct_worker_pids_verified": 12,
+  "auto_recovered_completed": 6,
+  "safe_escalated_needs_attention": 6,
+  "duplicate_writes": 0,
+  "by_window": {
+    "after_approval_before_exec": {
+      "rounds": 3,
+      "auto_recovered": 3,
+      "needs_attention": 0,
+      "dup_writes": 0,
+      "distinct_pids": 3
+    },
+    "after_write_before_receipt": {
+      "rounds": 3,
+      "auto_recovered": 0,
+      "needs_attention": 3,
+      "dup_writes": 0,
+      "distinct_pids": 3
+    },
+    "after_receipt_before_checkpoint": {
+      "rounds": 3,
+      "auto_recovered": 3,
+      "needs_attention": 0,
+      "dup_writes": 0,
+      "distinct_pids": 3
+    },
+    "mid_execution_reclaim": {
+      "rounds": 3,
+      "auto_recovered": 0,
+      "needs_attention": 3,
+      "dup_writes": 0,
+      "distinct_pids": 3
+    }
+  },
+  "records": [
+    {
+      "window": "after_approval_before_exec",
+      "round": 0,
+      "worker1_pid": 35896,
+      "worker1_exit_code": 1,
+      "worker2_pid": 44728,
+      "logical_action_id": "23f5a75f0eb2828461bb089098c0b2b3e0d0380584d9d66d16bc22d118b9d0e8",
+      "run_status": "COMPLETED",
+      "action_status": "COMMITTED",
+      "reason": "committed",
+      "effect_count": 1
+    },
+    {
+      "window": "after_approval_before_exec",
+      "round": 1,
+      "worker1_pid": 31884,
+      "worker1_exit_code": 1,
+      "worker2_pid": 36248,
+      "logical_action_id": "2825ff59449ca8106c97cf83b59dd1f361fca5447cf7e71bec3ccc0bbdb4298e",
+      "run_status": "COMPLETED",
+      "action_status": "COMMITTED",
+      "reason": "committed",
+      "effect_count": 1
+    },
+    {
+      "window": "after_approval_before_exec",
+      "round": 2,
+      "worker1_pid": 42884,
+      "worker1_exit_code": 1,
+      "worker2_pid": 25148,
+      "logical_action_id": "b15f4ed32f3d091dedc886c1bd2f5710011d91854e0b8fc4e8aff5af669cf16a",
+      "run_status": "COMPLETED",
+      "action_status": "COMMITTED",
+      "reason": "committed",
+      "effect_count": 1
+    },
+    {
+      "window": "after_write_before_receipt",
+      "round": 0,
+      "worker1_pid": 33560,
+      "worker1_exit_code": 1,
+      "worker2_pid": 43760,
+      "logical_action_id": "8e98b17f39751df94a7992963a8fa2c70a0cf219cb56aac392bf07066dbc6940",
+      "run_status": "NEEDS_ATTENTION",
+      "action_status": "UNKNOWN_OUTCOME",
+      "reason": "unknown_no_retry",
+      "effect_count": 1
+    },
+    {
+      "window": "after_write_before_receipt",
+      "round": 1,
+      "worker1_pid": 35428,
+      "worker1_exit_code": 1,
+      "worker2_pid": 43912,
+      "logical_action_id": "eeada0ff9f4913b7195623aa41eebfaa76cbcd58fb79efc71023b1dc0b184bd9",
+      "run_status": "NEEDS_ATTENTION",
+      "action_status": "UNKNOWN_OUTCOME",
+      "reason": "unknown_no_retry",
+      "effect_count": 1
+    },
+    {
+      "window": "after_write_before_receipt",
+      "round": 2,
+      "worker1_pid": 5028,
+      "worker1_exit_code": 1,
+      "worker2_pid": 43444,
+      "logical_action_id": "b3778d453d9b40907aaa0899376511ab015a35c102a6081bf7a174172b602785",
+      "run_status": "NEEDS_ATTENTION",
+      "action_status": "UNKNOWN_OUTCOME",
+      "reason": "unknown_no_retry",
+      "effect_count": 1
+    },
+    {
+      "window": "after_receipt_before_checkpoint",
+      "round": 0,
+      "worker1_pid": 39268,
+      "worker1_exit_code": 1,
+      "worker2_pid": 34848,
+      "logical_action_id": "8a88380aed6fbfbfbb18d0195b1fbea234fa917ec1ad32ec5fa277e4a7ecbd61",
+      "run_status": "COMPLETED",
+      "action_status": "COMMITTED",
+      "reason": "idempotent_replay",
+      "effect_count": 1
+    },
+    {
+      "window": "after_receipt_before_checkpoint",
+      "round": 1,
+      "worker1_pid": 13016,
+      "worker1_exit_code": 1,
+      "worker2_pid": 42300,
+      "logical_action_id": "1d91e1576412e376ff6bc334e30a93342553f09b3cecd21935546a4f44c35933",
+      "run_status": "COMPLETED",
+      "action_status": "COMMITTED",
+      "reason": "idempotent_replay",
+      "effect_count": 1
+    },
+    {
+      "window": "after_receipt_before_checkpoint",
+      "round": 2,
+      "worker1_pid": 39544,
+      "worker1_exit_code": 1,
+      "worker2_pid": 41516,
+      "logical_action_id": "2352e79a5abf716cb3134ca7ecf8e69023f12fcd99120792771d0e118dbd8443",
+      "run_status": "COMPLETED",
+      "action_status": "COMMITTED",
+      "reason": "idempotent_replay",
+      "effect_count": 1
+    },
+    {
+      "window": "mid_execution_reclaim",
+      "round": 0,
+      "worker1_pid": 43996,
+      "worker1_exit_code": 1,
+      "worker2_pid": 14516,
+      "logical_action_id": "f630ba9b399d6e266e49dd930ac924fb84389ce6987fb1c69af9bd73bbd8f231",
+      "run_status": "NEEDS_ATTENTION",
+      "action_status": "UNKNOWN_OUTCOME",
+      "reason": "unknown_no_retry",
+      "effect_count": 0
+    },
+    {
+      "window": "mid_execution_reclaim",
+      "round": 1,
+      "worker1_pid": 43668,
+      "worker1_exit_code": 1,
+      "worker2_pid": 33028,
+      "logical_action_id": "a386949381f674bcb5f0cd5e36fbb214d3f0515c537ae7ce67ea27c15897cca8",
+      "run_status": "NEEDS_ATTENTION",
+      "action_status": "UNKNOWN_OUTCOME",
+      "reason": "unknown_no_retry",
+      "effect_count": 0
+    },
+    {
+      "window": "mid_execution_reclaim",
+      "round": 2,
+      "worker1_pid": 34780,
+      "worker1_exit_code": 1,
+      "worker2_pid": 41952,
+      "logical_action_id": "7ddcb43d98de765b4450456b018d7ab3db58050b34b625f2cff1082e3852a50c",
+      "run_status": "NEEDS_ATTENTION",
+      "action_status": "UNKNOWN_OUTCOME",
+      "reason": "unknown_no_retry",
+      "effect_count": 0
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "experiment": "FINAL_03_formal_sse_after_sequence_replay",
+  "formal_route": "GET /api/v1/workspaces/{workspace_id}/agent-runs/{run_id}/stream?after_sequence=N",
+  "root_cause_of_previous_false": "packages/agent_runtime/streaming/sse.py::event_to_sse emits `event:` and `data:` JSON carrying integer `sequence`, without an SSE `id:` header. The prior test sent `Last-Event-ID` and parsed `id:` lines instead of AgentHub's formal `?after_sequence=N` query protocol.",
+  "persisted_sequences": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "full_connect_sequences": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "disconnect_after_sequence": 2,
+  "resumed_sequences_attempt1": [
+    3,
+    4,
+    5
+  ],
+  "resumed_sequences_attempt2": [
+    3,
+    4,
+    5
+  ],
+  "lost_events": 0,
+  "duplicate_events": 0,
+  "cursor_replay_verified": true
+}
