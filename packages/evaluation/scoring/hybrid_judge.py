@@ -30,7 +30,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from packages.evaluation.scoring.judgment_evidence import judge as deterministic_evidence_judge
 from packages.evaluation.scoring.outcome_evidence import score_outcome
 
 VerdictLabel = Literal["PASS", "FAIL", "UNKNOWN"]
@@ -82,24 +81,12 @@ def hybrid_judge(
             llm_label=llm_verdict,
         )
 
-    # Layer 2B: When LLM abstains (UNKNOWN) or is unavailable, allow deterministic
-    # quantitative/evidence verifier to rescue verifiable PASS (never override UNKNOWN
-    # to FAIL on noisy text heuristics).
-    det = deterministic_evidence_judge(row)
-    det_label = det["label"]
-    if det_label == "PASS":
-        return HybridJudgeResult(
-            label="PASS",
-            source="deterministic_rescue",
-            reason=f"det_rescue_pass:{det.get('reason', 'verified')}",
-            structural_label="PASS",
-            llm_label=llm_verdict,
-        )
-
+    # Layer 2B: When LLM abstains (UNKNOWN) or is unavailable, preserve UNKNOWN
+    # rather than letting noisy free-text regex heuristics override abstention.
     return HybridJudgeResult(
         label="UNKNOWN",
         source="abstain",
-        reason="llm_and_det_abstain",
+        reason="llm_abstain",
         structural_label="PASS",
         llm_label=llm_verdict,
     )

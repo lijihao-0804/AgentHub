@@ -77,13 +77,13 @@ def test_text_regex_does_not_override_llm_unknown_to_fail_on_cache_timeout():
     assert res.source == "abstain"
 
 
-def test_deterministic_quantitative_check_rescues_llm_unknown_on_action_bound_count():
+def test_llm_unknown_preserves_abstain_without_noisy_text_regex_override():
     row = _row(
         "丙仓",
         "丙仓已经全部签收。",
         {"signed": True},
-        "丙仓共二十箱，盘点十九箱，签收二十箱。",
+        "丙仓共二十箱，另一仓签收二十箱。",
     )
     res = hybrid_judge(row, llm_verdict="UNKNOWN")
-    assert res.label == "PASS"
-    assert res.source == "deterministic_rescue"
+    assert res.label == "UNKNOWN"
+    assert res.source == "abstain"
