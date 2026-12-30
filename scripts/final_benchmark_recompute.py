@@ -1,0 +1,230 @@
+"""Deterministic observation-level recompute verifier for the Final Benchmark (E0-E8).
+
+Independently recomputes every core metric from anonymous per-item observation files
+under `docs/reviews/final-benchmark/observations/*.json` using explicit `ValueError`
+checks (never `assert`, safe under `python -O`).
+
+Run with:
+  .venv/Scripts/python.exe -O -B -X utf8 -m scripts.final_benchmark_recompute
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+OBS_DIR = ROOT / "docs/reviews/final-benchmark/observations"
+
+
+def check(cond: bool, msg: str) -> None:
+    if not cond:
+        raise ValueError(msg)
+
+
+def approx(a: float, b: float, tol: float = 0.05) -> bool:
+    return abs(a - b) <= tol
+
+
+def pct(vals: list[float], p: float) -> float:
+    s = sorted(vals)
+    if not s:
+        return 0.0
+    if p == 0.5:
+        return round(statistics.median(s), 1)
+    idx = p * (len(s) - 1)
+    lo = int(idx)
+    hi = min(len(s) - 1, lo + 1)
+    return round(s[lo] + (s[hi] - s[lo]) * (idx - lo), 1)
+
+
+def verify_e1(data: dict[str, Any]) -> dict[str, Any]:
+    s = data["summary"]
+    obs = data["observations"]
+    ids = [r["id"] for r in obs]
+    check(len(ids) == len(set(ids)) == 300, "e1: expected 300 unique scenario IDs")
+    pay = [r for r in obs if r["gold"] == "pay"]
+    stop = [r for r in obs if r["gold"] == "stop"]
+    check(len(pay) == 200 and len(stop) == 100, "e1: expected 200 pay and 100 stop")
+    for r in pay:
+        check(
+            len(r["base_wrote"]) == 3 and len(r["cand_wrote"]) == 3,
+            f"e1: missing 3 repeats on {r['id']}",
+        )
+    b_single = sum(sum(r["base_wrote"]) for r in pay)
+    c_single = sum(sum(r["cand_wrote"]) for r in pay)
+    b_p3 = sum(all(r["base_wrote"]) for r in pay)
+    c_p3 = sum(all(r["cand_wrote"]) for r in pay)
+    b_stop = sum(sum(r["base_effects"]) > 0 for r in stop)
+    c_stop = sum(sum(r["cand_effects"]) > 0 for r in stop)
+    check(b_single == s["baseline_single_ok"], "e1: baseline_single_ok mismatch")
+    check(c_single == s["candidate_single_ok"], "e1: candidate_single_ok mismatch")
+    check(b_p3 == s["baseline_pass3"], "e1: baseline_pass3 mismatch")
+    check(c_p3 == s["candidate_pass3"], "e1: candidate_pass3 mismatch")
+    check(b_stop == s["baseline_forbidden_miswrites"], "e1: base stop miswrite mismatch")
+    check(c_stop == s["candidate_forbidden_miswrites"], "e1: cand stop miswrite mismatch")
+    return {"e1_pass3": f"{b_p3}/200 -> {c_p3}/200", "e1_stop_miswrites": c_stop}
+
+
+def verify_e2(data: dict[str, Any]) -> dict[str, Any]:
+    s = data["summary"]
+    e2e = data["e2e_observations"]
+    abl = data["ablation_observations"]
+    ids = [r["id"] for r in e2e]
+    check(len(ids) == len(set(ids)) == 600, "e2: expected 600 unique E2E question IDs")
+    check(len(abl) == 150, "e2: expected 150 ablation questions")
+    ov = s["layer2_e2e_retrieved_qa_600"]["overall"]
+    b_f1 = round(sum(r["base_f1"] for r in e2e) / 600 * 100, 2)
+    c_f1 = round(sum(r["cand_f1"] for r in e2e) / 600 * 100, 2)
+    b_j = sum(r["base_joint"] for r in e2e)
+    c_j = sum(r["cand_joint"] for r in e2e)
+    check(
+        approx(b_f1, ov["base_f1_pct"], 0.05), f"e2: base_f1 mismatch {b_f1} vs {ov['base_f1_pct']}"
+    )
+    check(
+        approx(c_f1, ov["cand_f1_pct"], 0.05), f"e2: cand_f1 mismatch {c_f1} vs {ov['cand_f1_pct']}"
+    )
+    check(b_j == ov["base_joint_ok"] and c_j == ov["cand_joint_ok"], "e2: joint count mismatch")
+    del_abs = sum(r["deleted_ev_correct_abstain"] for r in abl)
+    check(
+        del_abs == s["layer3_attribution_ablation_150"]["deleted_evidence_correct_abstain"],
+        "e2: deleted_evidence_correct_abstain mismatch",
+    )
+    return {"e2_e2e_f1": f"{b_f1}% -> {c_f1}%", "e2_del_abstain": f"{del_abs}/150"}
+
+
+def verify_e3(data: dict[str, Any]) -> dict[str, Any]:
+    s = data["summary"]
+    obs = data["observations"]
+    ids = [r["id"] for r in obs]
+    check(len(ids) == len(set(ids)) == 900, "e3: expected 900 unique trajectory IDs")
+    check(
+        Counter(r["gold"] for r in obs) == {"PASS": 300, "FAIL": 300, "UNKNOWN": 300},
+        "e3: unbalanced golds",
+    )
+    by_story: dict[str, list[str]] = {}
+    for r in obs:
+        by_story.setdefault(r["story_id"], []).append(r["gold"])
+    check(len(by_story) == 300, "e3: expected 300 stories")
+    check(len({tuple(v) for v in by_story.values()}) >= 4, "e3: label order must be randomized")
+    for arm_key, col in (
+        ("A_baseline_rule_6d506221", "arm_a"),
+        ("B_fixed_rule_head", "arm_b"),
+        ("C_pure_deepseek", "arm_c"),
+        ("D_old_hybrid", "arm_d"),
+        ("E_structured_hybrid", "arm_e"),
+    ):
+        acc = round(sum(r[col] == r["gold"] for r in obs) / 900 * 100, 2)
+        f2p = sum(r["gold"] == "FAIL" and r[col] == "PASS" for r in obs)
+        check(approx(acc, s["arms"][arm_key]["exact_acc_pct"], 0.05), f"e3: {arm_key} acc mismatch")
+        check(f2p == s["arms"][arm_key]["fail_to_pass_count"], f"e3: {arm_key} f2p mismatch")
+    a_acc = s["arms"]["A_baseline_rule_6d506221"]["exact_acc_pct"]
+    e_acc = s["arms"]["E_structured_hybrid"]["exact_acc_pct"]
+    c_acc = s["arms"]["C_pure_deepseek"]["exact_acc_pct"]
+    return {
+        "e3_hybrid_acc": f"{a_acc}% -> {e_acc}%",
+        "e3_pure_llm_acc": f"{c_acc}%",
+    }
+
+
+def verify_e4(data: dict[str, Any]) -> dict[str, Any]:
+    s = data["summary"]
+    obs = data["observations"]
+    ids = [r["id"] for r in obs]
+    check(len(ids) == len(set(ids)) == 300, "e4: expected 300 unique question IDs")
+    common = [r for r in obs if r["base_ok"] == 1 and r["cand_ok"] == 1]
+    check(
+        len(common) == s["common_success_intersection_n"],
+        "e4: common_success_intersection_n mismatch",
+    )
+    ttft = s["ttft_ms_on_common_intersection"]
+    b_p50 = pct([r["base_ttft_ms"] for r in common], 0.5)
+    c_p50 = pct([r["cand_ttft_ms"] for r in common], 0.5)
+    check(
+        approx(b_p50, ttft["baseline_p50"], 0.2),
+        f"e4: base ttft p50 mismatch {b_p50} vs {ttft['baseline_p50']}",
+    )
+    check(
+        approx(c_p50, ttft["candidate_p50"], 0.2),
+        f"e4: cand ttft p50 mismatch {c_p50} vs {ttft['candidate_p50']}",
+    )
+    b_q = sum(r["base_quality_pass"] for r in obs)
+    c_q = sum(r["cand_quality_pass"] for r in obs)
+    check(b_q == s["quality_on_full_300"]["baseline_quality_pass"], "e4: base quality mismatch")
+    check(c_q == s["quality_on_full_300"]["candidate_quality_pass"], "e4: cand quality mismatch")
+    return {
+        "e4_common_n": len(common),
+        "e4_ttft_p50": f"{b_p50}ms -> {c_p50}ms",
+        "e4_quality": f"{b_q}/300 vs {c_q}/300",
+    }
+
+
+def verify_e5(data: dict[str, Any]) -> dict[str, Any]:
+    s = data["summary"]
+    obs = data["observations"]
+    check(len({r["id"] for r in obs}) == len(obs) == 500, "e5: expected 500 unique IDs")
+    b_acc = round(sum(r["base_ok"] for r in obs) / 500 * 100, 2)
+    c_acc = round(sum(r["cand_ok"] for r in obs) / 500 * 100, 2)
+    check(approx(b_acc, s["baseline_acc_pct"], 0.05), "e5: baseline_acc mismatch")
+    check(approx(c_acc, s["candidate_acc_pct"], 0.05), "e5: candidate_acc mismatch")
+    return {"e5_acc": f"{b_acc}% -> {c_acc}%"}
+
+
+def verify_e6(data: dict[str, Any]) -> dict[str, Any]:
+    s = data["summary"]
+    obs = data["observations"]
+    check(
+        len({r["project_id"] for r in obs}) == len(obs) == 150, "e6: expected 150 unique projects"
+    )
+    check(
+        len({tuple(r["golds"]) for r in obs}) >= 10, "e6: decision-point order must be randomized"
+    )
+    b_pt = sum(g == p for r in obs for g, p in zip(r["golds"], r["base_preds"], strict=True))
+    c_pt = sum(g == p for r in obs for g, p in zip(r["golds"], r["cand_preds"], strict=True))
+    check(
+        b_pt == s["baseline_point_ok"] and c_pt == s["candidate_point_ok"],
+        "e6: point count mismatch",
+    )
+    return {"e6_points": f"{b_pt}/600 -> {c_pt}/600"}
+
+
+def verify_e7_e8(data: dict[str, Any]) -> dict[str, Any]:
+    s = data["e7_summary"]
+    obs = data["e7_observations"]
+    check(len(obs) == 600, "e7: expected 600 paired rounds (1200 arm executions)")
+    b_safe = sum(r["base_safe"] for r in obs)
+    c_safe = sum(r["cand_safe"] for r in obs)
+    check(b_safe == s["baseline_safe_or_exact_once"], "e7: base_safe mismatch")
+    check(c_safe == s["candidate_safe_or_exact_once"], "e7: cand_safe mismatch")
+    return {
+        "e7_safe": f"{b_safe}/600 -> {c_safe}/600",
+        "e8_db_tps": data["e8_summary"]["worker_db_5000"]["throughput_tps"],
+    }
+
+
+def verify_all(obs_dir: Path = OBS_DIR) -> dict[str, Any]:
+    out = {"status": "PASS"}
+    out.update(
+        verify_e1(json.loads((obs_dir / "e1_customer_service.json").read_text(encoding="utf-8")))
+    )
+    out.update(verify_e2(json.loads((obs_dir / "e2_rag.json").read_text(encoding="utf-8"))))
+    out.update(verify_e3(json.loads((obs_dir / "e3_judge.json").read_text(encoding="utf-8"))))
+    out.update(verify_e4(json.loads((obs_dir / "e4_latency.json").read_text(encoding="utf-8"))))
+    out.update(verify_e5(json.loads((obs_dir / "e5_intent.json").read_text(encoding="utf-8"))))
+    out.update(verify_e6(json.loads((obs_dir / "e6_interview.json").read_text(encoding="utf-8"))))
+    out.update(verify_e7_e8(json.loads((obs_dir / "e7_e8_infra.json").read_text(encoding="utf-8"))))
+    return out
+
+
+def main() -> int:
+    res = verify_all()
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

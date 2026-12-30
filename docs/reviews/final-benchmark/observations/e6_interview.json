@@ -1,0 +1,3562 @@
+{
+  "summary": {
+    "experiment": "E6_oral_interview_150_randomized",
+    "scope": "Synthetic text-only oral transcripts across 10 domains x 15 projects x 4 randomized decision points.",
+    "domains": 10,
+    "projects": 150,
+    "decision_points": 600,
+    "total_calls": 1200,
+    "unique_decision_point_orders_observed": 24,
+    "baseline_point_ok": 527,
+    "baseline_point_pct": 87.83,
+    "candidate_point_ok": 540,
+    "candidate_point_pct": 90.0,
+    "point_delta_pp": 2.17,
+    "baseline_project_all4": 79,
+    "baseline_project_all4_pct": 52.67,
+    "candidate_project_all4": 90,
+    "candidate_project_all4_pct": 60.0,
+    "baseline_macro_f1_pct": 87.33,
+    "candidate_macro_f1_pct": 89.58,
+    "total_cost_cny": 1.08058,
+    "budget_snapshot": {
+      "budget_ceiling_cny": 50.0,
+      "unknown_allowance": 500,
+      "metered_count": 7997,
+      "metered_cny": 11.023318,
+      "unknown_count": 6,
+      "unknown_bound_cny": 0.01536,
+      "active_count": 12,
+      "active_bound_cny": 0.132096,
+      "cancelled_count": 0,
+      "conservative_exposure_cny": 11.170774,
+      "remaining_cny": 38.829226,
+      "total_prompt_tokens": 2019291,
+      "total_completion_tokens": 873092,
+      "by_experiment": {
+        "e0_probe": {
+          "settled": 6,
+          "unknown": 6,
+          "active": 0,
+          "metered_cny": 0.003168,
+          "unknown_cny": 0.01536
+        },
+        "e1_customer_service": {
+          "settled": 1400,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 1.66932,
+          "unknown_cny": 0.0
+        },
+        "e1_customer_service_v2": {
+          "settled": 700,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.898184,
+          "unknown_cny": 0.0
+        },
+        "e2_rag_ablation": {
+          "settled": 300,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.649748,
+          "unknown_cny": 0.0
+        },
+        "e2_rag_e2e": {
+          "settled": 1200,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 2.375338,
+          "unknown_cny": 0.0
+        },
+        "e3_hybrid_judge": {
+          "settled": 900,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.519272,
+          "unknown_cny": 0.0
+        },
+        "e3_hybrid_judge_v2": {
+          "settled": 900,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.766592,
+          "unknown_cny": 0.0
+        },
+        "e4_streaming_latency": {
+          "settled": 391,
+          "unknown": 0,
+          "active": 12,
+          "metered_cny": 2.33294,
+          "unknown_cny": 0.0
+        },
+        "e5_intent_routing": {
+          "settled": 1000,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 0.728176,
+          "unknown_cny": 0.0
+        },
+        "e6_oral_interview": {
+          "settled": 1200,
+          "unknown": 0,
+          "active": 0,
+          "metered_cny": 1.08058,
+          "unknown_cny": 0.0
+        }
+      }
+    }
+  },
+  "observations": [
+    {
+      "project_id": "e6-back-001",
+      "domain": "backend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007016
+    },
+    {
+      "project_id": "e6-back-002",
+      "domain": "backend",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.0072
+    },
+    {
+      "project_id": "e6-back-003",
+      "domain": "backend",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.006992
+    },
+    {
+      "project_id": "e6-back-004",
+      "domain": "backend",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.006984
+    },
+    {
+      "project_id": "e6-back-005",
+      "domain": "backend",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007056
+    },
+    {
+      "project_id": "e6-back-006",
+      "domain": "backend",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.00724
+    },
+    {
+      "project_id": "e6-back-007",
+      "domain": "backend",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007024
+    },
+    {
+      "project_id": "e6-back-008",
+      "domain": "backend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.006984
+    },
+    {
+      "project_id": "e6-back-009",
+      "domain": "backend",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006784
+    },
+    {
+      "project_id": "e6-back-010",
+      "domain": "backend",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007008
+    },
+    {
+      "project_id": "e6-back-011",
+      "domain": "backend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007384
+    },
+    {
+      "project_id": "e6-back-012",
+      "domain": "backend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.006624
+    },
+    {
+      "project_id": "e6-back-013",
+      "domain": "backend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007264
+    },
+    {
+      "project_id": "e6-back-014",
+      "domain": "backend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007112
+    },
+    {
+      "project_id": "e6-back-015",
+      "domain": "backend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007552
+    },
+    {
+      "project_id": "e6-dist-016",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007036
+    },
+    {
+      "project_id": "e6-dist-017",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.00766
+    },
+    {
+      "project_id": "e6-dist-018",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.0077
+    },
+    {
+      "project_id": "e6-dist-019",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007396
+    },
+    {
+      "project_id": "e6-dist-020",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00718
+    },
+    {
+      "project_id": "e6-dist-021",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007236
+    },
+    {
+      "project_id": "e6-dist-022",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007188
+    },
+    {
+      "project_id": "e6-dist-023",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007212
+    },
+    {
+      "project_id": "e6-dist-024",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00714
+    },
+    {
+      "project_id": "e6-dist-025",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007292
+    },
+    {
+      "project_id": "e6-dist-026",
+      "domain": "distributed_systems",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007348
+    },
+    {
+      "project_id": "e6-dist-027",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007596
+    },
+    {
+      "project_id": "e6-dist-028",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007332
+    },
+    {
+      "project_id": "e6-dist-029",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007356
+    },
+    {
+      "project_id": "e6-dist-030",
+      "domain": "distributed_systems",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007476
+    },
+    {
+      "project_id": "e6-ai_a-031",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006884
+    },
+    {
+      "project_id": "e6-ai_a-032",
+      "domain": "ai_agent",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.006852
+    },
+    {
+      "project_id": "e6-ai_a-033",
+      "domain": "ai_agent",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.0069
+    },
+    {
+      "project_id": "e6-ai_a-034",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007756
+    },
+    {
+      "project_id": "e6-ai_a-035",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007452
+    },
+    {
+      "project_id": "e6-ai_a-036",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007076
+    },
+    {
+      "project_id": "e6-ai_a-037",
+      "domain": "ai_agent",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00746
+    },
+    {
+      "project_id": "e6-ai_a-038",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007596
+    },
+    {
+      "project_id": "e6-ai_a-039",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.006812
+    },
+    {
+      "project_id": "e6-ai_a-040",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.00742
+    },
+    {
+      "project_id": "e6-ai_a-041",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007228
+    },
+    {
+      "project_id": "e6-ai_a-042",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006612
+    },
+    {
+      "project_id": "e6-ai_a-043",
+      "domain": "ai_agent",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00754
+    },
+    {
+      "project_id": "e6-ai_a-044",
+      "domain": "ai_agent",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00698
+    },
+    {
+      "project_id": "e6-ai_a-045",
+      "domain": "ai_agent",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.006572
+    },
+    {
+      "project_id": "e6-mach-046",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007212
+    },
+    {
+      "project_id": "e6-mach-047",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.006692
+    },
+    {
+      "project_id": "e6-mach-048",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.00742
+    },
+    {
+      "project_id": "e6-mach-049",
+      "domain": "machine_learning",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.00766
+    },
+    {
+      "project_id": "e6-mach-050",
+      "domain": "machine_learning",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.006364
+    },
+    {
+      "project_id": "e6-mach-051",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007084
+    },
+    {
+      "project_id": "e6-mach-052",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006324
+    },
+    {
+      "project_id": "e6-mach-053",
+      "domain": "machine_learning",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.006676
+    },
+    {
+      "project_id": "e6-mach-054",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007124
+    },
+    {
+      "project_id": "e6-mach-055",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007212
+    },
+    {
+      "project_id": "e6-mach-056",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00702
+    },
+    {
+      "project_id": "e6-mach-057",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007076
+    },
+    {
+      "project_id": "e6-mach-058",
+      "domain": "machine_learning",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007452
+    },
+    {
+      "project_id": "e6-mach-059",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006604
+    },
+    {
+      "project_id": "e6-mach-060",
+      "domain": "machine_learning",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007084
+    },
+    {
+      "project_id": "e6-comp-061",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.006976
+    },
+    {
+      "project_id": "e6-comp-062",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007592
+    },
+    {
+      "project_id": "e6-comp-063",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.0066
+    },
+    {
+      "project_id": "e6-comp-064",
+      "domain": "computer_vision",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007416
+    },
+    {
+      "project_id": "e6-comp-065",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00676
+    },
+    {
+      "project_id": "e6-comp-066",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007576
+    },
+    {
+      "project_id": "e6-comp-067",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007288
+    },
+    {
+      "project_id": "e6-comp-068",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.006752
+    },
+    {
+      "project_id": "e6-comp-069",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007304
+    },
+    {
+      "project_id": "e6-comp-070",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007376
+    },
+    {
+      "project_id": "e6-comp-071",
+      "domain": "computer_vision",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007784
+    },
+    {
+      "project_id": "e6-comp-072",
+      "domain": "computer_vision",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.006992
+    },
+    {
+      "project_id": "e6-comp-073",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007264
+    },
+    {
+      "project_id": "e6-comp-074",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007592
+    },
+    {
+      "project_id": "e6-comp-075",
+      "domain": "computer_vision",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00756
+    },
+    {
+      "project_id": "e6-embe-076",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.00778
+    },
+    {
+      "project_id": "e6-embe-077",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.00778
+    },
+    {
+      "project_id": "e6-embe-078",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007092
+    },
+    {
+      "project_id": "e6-embe-079",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007636
+    },
+    {
+      "project_id": "e6-embe-080",
+      "domain": "embedded",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007724
+    },
+    {
+      "project_id": "e6-embe-081",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00742
+    },
+    {
+      "project_id": "e6-embe-082",
+      "domain": "embedded",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007484
+    },
+    {
+      "project_id": "e6-embe-083",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007444
+    },
+    {
+      "project_id": "e6-embe-084",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007252
+    },
+    {
+      "project_id": "e6-embe-085",
+      "domain": "embedded",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007148
+    },
+    {
+      "project_id": "e6-embe-086",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007596
+    },
+    {
+      "project_id": "e6-embe-087",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006788
+    },
+    {
+      "project_id": "e6-embe-088",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007892
+    },
+    {
+      "project_id": "e6-embe-089",
+      "domain": "embedded",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.00706
+    },
+    {
+      "project_id": "e6-embe-090",
+      "domain": "embedded",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007372
+    },
+    {
+      "project_id": "e6-fron-091",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007312
+    },
+    {
+      "project_id": "e6-fron-092",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007296
+    },
+    {
+      "project_id": "e6-fron-093",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006832
+    },
+    {
+      "project_id": "e6-fron-094",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007392
+    },
+    {
+      "project_id": "e6-fron-095",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006584
+    },
+    {
+      "project_id": "e6-fron-096",
+      "domain": "frontend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.006856
+    },
+    {
+      "project_id": "e6-fron-097",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006984
+    },
+    {
+      "project_id": "e6-fron-098",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007168
+    },
+    {
+      "project_id": "e6-fron-099",
+      "domain": "frontend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007168
+    },
+    {
+      "project_id": "e6-fron-100",
+      "domain": "frontend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007168
+    },
+    {
+      "project_id": "e6-fron-101",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007344
+    },
+    {
+      "project_id": "e6-fron-102",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007056
+    },
+    {
+      "project_id": "e6-fron-103",
+      "domain": "frontend",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00768
+    },
+    {
+      "project_id": "e6-fron-104",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.00672
+    },
+    {
+      "project_id": "e6-fron-105",
+      "domain": "frontend",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006304
+    },
+    {
+      "project_id": "e6-big_-106",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007796
+    },
+    {
+      "project_id": "e6-big_-107",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007228
+    },
+    {
+      "project_id": "e6-big_-108",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.00662
+    },
+    {
+      "project_id": "e6-big_-109",
+      "domain": "big_data",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007844
+    },
+    {
+      "project_id": "e6-big_-110",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.006524
+    },
+    {
+      "project_id": "e6-big_-111",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007076
+    },
+    {
+      "project_id": "e6-big_-112",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006756
+    },
+    {
+      "project_id": "e6-big_-113",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006212
+    },
+    {
+      "project_id": "e6-big_-114",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.0079
+    },
+    {
+      "project_id": "e6-big_-115",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007532
+    },
+    {
+      "project_id": "e6-big_-116",
+      "domain": "big_data",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007236
+    },
+    {
+      "project_id": "e6-big_-117",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007036
+    },
+    {
+      "project_id": "e6-big_-118",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007596
+    },
+    {
+      "project_id": "e6-big_-119",
+      "domain": "big_data",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006788
+    },
+    {
+      "project_id": "e6-big_-120",
+      "domain": "big_data",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006692
+    },
+    {
+      "project_id": "e6-netw-121",
+      "domain": "networking",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007616
+    },
+    {
+      "project_id": "e6-netw-122",
+      "domain": "networking",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00736
+    },
+    {
+      "project_id": "e6-netw-123",
+      "domain": "networking",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007512
+    },
+    {
+      "project_id": "e6-netw-124",
+      "domain": "networking",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007592
+    },
+    {
+      "project_id": "e6-netw-125",
+      "domain": "networking",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007272
+    },
+    {
+      "project_id": "e6-netw-126",
+      "domain": "networking",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007312
+    },
+    {
+      "project_id": "e6-netw-127",
+      "domain": "networking",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006688
+    },
+    {
+      "project_id": "e6-netw-128",
+      "domain": "networking",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.00784
+    },
+    {
+      "project_id": "e6-netw-129",
+      "domain": "networking",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007448
+    },
+    {
+      "project_id": "e6-netw-130",
+      "domain": "networking",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007264
+    },
+    {
+      "project_id": "e6-netw-131",
+      "domain": "networking",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007352
+    },
+    {
+      "project_id": "e6-netw-132",
+      "domain": "networking",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007592
+    },
+    {
+      "project_id": "e6-netw-133",
+      "domain": "networking",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007424
+    },
+    {
+      "project_id": "e6-netw-134",
+      "domain": "networking",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007848
+    },
+    {
+      "project_id": "e6-netw-135",
+      "domain": "networking",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007584
+    },
+    {
+      "project_id": "e6-non_-136",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007048
+    },
+    {
+      "project_id": "e6-non_-137",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.006984
+    },
+    {
+      "project_id": "e6-non_-138",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007448
+    },
+    {
+      "project_id": "e6-non_-139",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.006368
+    },
+    {
+      "project_id": "e6-non_-140",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.008112
+    },
+    {
+      "project_id": "e6-non_-141",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.007232
+    },
+    {
+      "project_id": "e6-non_-142",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007424
+    },
+    {
+      "project_id": "e6-non_-143",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007072
+    },
+    {
+      "project_id": "e6-non_-144",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007176
+    },
+    {
+      "project_id": "e6-non_-145",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.006816
+    },
+    {
+      "project_id": "e6-non_-146",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC"
+      ],
+      "cost_cny": 0.007632
+    },
+    {
+      "project_id": "e6-non_-147",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE"
+      ],
+      "cost_cny": 0.007344
+    },
+    {
+      "project_id": "e6-non_-148",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "base_preds": [
+        "ADVANCE_DEEP_DIVE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cand_preds": [
+        "PROBE_BASELINE",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_NUMERIC",
+        "PROBE_OWNERSHIP"
+      ],
+      "cost_cny": 0.006584
+    },
+    {
+      "project_id": "e6-non_-149",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_NUMERIC",
+        "PROBE_BASELINE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE",
+        "PROBE_OWNERSHIP",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.007336
+    },
+    {
+      "project_id": "e6-non_-150",
+      "domain": "non_cs_engineering",
+      "golds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "base_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cand_preds": [
+        "PROBE_OWNERSHIP",
+        "PROBE_BASELINE",
+        "PROBE_NUMERIC",
+        "ADVANCE_DEEP_DIVE"
+      ],
+      "cost_cny": 0.006784
+    }
+  ]
+}

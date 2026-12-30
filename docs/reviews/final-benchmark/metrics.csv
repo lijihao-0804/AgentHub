@@ -1,0 +1,20 @@
+id,domain,metric,sample_size,baseline,candidate,delta,ci_or_bound,cost_cny,observation_file,resume_ready
+E0-1,metering,local_anomaly_tests_passed,90,NA,90/90 (100%),NA,0_overspend,0.000000,docs/reviews/final-benchmark/budget.md,yes
+E0-2,metering,live_deepseek_probes,6,NA,6/6 (100%),NA,6_provider_ids,0.003168,docs/reviews/final-benchmark/budget.md,yes
+E1-1,customer_service,pass3_eligible_200,200,15.00% (30/200),95.00% (190/200),+80.00 pp,0/100_stop_miswrite,0.898184,docs/reviews/final-benchmark/observations/e1_customer_service.json,yes
+E1-2,customer_service,single_run_completion_600,600,30.17% (181/600),97.17% (583/600),+67.00 pp,0/50_cancel_unconf_miswrite,0.898184,docs/reviews/final-benchmark/observations/e1_customer_service.json,yes
+E1-3,customer_service,cost_per_success_cny,600,0.004273,0.001541,-63.95%,exact_metered,0.898184,docs/reviews/final-benchmark/observations/e1_customer_service.json,yes
+E2-1,rag_retrieval,full_evidence_recall_at_4,1995,54.89% (BM25),77.99% (MultiHop-Bridge),+23.10 pp,p50_1.241ms,0.000000,docs/reviews/final-benchmark/observations/e2_rag.json,yes
+E2-2,rag_e2e,answer_f1_no_gold_600,600,30.43%,55.05%,+24.62 pp,CI95 [+20.78 +28.54] pp,2.375338,docs/reviews/final-benchmark/observations/e2_rag.json,yes
+E2-3,rag_e2e,exact_match_no_gold_600,600,25.00%,45.50%,+20.50 pp,hotpot_50.0%_2wiki_41.0%,2.375338,docs/reviews/final-benchmark/observations/e2_rag.json,yes
+E2-4,rag_e2e,joint_em_and_citation_600,600,13.17% (79/600),42.17% (253/600),+29.00 pp,no_gold_supplied,2.375338,docs/reviews/final-benchmark/observations/e2_rag.json,yes
+E2-5,rag_ablation,deleted_evidence_correct_abstain,150,NA,87.33% (131/150),NA,retrieval_gap_17.94pp,0.649748,docs/reviews/final-benchmark/observations/e2_rag.json,yes
+E3-1,hybrid_judge,exact_acc_900_randomized,900,48.89% (Rule),85.33% (Hybrid) / 91.89% (LLM),+36.44 pp (Hybrid),CI95 [+32.78 +40.11] pp,0.766592,docs/reviews/final-benchmark/observations/e3_judge.json,yes
+E3-2,hybrid_judge,fail_to_pass_false_pass_300,300,20.00% (60/300),0.00% (0/300),-20.00 pp,95%_ub_0.99%,0.766592,docs/reviews/final-benchmark/observations/e3_judge.json,yes
+E3-3,hybrid_judge,llm_marginal_rescue_vs_fixed_rule,540,46.67% (Fixed Rule),85.33% (Hybrid),+38.66 pp,+292_rescued_0_regressed,0.766592,docs/reviews/final-benchmark/observations/e3_judge.json,yes
+E4-1,streaming_latency,ttft_p50_common_intersection_204,204,5955.5 ms,379.8 ms,-93.62%,paired_med_-5563.6ms CI [5149.3 6447.0],5.184328,docs/reviews/final-benchmark/observations/e4_latency.json,yes_backend_scope
+E4-2,streaming_latency,quality_pass_full_300,300,67.33% (202/300),100.00% (300/300),+32.67 pp,cost_per_ok_-80.20%,5.184328,docs/reviews/final-benchmark/observations/e4_latency.json,yes_backend_scope
+E5-1,intent_routing,accuracy_and_macro_f1_500,500,90.80% / F1 90.79%,98.80% / F1 99.02%,+8.00 pp,0/80_unsafe_mistrigger,0.728176,docs/reviews/final-benchmark/observations/e5_intent.json,yes
+E6-1,oral_interview,point_and_project_all4_150,600,87.83% (All4 52.67%),90.00% (All4 60.00%),+2.17 pp (+7.33 pp All4),24/24_orders_randomized,1.080580,docs/reviews/final-benchmark/observations/e6_interview.json,yes_with_scope
+E7-1,fault_recovery,exact_once_safe_pg16_redis7_1200,600,40.00% (240/600),100.00% (600/600),+60.00 pp,0/600_dup_95%_ub_0.498%,0.000000,docs/reviews/final-benchmark/observations/e7_e8_infra.json,yes
+E8-1,runtime_perf,worker_db_and_sse_throughput,5000,NA,2252.0 TPS / 24615.9 EPS,NA,500/500_cancel_0_leak,0.000000,docs/reviews/final-benchmark/observations/e7_e8_infra.json,yes
