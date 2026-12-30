@@ -78,12 +78,23 @@ def _verified_marker(manifest, profile):
 
 def bind_profile_judge(manifest: Mapping, config: Mapping, *, verify: bool = False) -> dict:
     """Called before hashing the experiment, then checked on finalize and run creation."""
+    from packages.evaluation.scoring.hybrid_runtime import HYBRID_MANIFEST_KEY, has_hybrid_scorer
+
+    result = dict(manifest)
+    if has_hybrid_scorer(config):
+        hybrid_marker = {"enabled": True, "version": "v1"}
+        if verify and result.get(HYBRID_MANIFEST_KEY) != hybrid_marker:
+            raise _invalid()
+        result[HYBRID_MANIFEST_KEY] = hybrid_marker
+    elif HYBRID_MANIFEST_KEY in result:
+        raise _invalid()
+
     scorers = [s for s in config["scorers"] if s["type"] in JUDGE_TYPES and s["version"] == "v2"]
     if not scorers:
-        if KEY in manifest:
+        if KEY in result:
             raise _invalid()
-        return dict(manifest)
-    profile = _profile(manifest)
+        return result
+    profile = _profile(result)
     dimensions = {d.name for d in profile.rubric.dimensions}
     for scorer in scorers:
         dimension = GROUND if scorer["type"] == "GROUNDEDNESS" else scorer.get("dimension")
@@ -92,9 +103,9 @@ def bind_profile_judge(manifest: Mapping, config: Mapping, *, verify: bool = Fal
         ):
             raise _invalid()
     marker = _marker(profile, sorted({s["type"] for s in scorers}))
-    if verify and manifest.get(KEY) != marker:
+    if verify and result.get(KEY) != marker:
         raise _invalid()
-    return {**manifest, KEY: marker}
+    return {**result, KEY: marker}
 
 
 def needs_profile_judge(manifest: Mapping | None) -> bool:

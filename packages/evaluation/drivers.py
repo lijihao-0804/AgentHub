@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -383,7 +383,44 @@ class AgentRuntimeEvaluationDriver:
         self.approval_context_factory = approval_context_factory
         self.judge = judge
 
-    async def _score_answer(self, item, answer, observation):
+    async def _score_answer(
+        self,
+        item,
+        answer,
+        observation,
+        *,
+        approvals=(),
+        run_steps=(),
+        agent_run=None,
+        manifest_override=None,
+    ):
+        from packages.evaluation.judge_billing import KEY, collect_judge_attempts
+        from packages.evaluation.scoring.hybrid_runtime import (
+            HYBRID_MANIFEST_KEY,
+            score_hybrid_case_with_gateway,
+        )
+
+        manifest = (
+            manifest_override
+            if isinstance(manifest_override, Mapping)
+            else getattr(self.judge, "scoring_manifest", {})
+        )
+        hybrid_enabled = bool(isinstance(manifest, Mapping) and manifest.get(HYBRID_MANIFEST_KEY))
+        if hybrid_enabled:
+            with collect_judge_attempts() as hybrid_receipts:
+                observation = await score_hybrid_case_with_gateway(
+                    item=item,
+                    observation=observation,
+                    answer=answer if isinstance(answer, str) else None,
+                    approvals=approvals,
+                    run_steps=run_steps,
+                    agent_run=agent_run,
+                    judge=self.judge,
+                )
+            if hybrid_receipts:
+                existing = list(observation.get(KEY) or [])
+                observation[KEY] = existing + list(hybrid_receipts)
+
         if self.judge is None or observation.get("observed_agent_status") != "SUCCEEDED":
             return observation
         if (
@@ -391,9 +428,7 @@ class AgentRuntimeEvaluationDriver:
             and item.category == "KNOWLEDGE_QA"
         ):
             return observation
-        from packages.evaluation.judge_billing import KEY, collect_judge_attempts
 
-        manifest = getattr(self.judge, "scoring_manifest", {})
         with collect_judge_attempts() as receipts:
             if manifest.get("profile_judge_v2"):
                 from packages.evaluation.scoring.judge_v2 import score_profile_judge
@@ -405,12 +440,13 @@ class AgentRuntimeEvaluationDriver:
                     judge=self.judge,
                     answer=answer if isinstance(answer, str) else None,
                 )
-            else:
+            elif not hybrid_enabled:
                 judgement = await self.judge_answer(item, answer)
                 if judgement is not None:
                     observation[JUDGE_OBSERVATION_KEY] = judgement
         if receipts:
-            observation[KEY] = receipts
+            existing = list(observation.get(KEY) or [])
+            observation[KEY] = existing + list(receipts)
         return observation
 
     def judge_request(self, item: EvaluationDatasetItem, final_output: Any) -> JudgeRequest | None:
@@ -692,6 +728,28 @@ class AgentRuntimeEvaluationDriver:
                     session, run=run, variant=variant, item=item, agent_run=persisted
                 )
                 answer = persisted.final_output
+                run_approvals = list(
+                    await session.scalars(
+                        select(Approval).where(
+                            Approval.workspace_id == run.workspace_id,
+                            Approval.run_id == persisted.id,
+                        )
+                    )
+                )
+                run_steps_rows = list(
+                    await session.scalars(
+                        select(RunStep).where(
+                            RunStep.workspace_id == run.workspace_id,
+                            RunStep.run_id == persisted.id,
+                        )
+                    )
+                )
+                run_manifest = await session.scalar(
+                    select(EvaluationExperiment.evaluator_manifest).where(
+                        EvaluationExperiment.workspace_id == run.workspace_id,
+                        EvaluationExperiment.id == run.experiment_id,
+                    )
+                )
             observation = projected.observation
             if postcondition is not None:
                 async with self.agent_run_service.session_factory() as session:
@@ -708,7 +766,15 @@ class AgentRuntimeEvaluationDriver:
             # Judge spans (including ensemble children) must not enter the agent's
             # timing or receipt counts. _score_answer still owns judge billing.
             with capture_timings():
-                observation = await self._score_answer(item, answer, observation)
+                observation = await self._score_answer(
+                    item,
+                    answer,
+                    observation,
+                    approvals=run_approvals,
+                    run_steps=run_steps_rows,
+                    agent_run=persisted,
+                    manifest_override=run_manifest,
+                )
             judge_latency_ms = max(0, round((time.perf_counter() - judge_started) * 1000))
             observation["agent_latency_ms"] = agent_latency_ms
             observation["judge_latency_ms"] = judge_latency_ms

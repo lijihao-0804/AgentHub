@@ -317,24 +317,9 @@ def _scorer_result(
         passed = result.passed and result.score >= threshold
         return _o(result.score, role, PASS if passed else FAIL, weight, min_score)
     if kind == "HYBRID_EVIDENCE_JUDGE":
-        from packages.evaluation.scoring.hybrid_judge import evaluate_hybrid_case
+        from packages.evaluation.scoring.hybrid_runtime import verify_hybrid_receipt
 
-        row = observation.get("hybrid_evidence_row")
-        if not isinstance(row, Mapping):
-            return ScoreOutcome(
-                None, UNKNOWN, role, weight, min_score, reason="missing_hybrid_evidence_row"
-            )
-        llm_callable = observation.get("hybrid_llm_callable")
-        res = evaluate_hybrid_case(dict(row), llm_callable=llm_callable)
-        val = 1.0 if res.label == PASS else (0.0 if res.label == FAIL else None)
-        return ScoreOutcome(
-            value=val,
-            status=res.label,
-            role=role,
-            weight=weight,
-            min_score=min_score,
-            reason=f"{res.source}:{res.reason}:llm_invoked={res.llm_invoked}",
-        )
+        return verify_hybrid_receipt(observation, role=role, weight=weight, min_score=min_score)
     # Historical v1 judge placeholders, pairwise and human review have no execution path.
     return _o(None, role, NOT_AVAILABLE, weight, min_score)
 
