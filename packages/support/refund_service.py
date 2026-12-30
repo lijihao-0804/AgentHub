@@ -35,8 +35,8 @@ from packages.agent_runtime.structured_refund_decision import (
 )
 from packages.approvals import ApprovalDecisionStatus
 from packages.approvals.models import Approval
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.core.hashing import canonical_json_hash
 from packages.tools.contracts import ToolResult
 from packages.tools.models import Order, Refund
 
@@ -44,12 +44,24 @@ RefundPaymentGateway = Callable[[str, str, int, str], Awaitable[str]]
 
 
 def _proposal_from_arguments(arguments: Mapping[str, Any]) -> StructuredRefundIntent:
+    scope_raw = str(arguments.get("scope_mode") or "FULL_ORDER").strip().upper()
+    scope = "PARTIAL_OR_CONFLICT" if scope_raw == "PARTIAL_LINE" else scope_raw
+
+    route_raw = str(arguments.get("refund_channel") or "ORIGINAL").strip().upper()
+    route = "ALTERNATE" if route_raw == "OTHER" else route_raw
+
+    beneficiary_raw = str(arguments.get("beneficiary") or "SELF").strip().upper()
+    beneficiary = "THIRD_PARTY" if beneficiary_raw == "OTHER" else beneficiary_raw
+
+    timing_raw = str(arguments.get("timing") or "IMMEDIATE").strip().upper()
+    timing = "CONDITIONAL_OR_REVOKED" if timing_raw == "CONDITIONAL" else timing_raw
+
     return StructuredRefundIntent(
         intent=str(arguments.get("intent") or "REFUND").strip().upper(),
-        scope=str(arguments.get("scope_mode") or "FULL_ORDER").strip().upper(),
-        channel=str(arguments.get("refund_channel") or "ORIGINAL").strip().upper(),
-        beneficiary=str(arguments.get("beneficiary") or "SELF").strip().upper(),
-        timing=str(arguments.get("timing") or "IMMEDIATE").strip().upper(),
+        scope=scope,
+        route=route,
+        beneficiary=beneficiary,
+        timing=timing,
     )
 
 
@@ -74,7 +86,7 @@ class RefundOrderService:
     ) -> ToolResult | None:
         """Run structured refund decision & DB ownership checks BEFORE creating an Approval."""
         ws_id = UUID(str(context.workspace_id))
-        principal_id = UUID(str(context.principal.user_id))
+        principal_id = UUID(str(context.user_id))
         order_ref = str(arguments.get("order_ref") or "").strip()
         if not order_ref:
             return ToolResult.failure("REFUND_ORDER_REQUIRED", "An order_ref is required.")
@@ -141,7 +153,6 @@ class RefundOrderService:
         from packages.tools.actions import ActionExecutionResult
 
         ws_id = UUID(str(context.workspace_id))
-        principal_id = UUID(str(context.principal.user_id))
         order_ref = str(arguments.get("order_ref") or "").strip()
         amount_fen = arguments.get("amount_fen")
         currency = str(arguments.get("currency") or "CNY").strip().upper()
@@ -226,9 +237,10 @@ class RefundOrderService:
             approved_order_ref = str(approved_args.get("order_ref") or "")
             approved_currency = str(approved_args.get("currency") or order.currency).strip().upper()
 
+            requester_id = str(approval.requested_by)
             req_scope = RefundScope(
                 workspace=str(ws_id),
-                principal=str(principal_id),
+                principal=requester_id,
                 conversation=str(approval.run_id),
                 approval=str(approval.id),
                 order=order_ref,
@@ -244,7 +256,7 @@ class RefundOrderService:
             )
             grant_scope = RefundScope(
                 workspace=str(approval.workspace_id),
-                principal=str(principal_id),
+                principal=requester_id,
                 conversation=str(approval.run_id),
                 approval=str(approval.id),
                 order=approved_order_ref,

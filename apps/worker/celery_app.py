@@ -147,7 +147,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
     )
     for entry in app.conf.beat_schedule.values():
         # A late tick must not duplicate the next sweep after a broker backlog.
-        entry.setdefault("options", {}).setdefault("expires", int(entry["schedule"]))
+        entry.setdefault("options", {}).setdefault("expires", max(1, int(entry["schedule"])))
     return app
 
 

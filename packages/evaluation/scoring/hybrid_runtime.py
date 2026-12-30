@@ -20,9 +20,9 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from packages.core.hashing import canonical_json_hash
-from packages.evaluation.scoring.contracts import FAIL, PASS, UNKNOWN, ScoreOutcome
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation.scoring.hybrid_judge import structural_execution_gate
+from packages.evaluation.scoring.reducer import FAIL, PASS, UNKNOWN, ScoreOutcome
 
 HYBRID_MANIFEST_KEY = "hybrid_judge_v1"
 HYBRID_RECEIPT_KEY = "hybrid_judge_v1"
@@ -234,30 +234,30 @@ async def score_hybrid_case_with_gateway(
         agent_run=agent_run,
     )
     evidence_hash = canonical_json_hash(row)
-    gate = structural_execution_gate(row)
+    gate_label, gate_reason = structural_execution_gate(row)
 
     judge_profile = getattr(judge, "profile", None)
     profile_hash = getattr(judge_profile, "identity_hash", None)
 
-    if gate.label in {PASS, FAIL}:
+    if gate_label is not None:
         receipt = {
             "version": "v1",
-            "verdict": gate.label,
-            "source": gate.source,
-            "reason": gate.reason,
+            "verdict": gate_label,
+            "source": "structural_gate",
+            "reason": gate_reason,
             "llm_invoked": False,
             "evidence_hash": evidence_hash,
             "judge_profile_hash": profile_hash,
         }
         return {**observation, HYBRID_RECEIPT_KEY: receipt}
 
-    # Layer 1 returned UNKNOWN -> check if trace itself is incomplete (abstention without LLM)
+    # Double-check trace completeness before invoking semantic LLM
     if not row["evidence"]["trace_complete"]:
         receipt = {
             "version": "v1",
             "verdict": UNKNOWN,
-            "source": gate.source,
-            "reason": gate.reason or "incomplete_trace",
+            "source": "structural_gate",
+            "reason": "incomplete_trace",
             "llm_invoked": False,
             "evidence_hash": evidence_hash,
             "judge_profile_hash": profile_hash,
@@ -292,7 +292,6 @@ async def score_hybrid_case_with_gateway(
         completion = await client.complete(
             system_prompt=_SYSTEM_PROMPT,
             user_prompt=user_prompt,
-            max_tokens=256,
         )
         raw_content = (
             completion.content if hasattr(completion, "content") else str(completion or "")
