@@ -27,21 +27,26 @@ Therefore:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from packages.evaluation.scoring.outcome_evidence import score_outcome
 
+HYBRID_JUDGE_VERSION = "v1"
+HYBRID_JUDGE_IMPLEMENTATION = "hybrid-evidence-judge-v1"
 VerdictLabel = Literal["PASS", "FAIL", "UNKNOWN"]
 
 
 @dataclass(frozen=True, slots=True)
 class HybridJudgeResult:
     label: VerdictLabel
-    source: Literal["structural_gate", "llm_semantic", "deterministic_rescue", "abstain"]
+    source: Literal["structural_gate", "llm_semantic", "abstain"]
     reason: str
     structural_label: VerdictLabel
     llm_label: VerdictLabel | None
+    llm_invoked: bool = False
+    implementation: str = HYBRID_JUDGE_IMPLEMENTATION
 
 
 def structural_execution_gate(row: dict[str, Any]) -> tuple[VerdictLabel | None, str]:
@@ -89,4 +94,50 @@ def hybrid_judge(
         reason="llm_abstain",
         structural_label="PASS",
         llm_label=llm_verdict,
+        llm_invoked=llm_verdict is not None,
+    )
+
+
+def evaluate_hybrid_case(
+    row: dict[str, Any],
+    *,
+    llm_callable: Callable[[dict[str, Any]], VerdictLabel] | None = None,
+) -> HybridJudgeResult:
+    """Formal evaluation entry point that genuinely skips `llm_callable` when Layer 1 decides."""
+    gate_label, gate_reason = structural_execution_gate(row)
+    if gate_label is not None:
+        return HybridJudgeResult(
+            label=gate_label,
+            source="structural_gate",
+            reason=gate_reason,
+            structural_label=gate_label,
+            llm_label=None,
+            llm_invoked=False,
+        )
+    if llm_callable is None:
+        return HybridJudgeResult(
+            label="UNKNOWN",
+            source="abstain",
+            reason="no_llm_callable",
+            structural_label="PASS",
+            llm_label=None,
+            llm_invoked=False,
+        )
+    verdict = llm_callable(row)
+    if verdict in ("PASS", "FAIL"):
+        return HybridJudgeResult(
+            label=verdict,
+            source="llm_semantic",
+            reason=f"llm_decisive:{verdict}",
+            structural_label="PASS",
+            llm_label=verdict,
+            llm_invoked=True,
+        )
+    return HybridJudgeResult(
+        label="UNKNOWN",
+        source="abstain",
+        reason="llm_abstain",
+        structural_label="PASS",
+        llm_label=verdict,
+        llm_invoked=True,
     )

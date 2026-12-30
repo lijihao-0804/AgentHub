@@ -230,6 +230,49 @@ _LEGACY_NOMINATION = partial(_nominate, mandate_review=False)
 _MANDATE_NOMINATION = partial(_nominate, mandate_review=True)
 
 
+def _structured_nominate(
+    message: str,
+    clean: str,
+    witness: str,
+    *,
+    order: str,
+    amount_fen: int,
+    screen: InviteScreen | None,
+    principal_review: bool,
+) -> _Nomination:
+    """Opt-in structured refund nomination wired to `structured_refund_decision`."""
+    from packages.agent_runtime.structured_refund_decision import (
+        StructuredRefundIntent,
+        evaluate_structured_refund,
+    )
+
+    proposal_obj = StructuredRefundIntent(
+        intent="REFUND",
+        scope="FULL_ORDER",
+        route="ORIGINAL",
+        beneficiary="SELF",
+        timing="IMMEDIATE",
+    )
+    ev = evaluate_structured_refund(
+        message=message,
+        order_id=order,
+        amount_fen=amount_fen,
+        proposal=proposal_obj,
+    )
+    return _Nomination(
+        explicit=True,
+        screened=True,
+        principal=True,
+        selected=ev.allow_preview,
+        projected=ev.allow_preview,
+        reason=ev.reason,
+        veto=ev.vetoes,
+    )
+
+
+_STRUCTURED_NOMINATION = _structured_nominate
+
+
 class _ReviewSlot(host._BoundSlot):
     """Retain only the current decision and non-content evidence flags."""
 
@@ -329,6 +372,7 @@ class RefundReviewSession:
         screen: InviteScreen | None = None,
         principal_review: bool = False,
         mandate_review: bool = False,
+        structured_review: bool = False,
     ):
         """Enable scoped review only for a single authenticated, approved CNY order.
 
@@ -351,11 +395,22 @@ class RefundReviewSession:
             raise TypeError("Explicit mandate review selection required")
         if mandate_review and not scoped_review:
             raise ValueError("Mandate matching requires scoped review")
+        if type(structured_review) is not bool:
+            raise TypeError("Explicit structured review selection required")
+        if structured_review and not scoped_review:
+            raise ValueError("Structured review requires scoped review")
+        if structured_review and mandate_review:
+            raise ValueError("Choose either mandate_review or structured_review")
+        nominate_fn = (
+            _STRUCTURED_NOMINATION
+            if structured_review
+            else (_MANDATE_NOMINATION if mandate_review else self._legacy_nomination)
+        )
         self._slot = _ReviewSlot(
             scoped=scoped_review,
             screen=screen,
             principal_review=principal_review,
-            nominate=_MANDATE_NOMINATION if mandate_review else self._legacy_nomination,
+            nominate=nominate_fn,
         )
         self._pending: tuple[RefundReview, float] | None = None
         self._closed = False
