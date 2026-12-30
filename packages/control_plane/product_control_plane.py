@@ -258,6 +258,29 @@ _OPT_IN_BUILTINS = {
         "timeout_seconds": 30,
         "execution_kind": "action",
     },
+    "refund_order": {
+        "description": "Execute a governed full-order refund after policy and approval checks.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "order_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+                "amount_fen": {"type": "integer", "minimum": 1},
+                "currency": {"type": "string", "minLength": 3, "maxLength": 8},
+                "scope_mode": {"type": "string", "enum": ["FULL_ORDER", "PARTIAL_LINE"]},
+                "refund_channel": {"type": "string", "enum": ["ORIGINAL", "OTHER"]},
+                "beneficiary": {"type": "string", "enum": ["SELF", "OTHER"]},
+                "timing": {"type": "string", "enum": ["IMMEDIATE", "CONDITIONAL"]},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+            },
+            "required": ["order_ref", "amount_fen", "currency"],
+            "additionalProperties": False,
+        },
+        "effect": "WRITE",
+        "risk_level": "HIGH",
+        "approval_policy": "ALWAYS",
+        "timeout_seconds": 30,
+        "execution_kind": "action",
+    },
 }
 
 

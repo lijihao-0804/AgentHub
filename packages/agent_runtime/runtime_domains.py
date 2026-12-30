@@ -217,8 +217,20 @@ class SupportPolicy:
             return refusal
         if (
             definition.source_kind is ToolSourceKind.BUILTIN
-            and definition.identity in {"create_ticket", "cancel_ticket"}
+            and definition.identity == "refund_order"
         ):
+            from packages.support.refund_service import RefundOrderService
+
+            refund_svc = RefundOrderService(graph.service.session_factory)
+            return await refund_svc.validate_before_approval(
+                context=graph.context,
+                input_text=str(getattr(graph.run, "input_text", "") or ""),
+                arguments=arguments,
+            )
+        if definition.source_kind is ToolSourceKind.BUILTIN and definition.identity in {
+            "create_ticket",
+            "cancel_ticket",
+        }:
             provider = getattr(graph.service, "cancelled_intent_provider", None)
             if definition.identity == "cancel_ticket" and provider is None:
                 return ToolResult.failure(
