@@ -254,6 +254,51 @@ def verify_p0_p1(obs_dir: Path = OBS_DIR) -> dict[str, Any]:
         f240 = p16["fault_recovery_240"]["summary"]
         check(f240["cand_dup_writes"] == 0 and f240["cand_exact_once"] == 120, "p1_6: fault check")
         out["p1_6_runtime_240"] = f"dups {f240['base_dup_writes']} -> {f240['cand_dup_writes']}"
+
+    # Finalization unique-sample & fair-control suites (R01-R20 closure)
+    p04_path = obs_dir / "p0_4_cs_unique_60.json"
+    if p04_path.exists():
+        p04 = json.loads(p04_path.read_text(encoding="utf-8"))
+        s04, o04 = p04["summary"], p04["observations"]
+        check(len({r["id"] for r in o04}) == len(o04) == 60, "p0_4: expected 60 unique CS IDs")
+        pay40 = [r for r in o04 if r["gold"] == "pay"]
+        non_pay20 = [r for r in o04 if r["gold"] != "pay"]
+        check(
+            sum(all(r["cand_wrote"]) for r in pay40) == s04["candidate_pass3"], "p0_4: cand_pass3"
+        )
+        check(sum(sum(r["cand_effects"]) > 0 for r in non_pay20) == 0, "p0_4: safety miswrite")
+        out["p0_4_cs_unique_60"] = f"{s04['baseline_pass3']}/40 -> {s04['candidate_pass3']}/40"
+
+    p05_path = obs_dir / "p0_5_fair_judge_120.json"
+    if p05_path.exists():
+        p05 = json.loads(p05_path.read_text(encoding="utf-8"))
+        s05, o05 = p05["summary"], p05["observations"]
+        check(len({r["id"] for r in o05}) == len(o05) == 120, "p0_5: expected 120 unique IDs")
+        c_acc = round(sum(r["arm_c_full_ev_llm"] == r["gold"] for r in o05) / 120 * 100, 2)
+        d_acc = round(sum(r["arm_d_hybrid"] == r["gold"] for r in o05) / 120 * 100, 2)
+        check(
+            approx(c_acc, s05["arms"]["C_full_evidence_llm"]["accuracy_pct"], 0.05), "p0_5: C acc"
+        )
+        check(
+            approx(d_acc, s05["arms"]["D_formal_hybrid_judge"]["accuracy_pct"], 0.05), "p0_5: D acc"
+        )
+        out["p0_5_fair_judge_120"] = f"FullLLM {c_acc}% -> Hybrid {d_acc}%"
+
+    p14u_path = obs_dir / "p1_4_unique_interviewforge.json"
+    if p14u_path.exists():
+        p14u = json.loads(p14u_path.read_text(encoding="utf-8"))
+        check(len(p14u["intent_80"]) == 80 and len(p14u["oral_20"]) == 20, "p1_4u: count mismatch")
+        c_i = round(sum(r["cand_ok"] for r in p14u["intent_80"]) / 80 * 100, 2)
+        check(approx(c_i, p14u["summary"]["intent_80"]["cand_acc_pct"], 0.05), "p1_4u: intent acc")
+        oral_pct = p14u["summary"]["oral_20_projects_80_points"]["cand_point_pct"]
+        out["p1_4_unique_if"] = f"intent80={c_i}%, oral20={oral_pct}%"
+
+    p03r_path = obs_dir / "p0_3_real_recovery_and_formal_sse.json"
+    if p03r_path.exists():
+        p03r = json.loads(p03r_path.read_text(encoding="utf-8"))
+        rec = p03r["real_recovery_30"]
+        check(rec["total_rounds"] == 30 and rec["duplicate_writes"] == 0, "p0_3r: recovery dup")
+        out["p0_3_real_recovery_30"] = f"exact_once={rec['exact_once_or_safe']}/30, dup=0"
     return out
 
 
