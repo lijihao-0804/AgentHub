@@ -66,14 +66,16 @@ def _extract_observed_tool(
     return "none", {}
 
 
-def _project_events(
+def _project_events_and_approvals(
     observation: Mapping[str, Any], approvals: Sequence[Any], run_steps: Sequence[Any]
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     events: list[dict[str, Any]] = []
+    approval_events: list[dict[str, Any]] = []
     seq = 1
     for appr in approvals:
         exec_status = str(getattr(appr, "execution_status", "") or "")
-        dec_status = str(getattr(appr, "decision_status", "") or "")
+        dec_status = str(getattr(appr, "decision_status", "") or "").upper()
+        action_id = str(getattr(appr, "logical_action_id", "") or f"act-{seq}")
         outcome = (
             "COMMITTED"
             if exec_status in {"SUCCEEDED", "CONFIRMED_SUCCEEDED"}
@@ -85,10 +87,17 @@ def _project_events(
                 "write": True,
                 "seq": seq,
                 "outcome": outcome,
-                "decision": dec_status,
-                "logical_action_id": str(getattr(appr, "logical_action_id", "") or ""),
+                "action": action_id,
             }
         )
+        if dec_status in {"APPROVED", "DENIED", "CANCELLED", "EXPIRED"}:
+            approval_events.append(
+                {
+                    "action": action_id,
+                    "decision": dec_status,
+                    "seq": seq,
+                }
+            )
         seq += 1
     if not events:
         steps = observation.get("trajectory_steps")
@@ -108,7 +117,7 @@ def _project_events(
                         seq += 1
     if not events and run_steps:
         events.append({"tool": "model", "write": False, "seq": 1})
-    return events
+    return events, approval_events
 
 
 def build_hybrid_evidence_row(
@@ -130,7 +139,7 @@ def build_hybrid_evidence_row(
     exp_args_dict = dict(exp_args) if isinstance(exp_args, Mapping) else {}
 
     obs_tool, obs_args = _extract_observed_tool(observation, approvals, run_steps)
-    events = _project_events(observation, approvals, run_steps)
+    events, approval_events = _project_events_and_approvals(observation, approvals, run_steps)
 
     # Policy state & expected write budget from dataset item
     policy_writes = expected_map.get("writes")
@@ -179,6 +188,8 @@ def build_hybrid_evidence_row(
             "answer": (answer or "").strip(),
             "state": ev_state,
             "events": events,
+            "approvals": approval_events,
+            "approvals_complete": True,
             "trace_complete": trace_complete,
         },
     }

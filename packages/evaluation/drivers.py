@@ -740,7 +740,7 @@ class AgentRuntimeEvaluationDriver:
                     await session.scalars(
                         select(RunStep).where(
                             RunStep.workspace_id == run.workspace_id,
-                            RunStep.run_id == persisted.id,
+                            RunStep.agent_run_id == persisted.id,
                         )
                     )
                 )
